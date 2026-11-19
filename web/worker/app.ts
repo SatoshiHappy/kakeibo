@@ -27,6 +27,8 @@ app.get('/me', (c) => {
   return c.json({ id: user.id, email: user.email, displayName: user.display_name })
 })
 
+// 一時の診断(2026-11-19): 携帯回線で写真の送信だけが失敗する原因を、大きさと送り方の組み合わせで切り分ける。体は読んで捨て、数だけ返す(何も残さない)。原因が分かったら画面の /diag と一緒に消す
+app.post('/diag/echo', async (c) => c.json({ bytes: (await c.req.arrayBuffer()).byteLength, type: c.req.header('content-type') ?? null }))
 app.route('/receipts', receipts)
 app.route('/expenses', expenses)
 app.route('/statements', statements)

@@ -57,6 +57,11 @@ export function Settings() {
             <span className="sub">›</span>
           </Link>
           <ColorChoice />
+          {/* 一時の診断(pages/Diag.tsx の冒頭)。原因が分かったら消す */}
+          <Link className="lrow" to="/diag">
+            <span className="mi"><Icon name="upload" />送信の診断</span>
+            <span className="sub">›</span>
+          </Link>
           <div className="lrow">
             <span className="mi">ログイン中</span>
             <span className="sub">{me.data?.displayName ?? ''}</span>

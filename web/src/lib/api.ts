@@ -32,9 +32,11 @@ export type ApiDeps = {
 
 export type RequestOptions = {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
-  /** JSON の体。FormData を送るときは body を使う */
+  /** JSON の体。FormData・バイト列を送るときは body を使う */
   json?: unknown
-  body?: FormData
+  body?: FormData | Blob | ArrayBuffer
+  /** body がバイト列のときの Content-Type */
+  contentType?: string
 }
 
 export function createApi(deps: ApiDeps) {
@@ -67,6 +69,7 @@ export function createApi(deps: ApiDeps) {
   async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     const headers: Record<string, string> = { 'X-Requested-With': 'XMLHttpRequest' }
     if (opts.json !== undefined) headers['Content-Type'] = 'application/json'
+    else if (opts.contentType !== undefined) headers['Content-Type'] = opts.contentType
     let res: Response
     try {
       res = await deps.fetch(path, {
