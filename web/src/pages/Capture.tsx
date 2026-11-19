@@ -6,7 +6,7 @@ import { Screen, TopBar } from '../components/Shell'
 import { whenLabel, yen } from '../lib/format'
 import { useApiQuery } from '../lib/query'
 import { readFailure, type AiErrorKind } from '../lib/expenseForm'
-import { canContinue, groupPhotos, MAX_PHOTOS_PER_RECEIPT, type TrayPhoto } from '../lib/tray'
+import { canContinue, failureLabel, groupPhotos, MAX_PHOTOS_PER_RECEIPT, type SendFailure, type TrayPhoto } from '../lib/tray'
 import { addPhotos, dismissRejected, hasRejected, isStalled, NotSaved, photoUrl, removePhoto, resumeSending, sendTray, setContinued, TooManyPhotos, useTray } from '../lib/trayStore'
 
 type Draft = {
@@ -114,7 +114,7 @@ export function Capture() {
           </button>
         </div>
       )}
-      {queued.length > 0 && <SendingPanel groups={queued} stalled={isStalled(tray)} />}
+      {queued.length > 0 && <SendingPanel groups={queued} stalled={isStalled(tray)} failure={tray.lastFailure} />}
       {unsent.length > 0 && <TrayPanel photos={tray.photos} groups={unsent} disabled={busy !== null} onSend={onSend} />}
       <Drafts />
       <p className="note">写真は「送る」までこの iPhone の中だけにあります。読めなくても、手で入力して支出にできます。</p>
@@ -123,7 +123,7 @@ export function Capture() {
 }
 
 /** 送信待ちのレシート(表 D)。裏で送っている間は回る印、止まっていれば(D2・D3)「今送る」 */
-function SendingPanel({ groups, stalled }: { groups: TrayPhoto[][]; stalled: boolean }) {
+function SendingPanel({ groups, stalled, failure }: { groups: TrayPhoto[][]; stalled: boolean; failure: SendFailure | null }) {
   return (
     <section className="panel sending" aria-labelledby="sending-title">
       <h2 id="sending-title">
@@ -149,6 +149,7 @@ function SendingPanel({ groups, stalled }: { groups: TrayPhoto[][]; stalled: boo
           ? '通信が戻る・アプリを開き直す・「今送る」で続きを送ります。'
           : 'ほかの画面に移っても送り続けます。アプリを閉じると止まり、次に開いた時に続きを送ります。'}
       </p>
+      {stalled && failure && <p className="note pad faint">詳しく: {failureLabel(failure)}</p>}
       {stalled && (
         <button className="pbtn" type="button" onClick={() => void resumeSending()}>
           今送る

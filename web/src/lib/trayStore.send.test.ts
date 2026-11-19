@@ -69,11 +69,13 @@ describe('表 D 送信待ちのレシートを送った結果', () => {
     expect(posts()).toBe(2) // 1 回だけ送り直した
     expect(left()).toEqual([expect.stringContaining('(送信待ち)')])
     expect(stalled()).toBe(true)
+    expect(store.trayState().lastFailure).toMatchObject({ status: null, code: 'offline', bytes: 1 }) // 原因の手がかりを残す
 
     respond({ id: 21 })
     await store.resumeSending()
     expect(left()).toEqual([])
     expect(stalled()).toBe(false)
+    expect(store.trayState().lastFailure).toBeNull() // 送れたら消す
   })
 
   it('D3 401 なら送り直さず、送信待ちのまま止める', async () => {

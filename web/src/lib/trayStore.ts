@@ -4,7 +4,7 @@ import { get, set } from 'idb-keyval'
 import { shrinkToJpeg } from './photo'
 import { ApiError } from './api'
 import { api, refetchAfterSave } from './query'
-import { groupPhotos, MAX_PHOTOS_PER_RECEIPT, requestIdOf, type TrayPhoto } from './tray'
+import { groupPhotos, MAX_PHOTOS_PER_RECEIPT, requestIdOf, type SendFailure, type TrayPhoto } from './tray'
 
 const KEY = 'kakeibo-tray'
 
@@ -13,8 +13,11 @@ export type TrayState = {
   photos: TrayPhoto[]
   /** 送信待ちのレシートを今送っている(送る処理が動いていて、送信待ちがある) */
   sending: boolean
+  /** 止まった(表 D の D2・D3)最後の送信の失敗。原因の手がかりとして画面に出す。送れたら消す */
+  lastFailure: SendFailure | null
 }
-let state: TrayState = { loaded: false, photos: [], sending: false }
+let state: TrayState = { loaded: false, photos: [], sending: false, lastFailure: null }
+let lastFailure: SendFailure | null = null
 const listeners = new Set<() => void>()
 // 書き込みは出た順に 1 つずつ(後の並びが先の並びに上書きされないように)
 let writing: Promise<unknown> = Promise.resolve()
@@ -30,8 +33,8 @@ export function photoUrl(p: TrayPhoto): string {
 /** 並びを画面に配る。送っているかは、送る処理が動いていて送信待ちがあることから導く(変わらなければ知らせない) */
 function publish(photos: TrayPhoto[]) {
   const sending = running !== null && photos.some((p) => p.queued)
-  if (state.loaded && state.photos === photos && state.sending === sending) return
-  state = { loaded: true, photos, sending }
+  if (state.loaded && state.photos === photos && state.sending === sending && state.lastFailure === lastFailure) return
+  state = { loaded: true, photos, sending, lastFailure }
   listeners.forEach((l) => l())
 }
 
@@ -209,18 +212,26 @@ async function drain() {
     group.forEach((p, i) => form.append('images', new File([p.blob], `${i + 1}.jpg`, { type: 'image/jpeg' })))
     const sent = new Set(group.map((p) => p.id))
     let id: number
+    const started = Date.now()
     try {
       ;({ id } = await postReceipt(form))
     } catch (e) {
       if (!(e instanceof ApiError)) throw e
       // D2・D3: 送信待ちのまま止める
-      if (e.status === null || e.status === 401) return
+      if (e.status === null || e.status === 401) {
+        const message = e.cause instanceof Error ? `${e.cause.name}: ${e.cause.message}` : ''
+        lastFailure = { status: e.status, code: e.code, message, ms: Date.now() - started, bytes: group.reduce((n, p) => n + p.blob.size, 0) }
+        console.error('receipt_send_stalled', lastFailure)
+        publish(state.photos)
+        return
+      }
       // D4: そのレシートを並びに戻して、次のレシートへ
       console.error('receipt_rejected', e.status, e.code)
       save(state.photos.map((p) => (sent.has(p.id) ? { ...p, queued: false, rejected: true } : p)))
       continue
     }
     // D1
+    lastFailure = null
     save(state.photos.filter((p) => !sent.has(p.id)))
     void refetchDrafts()
     // 読み取りは裏で進める。失敗は口が下書きに残し(表 R)、一覧に「読めなかった」と出る

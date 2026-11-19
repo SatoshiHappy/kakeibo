@@ -94,6 +94,6 @@ describe('表 K', () => {
   })
   it('K6: 通信の失敗は offline(status なし)', async () => {
     const { api } = setup([new TypeError('Failed to fetch')])
-    await expect(api.request('/a')).rejects.toMatchObject({ status: null, code: 'offline' })
+    await expect(api.request('/a')).rejects.toMatchObject({ status: null, code: 'offline', cause: expect.any(Error) })
   })
 })

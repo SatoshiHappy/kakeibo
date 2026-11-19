@@ -42,3 +42,12 @@ export async function requestIdOf(group: TrayPhoto[]): Promise<string> {
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
   return `tray-${Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('')}`
 }
+
+/** 止まった送信の失敗(表 D の D2・D3)。status = null は通信の失敗、message はブラウザが投げた元の誤り */
+export type SendFailure = { status: number | null; code: string; message: string; ms: number; bytes: number }
+
+/** 失敗の手がかりの 1 行(例: 「通信の失敗・TypeError: Load failed・0.2 秒・0.81 MB」) */
+export function failureLabel(f: SendFailure): string {
+  const kind = f.status === null ? '通信の失敗' : `${f.status}`
+  return [kind, f.message, `${(f.ms / 1000).toFixed(1)} 秒`, `${(f.bytes / 1_000_000).toFixed(2)} MB`].filter((x) => x !== '').join('・')
+}

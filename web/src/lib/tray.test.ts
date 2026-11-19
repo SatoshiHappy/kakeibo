@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fitSize } from './photo'
-import { canContinue, groupPhotos, MAX_PHOTOS_PER_RECEIPT, requestIdOf, type TrayPhoto } from './tray'
+import { canContinue, failureLabel, groupPhotos, MAX_PHOTOS_PER_RECEIPT, requestIdOf, type TrayPhoto } from './tray'
 import { whenLabel } from './format'
 
 const photo = (id: string, cont = false, queued = false): TrayPhoto => ({ id, blob: new Blob(), cont, queued })
@@ -33,6 +33,13 @@ describe('写真をレシートに分ける', () => {
     expect(canContinue([...ten, photo('k')], 'k')).toBe(false) // 11 枚目
     expect(canContinue([...ten, photo('k'), photo('l', true)], 'l')).toBe(true) // 別のレシートの 2 枚目
     expect(MAX_PHOTOS_PER_RECEIPT).toBe(10)
+  })
+})
+
+describe('止まった送信の手がかり', () => {
+  it('種類・元の誤り・かかった秒・大きさを 1 行に。元の誤りが無ければ省く', () => {
+    expect(failureLabel({ status: null, code: 'offline', message: 'TypeError: Load failed', ms: 234, bytes: 812_345 })).toBe('通信の失敗・TypeError: Load failed・0.2 秒・0.81 MB')
+    expect(failureLabel({ status: 401, code: 'unauthenticated', message: '', ms: 1500, bytes: 2_000_000 })).toBe('401・1.5 秒・2.00 MB')
   })
 })
 

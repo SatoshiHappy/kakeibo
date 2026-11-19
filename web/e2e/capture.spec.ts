@@ -149,6 +149,7 @@ test('通信が切れている間はタブに「!」を出し、通信が戻る�
   await expect(waiting).toBeVisible()
   const tabs = page.getByRole('navigation', { name: '画面の切り替え' })
   await expect(tabs.getByLabel('送れていないレシートがあります')).toBeVisible()
+  await expect(waiting).toContainText('詳しく: 通信の失敗') // 原因の手がかり(元の誤り・秒・大きさ)
 
   const posted = page.waitForResponse((r) => r.url().endsWith('/api/receipts') && r.request().method() === 'POST')
   await context.setOffline(false)

@@ -11,8 +11,9 @@ export class ApiError extends Error {
   readonly code: string
   /** 応答の体(`check` など理由の細目。読めなければ null) */
   readonly body: Record<string, unknown> | null
-  constructor(status: number | null, code: string, body: Record<string, unknown> | null = null) {
-    super(code)
+  /** cause = 通信の失敗(K6)のときの、ブラウザが投げた元の誤り(原因の手がかり) */
+  constructor(status: number | null, code: string, body: Record<string, unknown> | null = null, cause?: unknown) {
+    super(code, cause === undefined ? undefined : { cause })
     this.name = 'ApiError'
     this.status = status
     this.code = code
@@ -74,8 +75,8 @@ export function createApi(deps: ApiDeps) {
         body: opts.json !== undefined ? JSON.stringify(opts.json) : opts.body,
         credentials: 'same-origin',
       })
-    } catch {
-      throw new ApiError(null, 'offline') // K6
+    } catch (e) {
+      throw new ApiError(null, 'offline', null, e) // K6
     }
     if (res.ok) {
       // K1
