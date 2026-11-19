@@ -3,12 +3,11 @@ import { useRef, useState, type ChangeEvent } from 'react'
 import { Link } from 'react-router'
 import { Icon } from '../components/Icon'
 import { Screen, TopBar } from '../components/Shell'
-import { ApiError } from '../lib/api'
 import { whenLabel, yen } from '../lib/format'
 import { useApiQuery } from '../lib/query'
 import { readFailure, type AiErrorKind } from '../lib/expenseForm'
 import { canContinue, groupPhotos, MAX_PHOTOS_PER_RECEIPT, type TrayPhoto } from '../lib/tray'
-import { addPhotos, photoUrl, removePhoto, sendTray, setContinued, TooManyPhotos, useTray } from '../lib/trayStore'
+import { addPhotos, dismissRejected, hasRejected, isStalled, NotSaved, photoUrl, removePhoto, resumeSending, sendTray, setContinued, TooManyPhotos, useTray } from '../lib/trayStore'
 
 type Draft = {
   id: number
@@ -43,23 +42,27 @@ export function Capture() {
     }
   }
 
+  // 「送る」の誤り。送り終えて並びが空になったら出さない(書けなかった知らせは送り終わるまでの注意なので)
+  const [sendError, setSendError] = useState<string | null>(null)
   const onSend = async () => {
-    setError(null)
+    setSendError(null)
     try {
-      await sendTray((done, total) => setBusy(`送っています…(${done} / ${total})`))
+      await sendTray() // 送信待ちにするまで。送るのは裏で進む(表 D)
     } catch (err) {
       console.error(err)
-      setError(
+      setSendError(
         err instanceof TooManyPhotos
           ? `1 枚のレシートの写真は ${MAX_PHOTOS_PER_RECEIPT} 枚までです。「前の続き」を外して分けてください。`
-          : err instanceof ApiError && err.status !== null
-          ? '送れませんでした。残った写真をもう一度送ってください。'
-          : '通信できませんでした。残った写真は通信のある所でもう一度送ってください。',
+          : err instanceof NotSaved
+          ? '写真をこの iPhone に残せませんでした。送り終わるまでアプリを閉じないでください。'
+          : '写真を読み込めませんでした。アプリを開き直してください。',
       )
-    } finally {
-      setBusy(null)
     }
   }
+
+  const groups = groupPhotos(tray.photos)
+  const queued = groups.filter((g) => g[0]!.queued)
+  const unsent = groups.filter((g) => !g[0]!.queued)
 
   return (
     <Screen label="撮る" tabs top={<TopBar title="レシートを撮る" />}>
@@ -95,27 +98,81 @@ export function Capture() {
           </button>
         </div>
       )}
-      {tray.photos.length > 0 && <TrayPanel photos={tray.photos} disabled={busy !== null} onSend={onSend} />}
+      {sendError && tray.photos.length > 0 && (
+        <div className="errline" role="alert">
+          <span>{sendError}</span>
+          <button className="textbtn" type="button" onClick={() => setSendError(null)}>
+            閉じる
+          </button>
+        </div>
+      )}
+      {hasRejected(tray) && (
+        <div className="errline" role="alert">
+          <span>送れなかったレシートを「送る前の写真」に戻しました。もう一度送ってください。</span>
+          <button className="textbtn" type="button" onClick={() => void dismissRejected()}>
+            閉じる
+          </button>
+        </div>
+      )}
+      {queued.length > 0 && <SendingPanel groups={queued} stalled={isStalled(tray)} />}
+      {unsent.length > 0 && <TrayPanel photos={tray.photos} groups={unsent} disabled={busy !== null} onSend={onSend} />}
       <Drafts />
       <p className="note">写真は「送る」までこの iPhone の中だけにあります。読めなくても、手で入力して支出にできます。</p>
     </Screen>
   )
 }
 
-/** 送る前の写真。1 枚ずつ別のレシート、「前の続き」で前のレシートにつなぐ */
-function TrayPanel({ photos, disabled, onSend }: { photos: TrayPhoto[]; disabled: boolean; onSend: () => void }) {
-  const groups = groupPhotos(photos)
+/** 送信待ちのレシート(表 D)。裏で送っている間は回る印、止まっていれば(D2・D3)「今送る」 */
+function SendingPanel({ groups, stalled }: { groups: TrayPhoto[][]; stalled: boolean }) {
+  return (
+    <section className="panel sending" aria-labelledby="sending-title">
+      <h2 id="sending-title">
+        <span>{stalled ? '送れていません' : '送っています'}</span>
+        <span className="faint">残りのレシート {groups.length} 枚</span>
+      </h2>
+      <div className="sendrow">
+        {stalled ? (
+          <Icon name="alert" size={28} />
+        ) : (
+          <progress className="spinner" aria-label="レシートを送っています" />
+        )}
+        <ul className="plain sendthumbs">
+          {groups.map((g) => (
+            <li key={g[0]!.id}>
+              <img className="thumb" src={photoUrl(g[0]!)} alt="" />
+            </li>
+          ))}
+        </ul>
+      </div>
+      <p className="note pad" role="status">
+        {stalled
+          ? '通信が戻る・アプリを開き直す・「今送る」で続きを送ります。'
+          : 'ほかの画面に移っても送り続けます。アプリを閉じると止まり、次に開いた時に続きを送ります。'}
+      </p>
+      {stalled && (
+        <button className="pbtn" type="button" onClick={() => void resumeSending()}>
+          今送る
+        </button>
+      )}
+    </section>
+  )
+}
+
+/** 送る前の写真。1 枚ずつ別のレシート、「前の続き」で前のレシートにつなぐ。groups = 送る前のレシート(送信待ちは SendingPanel) */
+function TrayPanel({ photos, groups, disabled, onSend }: { photos: TrayPhoto[]; groups: TrayPhoto[][]; disabled: boolean; onSend: () => void }) {
   const receiptNo = new Map(groups.flatMap((g, i) => g.map((p) => [p.id, i + 1] as const)))
+  const shown = groups.flat()
   return (
     <section className="panel tray" aria-labelledby="tray-title">
       <h2 id="tray-title">
-        <span>送る前の写真({photos.length})</span>
+        <span>送る前の写真({shown.length})</span>
         <span className="faint">レシート {groups.length} 枚</span>
       </h2>
       <ul className="plain tgrid">
-        {photos.map((p, i) => {
+        {shown.map((p, i) => {
           const no = receiptNo.get(p.id)!
-          const label = i > 0 && p.cont ? `レシート ${no} の続き` : `レシート ${no}`
+          const first = groups[no - 1]![0] === p
+          const label = first ? `レシート ${no}` : `レシート ${no} の続き`
           return (
             <li key={p.id} className="tphoto">
               <span className="tframe">
@@ -129,8 +186,8 @@ function TrayPanel({ photos, disabled, onSend }: { photos: TrayPhoto[]; disabled
                 <label className="tcont">
                   <input
                     type="checkbox"
-                    checked={p.cont}
-                    disabled={disabled || (!p.cont && !canContinue(photos, p.id))}
+                    checked={!first}
+                    disabled={disabled || (first && !canContinue(photos, p.id))}
                     onChange={(e) => void setContinued(p.id, e.currentTarget.checked)}
                   />
                   前の続き

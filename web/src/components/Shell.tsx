@@ -4,6 +4,7 @@ import { Link, NavLink, useSearchParams } from 'react-router'
 import { currentMonth, isMonth, shiftMonth } from '../lib/format'
 import { useBadgeCounts } from '../lib/home'
 import { api } from '../lib/query'
+import { hasRejected, isStalled, useTray } from '../lib/trayStore'
 import { Icon, type IconName } from './Icon'
 
 // 5 つ目の「設定」に、たまに使う機能と設定をしまう(基盤 §2.2。2026-11-17 ユーザーがモックの案 10 を採用)
@@ -32,6 +33,15 @@ export function TabBar() {
     '/stock': { n: counts.stock, label: '在庫アラート' },
     '/settings': { n: counts.review, label: '要確認レシート' },
   }
+  const tray = useTray()
+  // 「撮る」の数の印の代わりに、送っている間は回る印、撮る画面を見ないと分からない止まり(表 D の D2・D3・D4)は「!」(データと照合 §2.1)
+  const captureMark = tray.sending ? (
+    <progress className="spinner" aria-label="レシートを送っています" />
+  ) : isStalled(tray) || hasRejected(tray) ? (
+    <span className="badge" aria-label="送れていないレシートがあります">
+      !
+    </span>
+  ) : null
   return (
     <nav className="tabbar" aria-label="画面の切り替え">
       {TABS.map((t) => (
@@ -39,7 +49,7 @@ export function TabBar() {
         <NavLink key={t.to} to={t.to} end={t.to === '/'}>
           <Icon name={t.icon} size={22} />
           <span>{t.label}</span>
-          {badge[t.to] && <Badge {...badge[t.to]!} />}
+          {(t.to === '/capture' && captureMark) || (badge[t.to] && <Badge {...badge[t.to]!} />)}
         </NavLink>
       ))}
     </nav>

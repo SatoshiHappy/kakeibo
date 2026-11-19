@@ -168,6 +168,45 @@ ul.plain.drafts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)
 .tremove { position: absolute; top: 0; right: 0; inline-size: var(--target-size); block-size: var(--target-size); display: grid; place-items: center; }
 .tremove svg { padding: 4px; border-radius: 50%; background: var(--fg); color: var(--bg); }
 .tremove:disabled svg { opacity: .5; }
+/* 送信待ちのレシート(データと照合 §2.1・表 D) */
+.sending { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; }
+.sending > .pbtn { margin: 0 12px; }
+.sendrow { display: flex; align-items: center; gap: 12px; padding: 0 12px; color: var(--warn-fg); }
+ul.plain.sendthumbs { display: flex; gap: 6px; min-width: 0; overflow: hidden; }
+.sendthumbs .thumb { display: block; width: 36px; aspect-ratio: 3 / 4; object-fit: cover; border-radius: var(--r-xs); border: 1px solid var(--border); box-sizing: border-box; }
+.sending > .note.pad { padding-bottom: 0; }
+
+/* 回る印(<progress> の値なし = 途中。読み上げは「進行中」)。動きを減らす設定では止めずに遅くする */
+@property --arc-start { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@property --arc-end { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@property --spinner-dash { syntax: "*"; inherits: false; initial-value: , spinner-dash 3s ease-in-out infinite; }
+progress.spinner::-webkit-progress-bar { display: none; background: none; }
+progress.spinner::-webkit-progress-value { display: none; background: none; }
+progress.spinner::-moz-progress-bar { display: none; background: none; }
+progress.spinner:indeterminate {
+  --size: 28px; --thickness: 3px; --spin-duration: 1.2s;
+  --_from: calc(90deg + var(--arc-start, 0deg)); --_to: calc(90deg + var(--arc-end, 158deg));
+  flex: none; position: relative; width: var(--size); height: var(--size); border-radius: 50%; appearance: none;
+  background: conic-gradient(from var(--_from), var(--primary) calc(var(--_to) - var(--_from)), transparent 0) var(--border); border: 0;
+  /* 輪にする(WebKit は background-clip: border-area で中が抜けなかった)。mask の black・transparent は色でなく不透明度の指定なのでトークンにしない */
+  mask-image: radial-gradient(farthest-side, transparent calc(100% - var(--thickness)), black calc(100% - var(--thickness)));
+  animation: spinner-spin var(--spin-duration) linear infinite var(--spinner-dash, );
+}
+@media (prefers-reduced-motion: reduce) {
+  progress.spinner:indeterminate { --spin-duration: 6s; --spinner-dash: ; --arc-end: 158deg; }
+}
+/* 強制色のモードは背景の gradient を消すので、システムの色(Canvas・CanvasText)で描く(トークンの色はこのモードで使えない) */
+@media (forced-colors: active) {
+  progress.spinner:indeterminate { forced-color-adjust: none; background: conic-gradient(from var(--_from), CanvasText calc(var(--_to) - var(--_from)), transparent 0) Canvas; }
+}
+@keyframes spinner-spin { to { rotate: 1turn; } }
+@keyframes spinner-dash {
+  from { --arc-start: 0deg; --arc-end: 3deg; }
+  50% { --arc-start: 100deg; --arc-end: 358deg; }
+  to { --arc-start: 360deg; --arc-end: 363deg; }
+}
+/* 下のタブの「撮る」: 送っている間は数の印の所に小さな回る印 */
+.tabbar progress.spinner:indeterminate { position: absolute; top: 3px; left: calc(50% + 6px); --size: 16px; --thickness: 2px; }
 
 /* 確かめて保存(モック 14 版の confirm) */
 .photos { display: flex; gap: 8px; align-items: flex-start; }

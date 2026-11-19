@@ -8,8 +8,13 @@ import { groupPhotos, MAX_PHOTOS_PER_RECEIPT, requestIdOf, type TrayPhoto } from
 
 const KEY = 'kakeibo-tray'
 
-type State = { loaded: boolean; photos: TrayPhoto[] }
-let state: State = { loaded: false, photos: [] }
+export type TrayState = {
+  loaded: boolean
+  photos: TrayPhoto[]
+  /** 送信待ちのレシートを今送っている(送る処理が動いていて、送信待ちがある) */
+  sending: boolean
+}
+let state: TrayState = { loaded: false, photos: [], sending: false }
 const listeners = new Set<() => void>()
 // 書き込みは出た順に 1 つずつ(後の並びが先の並びに上書きされないように)
 let writing: Promise<unknown> = Promise.resolve()
@@ -22,15 +27,36 @@ export function photoUrl(p: TrayPhoto): string {
   return u
 }
 
-function update(photos: TrayPhoto[]) {
+/** 並びを画面に配る。送っているかは、送る処理が動いていて送信待ちがあることから導く(変わらなければ知らせない) */
+function publish(photos: TrayPhoto[]) {
+  const sending = running !== null && photos.some((p) => p.queued)
+  if (state.loaded && state.photos === photos && state.sending === sending) return
+  state = { loaded: true, photos, sending }
+  listeners.forEach((l) => l())
+}
+
+/** 送信待ちが残っているのに送っていない(表 D の D2・D3 か、表に無い失敗で止まった) */
+export const isStalled = (s: TrayState) => !s.sending && s.photos.some((p) => p.queued)
+/** 断られて並びに戻った写真がある(表 D の D4) */
+export const hasRejected = (s: TrayState) => s.photos.some((p) => p.rejected)
+
+/**
+ * 続きの印は、前の写真があって送信待ちかどうかが同じときだけ残す(groupPhotos が新しいレシートにする写真の印を消す)。
+ * 残すと、前の写真が消えた・送り終わった・並びに戻った時に、利用者が付けていない続きが現れる
+ */
+function normalize(photos: TrayPhoto[]): TrayPhoto[] {
+  return photos.map((p, i) => (p.cont && (i === 0 || photos[i - 1]!.queued !== p.queued) ? { ...p, cont: false } : p))
+}
+
+function update(given: TrayPhoto[]) {
+  const photos = normalize(given)
   const live = new Set(photos.map((p) => p.id))
   for (const [id, u] of urls) {
     if (live.has(id)) continue
     URL.revokeObjectURL(u)
     urls.delete(id)
   }
-  state = { loaded: true, photos }
-  listeners.forEach((l) => l())
+  publish(photos)
   // 失敗はこの呼び出しに返し、次の書き込みは続ける
   const next = writing.then(() => persist(photos))
   writing = next.catch(() => undefined)
@@ -38,18 +64,18 @@ function update(photos: TrayPhoto[]) {
 }
 
 /** 端末に置く形。Blob のままだと WebKit の使い捨ての環境(プライベートの閲覧など)で IndexedDB に入らないので、バイト列にする */
-type StoredPhoto = { id: string; jpeg: ArrayBuffer; cont: boolean }
+type StoredPhoto = { id: string; jpeg: ArrayBuffer; cont: boolean; queued?: boolean; rejected?: boolean }
 
 async function persist(photos: TrayPhoto[]) {
-  const stored: StoredPhoto[] = await Promise.all(photos.map(async (p) => ({ id: p.id, jpeg: await p.blob.arrayBuffer(), cont: p.cont })))
+  const stored: StoredPhoto[] = await Promise.all(photos.map(async (p) => ({ id: p.id, jpeg: await p.blob.arrayBuffer(), cont: p.cont, queued: p.queued, rejected: p.rejected })))
   await set(KEY, stored)
 }
 
 let loading: Promise<void> | null = null
 function load() {
   loading ??= get<StoredPhoto[]>(KEY).then((stored) => {
-    state = { loaded: true, photos: (stored ?? []).map((p) => ({ id: p.id, blob: new Blob([p.jpeg], { type: 'image/jpeg' }), cont: p.cont })) }
-    listeners.forEach((l) => l())
+    // queued の無い形は送信待ちの前の版で置いたもの = 送る前の写真
+    publish((stored ?? []).map((p) => ({ id: p.id, blob: new Blob([p.jpeg], { type: 'image/jpeg' }), cont: p.cont, queued: p.queued ?? false, rejected: p.rejected })))
   })
   return loading
 }
@@ -60,8 +86,11 @@ function subscribe(l: () => void) {
   return () => void listeners.delete(l)
 }
 
-export function useTray(): State {
-  return useSyncExternalStore(subscribe, () => state)
+/** 今の並びと送信の印 */
+export const trayState = (): TrayState => state
+
+export function useTray(): TrayState {
+  return useSyncExternalStore(subscribe, trayState)
 }
 
 // 縮めている途中の写真。401 の再読み込みの前に、縮め終えて端末に書き終わるのを待つ(基盤 §3.2・表 K の K2)
@@ -76,7 +105,7 @@ export function addPhotos(files: File[]): Promise<void> {
   const work = (async () => {
     await load()
     const added: TrayPhoto[] = []
-    for (const f of files) added.push({ id: crypto.randomUUID(), blob: await shrinkToJpeg(f), cont: false })
+    for (const f of files) added.push({ id: crypto.randomUUID(), blob: await shrinkToJpeg(f), cont: false, queued: false })
     await update([...state.photos, ...added])
   })()
   adding.add(work)
@@ -87,8 +116,16 @@ export function addPhotos(files: File[]): Promise<void> {
 /** 1 枚のレシートの写真が上限を超えている(写真を消して続きがつながったときなど) */
 export class TooManyPhotos extends Error {}
 
-export const removePhoto = (id: string) => update(state.photos.filter((p) => p.id !== id))
-export const setContinued = (id: string, cont: boolean) => update(state.photos.map((p) => (p.id === id ? { ...p, cont } : p)))
+/** 送信待ちの写真は変えない(画面も押せなくする) */
+const editable = (id: string) => state.photos.some((p) => p.id === id && !p.queued)
+export const removePhoto = async (id: string) => {
+  if (editable(id)) await update(state.photos.filter((p) => p.id !== id))
+}
+export const setContinued = async (id: string, cont: boolean) => {
+  if (editable(id)) await update(state.photos.map((p) => (p.id === id ? { ...p, cont } : p)))
+}
+/** 断られた知らせを閉じる(写真は並びに残る) */
+export const dismissRejected = () => (hasRejected(state) ? update(state.photos.map((p) => ({ ...p, rejected: false }))) : Promise.resolve())
 
 const refetchDrafts = () => refetchAfterSave({ predicate: (q) => q.queryKey[0] === '/api/receipts' || String(q.queryKey[0]).startsWith('/api/home') })
 
@@ -102,27 +139,89 @@ async function postReceipt(form: FormData): Promise<{ id: number }> {
     return await api.request<{ id: number }>('/api/receipts', { method: 'POST', body: form })
   } catch (e) {
     if (!(e instanceof ApiError) || e.status !== null) throw e
-    await new Promise((r) => setTimeout(r, 800))
+    await new Promise((r) => setTimeout(r, RETRY_MS))
     return api.request<{ id: number }>('/api/receipts', { method: 'POST', body: form })
   }
 }
+const RETRY_MS = 800
 
 /**
- * 並びの写真をレシートごとに送る。送れたレシートの写真は並びから消し、読み取りを頼む(応答は待たない)。
- * 1 枚でも送れなければそこで止めて投げる(残りは並びに残る)
+ * 「送る」: 並びの送る前の写真に送信待ちの印を付け、裏で送り始める(送り終わりは待たない。データと照合 §2.1)。
+ * 送る前の写真のレシートが上限を超えていれば、印を付けずに投げる
  */
-export async function sendTray(onProgress: (done: number, total: number) => void) {
-  const groups = groupPhotos(state.photos)
-  if (groups.some((g) => g.length > MAX_PHOTOS_PER_RECEIPT)) throw new TooManyPhotos()
-  onProgress(0, groups.length)
-  for (const [n, group] of groups.entries()) {
+export async function sendTray() {
+  await load()
+  if (groupPhotos(state.photos).some((g) => !g[0]!.queued && g.length > MAX_PHOTOS_PER_RECEIPT)) throw new TooManyPhotos()
+  // 先に送る処理を動かしてから印を付ける(印を付けた時から「送っています」になる。送る処理は次の段で並びを読む)。
+  // 端末に書けなくても手元の並びから送り、書けなかったことは呼び手に返す
+  void resumeSending()
+  await update(state.photos.map((p) => ({ ...p, queued: true, rejected: false }))).catch((e: unknown) => {
+    throw new NotSaved('tray_persist_failed', { cause: e })
+  })
+}
+
+/** 送信待ちの印を端末に書けなかった(送るのは手元の並びから続く) */
+export class NotSaved extends Error {}
+
+let running: Promise<void> | null = null
+// 送っている途中に来たきっかけ(通信が戻ったなど)。終わり際に来ても取りこぼさないように、終わった後にもう 1 回回す
+let again = false
+
+/** 送信待ちのレシートを 1 枚ずつ送る(表 D)。送っている途中なら、その送信(きっかけの分の回し直しを含む)の終わりを返す */
+export function resumeSending(): Promise<void> {
+  if (running) {
+    again = true
+    return running
+  }
+  running = (async () => {
+    do {
+      again = false
+      // 表 D に無い失敗(送る形を作れないなど)。送信待ちは残して止め、次のきっかけでやり直す
+      await drain().catch((e: unknown) => console.error('receipt_send_failed', e))
+    } while (again)
+  })().finally(() => {
+    running = null
+    // 読み込みに失敗したままなら、空の並びを配らない(読み込めていない = loaded が false のまま)
+    if (state.loaded) publish(state.photos)
+    // 回し直しの判定の後、ここまでの間に来たきっかけ
+    if (again) {
+      again = false
+      void resumeSending()
+    }
+  })
+  if (state.loaded) publish(state.photos)
+  return running
+}
+
+/** 端末への書き込みの失敗で送るのを止めない(並びは手元にあり、次に開いた時の送り直しは口が 1 件にまとめる) */
+const save = (photos: TrayPhoto[]) => void update(photos).catch((e: unknown) => console.error('tray_persist_failed', e))
+
+/** 送っている途中なら、その送信の終わり(送り直しを含む)を待つ。きっかけにはならない */
+export const idle = (): Promise<void> => running ?? Promise.resolve()
+
+async function drain() {
+  await load()
+  for (;;) {
+    const group = groupPhotos(state.photos).find((g) => g[0]!.queued)
+    if (!group) return
     const form = new FormData()
     form.set('clientRequestId', await requestIdOf(group))
     group.forEach((p, i) => form.append('images', new File([p.blob], `${i + 1}.jpg`, { type: 'image/jpeg' })))
-    const { id } = await postReceipt(form)
     const sent = new Set(group.map((p) => p.id))
-    await update(state.photos.filter((p) => !sent.has(p.id)))
-    onProgress(n + 1, groups.length)
+    let id: number
+    try {
+      ;({ id } = await postReceipt(form))
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e
+      // D2・D3: 送信待ちのまま止める
+      if (e.status === null || e.status === 401) return
+      // D4: そのレシートを並びに戻して、次のレシートへ
+      console.error('receipt_rejected', e.status, e.code)
+      save(state.photos.map((p) => (sent.has(p.id) ? { ...p, queued: false, rejected: true } : p)))
+      continue
+    }
+    // D1
+    save(state.photos.filter((p) => !sent.has(p.id)))
     void refetchDrafts()
     // 読み取りは裏で進める。失敗は口が下書きに残し(表 R)、一覧に「読めなかった」と出る
     api
@@ -130,4 +229,13 @@ export async function sendTray(onProgress: (done: number, total: number) => void
       .catch((e: unknown) => console.error('receipt_read_failed', id, e))
       .finally(() => void refetchDrafts())
   }
+}
+
+/** アプリを開いた時に 1 回呼ぶ: 送信待ちが残っていれば送り、通信が戻った・アプリが前に出た時にも続きを送る(データと照合 §2.1) */
+export function startSender(win: Pick<Window, 'addEventListener'> = window, doc: Pick<Document, 'addEventListener' | 'visibilityState'> = document) {
+  win.addEventListener('online', () => void resumeSending())
+  doc.addEventListener('visibilitychange', () => {
+    if (doc.visibilityState === 'visible') void resumeSending()
+  })
+  void resumeSending()
 }

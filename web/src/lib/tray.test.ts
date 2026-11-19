@@ -3,7 +3,7 @@ import { fitSize } from './photo'
 import { canContinue, groupPhotos, MAX_PHOTOS_PER_RECEIPT, requestIdOf, type TrayPhoto } from './tray'
 import { whenLabel } from './format'
 
-const photo = (id: string, cont = false): TrayPhoto => ({ id, blob: new Blob(), cont })
+const photo = (id: string, cont = false, queued = false): TrayPhoto => ({ id, blob: new Blob(), cont, queued })
 const ids = (g: TrayPhoto[][]) => g.map((x) => x.map((p) => p.id))
 
 describe('写真をレシートに分ける', () => {
@@ -13,6 +13,15 @@ describe('写真をレシートに分ける', () => {
   })
   it('先頭の写真は印があっても新しいレシート(先頭を消して印の付いた写真が先頭になったとき)', () => {
     expect(ids(groupPhotos([photo('b', true), photo('c')]))).toEqual([['b'], ['c']])
+  })
+  it('送信待ちかどうかが前の写真と違う写真は、印があっても新しいレシート(送っている途中のレシートに足さない)', () => {
+    expect(ids(groupPhotos([photo('a', false, true), photo('b', true, true), photo('c', true), photo('d', true)]))).toEqual([['a', 'b'], ['c', 'd']])
+    expect(ids(groupPhotos([photo('a'), photo('b', true, true)]))).toEqual([['a'], ['b']])
+  })
+  it('送信待ちの写真の次に並べた写真には「前の続き」を付けられない', () => {
+    expect(canContinue([photo('a', false, true), photo('b')], 'b')).toBe(false)
+    expect(canContinue([photo('a', false, true), photo('b'), photo('c')], 'c')).toBe(true)
+    expect(canContinue([photo('a')], 'a')).toBe(false) // 先頭
   })
   it('写真が無ければレシートも無い', () => {
     expect(groupPhotos([])).toEqual([])

@@ -76,3 +76,88 @@ test('送るときに通信が 1 回失敗しても、自動で送り直して�
     expect((await page.request.delete(`/api/receipts/${id}`, { headers: { origin: new URL(page.url()).origin } })).status()).toBe(204)
   }
 })
+
+test('送るとほかの画面に移っても裏で送り続け、送っている間は回る印を出す(データと照合 §2.1)', async ({ page }) => {
+  await page.goto('/capture')
+  await page.locator('input[type=file][multiple]').setInputFiles([{ name: 'a.jpg', mimeType: 'image/jpeg', buffer: await jpeg(page, '#c3c') }])
+  const tray = page.getByRole('region', { name: /送る前の写真/ })
+  await expect(tray.getByRole('heading')).toContainText('送る前の写真(1)')
+  // 口の応答を手で止めて、送っている途中を見る
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  await page.route('**/api/receipts', async (route) => {
+    if (route.request().method() === 'POST') await gate
+    return route.fallback()
+  })
+  await tray.getByRole('button', { name: /送る/ }).click()
+  const sending = page.getByRole('region', { name: '送っています' })
+  await expect(sending.getByRole('progressbar', { name: 'レシートを送っています' })).toBeVisible()
+  await expect(tray).toBeHidden()
+
+  await page.getByRole('navigation', { name: '画面の切り替え' }).getByRole('link', { name: /ホーム/ }).click()
+  const tabSpinner = page.getByRole('navigation', { name: '画面の切り替え' }).getByRole('progressbar', { name: 'レシートを送っています' })
+  await expect(tabSpinner).toBeVisible()
+  const posted = page.waitForResponse((r) => r.url().endsWith('/api/receipts') && r.request().method() === 'POST')
+  release()
+  const { id } = (await (await posted).json()) as { id: number }
+  try {
+    await expect(tabSpinner).toBeHidden()
+    await page.getByRole('navigation', { name: '画面の切り替え' }).getByRole('link', { name: /撮る/ }).click()
+    await expect(page.locator(`[href="/receipts/${id}"]`)).toBeVisible()
+    await expect(sending).toBeHidden()
+  } finally {
+    expect((await page.request.delete(`/api/receipts/${id}`, { headers: { origin: new URL(page.url()).origin } })).status()).toBe(204)
+  }
+})
+
+test('通信できない間は送信待ちのまま止め、「今送る」で続きを送る(表 D の D2)', async ({ page }) => {
+  await page.goto('/capture')
+  await page.locator('input[type=file][multiple]').setInputFiles([{ name: 'a.jpg', mimeType: 'image/jpeg', buffer: await jpeg(page, '#cc3') }])
+  const tray = page.getByRole('region', { name: /送る前の写真/ })
+  await expect(tray.getByRole('heading')).toContainText('送る前の写真(1)')
+  const offline = (route: import('@playwright/test').Route) => (route.request().method() === 'POST' ? route.abort('failed') : route.fallback())
+  await page.route('**/api/receipts', offline)
+  await tray.getByRole('button', { name: /送る/ }).click()
+  const waiting = page.getByRole('region', { name: '送れていません' })
+  await expect(waiting).toContainText('残りのレシート 1 枚')
+
+  // 読み込み直しても送信待ちは端末に残る(通信はまだ無い)
+  await page.reload()
+  await expect(waiting).toContainText('残りのレシート 1 枚')
+
+  await page.unroute('**/api/receipts', offline)
+  const posted = page.waitForResponse((r) => r.url().endsWith('/api/receipts') && r.request().method() === 'POST')
+  await waiting.getByRole('button', { name: '今送る' }).click()
+  const { id } = (await (await posted).json()) as { id: number }
+  try {
+    await expect(waiting).toBeHidden()
+    await expect(page.getByRole('region', { name: '送っています' })).toBeHidden()
+    await expect(page.locator(`[href="/receipts/${id}"]`)).toBeVisible()
+  } finally {
+    expect((await page.request.delete(`/api/receipts/${id}`, { headers: { origin: new URL(page.url()).origin } })).status()).toBe(204)
+  }
+})
+
+test('通信が切れている間はタブに「!」を出し、通信が戻ると押さなくても続きを送る(online のきっかけ)', async ({ page, context }) => {
+  await page.goto('/capture')
+  await page.locator('input[type=file][multiple]').setInputFiles([{ name: 'a.jpg', mimeType: 'image/jpeg', buffer: await jpeg(page, '#3cc') }])
+  const tray = page.getByRole('region', { name: /送る前の写真/ })
+  await expect(tray.getByRole('heading')).toContainText('送る前の写真(1)')
+  await context.setOffline(true)
+  await tray.getByRole('button', { name: /送る/ }).click()
+  const waiting = page.getByRole('region', { name: '送れていません' })
+  await expect(waiting).toBeVisible()
+  const tabs = page.getByRole('navigation', { name: '画面の切り替え' })
+  await expect(tabs.getByLabel('送れていないレシートがあります')).toBeVisible()
+
+  const posted = page.waitForResponse((r) => r.url().endsWith('/api/receipts') && r.request().method() === 'POST')
+  await context.setOffline(false)
+  const { id } = (await (await posted).json()) as { id: number }
+  try {
+    await expect(waiting).toBeHidden()
+    await expect(tabs.getByLabel('送れていないレシートがあります')).toBeHidden()
+    await expect(page.locator(`[href="/receipts/${id}"]`)).toBeVisible()
+  } finally {
+    expect((await page.request.delete(`/api/receipts/${id}`, { headers: { origin: new URL(page.url()).origin } })).status()).toBe(204)
+  }
+})

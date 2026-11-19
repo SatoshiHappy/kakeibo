@@ -6,14 +6,21 @@ export type TrayPhoto = {
   blob: Blob
   /** 前の写真の続き(長いレシート)。先頭の写真では見ない */
   cont: boolean
+  /** 「送る」を押した後の、送り終わっていない写真(送信待ち)。消す・続きを変えることができない */
+  queued: boolean
+  /** 口に断られて並びに戻った写真(表 D の D4)。もう一度「送る」か、知らせを閉じると外す */
+  rejected?: boolean
 }
 
-/** 写真をレシートに分ける: 写真 1 枚ごとに 1 枚。続きの印は前のレシートに足す。先頭は印があっても新しいレシート */
+/**
+ * 写真をレシートに分ける: 写真 1 枚ごとに 1 枚。続きの印は前のレシートに足す。先頭は印があっても新しいレシート。
+ * 送信待ちかどうかが前の写真と違う写真も、印があっても新しいレシート(送っている途中のレシートに後から足さない)
+ */
 export function groupPhotos(photos: TrayPhoto[]): TrayPhoto[][] {
   const groups: TrayPhoto[][] = []
   for (const p of photos) {
     const last = groups.at(-1)
-    if (p.cont && last) last.push(p)
+    if (p.cont && last && last[0]!.queued === p.queued) last.push(p)
     else groups.push([p])
   }
   return groups
@@ -22,8 +29,10 @@ export function groupPhotos(photos: TrayPhoto[]): TrayPhoto[][] {
 /** 1 枚のレシートの写真の上限(口の MAX_IMAGES と同じ値) */
 export const MAX_PHOTOS_PER_RECEIPT = 10
 
-/** この写真に「前の続き」を付けても、どのレシートも上限を超えないか */
+/** この写真に「前の続き」を付けられるか: 前の写真と送信待ちかどうかが同じで、付けてもどのレシートも上限を超えない */
 export function canContinue(photos: TrayPhoto[], id: string): boolean {
+  const i = photos.findIndex((p) => p.id === id)
+  if (i <= 0 || photos[i - 1]!.queued !== photos[i]!.queued) return false
   return groupPhotos(photos.map((p) => (p.id === id ? { ...p, cont: true } : p))).every((g) => g.length <= MAX_PHOTOS_PER_RECEIPT)
 }
 

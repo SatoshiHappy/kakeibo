@@ -5,6 +5,7 @@ import { RouterProvider } from 'react-router/dom'
 import { isStandalone, launchTarget, readAndMarkLaunched } from './lib/launch'
 import { withoutLoginParam } from './lib/login'
 import { CACHE_VERSION, PERSIST_MAX_AGE, persister, queryClient } from './lib/query'
+import { startSender } from './lib/trayStore'
 import { createRouter } from './router'
 import './lib/theme' // 表 Y: 残した明暗を当て直し、ほかのタブの変更を受ける
 // 字体は同梱する(別のオリジンの字体の CSS を待って最初の描画が止まらないように。基盤 §2.3 の 1)。数字の Inter はラテン文字だけ
@@ -26,6 +27,9 @@ if (launch !== null) history.replaceState(history.state, '', launch)
 
 // 画面の行き先は、上の URL の書き換えが済んでから作る(作った時の URL を読むため)
 const router = createRouter()
+
+// 送信待ちのレシートが残っていれば続きを送る(データと照合 §2.1。どの画面で開いても)
+startSender()
 
 // 画面のファイルを端末に置き、在庫の通知を受け取る(public/sw.js)。開発サーバーでは登録しない(Vite の作り直しとぶつかるため)
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
