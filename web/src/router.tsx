@@ -1,7 +1,6 @@
 // 画面の行き先(React Router のデータの無い使い方。データ取得は TanStack Query だけ = web/CLAUDE.md)
 import { createBrowserRouter } from 'react-router'
 import { Capture } from './pages/Capture'
-import { Diag } from './pages/Diag'
 import { EditExpenseForm, NewExpenseForm, ReceiptForm } from './pages/ExpenseForm'
 import { Home } from './pages/Home'
 import { Import } from './pages/Import'
@@ -36,6 +35,5 @@ export const createRouter = () =>
   { path: '/totals', element: <Totals /> },
   { path: '/import', element: <Import /> },
   { path: '/prefs', element: <Prefs /> },
-  { path: '/diag', element: <Diag /> }, // 一時の診断(pages/Diag.tsx の冒頭)
   { path: '*', element: <Placeholder title="見つかりません" tabs /> },
 ])

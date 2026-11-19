@@ -367,10 +367,3 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 /* 画面の明るさの選び(設定の画面。表 Y)。選びは上の .seg を使う */
 .scheme { flex-direction: column; align-items: stretch; gap: 6px; padding-block: 10px; }
 .recur { width: 100%; text-align: left; }
-
-/* 一時の診断(pages/Diag.tsx)。原因が分かったら消す */
-table.diag { width: 100%; border-collapse: collapse; font-size: 11px; }
-table.diag th, table.diag td { padding: 6px 4px; border-top: 1px solid var(--border); text-align: left; vertical-align: top; }
-table.diag td.ok { color: var(--primary); }
-table.diag td.ng { color: var(--danger); }
-.diagtext { user-select: text; -webkit-user-select: text; color: var(--fg); }
