@@ -89,6 +89,11 @@ ul.plain.cgrid { display: flex; flex-direction: column; padding: 0 14px 8px; }
 .bar { height: 6px; border-radius: var(--r-pill); background: var(--ground); overflow: hidden; display: block; }
 .bar i { display: block; height: 6px; border-radius: var(--r-pill); }
 .fixedline { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 48px; margin: 0 14px; border-top: 1px solid var(--border); color: var(--fg); font-size: 13px; }
+/* 浮いた額の累計(データと照合 表 X) */
+.savings { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 8px; padding: 12px 14px; }
+.savings-label { font-size: 14px; }
+.savings-total { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+.savings .sub { grid-column: 1 / -1; justify-self: end; }
 .cnt { color: var(--warn-fg); font-weight: 700; font-size: 13px; }
 .lsub { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: var(--target-size); padding: 0 12px 0 24px; font-size: 14px; color: var(--fg); }
 .lsub .lname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

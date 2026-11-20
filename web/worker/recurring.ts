@@ -1,6 +1,6 @@
 // 毎月決まった支出を作る(Cron Trigger。正本: docs/設計/データと照合.md §1.17・表 Q)
 import { reconcileStatements } from './domain/reconcile'
-import { jstDate, nowIso } from './time'
+import { addMonths, jstDate, nowIso } from './time'
 import type { Bindings } from './types'
 
 /** 月 `YYYY-MM` の day 日。その月に無い日は月末 */
@@ -10,15 +10,9 @@ export function dateIn(month: string, day: number): string {
   return `${month}-${String(Math.min(day, last)).padStart(2, '0')}`
 }
 
-function addMonth(month: string): string {
-  const [y, m] = month.split('-').map(Number) as [number, number]
-  const d = new Date(Date.UTC(y, m, 1)) // m は 1 始まりなので、これが次の月
-  return d.toISOString().slice(0, 7)
-}
-
 /** 次の月の day 日(作った後に next_on を進める先) */
 export function nextAfter(date: string, day: number): string {
-  return dateIn(addMonth(date.slice(0, 7)), day)
+  return dateIn(addMonths(date.slice(0, 7), 1), day)
 }
 
 /** 登録した日(today)以後で最初の day 日(next_on の初めの値) */

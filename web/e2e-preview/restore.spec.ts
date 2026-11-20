@@ -9,7 +9,7 @@ test('IndexedDB が答えない端末でも、待つ上限の後に網の応答�
   })
   // 本番のビルドには開発用のログインが無いので、ホームの口は手元の応答で返す
   await context.route('**/api/home?*', (route) =>
-    route.fulfill({ json: { month: '2026-11', categories: [], draftCount: 0, reviewCount: 0, stockSoon: [] } }),
+    route.fulfill({ json: { month: '2026-11', categories: [], draftCount: 0, reviewCount: 0, savings: { total: 0, months: 0, current: null }, stockSoon: [] } }),
   )
   const page = await context.newPage()
   await page.goto('http://127.0.0.1:4173/')

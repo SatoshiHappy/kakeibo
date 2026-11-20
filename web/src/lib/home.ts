@@ -3,12 +3,15 @@ import { useQuery } from '@tanstack/react-query'
 import type { CategoryAmount } from './categories'
 import { currentMonth } from './format'
 import { api } from './query'
+import type { Savings } from './savings'
 
 export type HomeResponse = {
   month: string
   categories: CategoryAmount[]
   draftCount: number
   reviewCount: number
+  /** 今月を見ているときだけ(データと照合 §4.13) */
+  savings: Savings | null
   stockSoon: { id: number; name: string; quantity: number; forecast: { paceDays: number; runOutOn: string; daysLeft: number } | null }[]
 }
 

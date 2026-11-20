@@ -7,6 +7,7 @@ import { homeRows, pieSlices, type HomeRows, type Slice } from '../lib/categorie
 import { jstToday, monthLabel, shortDate, yen } from '../lib/format'
 import { homePath, type HomeResponse } from '../lib/home'
 import { useApiQuery } from '../lib/query'
+import { savingsLine } from '../lib/savings'
 
 export function Home() {
   const nav = useMonthParam()
@@ -33,6 +34,7 @@ export function Home() {
 function HomeBody({ data, month, isCurrent }: { data: HomeResponse; month: string; isCurrent: boolean }) {
   const rows = homeRows(data.categories)
   const rest = rows.budgetTotal - rows.variableTotal
+  const saved = savingsLine(data.savings)
   return (
     <>
       <section className="panel" aria-label="毎月変わる支出">
@@ -54,6 +56,13 @@ function HomeBody({ data, month, isCurrent }: { data: HomeResponse; month: strin
         </div>
         <CategoryRows rows={rows} month={month} />
       </section>
+      {saved && (
+        <section className="panel savings" aria-label="浮いた額の累計">
+          <span className="savings-label">浮いた額の累計</span>
+          <b className={`savings-total num${saved.total < 0 ? ' bad' : ''}`}>{yen(saved.total)}</b>
+          {saved.withCurrent !== null && <span className="sub num">今月の分を足すと {yen(saved.withCurrent)}</span>}
+        </section>
+      )}
       <nav className="panel" aria-label="在庫アラート・要確認レシート">
         <Link className="lrow" to="/stock">
           <span>在庫アラート</span>

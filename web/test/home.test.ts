@@ -1,6 +1,8 @@
 // ホームの口(設計書 §4.5)
 import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { dateIn } from '../worker/recurring'
+import { addMonths, jstDate } from '../worker/time'
 import { accessToken, addUser, request, serveTestCerts } from './helpers'
 
 let token: string
@@ -21,6 +23,7 @@ type Home = {
   draftCount: number
   reviewCount: number
   stockSoon: { id: number; name: string; quantity: number; forecast: { daysLeft: number } | null }[]
+  savings: { total: number; months: number; current: number | null } | null
 }
 const home = async (month: string) => (await (await get(`/api/home?month=${month}`)).json<Home>())
 
@@ -110,5 +113,105 @@ describe('ホームの口', () => {
     expect(soon[0]).toMatchObject({ name: '紙', quantity: 0, forecast: null })
     expect(soon[1]!.forecast).toMatchObject({ paceDays: 10 })
     expect(soon.map((s) => s.id)).not.toContain(plenty)
+  })
+})
+
+// 浮いた額(§4.13・表 P)。今月は口と同じく日本時間で決める
+const thisMonth = jstDate().slice(0, 7)
+const shift = (n: number) => addMonths(thisMonth, n)
+const lastDay = (month: string) => dateIn(month, 31)
+const budget = (categoryId: number, fromMonth: string, amount: number | null) =>
+  db.prepare('INSERT INTO budgets (category_id, from_month, amount) VALUES (?, ?, ?)').bind(categoryId, fromMonth, amount).run()
+const savingsOf = async () => (await home(thisMonth)).savings!
+
+describe('浮いた額の積み上げ(表 P)', () => {
+  it('予算が無ければ累計 0・足した月 0・今月の見込みなし', async () => {
+    await expense(`${shift(-1)}-05`, 1, 3000)
+    expect(await savingsOf()).toEqual({ total: 0, months: 0, current: null })
+  })
+  it('P1: 終わった月の浮いた額を足し、超えた月は超えた分を引く(固定費・臨時は入れず、予算の無い毎月変わる費目は入れる)', async () => {
+    await budget(1, shift(-2), 10000)
+    await expense(`${shift(-2)}-03`, 1, 7000) // +3000
+    await expense(`${shift(-2)}-04`, 8, 500) // 予算の無い毎月変わる費目(ホームの「ほか」)→ −500
+    await expense(`${shift(-1)}-03`, 1, 12000) // −2000
+    await expense(`${shift(-1)}-04`, 4, 80000) // 固定費は入れない
+    await expense(`${shift(-1)}-05`, 14, 50000) // 臨時は入れない
+    expect(await savingsOf()).toMatchObject({ total: 500, months: 2 })
+  })
+  it('P1・P2: 予算の計の境界(0 円の月は足さず、1 円の月は足す。予算を入れる前の月も足さない)', async () => {
+    await expense(`${shift(-4)}-10`, 1, 900) // 予算を入れる前の月
+    await budget(1, shift(-3), 0)
+    await expense(`${shift(-3)}-10`, 1, 100) // 予算の計 0 → 足さない
+    await budget(1, shift(-2), 1) // 予算の計 1 円 → 足す(+1)
+    await budget(1, shift(-1), null) // 予算なし → 足さない
+    await expense(`${shift(-1)}-10`, 1, 400)
+    expect(await savingsOf()).toMatchObject({ total: 1, months: 1 })
+  })
+  it('P1・P3: 前の月の最後の日は累計に、今月の 1 日は今月の見込みに入る', async () => {
+    await budget(1, shift(-1), 10000)
+    await expense(lastDay(shift(-1)), 1, 4000)
+    await expense(`${thisMonth}-01`, 1, 2500)
+    expect(await savingsOf()).toEqual({ total: 6000, months: 1, current: 7500 })
+  })
+  it('P4: 今月の予算の計が 0 なら今月の見込みは null(終わった月の累計は残る)', async () => {
+    await budget(1, shift(-1), 10000)
+    await budget(1, thisMonth, null)
+    await expense(`${thisMonth}-02`, 1, 2500)
+    expect(await savingsOf()).toEqual({ total: 10000, months: 1, current: null })
+  })
+  it('P3・P4: 今月の予算の計の境界(0 円なら見込みは null、1 円なら見込みを出す)', async () => {
+    await budget(1, shift(-1), 10000)
+    await budget(1, thisMonth, 0)
+    await expense(`${thisMonth}-02`, 1, 2500)
+    expect((await savingsOf()).current).toBeNull()
+    await db.prepare('UPDATE budgets SET amount = 1 WHERE category_id = 1 AND from_month = ?').bind(thisMonth).run()
+    expect(await savingsOf()).toEqual({ total: 10000, months: 1, current: -2499 })
+  })
+  it('P5: 先の月の支出は起きない(支出の口が今日より後の日付を断る)', async () => {
+    const res = await request(
+      '/api/expenses',
+      json('POST', { clientRequestId: `h-${++seq}`, receiptId: null, spentOn: `${shift(1)}-01`, storeName: 's', paymentMethod: 'cash', items: [{ name: 'x', categoryId: 1, taxRate: null, baseAmount: 1 }], adjustments: [] }),
+    )
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'future_date' })
+  })
+  it('X5: 今月でない月を見ているときは浮いた額を返さない(前の月・先の月)', async () => {
+    await budget(1, shift(-1), 10000)
+    await expense(`${shift(-1)}-03`, 1, 4000)
+    expect((await home(shift(-1))).savings).toBeNull()
+    expect((await home(shift(1))).savings).toBeNull()
+    expect(await savingsOf()).toMatchObject({ total: 6000, months: 1 })
+  })
+  it('予算の変わった月はその月の予算で数え、やめた費目の前の月の予算は残る', async () => {
+    await budget(1, shift(-3), 10000)
+    await budget(1, shift(-2), 20000)
+    await budget(2, shift(-3), 5000)
+    await budget(2, shift(-2), null) // 外食をやめた月から予算なし
+    await expense(`${shift(-2)}-03`, 2, 1000) // やめた後の支出も毎月変わる支出に入る(ホームの「ほか」)
+    // 前々々月 15000 − 0 = 15000、前々月 20000 − 1000 = 19000、前の月 20000
+    expect(await savingsOf()).toMatchObject({ total: 54000, months: 3 })
+  })
+})
+
+describe('浮いた額と費目の種類', () => {
+  it('費目の種類を変えると、終わった月の累計も今の種類で数え直す(2026-11-21 ユーザー回答)', async () => {
+    await budget(1, shift(-2), 10000)
+    await budget(2, shift(-2), 5000)
+    await expense(`${shift(-2)}-03`, 1, 7000) // 食費 +3000
+    await expense(`${shift(-2)}-04`, 2, 1000) // 外食 +4000
+    expect(await savingsOf()).toMatchObject({ total: 7000 + 10000 + 5000, months: 2 })
+    // 外食を固定費にする(その月から予算なしの行も書く = §4.11)
+    expect((await request('/api/categories/2', json('PATCH', { kind: 'fixed' }))).status).toBe(200)
+    // 外食は予算も支出も数えない: 前々月 10000 − 7000、前の月 10000
+    expect(await savingsOf()).toMatchObject({ total: 13000, months: 2 })
+  })
+})
+
+describe('月を足す(addMonths)', () => {
+  it('年をまたいで進む・戻る', () => {
+    expect(addMonths('2026-12', 1)).toBe('2027-01')
+    expect(addMonths('2027-01', -1)).toBe('2026-12')
+    expect(addMonths('2026-11', -4)).toBe('2026-07')
+    expect(addMonths('2026-11', 0)).toBe('2026-11')
   })
 })
