@@ -1,5 +1,5 @@
 // 表 K の各行(基盤 §3.2)
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, createApi, DRAFT_SAVE_TIMEOUT_MS, RELOAD_FLAG, type ApiDeps } from './api'
 
 function setup(responses: (Response | Error)[], flag = false) {
@@ -22,6 +22,11 @@ function setup(responses: (Response | Error)[], flag = false) {
   return { api: createApi(deps), deps, store, calls }
 }
 const json = (status: number, body: unknown) => Response.json(body, { status })
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
 
 describe('表 K', () => {
   it('K1: 2xx は応答を返し、印を消す。X-Requested-With を付ける', async () => {
@@ -65,7 +70,6 @@ describe('表 K', () => {
     await vi.advanceTimersByTimeAsync(1)
     expect(deps.reload).toHaveBeenCalledTimes(1)
     expect(console.error).toHaveBeenCalledWith('draft_save_timeout')
-    vi.useRealTimers()
   })
   it('K3: 印がある 401 は再読み込みせず login_failed。ログインし直すで印を消し、下書きを残し終えてから再読み込み', async () => {
     const { api, deps, store } = setup([json(401, {})], true)

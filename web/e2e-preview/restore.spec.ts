@@ -13,6 +13,8 @@ test('IndexedDB が答えない端末でも、待つ上限の後に網の応答�
   )
   const page = await context.newPage()
   await page.goto('http://127.0.0.1:4173/')
+  // 待つ間は回る印を出す(白いまま止めない)。その後、上限で打ち切って網の応答で出す
+  await expect(page.getByRole('progressbar', { name: '読み込み中' })).toBeVisible({ timeout: 1500 })
   await expect(page.getByRole('link', { name: '在庫アラート' })).toBeVisible({ timeout: 5000 })
   await context.close()
 })

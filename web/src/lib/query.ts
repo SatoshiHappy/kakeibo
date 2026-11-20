@@ -47,9 +47,21 @@ export const persistable = (query: Query, now = Date.now()) =>
  */
 export const RESTORE_TIMEOUT_MS = 1500
 
+/** 戻すのを打ち切った(IndexedDB が答えない・遅い)ら、この開いている間は端末に書かない。網の分だけで残した応答を上書きせず、終わらない書き込みも積まない */
+let restoreTimedOut = false
+const TIMED_OUT = Symbol('restore_timed_out')
+
 export const persister = {
-  persistClient: async (client: PersistedClient) => set('kakeibo-query', client),
-  restoreClient: () => withTimeout(get<PersistedClient>('kakeibo-query'), RESTORE_TIMEOUT_MS, undefined),
+  persistClient: async (client: PersistedClient) => {
+    if (!restoreTimedOut) await set('kakeibo-query', client)
+  },
+  restoreClient: async () => {
+    const stored = await withTimeout<PersistedClient | undefined | typeof TIMED_OUT>(get<PersistedClient>('kakeibo-query'), RESTORE_TIMEOUT_MS, TIMED_OUT)
+    if (stored !== TIMED_OUT) return stored
+    restoreTimedOut = true
+    console.error('restore_timeout')
+    return undefined
+  },
   removeClient: () => withTimeout(del('kakeibo-query'), RESTORE_TIMEOUT_MS, undefined),
 } satisfies Persister
 
