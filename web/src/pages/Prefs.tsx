@@ -8,6 +8,7 @@ import { currentMonth, yen } from '../lib/format'
 import { EditWaiting } from '../components/EditWaiting'
 import { fetchedOf, useEditTarget, type Fetched } from '../lib/editView'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
+import { kindRule } from '../../shared/kinds'
 import { budgetTotal, KINDS, kindLabel, moveId, parseBudget, type PrefCategory, type PrefsResponse } from '../lib/prefs'
 
 /** 予算・費目が変わると古くなる画面(ホーム・推移・総計・一覧・確かめて保存) */
@@ -128,8 +129,8 @@ export function Prefs() {
                   <span className="slabel">{c.name}</span>
                   <span className="sub">予算なし</span>
                 </li>
-              ) : c.kind !== 'variable' ? (
-                // 固定費・臨時は予算を持たない(額が決まっている・一度きりなので比べない。§4.11)
+              ) : !kindRule(c.kind).monthly ? (
+                // 予算は毎月変わる支出の種類だけが持つ(表 M・§4.11)
                 <li key={c.id} className="scard fixed">
                   <span className="slabel">
                     {c.name}

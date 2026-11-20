@@ -1,4 +1,5 @@
 // 一覧の画面の計算(DOM を使わない)。正本: データと照合 §4.8・表 W
+import { kindRule } from '../../shared/kinds'
 export type ListCategory = { id: number; name: string; kind: string; retired: boolean; systemRole: string | null }
 export type ListPaymentMethod = { code: string; label: string; statementExpected: boolean }
 export type ListExpense = {
@@ -45,7 +46,10 @@ export function matches(f: Filter, e: ListExpense, data: ListResponse): boolean 
     case 'all':
       return true
     case 'fixed':
-      return e.categoryIds.some((id) => cat.get(id)?.kind === 'fixed')
+      return e.categoryIds.some((id) => {
+        const c = cat.get(id)
+        return c !== undefined && kindRule(c.kind).fixedLine
+      })
     case 'uncategorized':
       return e.categoryIds.some((id) => cat.get(id)?.systemRole === 'uncategorized')
     case 'waiting':

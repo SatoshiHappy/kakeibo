@@ -1,6 +1,7 @@
 // 費目・予算・支払い方法・集計の口。正本: docs/仕様/要求.md の集計・docs/設計/データと照合.md §1.3・§1.4・§4
 import { Hono } from 'hono'
 import { z } from 'zod'
+import { KIND_CODES, KIND_RULES, kindRule } from '../../shared/kinds'
 import { jstDate, nowIso } from '../time'
 import { month } from '../schemas'
 import type { AppEnv } from '../types'
@@ -22,7 +23,7 @@ master.get('/categories', async (c) => {
 })
 
 // 種類の値は参照の表 category_kinds が正本(§1.3)。書く前に確かめ、無ければ 400(結果の優先順は §1.3)
-const kind = z.string().min(1).max(20).describe('費目の種類: variable(毎月変わる)・fixed(固定費)・extra(臨時)')
+const kind = z.string().min(1).max(20).describe(`費目の種類: ${KIND_CODES.map((k) => `${k}(${KIND_RULES[k].label})`).join('・')}`)
 const kindExists = async (db: D1Database, k: string) => (await db.prepare('SELECT 1 FROM category_kinds WHERE code = ?').bind(k).first()) !== null
 
 master.post('/categories', async (c) => {
@@ -132,10 +133,10 @@ master.put('/budgets', async (c) => {
     .safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const b = parsed.data
-  // 予算は毎月変わる費目だけ(固定費・臨時は比べない。§4.11・2026-11-17 ユーザー回答)。結果の優先順: 体 → 費目が無い → 種類
+  // 予算は毎月変わる支出の種類(表 M の monthly)だけ(固定費・臨時は比べない。§4.11・2026-11-17 ユーザー回答)。結果の優先順: 体 → 費目が無い → 種類
   const cat = await c.env.DB.prepare('SELECT kind FROM categories WHERE id = ?').bind(b.categoryId).first<{ kind: string }>()
   if (!cat) return c.json({ error: 'invalid_category' }, 400)
-  if (cat.kind !== 'variable') return c.json({ error: 'budget_not_variable' }, 409)
+  if (!kindRule(cat.kind).monthly) return c.json({ error: 'budget_not_variable' }, 409)
   // 種類は読んだ後に変わりうるが、変わっても予算の行が残るだけ(固定費・臨時の予算はどこでも使わない)
   await c.env.DB.prepare(
     `INSERT INTO budgets (category_id, from_month, amount) VALUES (?, ?, ?)

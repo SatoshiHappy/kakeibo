@@ -6,6 +6,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
+import { KIND_CODES, KIND_RULES, kindsWith } from '../shared/kinds'
 import { createBody, expenseBody, itemCategoryBody } from './routes/expenses'
 import { expectedFields } from './routes/statements'
 import { month } from './schemas'
@@ -70,7 +71,7 @@ function buildServer(call: ReturnType<typeof caller>) {
   )
   server.registerTool(
     'get_summary',
-    { description: 'その月の費目ごとの額・予算・種類(kind: variable 毎月変わる・fixed 固定費・extra 臨時)。合計は返さない。ホームの合計は kind が variable の額の和。', inputSchema: { month }, annotations: read },
+    { description: `その月の費目ごとの額・予算・種類(kind: ${KIND_CODES.map((k) => `${k} ${KIND_RULES[k].label}`).join('・')})。合計は返さない。ホームの合計は kind が ${kindsWith('monthly').join('・')} の額の和。`, inputSchema: { month }, annotations: read },
     ({ month }) => call(`/summary?month=${month}`),
   )
   server.registerTool(

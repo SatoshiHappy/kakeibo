@@ -1,5 +1,6 @@
 // ホームの口(1 つの画面は API 1 回。基盤 §2.3)。正本: docs/設計/データと照合.md §4.5
 import { Hono } from 'hono'
+import { kindsWith } from '../../shared/kinds'
 import { firstMonth, savings, type BudgetRow } from '../domain/savings'
 import { soonOrder } from '../domain/stock'
 import { month } from '../schemas'
@@ -38,8 +39,11 @@ home.get('/', async (c) => {
 
 /** 毎月変わる費目の予算の行を読み、予算を入れた最初の月から今月までの月ごとの毎月変わる支出を読む(§4.13) */
 async function readSavings(db: D1Database, thisMonth: string) {
+  // 毎月変わる支出の種類(表 M)
+  const monthly = JSON.stringify(kindsWith('monthly'))
   const { results: budgets } = await db
-    .prepare("SELECT b.category_id AS categoryId, b.from_month AS fromMonth, b.amount FROM budgets b JOIN categories c ON c.id = b.category_id WHERE c.kind = 'variable'")
+    .prepare('SELECT b.category_id AS categoryId, b.from_month AS fromMonth, b.amount FROM budgets b JOIN categories c ON c.id = b.category_id WHERE c.kind IN (SELECT value FROM json_each(?))')
+    .bind(monthly)
     .all<BudgetRow>()
   const first = firstMonth(budgets)
   if (first === null) return savings(budgets, null, new Map(), thisMonth)
@@ -47,10 +51,10 @@ async function readSavings(db: D1Database, thisMonth: string) {
     .prepare(
       `SELECT substr(e.spent_on, 1, 7) AS month, SUM(i.amount) AS amount
        FROM items i JOIN expenses e ON e.id = i.expense_id JOIN categories c ON c.id = i.category_id
-       WHERE c.kind = 'variable' AND e.spent_on >= ? AND e.spent_on < date(?, '+1 month')
+       WHERE c.kind IN (SELECT value FROM json_each(?)) AND e.spent_on >= ? AND e.spent_on < date(?, '+1 month')
        GROUP BY month`,
     )
-    .bind(`${first}-01`, `${thisMonth}-01`)
+    .bind(monthly, `${first}-01`, `${thisMonth}-01`)
     .all<{ month: string; amount: number }>()
   return savings(budgets, first, new Map(spent.map((r) => [r.month, r.amount])), thisMonth)
 }

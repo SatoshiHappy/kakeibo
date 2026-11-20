@@ -1,10 +1,12 @@
 // 画面が集計の応答から作る規則。正本: docs/設計/データと照合.md 表 G(グラフ)・表 H(ホームの行)・§6 の J9・J10
 // 費目の色は基盤 §2.2(予算のある毎月変わる費目に並び順で --c1〜--c6、「ほか」は --c7)
+// 種類による分け方は表 M の印(shared/kinds.ts)で決める
+import { kindRule } from '../../shared/kinds'
 
 export type CategoryAmount = {
   categoryId: number
   name: string
-  kind: string // variable(毎月変わる)・fixed(固定費)・extra(臨時)。値を足すときは表 G・表 H とここに行を足す
+  kind: string // 種類の code。扱いは表 M(kindRule)
   amount: number
   budget: number | null
 }
@@ -16,7 +18,7 @@ export const OTHER_COLOR = '--c7'
 function budgetColors(cats: CategoryAmount[]) {
   const colors = new Map<number, string>()
   cats
-    .filter((c) => c.kind === 'variable' && c.budget !== null)
+    .filter((c) => kindRule(c.kind).monthly && c.budget !== null)
     .forEach((c, i) => colors.set(c.categoryId, BUDGET_COLORS[i % BUDGET_COLORS.length]!))
   return colors
 }
@@ -41,10 +43,11 @@ export function homeRows(cats: CategoryAmount[]): HomeRows {
   const otherItems: { name: string; amount: number }[] = []
   const fixed: CategoryAmount[] = []
   for (const c of cats) {
-    if (c.kind === 'fixed') fixed.push(c) // H1
-    else if (c.kind === 'variable' && c.budget !== null) budgetRows.push({ ...c, budget: c.budget, color: colors.get(c.categoryId)! }) // H3
-    else if (c.kind === 'variable' && c.amount !== 0) otherItems.push({ name: c.name, amount: c.amount }) // H4
-    // H2(臨時)・H5(予算なしで 0)は出さない
+    const rule = kindRule(c.kind)
+    if (rule.fixedLine) fixed.push(c) // H1
+    else if (rule.monthly && c.budget !== null) budgetRows.push({ ...c, budget: c.budget, color: colors.get(c.categoryId)! }) // H3
+    else if (rule.monthly && c.amount !== 0) otherItems.push({ name: c.name, amount: c.amount }) // H4
+    // H2(固定費の 1 行でも毎月変わる支出でもない種類)・H5(予算なしで 0)は出さない
   }
   const otherAmount = otherItems.reduce((a, x) => a + x.amount, 0)
   return {
@@ -64,7 +67,7 @@ export function pieSlices(cats: CategoryAmount[]): Slice[] {
   const slices: Slice[] = []
   let other = 0
   for (const c of cats) {
-    if (c.kind !== 'variable') continue // G3・G4
+    if (!kindRule(c.kind).monthly) continue // G3・G4
     if (c.budget !== null) slices.push({ key: `c${c.categoryId}`, name: c.name, value: Math.max(c.amount, 0), color: colors.get(c.categoryId)! }) // G1
     else other += c.amount // G2
   }
@@ -86,7 +89,7 @@ export type Trend = {
  */
 export function trend(months: string[], points: TrendPoint[], lastMonth: CategoryAmount[]): Trend {
   const colors = budgetColors(lastMonth)
-  const budgeted = lastMonth.filter((c) => c.kind === 'variable' && c.budget !== null)
+  const budgeted = lastMonth.filter((c) => kindRule(c.kind).monthly && c.budget !== null)
   const budgetedIds = new Set(budgeted.map((c) => c.categoryId))
   const index = new Map(months.map((m, i) => [m, i]))
   const own = new Map(budgeted.map((c) => [c.categoryId, months.map(() => 0)]))
@@ -94,9 +97,9 @@ export function trend(months: string[], points: TrendPoint[], lastMonth: Categor
   for (const p of points) {
     const i = index.get(p.month)
     if (i === undefined) continue
-    if (p.kind === 'variable' && budgetedIds.has(p.categoryId)) own.get(p.categoryId)![i]! += p.amount // G1
-    else if (p.kind === 'variable') other[i]! += p.amount // G2
-    // G3(固定費)・G4(臨時)はグラフに出さない
+    if (!kindRule(p.kind).monthly) continue // G3・G4 はグラフに出さない
+    if (budgetedIds.has(p.categoryId)) own.get(p.categoryId)![i]! += p.amount // G1
+    else other[i]! += p.amount // G2
   }
   const clamp = (v: number[]) => v.map((x) => Math.max(x, 0))
   const bands = [
