@@ -6,6 +6,7 @@ import { del, get, set } from 'idb-keyval'
 import { ApiError, createApi } from './api'
 import { currentMonth } from './format'
 import { loginReloadUrl } from './login'
+import { withTimeout } from './timeout'
 
 /** 端末に残した応答を使う期間。gcTime はこれ以上にする(公式の注意: gcTime < maxAge だと早く捨てられる)。応答ごとの期間は persistable */
 export const PERSIST_MAX_AGE = 30 * 24 * 60 * 60 * 1000
@@ -39,10 +40,17 @@ export const queryClient = new QueryClient({ defaultOptions: queryDefaults })
 export const persistable = (query: Query, now = Date.now()) =>
   defaultShouldDehydrateQuery(query) && now - query.state.dataUpdatedAt <= PERSIST_MAX_AGE
 
+/**
+ * 端末の応答を戻すのを待つ上限。画面は戻し終えてから描く(AfterRestore)ので、IndexedDB が答えない・遅い端末でも
+ * ここで打ち切って、戻さずに網から取る(前の版と同じ待ち方になる)。遅れて届いた応答は使わない。
+ * 戻す途中の削除(期限切れ・版違いの応答を消す)も、戻し終えるまでの間なので同じ上限で打ち切る
+ */
+export const RESTORE_TIMEOUT_MS = 1500
+
 export const persister = {
   persistClient: async (client: PersistedClient) => set('kakeibo-query', client),
-  restoreClient: async () => get<PersistedClient>('kakeibo-query'),
-  removeClient: async () => del('kakeibo-query'),
+  restoreClient: () => withTimeout(get<PersistedClient>('kakeibo-query'), RESTORE_TIMEOUT_MS, undefined),
+  removeClient: () => withTimeout(del('kakeibo-query'), RESTORE_TIMEOUT_MS, undefined),
 } satisfies Persister
 
 /** GET の口を 1 つ読む。鍵は path(同じ path は同じ応答を共有する) */

@@ -1,6 +1,6 @@
 // 表 K の各行(基盤 §3.2)
 import { describe, expect, it, vi } from 'vitest'
-import { ApiError, createApi, RELOAD_FLAG, type ApiDeps } from './api'
+import { ApiError, createApi, DRAFT_SAVE_TIMEOUT_MS, RELOAD_FLAG, type ApiDeps } from './api'
 
 function setup(responses: (Response | Error)[], flag = false) {
   const store = new Map<string, string>(flag ? [[RELOAD_FLAG, '1']] : [])
@@ -53,6 +53,19 @@ describe('表 K', () => {
     })
     await Promise.allSettled([api.request('/a'), api.request('/b')])
     expect(deps.reload).toHaveBeenCalledTimes(1)
+  })
+  it('K2: 下書きの保存が終わらなくても(端末の置き場が答えない)、待つ上限の後に再読み込みする', async () => {
+    vi.useFakeTimers()
+    const { api, deps } = setup([json(401, {})])
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    api.registerDraftSaver(() => new Promise(() => undefined))
+    void api.request('/api/x').catch(() => undefined)
+    await vi.advanceTimersByTimeAsync(DRAFT_SAVE_TIMEOUT_MS - 1)
+    expect(deps.reload).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(deps.reload).toHaveBeenCalledTimes(1)
+    expect(console.error).toHaveBeenCalledWith('draft_save_timeout')
+    vi.useRealTimers()
   })
   it('K3: 印がある 401 は再読み込みせず login_failed。ログインし直すで印を消し、下書きを残し終えてから再読み込み', async () => {
     const { api, deps, store } = setup([json(401, {})], true)

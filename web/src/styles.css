@@ -198,6 +198,9 @@ progress.spinner:indeterminate {
   progress.spinner:indeterminate { forced-color-adjust: none; background: conic-gradient(from var(--_from), CanvasText calc(var(--_to) - var(--_from)), transparent 0) Canvas; }
 }
 @keyframes spinner-spin { to { rotate: 1turn; } }
+/* 端末の応答を戻す間(AfterRestore)。すぐ終わる時はちらつかないよう、300ms 経ってから出す */
+.restoring { display: grid; place-items: center; min-height: 100%; animation: restoring-show 0s 300ms both; }
+@keyframes restoring-show { from { visibility: hidden; } }
 @keyframes spinner-dash {
   from { --arc-start: 0deg; --arc-end: 3deg; }
   50% { --arc-start: 100deg; --arc-end: 358deg; }

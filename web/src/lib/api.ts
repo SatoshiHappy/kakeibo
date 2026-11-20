@@ -1,5 +1,9 @@
 // 画面の API 呼び出しは全部ここを通す。正本: docs/設計/基盤.md §3.2・表 K
 // 依存(fetch・sessionStorage・再読み込み)は差し替えられる形にして、表 K の各行を単体テストで通す
+import { withTimeout } from './timeout'
+
+/** 下書きの保存を待つ上限(表 K の K2)。端末の置き場(IndexedDB)が答えなくても、ログインには進む */
+export const DRAFT_SAVE_TIMEOUT_MS = 5000
 
 /** 表 K の「印」(この理由で再読み込みした印)。タブごとの sessionStorage に置く */
 export const RELOAD_FLAG = 'kakeibo:reloaded-for-login'
@@ -53,8 +57,9 @@ export function createApi(deps: ApiDeps) {
   async function saveDraftsAndReload(flag: boolean) {
     if (reloading) return // 同時に複数の 401 が来ても、再読み込みは 1 回だけ
     reloading = true
-    const results = await Promise.allSettled([...draftSavers].map((save) => save()))
-    for (const r of results) {
+    const results = await withTimeout(Promise.allSettled([...draftSavers].map((save) => save())), DRAFT_SAVE_TIMEOUT_MS, null)
+    if (results === null) console.error('draft_save_timeout')
+    for (const r of results ?? []) {
       // 下書きを残せなくてもログインには進む(残せなかったことは記録する)
       if (r.status === 'rejected') console.error('draft_save_failed', r.reason instanceof Error ? r.reason.name : 'unknown')
     }
