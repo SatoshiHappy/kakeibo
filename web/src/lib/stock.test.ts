@@ -36,6 +36,6 @@ describe('予測の文言', () => {
   })
   it('予測が無ければ、残り 0 は「買い置きがありません」、ほかは「ペースを覚えている途中」', () => {
     expect(forecastText(item(1, { quantity: 0 })).main).toBe('買い置きがありません')
-    expect(forecastText(item(1, { quantity: 2 }))).toEqual({ main: 'ペースを覚えている途中', meta: '使った記録 2 回で予測' })
+    expect(forecastText(item(1, { quantity: 2 }))).toEqual({ main: 'ペースを覚えている途中', meta: '' })
   })
 })

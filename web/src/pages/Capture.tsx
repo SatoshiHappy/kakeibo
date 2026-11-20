@@ -2,6 +2,7 @@
 import { useRef, useState, type ChangeEvent } from 'react'
 import { Link } from 'react-router'
 import { Icon } from '../components/Icon'
+import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
 import { whenLabel, yen } from '../lib/format'
 import { useApiQuery } from '../lib/query'
@@ -65,15 +66,12 @@ export function Capture() {
   const unsent = groups.filter((g) => !g[0]!.queued)
 
   return (
-    <Screen label="撮る" tabs top={<TopBar title="レシートを撮る" />}>
+    <Screen label="撮る" tabs top={<TopBar title="レシートを撮る" right={<CaptureInfo />} />}>
       <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={onPick} />
       <input ref={library} type="file" accept="image/*" multiple hidden onChange={onPick} />
       <button className="cta" type="button" disabled={busy !== null} onClick={() => camera.current?.click()}>
         <Icon name="camera" size={24} />
-        <span className="lines">
-          <b>レシートを撮る</b>
-          <span className="sub">長いレシートは続けて {MAX_PHOTOS_PER_RECEIPT} 枚まで</span>
-        </span>
+        <b>レシートを撮る</b>
       </button>
       <div className="row2">
         <button className="sbtn" type="button" disabled={busy !== null} onClick={() => library.current?.click()}>
@@ -117,8 +115,17 @@ export function Capture() {
       {queued.length > 0 && <SendingPanel groups={queued} stalled={isStalled(tray)} failure={tray.lastFailure} />}
       {unsent.length > 0 && <TrayPanel photos={tray.photos} groups={unsent} disabled={busy !== null} onSend={onSend} />}
       <Drafts />
-      <p className="note">写真は「送る」までこの iPhone の中だけにあります。読めなくても、手で入力して支出にできます。</p>
     </Screen>
+  )
+}
+
+/** 撮る画面の説明(長いレシートのつなぎ方と、写真の置き場) */
+function CaptureInfo() {
+  return (
+    <InfoTip label="撮り方の説明">
+      <p>長いレシートは続けて撮り、2 枚目からの「前の続き」で 1 枚にまとめる({MAX_PHOTOS_PER_RECEIPT} 枚まで)。</p>
+      <p>写真は「送る」までこの iPhone の中だけにあります。送った後はほかの画面に移っても送り続けます。アプリを閉じると止まり、次に開いた時・通信が戻った時に続きを送ります。</p>
+    </InfoTip>
   )
 }
 
@@ -127,7 +134,8 @@ function SendingPanel({ groups, stalled, failure }: { groups: TrayPhoto[][]; sta
   return (
     <section className="panel sending" aria-labelledby="sending-title">
       <h2 id="sending-title">
-        <span>{stalled ? '送れていません' : '送っています'}</span>
+        {/* 止まった・送っているの移り変わりを読み上げで知らせる */}
+        <span role="status">{stalled ? '送れていません' : '送っています'}</span>
         <span className="faint">残りのレシート {groups.length} 枚</span>
       </h2>
       <div className="sendrow">
@@ -144,11 +152,6 @@ function SendingPanel({ groups, stalled, failure }: { groups: TrayPhoto[][]; sta
           ))}
         </ul>
       </div>
-      <p className="note pad" role="status">
-        {stalled
-          ? '通信が戻る・アプリを開き直す・「今送る」で続きを送ります。'
-          : 'ほかの画面に移っても送り続けます。アプリを閉じると止まり、次に開いた時に続きを送ります。'}
-      </p>
       {stalled && failure && <p className="note pad faint">詳しく: {failureLabel(failure)}</p>}
       {stalled && (
         <button className="pbtn" type="button" onClick={() => void resumeSending()}>
@@ -248,7 +251,6 @@ function DraftCard({ d }: { d: Draft }) {
         <>
           {/* 表 V の V2: 開くと「待たずに手で入力する」を選べる */}
           <span className="tag wait">読み取り中…</span>
-          <span className="dname">開くと待たずに手で入力できます</span>
         </>
       ) : (
         <>

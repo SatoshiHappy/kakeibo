@@ -138,9 +138,7 @@ dialog.sheet input { min-height: var(--target-size); }
 
 /* 撮る(モック 14 版の capture) */
 .cta { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 16px; border-radius: var(--r-card); background: var(--soft); color: var(--primary); border: 1px solid color-mix(in srgb, var(--primary) 25%, transparent); text-align: left; }
-.cta .lines { display: flex; flex-direction: column; }
 .cta b { font-size: 15px; }
-.cta .sub { color: var(--muted); }
 .cta:disabled, .sbtn:disabled { opacity: .6; cursor: default; }
 .row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 .thumb-lg { display: block; width: 100%; height: auto; aspect-ratio: 3 / 4; object-fit: cover; border-radius: var(--r-sm); background: var(--ground); }
@@ -261,7 +259,7 @@ select { appearance: none; padding-right: 28px; background-image: linear-gradien
 .hsum b { font-size: 15px; }
 .hsum .faint { font-size: 11px; }
 .chips { display: flex; gap: 6px; overflow-x: auto; padding: 0 0 2px; scrollbar-width: none; }
-.chips button { flex: none; min-height: var(--target-size); padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--bg); font-size: 12px; }
+.chips button { flex: none; min-height: var(--target-size); padding: 0 10px; border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--bg); font-size: 12px; }
 .chips button[aria-pressed="true"] { background: var(--soft); border-color: var(--soft); color: var(--primary); font-weight: 700; }
 .iconlegend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--muted); padding: 0 4px; }
 .iconlegend span { display: inline-flex; align-items: center; gap: 3px; }
@@ -286,7 +284,6 @@ ul.plain.group { background: var(--bg); border-radius: var(--r-card); overflow: 
 .fval { text-align: right; min-width: 0; overflow-wrap: anywhere; }
 
 /* 確かめる(モック 14 版の review) */
-.pillbtn { min-height: var(--target-size); padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--primary); color: var(--primary); font-size: 12px; font-weight: 700; display: flex; align-items: center; flex: none; }
 .rcard { background: var(--bg); border-radius: var(--r-card); padding: 14px 14px 12px; display: flex; flex-direction: column; gap: 10px; }
 .rq { margin: 0; font-size: 15px; font-weight: 700; }
 .rwhy { margin: 0; font-size: 12px; color: var(--muted); }
@@ -310,8 +307,6 @@ ul.plain.picklist { max-height: 50vh; overflow-y: auto; overscroll-behavior: con
 .pickrow .pname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* 明細の取り込み(モック 14 版の import) */
-.steps { margin: 0; padding: 6px 12px 8px 28px; font-size: 13px; line-height: 1.7; }
-.helpbox .note { padding: 0 12px 10px; }
 .drop { min-height: 56px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 2px dashed var(--input); border-radius: var(--r-card); background: var(--hover); color: var(--primary); font-weight: 700; font-size: 15px; }
 .drop:disabled { opacity: .6; cursor: default; }
 .okline { display: flex; align-items: center; gap: 6px; color: var(--primary); font-weight: 700; padding: 10px 12px 2px; font-size: 14px; }
@@ -349,7 +344,9 @@ ul.plain.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 4px 12
 .trendchart .rlab { font-size: 11px; font-weight: 700; fill: var(--bg); }
 .scrollx { overflow-x: auto; }
 .mtable { width: 100%; border-collapse: collapse; font-size: 13px; }
-.mtable th, .mtable td { padding: 0 12px; border-top: 1px solid var(--border); text-align: left; white-space: nowrap; }
+.mtable th, .mtable td { padding: 0 6px; border-top: 1px solid var(--border); text-align: left; white-space: nowrap; }
+.mtable th:first-child, .mtable td:first-child { padding-left: 12px; }
+.mtable th:last-child, .mtable td:last-child { padding-right: 12px; }
 .mtable thead th { color: var(--muted); font-weight: 500; font-size: 12px; border-top: 0; padding-block: 6px; }
 .mtable .r { text-align: right; }
 .mtable td.up { color: var(--danger); }
@@ -367,3 +364,23 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 /* 画面の明るさの選び(設定の画面。表 Y)。選びは上の .seg を使う */
 .scheme { flex-direction: column; align-items: stretch; gap: 6px; padding-block: 10px; }
 .recur { width: 100%; text-align: left; }
+
+/* i のボタンと説明(components/InfoTip.tsx)。説明は popover で最上層に出す。
+   anchor positioning のあるブラウザではボタンの行の下に画面の幅で(下にはみ出すなら上に)、無いブラウザでは popover の既定の真ん中に出す。
+   ボタンが左にも右にもあるので、ボタンの横に寄せず画面の幅に広げる(左寄りのボタンで説明が細く潰れないように) */
+.infobtn { color: var(--muted); }
+.infotip { box-sizing: border-box; max-width: min(416px, 100vw - 24px); padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r); background: var(--bg); color: var(--fg); font-size: 13px; line-height: 1.6; box-shadow: 0 4px 16px color-mix(in srgb, var(--fg) 18%, transparent); }
+.infotip p { margin: 0; }
+.infotip p + p, .infotip p + ol, .infotip ol + p { margin-top: 6px; }
+.infotip ol { margin: 0; padding-left: 20px; }
+.infotip .iconlegend { flex-direction: column; padding: 0; font-size: 13px; gap: 6px; }
+@supports (position-area: block-end) {
+  .infotip { inset: auto; margin: 4px 12px; position-area: block-end span-all; justify-self: center; position-try-fallbacks: flip-block; }
+}
+/* 字の行の後ろに i を置く(期間の行など) */
+.infoline { display: flex; align-items: center; gap: 2px; }
+.listtools { display: flex; align-items: center; gap: 4px; }
+.listtools .chips { flex: 1; min-width: 0; }
+.fldhead { display: flex; align-items: center; gap: 2px; }
+.adjhead { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 700; color: var(--muted); }
+.rowbtn .rowsub { display: block; font-size: 11px; line-height: 1.2; }

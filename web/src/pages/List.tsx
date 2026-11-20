@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { Icon, type IconName } from '../components/Icon'
+import { InfoTip } from '../components/InfoTip'
 import { MonthBar, Screen, useMonthParam } from '../components/Shell'
 import { byDay, dayLabel, matches, rowMark, type Filter, type ListExpense, type ListResponse } from '../lib/expenseList'
 import { yen } from '../lib/format'
@@ -72,28 +73,17 @@ function ListBody({ data, filter, onFilter }: { data: ListResponse; filter: Filt
   const names = [...new Set(data.expenses.filter((e) => e.origin === 'person').map((e) => e.registeredBy))]
   return (
     <>
-      <div className="chips" role="group" aria-label="絞り込み">
-        {FILTERS.map((f) => (
-          <button key={f.key} type="button" aria-pressed={filter === f.key} onClick={() => onFilter(f.key)}>
-            {f.label} <span className="num">{data.expenses.filter((e) => matches(f.key, e, data)).length}</span>
-          </button>
-        ))}
-      </div>
-      <div className="iconlegend" aria-hidden="true">
-        <span><Icon name="card" size={13} />カード</span>
-        <span><Icon name="cash" size={13} />現金</span>
-        <span><Icon name="ic" size={13} />電子マネー</span>
-        {names.map((n) => (
-          <span key={n}>
-            <span className="who">{n.slice(0, 1)}</span>
-            {n}
-          </span>
-        ))}
-        <span className="st-wait"><Icon name="doc" size={13} />明細から</span>
-        <span className="st-wait"><Icon name="clock" size={13} />明細待ち</span>
-        <span className="st-ok"><Icon name="ok" size={13} />明細と一致</span>
-        <span className="st-warn"><Icon name="alert" size={13} />差あり</span>
-        <span className="st-wait"><Icon name="check" size={13} />確認済み</span>
+      <div className="listtools">
+        <div className="chips" role="group" aria-label="絞り込み">
+          {FILTERS.map((f) => (
+            <button key={f.key} type="button" aria-pressed={filter === f.key} onClick={() => onFilter(f.key)}>
+              {f.label} <span className="num">{data.expenses.filter((e) => matches(f.key, e, data)).length}</span>
+            </button>
+          ))}
+        </div>
+        <InfoTip label="印の見方">
+          <Legend names={names} />
+        </InfoTip>
       </div>
       {shown.length === 0 ? (
         <p className="note">{data.expenses.length === 0 ? 'この月の支出はまだありません。' : '当たる支出はありません。'}</p>
@@ -115,6 +105,28 @@ function ListBody({ data, filter, onFilter }: { data: ListResponse; filter: Filt
         ))
       )}
     </>
+  )
+}
+
+/** 一覧の行の印の見方(i の中に出す) */
+function Legend({ names }: { names: string[] }) {
+  return (
+    <div className="iconlegend">
+      <span><Icon name="card" size={13} />カード</span>
+      <span><Icon name="cash" size={13} />現金</span>
+      <span><Icon name="ic" size={13} />電子マネー</span>
+      {names.map((n) => (
+        <span key={n}>
+          <span className="who">{n.slice(0, 1)}</span>
+          {n}
+        </span>
+      ))}
+      <span className="st-wait"><Icon name="doc" size={13} />明細から</span>
+      <span className="st-wait"><Icon name="clock" size={13} />明細待ち</span>
+      <span className="st-ok"><Icon name="ok" size={13} />明細と一致</span>
+      <span className="st-warn"><Icon name="alert" size={13} />差あり</span>
+      <span className="st-wait"><Icon name="check" size={13} />確認済み</span>
+    </div>
   )
 }
 

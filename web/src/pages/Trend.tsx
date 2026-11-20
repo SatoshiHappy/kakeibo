@@ -47,11 +47,13 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
   const stackTop = (i: number) => t.bands.reduce((a, b) => a + b.values[i]!, 0)
   // 横軸の値は年つきの YYYY-MM(24 か月では「11月」が 2 回出るので、字は tickFormatter で月だけにする)
   const chartData = months.map((m, i) => ({ month: m, ...Object.fromEntries(t.bands.map((b) => [b.key, b.values[i]!])), total: stackTop(i), extra: t.extra[i]! }))
-  // 札の段: 描いた幅から隣の月の間を出す(縦軸 34px・右 8px・横軸の両端 28px を引く)
-  const gap = months.length > 1 ? (width - 34 - 8 - 56) / (months.length - 1) : width
+  const ticks = axisTicks(t.maxStack)
+  // 縦軸の幅: 目盛りの字(11px)が切れないよう、いちばん長い字に合わせる(34px より狭くしない)
+  const yWidth = Math.max(34, Math.max(...ticks.map((v) => manYen(v).length)) * 8 + 8)
+  // 札の段: 描いた幅から隣の月の間を出す(縦軸・右 8px・横軸の両端 28px を引く)
+  const gap = months.length > 1 ? (width - yWidth - 8 - 56) / (months.length - 1) : width
   const labelRows = extraRows(t.extra, gap)
   const twoRows = labelRows.includes(1)
-  const ticks = axisTicks(t.maxStack)
   const breakdown = monthBreakdown(picked, data.points, data.categories)
   const isCurrent = picked === currentMonth()
   const top = `${short(months[0]!)}〜${monthLabel(months.at(-1)!)}`
@@ -62,13 +64,12 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
         <h2>
           <span>毎月変わる支出 · {monthLabel(months[0]!)}〜{short(months.at(-1)!)}</span>
         </h2>
-        <p className="note pad">固定費と臨時の費目は積まない(臨時は紫の札に額)。線は月の合計</p>
         <div className="trendchart" role="img" aria-label={`${top}の毎月変わる支出の積み上げ。値は下の表`}>
           <ResponsiveContainer width="100%" height={twoRows ? 220 : 200} onResize={(w) => setWidth(w)}>
             <ComposedChart data={chartData} margin={{ top: twoRows ? 48 : 28, right: 8, bottom: 0, left: 0 }}>
               <CartesianGrid vertical={false} style={{ stroke: 'var(--border)' }} />
               <XAxis dataKey="month" tickFormatter={short} tickLine={false} axisLine={false} padding={{ left: 28, right: 28 }} tick={{ fontSize: 11, style: { fill: 'var(--muted)' } }} interval="preserveStartEnd" />
-              <YAxis width={34} tickLine={false} axisLine={false} ticks={ticks} domain={[0, ticks.at(-1)!]} tickFormatter={manYen} tick={{ fontSize: 11, style: { fill: 'var(--muted)' } }} />
+              <YAxis width={yWidth} tickLine={false} axisLine={false} ticks={ticks} domain={[0, ticks.at(-1)!]} tickFormatter={manYen} tick={{ fontSize: 11, style: { fill: 'var(--muted)' } }} />
               <Tooltip cursor={{ style: { stroke: 'var(--faint)' } }} content={(p) => <TrendTip p={p} bands={t.bands.map((b) => b.key)} names={new Map(t.bands.map((b) => [b.key, b.name]))} />} />
               {/* 費目の帯を積む(月をまたいで累計しない)。帯の間は地の色の 2px の隙間(dataviz の印の決まり) */}
               {t.bands.map((b) => (
@@ -104,7 +105,7 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
         <table className="mtable">
           <thead>
             <tr>
-              <th scope="col">月(押すと内訳)</th>
+              <th scope="col">月</th>
               <th scope="col" className="r">変わる支出</th>
               <th scope="col" className="r">前月比</th>
               <th scope="col" className="r">臨時</th>
@@ -114,9 +115,16 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
             {[...rows].reverse().map((r) => (
               <tr key={r.month} className={r.month === picked ? 'cur' : undefined}>
                 <th scope="row">
-                  <button className="rowbtn" type="button" aria-pressed={r.month === picked} onClick={() => onPick(r.month)}>
+                  {/* 今月は 2 段目に小さく「途中」。読み上げは名前で「2026年11月(途中)」と区切る */}
+                  <button
+                    className="rowbtn"
+                    type="button"
+                    aria-label={`${monthLabel(r.month)}${r.month === currentMonth() ? '(途中)' : ''}`}
+                    aria-pressed={r.month === picked}
+                    onClick={() => onPick(r.month)}
+                  >
                     {monthLabel(r.month)}
-                    {r.month === currentMonth() ? '(途中)' : ''}
+                    {r.month === currentMonth() && <span className="sub rowsub">途中</span>}
                   </button>
                 </th>
                 <td className="r num">

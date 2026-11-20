@@ -54,7 +54,7 @@ test('品物を足す → 1つ使った → 取り消す → 数を直す → �
 
   // 一覧から外すと「外した品物」に移り、戻すとカードに戻る
   await c.locator('.kmain').click()
-  await edit.getByRole('button', { name: /^この品物を一覧から外す/ }).click()
+  await edit.getByRole('button', { name: '一覧から外す' }).click()
   await expect(c).toHaveCount(0)
   await page.getByText(/^一覧から外した品物/).click()
   await page.getByRole('button', { name: `${name}を一覧に戻す` }).click()

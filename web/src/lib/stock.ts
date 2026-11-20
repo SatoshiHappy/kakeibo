@@ -24,9 +24,9 @@ export function stockSections(items: StockItem[]) {
   return { soon, ok }
 }
 
-/** 予測の 2 行(見出しの行・小さい字の行) */
+/** 予測の 2 行(見出しの行・小さい字の行。予測が無いときは小さい字の行を出さない = 空) */
 export function forecastText(i: StockItem): { main: string; meta: string } {
-  if (i.forecast === null) return { main: i.quantity <= 0 ? '買い置きがありません' : 'ペースを覚えている途中', meta: '使った記録 2 回で予測' }
+  if (i.forecast === null) return { main: i.quantity <= 0 ? '買い置きがありません' : 'ペースを覚えている途中', meta: '' }
   const f = i.forecast
   const main = f.daysLeft < 0 ? `なくなる日を過ぎた · ${shortDate(f.runOutOn)}ごろ` : `あと${f.daysLeft}日 · ${shortDate(f.runOutOn)}ごろ`
   return { main, meta: `${Math.max(1, Math.round(f.paceDays))}日に1つ` }

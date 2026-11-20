@@ -1,6 +1,7 @@
 // 費目と月の予算(見本はモック 14 版の prefs)。正本: データと照合 §1.3・§1.4・§4.11
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
 import { ApiError } from '../lib/api'
 import { currentMonth, yen } from '../lib/format'
@@ -89,7 +90,21 @@ export function Prefs() {
   const live = q.data?.categories.filter((c) => !c.retired) ?? []
   const total = budgetTotal(live)
   return (
-    <Screen label="予算" tabs={false} top={<TopBar title="予算" left={{ to: '/settings', label: '設定に戻る' }} />}>
+    <Screen
+      label="予算"
+      tabs={false}
+      top={
+        <TopBar
+          title="予算"
+          left={{ to: '/settings', label: '設定に戻る' }}
+          right={
+            <InfoTip label="予算の説明">
+              <p>入力欄を離れると保存します。直した予算は今月から効き、前の月は当時の予算のままです。</p>
+            </InfoTip>
+          }
+        />
+      }
+    >
       {error && (
         <div className="errline" role="alert">
           <span>{error}</span>
@@ -100,7 +115,6 @@ export function Prefs() {
       )}
       {q.data ? (
         <section className="panel" aria-label="月の予算">
-          <p className="note pad top">入力欄を離れると保存し、今月({Number(month.slice(5, 7))}月)から効きます。前の月は当時の予算のまま。</p>
           <h2>
             <span>毎月変わる費目の計</span>
             <span className="num">{yen(total)}</span>
@@ -110,7 +124,7 @@ export function Prefs() {
               c.systemRole === 'uncategorized' ? (
                 <li key={c.id} className="scard fixed">
                   <span className="slabel">{c.name}</span>
-                  <span className="sub">消せない・予算なし</span>
+                  <span className="sub">予算なし</span>
                 </li>
               ) : c.kind !== 'variable' ? (
                 // 固定費・臨時は予算を持たない(額が決まっている・一度きりなので比べない。§4.11)
@@ -175,6 +189,7 @@ function CategoryDialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
+  const kindId = useId()
   const [picked, setPicked] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [moved, setMoved] = useState<{ id: number; dir: -1 | 1 } | null>(null)
@@ -223,7 +238,6 @@ function CategoryDialog({
       {mode === 'edit' && target === null ? (
         <>
           <h2 id={titleId}>直す費目を選ぶ</h2>
-          <p className="note">↑↓ で並びを変えます(ホーム・推移・総計・費目を選ぶ欄がこの順になります)。</p>
           {moveError && (
             <p className="ferr" role="alert">
               {moveError}
@@ -272,17 +286,21 @@ function CategoryDialog({
             <span>名前</span>
             <input name="name" required maxLength={30} defaultValue={target?.name ?? ''} autoComplete="off" />
           </label>
-          <label className="fld">
-            <span>種類</span>
-            <select name="kind" defaultValue={target?.kind ?? 'variable'}>
+          <div className="fld">
+            <div className="fldhead">
+              <label htmlFor={kindId}>種類</label>
+              <InfoTip label="種類の説明">
+                <p>毎月変わる費目はホームの合計と円グラフに、固定費は合計の 1 行に、臨時は費目ごとの合計の画面に出ます。</p>
+              </InfoTip>
+            </div>
+            <select id={kindId} name="kind" defaultValue={target?.kind ?? 'variable'}>
               {KINDS.map((k) => (
                 <option key={k.code} value={k.code}>
                   {k.label}
                 </option>
               ))}
             </select>
-          </label>
-          <p className="note">毎月変わる費目はホームの合計と円グラフに、固定費は合計の 1 行に、臨時は総計の画面に出ます。</p>
+          </div>
           {error && (
             <p className="ferr" role="alert">
               {error}
@@ -295,7 +313,7 @@ function CategoryDialog({
               disabled={send.isPending}
               onClick={() => send.mutate({ id: target.id, body: { retired: !target.retired } })}
             >
-              {target.retired ? 'この費目を戻す' : 'この費目をやめる(今までの支出の費目は残る)'}
+              {target.retired ? 'この費目を戻す' : 'この費目をやめる'}
             </button>
           )}
           <div className="sheet-actions">

@@ -6,6 +6,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { Confirm } from '../components/Confirm'
 import { useModal } from '../components/useModal'
 import { Icon } from '../components/Icon'
+import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
 import { ApiError } from '../lib/api'
 import {
@@ -333,12 +334,12 @@ function Editor(props: {
           count={data.receipt.images.length}
           text={
             row === 'V1'
-              ? 'AI が読んだ内容です。違う所を押して直してください。写真を押すと大きく見られます。'
+              ? 'AI が読んだ内容です。'
               : row === 'V3'
                 ? data.receipt.read === 'failed' || data.receipt.read === 'timed_out'
                   ? readFailure(data.receipt.read, data.receipt.errorKind).text
-                  : '読めませんでした。手で入力するか、読み直してください。'
-                : '写真を押すと大きく見られます。'
+                  : '読めませんでした。'
+                : undefined
           }
         >
           {row === 'V3' && (
@@ -507,7 +508,7 @@ function StatementEditor({ mode, data }: { mode: Mode; data: FormResponse }) {
   }
   return (
     <>
-      <p className="note">カード明細から作った支出です。費目だけ直せます(選んだ時点で保存します)。</p>
+      <p className="note">カード明細から作った支出です。</p>
       <div className="panel">
         <div className="frow">
           <span>店</span>
@@ -663,7 +664,13 @@ function Adjustments(props: {
 }) {
   return (
     <div className="adjedit" role="group" aria-label="レシート全体の値引き・外税">
-      <p className="note">レシート全体にかかる値引きと外税(内税・ポイントで払った分は入れない)。値引きはマイナス(「−」のボタン)で入れる(返品のレシートでは逆)。</p>
+      <div className="adjhead">
+        <span>レシート全体の値引き・外税</span>
+        <InfoTip label="値引き・外税の入れ方">
+          <p>レシート全体にかかる値引きと外税を入れます。内税と、ポイントで払った分は入れません。</p>
+          <p>値引きは「−」のボタンでマイナスにします(返品のレシートでは逆)。</p>
+        </InfoTip>
+      </div>
       {props.items.map((a, n) => (
         <div key={a.key} className="adjrow" role="group" aria-label={`値引き・外税 ${n + 1}`}>
           <label className="fld">
@@ -701,7 +708,7 @@ function Adjustments(props: {
 }
 
 /** レシートの写真。押すと小窓で大きく見る */
-function Photos({ receiptId, count, text, children }: { receiptId: number; count: number; text: string; children?: ReactNode }) {
+function Photos({ receiptId, count, text, children }: { receiptId: number; count: number; text?: string; children?: ReactNode }) {
   const [shown, setShown] = useState<number | null>(null)
   return (
     <div className="photos">
@@ -710,10 +717,12 @@ function Photos({ receiptId, count, text, children }: { receiptId: number; count
           <img className="thumb-lg" src={`/api/receipts/${receiptId}/images/${i + 1}`} alt="" />
         </button>
       ))}
-      <div className="ptext">
-        <p>{text}</p>
-        {children}
-      </div>
+      {(text || children) && (
+        <div className="ptext">
+          {text && <p>{text}</p>}
+          {children}
+        </div>
+      )}
       <Viewer src={shown === null ? null : `/api/receipts/${receiptId}/images/${shown}`} label={`レシートの写真 ${shown ?? ''} 枚目`} onClose={() => setShown(null)} />
     </div>
   )

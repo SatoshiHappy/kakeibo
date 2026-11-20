@@ -20,14 +20,14 @@ export type AiErrorKind = 'invalid_output' | 'quota' | 'timeout' | 'other'
 
 /** 読めなかったときの短い札(撮るのカード)と、何をすればよいかの文(確かめて保存の上)。時間切れの表示(5 分)は種類より先に見る */
 export function readFailure(read: 'timed_out' | 'failed', kind: AiErrorKind | null): { tag: string; text: string } {
-  if (read === 'timed_out' || kind === 'timeout') return { tag: '読めなかった(時間切れ)', text: 'AI の読み取りが時間切れでした。読み直すか、手で入力してください。' }
+  if (read === 'timed_out' || kind === 'timeout') return { tag: '読めなかった(時間切れ)', text: 'AI の読み取りが時間切れでした。' }
   switch (kind) {
     case 'quota':
       return { tag: '読めなかった(AI の上限)', text: 'AI の使える量が尽きています(月が替わると戻ります)。手で入力してください。' }
     case 'invalid_output':
-      return { tag: '読めなかった', text: 'AI の答えがレシートの形になりませんでした。読み直すか、手で入力してください。' }
+      return { tag: '読めなかった', text: 'AI の答えがレシートの形になりませんでした。' }
     default:
-      return { tag: '読めなかった', text: 'AI を呼べませんでした。読み直すか、手で入力してください。' }
+      return { tag: '読めなかった', text: 'AI を呼べませんでした。' }
   }
 }
 

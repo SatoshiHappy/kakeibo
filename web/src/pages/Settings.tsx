@@ -25,7 +25,7 @@ export function Settings() {
           </Link>
           <Link className="lrow" to="/import">
             <span className="mi"><Icon name="upload" />明細の取り込み</span>
-            <span className="sub">PC ›</span>
+            <span className="sub">›</span>
           </Link>
         </section>
         <section className="panel" aria-labelledby="set-view">
@@ -42,7 +42,7 @@ export function Settings() {
         <section className="panel" aria-labelledby="set-settings">
           <h2 id="set-settings">家族で共通</h2>
           <Link className="lrow" to="/prefs">
-            <span className="mi"><Icon name="gear" />予算</span>
+            <span className="mi"><Icon name="yen" />予算</span>
             <span className="sub">›</span>
           </Link>
           <Link className="lrow" to="/recurring">

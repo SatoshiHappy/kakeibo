@@ -2,6 +2,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Icon } from '../components/Icon'
+import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
 import { ApiError } from '../lib/api'
 import { pushState, turnOffPush, turnOnPush, type PushState } from '../lib/push'
@@ -43,9 +44,15 @@ export function Stock() {
   const actions = useStockActions(setError)
 
   const right = (
-    <button className="textbtn" type="button" onClick={() => setEditing('new')}>
-      + 品物
-    </button>
+    <>
+      <InfoTip label="在庫の説明">
+        <p>新しい包みを使い始めたら「1つ使った」を押す。増えるのはレシートから自動。</p>
+        <p>数がずれたら品物を押して直す。なくなる日は、使った記録が 2 回たまると出る。</p>
+      </InfoTip>
+      <button className="textbtn" type="button" onClick={() => setEditing('new')}>
+        + 品物
+      </button>
+    </>
   )
   return (
     <Screen label="在庫" tabs top={<TopBar title="消耗品の在庫" right={right} />}>
@@ -65,7 +72,6 @@ export function Stock() {
       ) : (
         <p className="note">読み込み中…</p>
       )}
-      <p className="note">新しい包みを使い始めたら「1つ使った」。増えるのはレシートから自動。数がずれたら品物を押して直す。</p>
       <StockDialog target={editing} onClose={() => setEditing(null)} onRetire={(i) => actions.retire(i, true)} />
     </Screen>
   )
@@ -121,12 +127,11 @@ function StockBody({ items, onEdit, actions }: { items: StockItem[]; onEdit: (i:
   const retired = items.filter((i) => i.retired)
   return (
     <>
-      {soon.length + ok.length === 0 && <p className="note">品物はまだありません。右上の「+ 品物」から足してください。</p>}
+      {soon.length + ok.length === 0 && <p className="note">品物はまだありません。</p>}
       {soon.length > 0 && (
         <section aria-labelledby="stock-soon">
           <h2 className="sect" id="stock-soon">
             <span className="soon">在庫アラート({soon.length})</span>
-            <span className="faint">なくなる日が近い順</span>
           </h2>
           <ul className="plain kgrid">
             {soon.map((i) => (
@@ -139,7 +144,6 @@ function StockBody({ items, onEdit, actions }: { items: StockItem[]; onEdit: (i:
         <section aria-labelledby="stock-ok">
           <h2 className="sect" id="stock-ok">
             <span>まだある({ok.length})</span>
-            <span className="faint">なくなるのが早い順</span>
           </h2>
           <ul className="plain kgrid">
             {ok.map((i) => (
@@ -177,7 +181,7 @@ function StockCard({ item, onEdit, actions }: { item: StockItem; onEdit: (i: Sto
           <span className="visually-hidden">(押して数を直す)</span>
         </span>
         <span className={`kpred${item.state === 'soon' ? ' soon' : ''}`}>{t.main}</span>
-        <span className="meta">{t.meta}</span>
+        {t.meta && <span className="meta">{t.meta}</span>}
       </button>
       <div className="kuse">
         <span className="kleft">
@@ -308,7 +312,7 @@ function StockDialog({ target, onClose, onRetire }: { target: StockItem | 'new' 
             <input ref={isNew ? undefined : first} name="count" type="number" inputMode="numeric" required min={0} step={1} defaultValue={item?.quantity ?? 0} />
           </label>
           <label className="fld">
-            <span>なくなる何日前から「在庫アラート」</span>
+            <span>何日前から在庫アラート</span>
             <input name="notifyDays" type="number" inputMode="numeric" required min={0} max={365} step={1} defaultValue={item?.notifyDays ?? 7} />
           </label>
           {error && (
@@ -325,7 +329,7 @@ function StockDialog({ target, onClose, onRetire }: { target: StockItem | 'new' 
                 onClose()
               }}
             >
-              この品物を一覧から外す(記録は残り、戻せる)
+              一覧から外す
             </button>
           )}
           <div className="sheet-actions">

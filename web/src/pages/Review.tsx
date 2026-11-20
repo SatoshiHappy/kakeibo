@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Confirm } from '../components/Confirm'
+import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
 import { ApiError } from '../lib/api'
 import { shortDate, yen } from '../lib/format'
@@ -82,9 +83,14 @@ export function Review() {
 
   const cards = q.data ? q.data.items.map((i) => cardOf(i, q.data.paymentMethods)) : []
   const right = (
-    <Link className="pillbtn" to="/import">
-      明細の取り込み
-    </Link>
+    <>
+      <InfoTip label="要確認レシートの説明">
+        <p>カード明細とレシートを自動で結べなかったもの。色の付いた所が食い違いです。</p>
+      </InfoTip>
+      <Link className="textbtn" to="/import">
+        明細の取り込み
+      </Link>
+    </>
   )
   return (
     <Screen label="要確認レシート" tabs={false} top={<TopBar title={q.data ? `要確認レシート(${cards.length})` : '要確認レシート'} left={{ to: '/settings', label: '設定に戻る' }} right={right} />}>
@@ -100,12 +106,7 @@ export function Review() {
         cards.length === 0 ? (
           <p className="note">要確認レシートはありません。</p>
         ) : (
-          <>
-            <p className="note">カード明細とレシートが自動で結べなかったもの。色の所が違い・見るところです。</p>
-            {cards.map((c) => (
-              <ReviewCard key={c.key} card={c} onAction={(a) => onAction(c, a)} />
-            ))}
-          </>
+          cards.map((c) => <ReviewCard key={c.key} card={c} onAction={(a) => onAction(c, a)} />)
         )
       ) : q.isError ? (
         <p className="note">読み込めませんでした。通信のある所で開き直してください。</p>
@@ -223,7 +224,6 @@ function SearchBody({ by, titleId, onPick }: { by: Search; titleId: string; onPi
   return (
     <>
       <h2 id={titleId}>{isCharge ? 'この明細に結ぶ支出を選ぶ' : 'この支出に足す明細の行を選ぶ'}</h2>
-      <p className="note">前後 31 日から、額の近い順に 20 件。</p>
       {!q.data ? (
         <p className="note">{q.isError ? '読み込めませんでした。' : '読み込み中…'}</p>
       ) : rows.length === 0 ? (

@@ -2,6 +2,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Confirm } from '../components/Confirm'
+import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
 import { ApiError } from '../lib/api'
 import { jstToday, yen } from '../lib/format'
@@ -43,9 +44,16 @@ export function RecurringPage() {
   const [editing, setEditing] = useState<Recurring | 'new' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const right = (
-    <button className="textbtn" type="button" onClick={() => setEditing('new')}>
-      + 足す
-    </button>
+    <>
+      <InfoTip label="定期の支出の説明">
+        <p>毎月その日の朝に支出を自動で作ります(一覧に「自動」の印)。その月に無い日は月末に作ります。額が変わった月は、作られた支出を一覧から開いて直してください。</p>
+        <p>カードで払うものは明細から入るので、口座振替・現金などのものを登録します。</p>
+        <p>最初に作る日を空にすると、今日以後で最初のその日に作ります。</p>
+      </InfoTip>
+      <button className="textbtn" type="button" onClick={() => setEditing('new')}>
+        + 足す
+      </button>
+    </>
   )
   const data = q.data
   return (
@@ -58,11 +66,10 @@ export function RecurringPage() {
           </button>
         </div>
       )}
-      <p className="note">登録すると、毎月その日の朝に支出を自動で作ります(一覧に「自動」の印)。額が変わった月は、作られた支出を直してください。カードで払うものは明細から入るので、登録は口座振替・現金などのものに使います。</p>
       {!data ? (
         <p className="note">{q.isError ? '読み込めませんでした。通信のある所で開き直してください。' : '読み込み中…'}</p>
       ) : data.items.length === 0 ? (
-        <p className="note">まだありません。「+ 足す」から家賃などを登録してください。</p>
+        <p className="note">まだありません。</p>
       ) : (
         <div className="panel">
           {data.items.map((r) => (
@@ -175,7 +182,7 @@ function RecurringDialog({
         <form key={item?.id ?? 'new'} onSubmit={submit}>
           <h2 id={titleId}>{item ? '定期の支出を直す' : '定期の支出を足す'}</h2>
           <label className="fld">
-            <span>名前(一覧の店の欄)</span>
+            <span>名前</span>
             <input ref={first} name="name" required maxLength={100} placeholder="家賃" defaultValue={item?.name ?? ''} />
           </label>
           <label className="fld">
@@ -204,11 +211,11 @@ function RecurringDialog({
             </select>
           </label>
           <label className="fld">
-            <span>毎月の日(その月に無い日は月末)</span>
+            <span>毎月の日</span>
             <input name="dayOfMonth" type="number" inputMode="numeric" required min={1} max={31} step={1} defaultValue={item?.dayOfMonth ?? ''} />
           </label>
           <label className="fld">
-            <span>{item ? '次に作る日' : '最初に作る日(空なら今日以後で最初のその日)'}</span>
+            <span>{item ? '次に作る日' : '最初に作る日'}</span>
             <input name="nextOn" type="date" required={item !== null} min={item ? undefined : data.today} defaultValue={item?.nextOn ?? ''} />
           </label>
           {error && (
@@ -218,7 +225,7 @@ function RecurringDialog({
           )}
           {item && (
             <button className="sbtn" type="button" disabled={stop.isPending} onClick={() => setConfirmStop(true)}>
-              止める(作った支出は残ります)
+              止める
             </button>
           )}
           <div className="sheet-actions">

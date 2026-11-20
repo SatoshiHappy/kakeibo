@@ -9,6 +9,8 @@ test('推移: 期間を選ぶと表の月の数が変わり、月を押すとそ
   await page.getByRole('button', { name: '12か月' }).click()
   await expect(table.getByRole('row')).toHaveCount(1 + 12)
   await expect(page.getByRole('region', { name: `${monthLabel(currentMonth())}の内訳` })).toBeVisible()
+  // 今月の行は途中の月と分かる(読み上げは「2026年11月(途中)」と区切る)
+  await expect(table.getByRole('button', { name: `${monthLabel(currentMonth())}(途中)`, exact: true })).toBeVisible()
   const prev = table.getByRole('row').nth(2).getByRole('button')
   const label = (await prev.textContent())!
   await prev.click()
@@ -19,9 +21,15 @@ test('推移: 期間を選ぶと表の月の数が変わり、月を押すとそ
 test('総計: 種類ごとにまとめ、今年・去年・通算を選べる', async ({ page }) => {
   await page.goto('/totals')
   for (const name of ['臨時', '毎月変わる', '固定費']) await expect(page.getByRole('region', { name })).toBeVisible()
-  await expect(page.getByText(/医療費控除の目安/)).toBeVisible()
+  // 医療費控除の目安は i の中にしまい、押すと出る
+  await expect(page.getByText(/医療費控除の目安:/)).toBeHidden()
+  await page.getByRole('button', { name: '医療費控除の目安' }).click()
+  await expect(page.getByText(/医療費控除の目安:/)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByText(/医療費控除の目安:/)).toBeHidden()
   await page.getByRole('button', { name: '通算' }).click()
-  await expect(page.getByText('記録のすべて。')).toBeVisible()
-  await expect(page.getByText(/医療費控除の目安/)).toHaveCount(0)
+  await expect(page.getByText('記録のすべて', { exact: true })).toBeVisible()
+  // 通算は何年もの合計なので、年の目安の i は出さない
+  await expect(page.getByRole('button', { name: '医療費控除の目安' })).toHaveCount(0)
   await expect(page.getByRole('region', { name: '固定費' }).getByText('家賃')).toBeVisible()
 })

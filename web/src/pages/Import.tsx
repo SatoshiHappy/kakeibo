@@ -1,8 +1,9 @@
 // 明細の取り込み(見本はモック 14 版の import)。正本: データと照合 表 C・§4.10
 import { useMutation } from '@tanstack/react-query'
-import { useId, useRef, useState, type ChangeEvent } from 'react'
+import { useId, useRef, type ChangeEvent } from 'react'
 import { Link } from 'react-router'
 import { Icon } from '../components/Icon'
+import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
 import { ApiError } from '../lib/api'
 import { jstToday, shortDate } from '../lib/format'
@@ -13,8 +14,7 @@ const PATH = '/api/statements'
 
 export function Import() {
   const input = useRef<HTMLInputElement>(null)
-  const helpId = useId()
-  const [help, setHelp] = useState(false)
+  const historyId = useId()
   const history = useApiQuery<{ imports: { billingMonth: string; rows: number; lastImportedAt: string }[] }>(PATH)
   const send = useMutation({
     mutationFn: (file: File) => {
@@ -39,25 +39,19 @@ export function Import() {
   }
 
   const right = (
-    <button className="iconbtn" type="button" aria-label="CSV の出し方" aria-expanded={help} aria-controls={helpId} onClick={() => setHelp(!help)}>
-      <Icon name="info" />
-    </button>
+    <InfoTip label="CSV の出し方">
+      <p>PC のブラウザで:</p>
+      <ol>
+        <li>楽天 e-NAVI の「ご利用明細」を開く</li>
+        <li>請求月を選ぶ</li>
+        <li>「明細コピー用 Excel(CSV)」を押す</li>
+      </ol>
+      <p>アプリとスマホのブラウザでは PDF しか出ません。同じ月を何度取り込んでも二重になりません。過去の月(15 か月前まで)も 1 か月ずつ入れられます。</p>
+    </InfoTip>
   )
   const err = send.error
   return (
     <Screen label="明細の取り込み" tabs={false} top={<TopBar title="明細の取り込み" left={{ to: '/settings', label: '設定に戻る' }} right={right} />}>
-      <section className="panel helpbox" id={helpId} hidden={!help} aria-label="CSV の出し方">
-        <h2>
-          <span>CSV の出し方(PC のブラウザ)</span>
-        </h2>
-        <ol className="steps">
-          <li>楽天 e-NAVI の「ご利用明細」を開く</li>
-          <li>請求月を選ぶ</li>
-          <li>「明細コピー用 Excel(CSV)」を押す</li>
-        </ol>
-        <p className="note">アプリとスマホのブラウザでは PDF しか出ません。同じ月を何度取り込んでも二重になりません。過去の月(15 か月前まで)も同じ手順で 1 か月ずつ入れられます。</p>
-        <p className="note">取り込めないときは理由が出て、何も書き込まずに止まります。</p>
-      </section>
       <input ref={input} type="file" accept=".csv,text/csv" hidden onChange={onPick} />
       <button className="drop" type="button" disabled={send.isPending} onClick={() => input.current?.click()}>
         <Icon name="upload" />
@@ -71,8 +65,8 @@ export function Import() {
         </p>
       )}
       {send.data && <Result r={send.data} />}
-      <section className="panel" aria-labelledby={`${helpId}-h`}>
-        <h2 id={`${helpId}-h`}>
+      <section className="panel" aria-labelledby={`${historyId}-h`}>
+        <h2 id={`${historyId}-h`}>
           <span>取り込み済み</span>
         </h2>
         {history.data ? (

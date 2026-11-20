@@ -1,6 +1,7 @@
 // 費目ごとの総計(見本はモック 14 版の totals)。正本: 要求「費目ごとの総計」・データと照合 §4.4
 import { keepPreviousData } from '@tanstack/react-query'
 import { useState } from 'react'
+import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
 import { jstToday, shortDate, yen } from '../lib/format'
 import { useApiQuery } from '../lib/query'
@@ -46,10 +47,15 @@ export function Totals() {
           </select>
         </label>
       )}
-      <p className="note">
-        {choice.note}。
-        {picked !== 'all' && '医療費控除の目安: 医療の年の合計が 10 万円(所得が 200 万円未満なら所得の 5%)を超えるか。'}
-      </p>
+      {/* 医療費控除の目安は年の合計と比べるので、年を選んだときだけ期間の行に i を出す(通算では出さない) */}
+      <div className="note infoline">
+        {choice.note}
+        {picked !== 'all' && (
+          <InfoTip label="医療費控除の目安">
+            <p>医療費控除の目安: 医療の年の合計が 10 万円(所得が 200 万円未満なら所得の 5%)を超えるか。</p>
+          </InfoTip>
+        )}
+      </div>
       {q.data ? (
         totalsByKind(q.data.categories).map((g) => (
           <section key={g.kind} className="panel" aria-label={g.label}>
