@@ -215,3 +215,57 @@ describe('月を足す(addMonths)', () => {
     expect(addMonths('2026-11', 0)).toBe('2026-11')
   })
 })
+
+describe('表 Z 浮いた額の累計から引く支出', () => {
+  const savingsId = async () => (await db.prepare("SELECT id FROM categories WHERE kind = 'savings' ORDER BY id LIMIT 1").first<{ id: number }>())!.id
+  it('Z1: 前の月に貯蓄から使った分を累計から引く(予算を入れる前の月でも)', async () => {
+    const sid = await savingsId()
+    await expense(`${shift(-3)}-05`, sid, 2000) // 予算を入れる前の月
+    await budget(1, shift(-2), 10000)
+    await expense(`${shift(-2)}-03`, 1, 7000) // +3000
+    await expense(`${shift(-1)}-08`, sid, 30000)
+    // 前々月 +3000、前の月 +10000、引く 32000
+    expect(await savingsOf()).toMatchObject({ total: 3000 + 10000 - 32000, months: 2 })
+  })
+  it('Z2: 今月に貯蓄から使った分も月の終わりを待たずに引き、今月の見込み(毎月変わる支出)には入れない', async () => {
+    const sid = await savingsId()
+    await budget(1, shift(-1), 10000)
+    await expense(`${thisMonth}-01`, sid, 4000)
+    await expense(`${thisMonth}-01`, 1, 1000)
+    expect(await savingsOf()).toEqual({ total: 10000 - 4000, months: 1, current: 9000 })
+  })
+  it('§4.13: 予算が無くても、貯蓄から使えば累計は負になる(画面は表 X の X6 で出す)', async () => {
+    await expense(`${thisMonth}-01`, await savingsId(), 4000)
+    expect(await savingsOf()).toEqual({ total: -4000, months: 0, current: null })
+  })
+  it('Z2: 返品(負の額)は引いた分を戻す', async () => {
+    const sid = await savingsId()
+    await expense(`${thisMonth}-01`, sid, 4000)
+    await expense(`${thisMonth}-02`, sid, -1500)
+    expect((await savingsOf()).total).toBe(-2500)
+  })
+  it('Z3: 先の月の支出は起きない(支出の口が今日より後の日付を断る)', async () => {
+    const res = await request(
+      '/api/expenses',
+      json('POST', { clientRequestId: `h-${++seq}`, receiptId: null, spentOn: `${shift(1)}-01`, storeName: 's', paymentMethod: 'cash', items: [{ name: 'x', categoryId: await savingsId(), taxRate: null, baseAmount: 1 }], adjustments: [] }),
+    )
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'future_date' })
+  })
+  it('Z4: 固定費・臨時の支出は引かない(毎月変わる支出は表 P で数える)', async () => {
+    await budget(1, shift(-1), 10000)
+    await expense(`${shift(-1)}-03`, 4, 80000) // 固定費
+    await expense(`${thisMonth}-01`, 14, 50000) // 臨時
+    expect(await savingsOf()).toEqual({ total: 10000, months: 1, current: 10000 })
+  })
+  it('貯蓄からの費目は予算を持てない(表 M の monthly でない = 409)', async () => {
+    const res = await request('/api/budgets', json('PUT', { categoryId: await savingsId(), fromMonth: thisMonth, amount: 1000 }))
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: 'budget_not_variable' })
+  })
+  it('ホームの応答は貯蓄からの費目の額を返し、予算は持たない(行・合計から外すのは画面 = 表 H の H2 の単体テスト)', async () => {
+    await expense(`${thisMonth}-01`, await savingsId(), 4000)
+    const h = await home(thisMonth)
+    expect(h.categories.find((c) => c.kind === 'savings')).toMatchObject({ amount: 4000, budget: null })
+  })
+})

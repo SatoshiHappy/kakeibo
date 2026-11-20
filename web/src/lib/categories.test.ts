@@ -22,6 +22,11 @@ describe('表 H ホームの費目の行', () => {
     const r = homeRows([cat(14, 'extra', 30000, 50000)])
     expect(r).toMatchObject({ budgetRows: [], other: null, fixed: null, variableTotal: 0, budgetTotal: 0 })
   })
+  it('H2: 貯蓄からも出さない(合計にも入れない。浮いた額の累計から引く = 表 Z)', () => {
+    const r = homeRows([cat(20, 'savings', 30000, null)])
+    expect(r).toMatchObject({ budgetRows: [], other: null, fixed: null, variableTotal: 0, budgetTotal: 0 })
+    expect(pieSlices([cat(20, 'savings', 30000, null)])).toEqual([{ key: 'other', name: 'ほか', value: 0, color: '--c7' }])
+  })
   it('H3: 予算のある毎月変わる費目は自分の行(予算 0 を含む)。色は並び順', () => {
     const r = homeRows([cat(1, 'variable', 48800, 65000, '食費'), cat(2, 'variable', 500, 0, '外食')])
     expect(r.budgetRows.map((b) => [b.name, b.amount, b.budget, b.color])).toEqual([

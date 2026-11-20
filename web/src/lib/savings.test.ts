@@ -11,8 +11,11 @@ describe('表 X ホームの浮いた額の出し方', () => {
   it('X3: 足した月なし・見込みあり → 累計 0 と見込み', () => {
     expect(savingsLine({ total: 0, months: 0, current: 2000 })).toEqual({ total: 0, withCurrent: 2000 })
   })
-  it('X4: 足した月なし・見込みなし → 出さない', () => {
+  it('X4: 足した月なし・見込みなし・累計 0 → 出さない', () => {
     expect(savingsLine({ total: 0, months: 0, current: null })).toBeNull()
+  })
+  it('X6: 足した月なし・見込みなし・累計が 0 でない(貯蓄から使った)→ 累計だけ', () => {
+    expect(savingsLine({ total: -4000, months: 0, current: null })).toEqual({ total: -4000, withCurrent: null })
   })
   it('X5: 応答に浮いた額が無い(今月でない月)→ 出さない', () => {
     expect(savingsLine(null)).toBeNull()

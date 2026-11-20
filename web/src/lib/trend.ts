@@ -1,5 +1,5 @@
 // 推移の画面の表と内訳(データと照合 §4.1・表 G)。表は負の額のまま出す(§6 の J10)
-import { KIND_CODES, KIND_RULES, kindRule } from '../../shared/kinds'
+import { KIND_CODES, kindRule } from '../../shared/kinds'
 import type { TrendPoint } from './categories'
 import { shiftMonth } from './format'
 
@@ -25,7 +25,9 @@ export type TotalCategory = { categoryId: number; name: string; kind: string; am
 
 /** 費目ごとの総計を種類でまとめる(並びは表 M の totalsOrder。要求「費目ごとの総計」・データと照合 §4.4) */
 export function totalsByKind(cats: TotalCategory[]) {
-  const groups = [...KIND_CODES].sort((a, b) => KIND_RULES[a].totalsOrder - KIND_RULES[b].totalsOrder).map((kind) => ({ kind, label: KIND_RULES[kind].label }))
+  // 表 M の種類はいつも出す。表 M に無い種類(M0)は費目があるときだけ、最後に出す
+  const codes = [...new Set<string>([...KIND_CODES, ...cats.map((c) => c.kind)])]
+  const groups = codes.sort((a, b) => kindRule(a).totalsOrder - kindRule(b).totalsOrder).map((kind) => ({ kind, label: kindRule(kind).label }))
   return groups.map((g) => {
     const rows = cats.filter((c) => c.kind === g.kind)
     return { ...g, total: rows.reduce((a, c) => a + c.amount, 0), rows }

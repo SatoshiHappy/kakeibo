@@ -168,6 +168,19 @@ describe('読み取り', () => {
     expect(prompt).toContain(`${live}: 洗剤-`)
     expect(prompt).not.toContain(`${retired}: 古い-`)
   })
+  it('貯蓄からの費目は AI に渡さず、選んだ応答は読めなかった(invalid_output。表 Z)', async () => {
+    const sid = (await env.DB.prepare("SELECT id FROM categories WHERE kind = 'savings' ORDER BY id LIMIT 1").first<{ id: number }>())!.id
+    let prompt = ''
+    ai.doGenerate = async (opts: { prompt: { content: { type: string; text?: string }[] }[] }) => {
+      prompt = JSON.stringify(opts.prompt)
+      return textResult(JSON.stringify({ ...goodRead, items: [{ ...goodRead.items[0], categoryId: sid }] }))
+    }
+    const { id } = await (await upload()).json<{ id: number }>()
+    const body = await (await post(`/api/receipts/${id}/read`)).json<{ errorKind: string }>()
+    expect(prompt).toContain('1: 食費')
+    expect(prompt).not.toContain(`${sid}: 貯蓄から`)
+    expect(body.errorKind).toBe('invalid_output')
+  })
   it('429 はクレジット切れ(quota)', async () => {
     ai.doGenerate = async () => {
       throw new APICallError({ message: 'rate', url: 'x', requestBodyValues: {}, statusCode: 429, isRetryable: false })

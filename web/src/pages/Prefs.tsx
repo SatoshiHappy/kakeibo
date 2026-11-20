@@ -8,8 +8,8 @@ import { currentMonth, yen } from '../lib/format'
 import { EditWaiting } from '../components/EditWaiting'
 import { fetchedOf, useEditTarget, type Fetched } from '../lib/editView'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
-import { kindRule } from '../../shared/kinds'
-import { budgetTotal, KINDS, kindLabel, moveId, parseBudget, type PrefCategory, type PrefsResponse } from '../lib/prefs'
+import { KIND_CODES, KIND_RULES, kindRule } from '../../shared/kinds'
+import { budgetTotal, kindOptions, moveId, parseBudget, type PrefCategory, type PrefsResponse } from '../lib/prefs'
 
 /** 予算・費目が変わると古くなる画面(ホーム・推移・総計・一覧・確かめて保存) */
 const refetchAll = () =>
@@ -24,7 +24,7 @@ function errorText(e: unknown) {
   if (!(e instanceof ApiError) || e.status === null) return '通信できませんでした。通信のある所でもう一度入れてください。'
   if (e.code === 'duplicate_name') return '同じ名前の費目があります。'
   if (e.code === 'system_category') return 'この費目はやめられません(未分類か、自動の規則が使っています)。'
-  if (e.code === 'budget_not_variable') return 'この費目は固定費か臨時になったので、予算を入れられません。読み直してください。'
+  if (e.code === 'budget_not_variable') return 'この費目は予算を持たない種類になったので、予算を入れられません。読み直してください。'
   if (e.code === 'used_by_recurring') return '定期の支出がこの費目を使っています。先に設定の「定期の支出」で止めるか、費目を変えてください。'
   return '保存できませんでした。もう一度入れてください。'
 }
@@ -134,7 +134,7 @@ export function Prefs() {
                 <li key={c.id} className="scard fixed">
                   <span className="slabel">
                     {c.name}
-                    <span className="fxtag">{kindLabel(c.kind)}</span>
+                    <span className="fxtag">{kindRule(c.kind).label}</span>
                   </span>
                   <span className="sub">予算なし</span>
                 </li>
@@ -240,7 +240,9 @@ function CategoryDialog({
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
-    send.mutate({ id: target?.id ?? null, body: { name: String(f.get('name')).trim(), kind: String(f.get('kind')) } })
+    // 直すときは、種類を変えたときだけ送る(選べない種類の費目の名前だけを直しても種類を変えない。表 M の M0)
+    const kind = String(f.get('kind'))
+    send.mutate({ id: target?.id ?? null, body: { name: String(f.get('name')).trim(), ...(target === null || kind !== target.kind ? { kind } : {}) } })
   }
 
   return (
@@ -268,7 +270,7 @@ function CategoryDialog({
                   }}>
                   <span className="pname">{c.name}</span>
                   <span className="faint">
-                    {kindLabel(c.kind)}
+                    {kindRule(c.kind).label}
                     {c.retired ? ' · やめた' : ''}
                   </span>
                 </button>
@@ -309,11 +311,15 @@ function CategoryDialog({
             <div className="fldhead">
               <label htmlFor={kindId}>種類</label>
               <InfoTip label="種類の説明">
-                <p>毎月変わる費目はホームの合計と円グラフに、固定費は合計の 1 行に、臨時は費目ごとの合計の画面に出ます。</p>
+                {KIND_CODES.map((k) => (
+                  <p key={k}>
+                    {KIND_RULES[k].label}: {KIND_RULES[k].help}
+                  </p>
+                ))}
               </InfoTip>
             </div>
-            <select id={kindId} name="kind" defaultValue={target?.kind ?? 'variable'}>
-              {KINDS.map((k) => (
+            <select id={kindId} name="kind" defaultValue={target?.kind ?? KIND_CODES[0]}>
+              {kindOptions(target?.kind ?? null).map((k) => (
                 <option key={k.code} value={k.code}>
                   {k.label}
                 </option>

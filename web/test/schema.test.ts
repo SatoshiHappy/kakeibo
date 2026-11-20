@@ -174,13 +174,14 @@ describe('規則が指す費目(トリガー)', () => {
 })
 
 describe('初期の費目(要求「費目」)', () => {
-  it('19 個。種類は 毎月変わる・固定費(家賃・通信)・臨時(旅行〜臨時その他)。手数料・臨時支出は無い', async () => {
+  it('20 個。種類は 毎月変わる・固定費(家賃・通信)・臨時(旅行〜臨時その他)・貯蓄から(2026-11-21 に足した)。手数料・臨時支出は無い', async () => {
     const { results } = await db.prepare('SELECT name, kind FROM categories ORDER BY sort_order').all<{ name: string; kind: string }>()
-    expect(results).toHaveLength(19)
+    expect(results).toHaveLength(20)
     const by = (k: string) => results.filter((r) => r.kind === k).map((r) => r.name)
     expect(by('fixed')).toEqual(['家賃', '通信'])
     expect(by('extra')).toEqual(['旅行', '引っ越し', '結婚', '家電', '臨時その他'])
     expect(by('variable')).toHaveLength(12)
+    expect(by('savings')).toEqual(['貯蓄から'])
     expect(results.map((r) => r.name)).not.toContain('手数料')
     expect(results.map((r) => r.name)).not.toContain('臨時支出')
   })

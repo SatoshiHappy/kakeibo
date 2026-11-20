@@ -1,13 +1,9 @@
 // 費目と予算の画面の計算(データと照合 §4.11)
-import { KIND_CODES, KIND_RULES, kindRule } from '../../shared/kinds'
+import { KIND_CODES, kindRule } from '../../shared/kinds'
 import { parseYen } from './expenseForm'
 
 export type PrefCategory = { id: number; name: string; kind: string; retired: boolean; systemRole: string | null; budget: number | null }
 export type PrefsResponse = { month: string; categories: PrefCategory[] }
-
-/** 種類を選ぶ順(表 M の並び) */
-export const KINDS = KIND_CODES.map((code) => ({ code, label: KIND_RULES[code].label }))
-export const kindLabel = (code: string) => kindRule(code).label
 
 /** 予算の計: やめていない毎月変わる費目の予算の合計(ホームの「予算」と同じ範囲。予算は表 M の monthly の種類だけが持つ = §4.11) */
 export function budgetTotal(cats: PrefCategory[]) {
@@ -30,4 +26,13 @@ export function moveId(ids: number[], id: number, dir: -1 | 1): number[] {
   next[i] = ids[j]!
   next[j] = id
   return next
+}
+
+/**
+ * 費目の小窓の種類の選択肢(表 M の並び)。直す費目の種類が表 M に無い(M0)ときは、その code も選択肢に残す
+ * (無いとブラウザが最初の種類を選び、名前だけ直しても種類を書き換えてしまう)
+ */
+export function kindOptions(current: string | null): { code: string; label: string }[] {
+  const codes: string[] = current === null || (KIND_CODES as string[]).includes(current) ? KIND_CODES : [...KIND_CODES, current]
+  return codes.map((code) => ({ code, label: kindRule(code).label }))
 }

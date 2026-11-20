@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { budgetTotal, moveId, parseBudget, type PrefCategory } from './prefs'
+import { budgetTotal, kindOptions, moveId, parseBudget, type PrefCategory } from './prefs'
 
 const c = (id: number, kind: string, budget: number | null, retired = false): PrefCategory => ({ id, name: `c${id}`, kind, retired, systemRole: null, budget })
 
@@ -27,5 +27,17 @@ describe('費目の並びを動かす', () => {
     expect(moveId([1, 2, 3], 1, -1)).toEqual([1, 2, 3])
     expect(moveId([1, 2, 3], 3, 1)).toEqual([1, 2, 3])
     expect(moveId([1, 2, 3], 9, 1)).toEqual([1, 2, 3])
+  })
+})
+
+describe('費目の小窓の種類の選択肢(表 M)', () => {
+  it('足すとき・表 M の種類の費目を直すときは表 M の並び', () => {
+    const all = [['variable', '毎月変わる'], ['fixed', '固定費'], ['extra', '臨時'], ['savings', '貯蓄から']]
+    expect(kindOptions(null).map((k) => [k.code, k.label])).toEqual(all)
+    expect(kindOptions('savings').map((k) => [k.code, k.label])).toEqual(all)
+  })
+  it('M0: 表 M に無い種類の費目を直すときは、その code も選択肢に残す(名前だけ直して種類を書き換えないため)', () => {
+    expect(kindOptions('loan').at(-1)).toEqual({ code: 'loan', label: 'loan' })
+    expect(kindOptions('loan')).toHaveLength(5)
   })
 })

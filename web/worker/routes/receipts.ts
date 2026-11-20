@@ -1,4 +1,5 @@
 // レシート(下書き)の口。正本: docs/設計/データと照合.md §1.7・§2.1・表 R
+import { kindsWith } from '../../shared/kinds'
 import { Hono } from 'hono'
 import { readReceipt } from '../ai/reader'
 import { nowIso } from '../time'
@@ -208,7 +209,11 @@ receipts.post('/:id{[0-9]+}/read', async (c) => {
   }
 
   const [{ results: categories }, { results: stockItems }] = await Promise.all([
-    db.prepare('SELECT id, name FROM categories WHERE retired_at IS NULL ORDER BY sort_order').all<{ id: number; name: string }>(),
+    // 貯蓄から引く種類は渡さない(貯蓄から出すかは人が決める。表 Z)
+    db
+      .prepare('SELECT id, name FROM categories WHERE retired_at IS NULL AND kind NOT IN (SELECT value FROM json_each(?)) ORDER BY sort_order')
+      .bind(JSON.stringify(kindsWith('withdraw')))
+      .all<{ id: number; name: string }>(),
     // やめた品物は渡さない(データと照合 §1.14)
     db.prepare('SELECT id, name FROM stock_items WHERE retired_at IS NULL ORDER BY id').all<{ id: number; name: string }>(),
   ])
