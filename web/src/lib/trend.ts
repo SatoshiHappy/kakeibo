@@ -46,25 +46,3 @@ export function axisTicks(max: number): number[] {
 /** 目盛りの字: 万の単位で小数 1 桁まで(「5万」「0.5万」。千の単位は使わない = 2026-11-17 ユーザー指示) */
 export const manYen = (v: number) => (v === 0 ? '0' : `${Number((v / 10_000).toFixed(1))}万`)
 
-/** 臨時の札の額: 1 万円以上は「¥9.8万」(小数 1 桁。.0 は省く)、それより下は「¥3,500」 */
-export const extraLabel = (amount: number) => {
-  const sign = amount < 0 ? '−' : ''
-  const a = Math.abs(amount)
-  return a >= 10_000 ? `${sign}¥${Number((a / 10_000).toFixed(1))}万` : `${sign}¥${a.toLocaleString('en-US')}`
-}
-
-/** 臨時の札の段(0 = 上・1 = その下)。近い月の札が重ならないよう 2 段に分け、どちらにも置けない札は出さない(印の点は出し、額は表とツールチップで見る)。
- * gapPx = 隣の月の間の幅、width = 札の幅と間 */
-export function extraRows(extra: number[], gapPx: number, width = 76): (0 | 1 | null)[] {
-  const last = [-Infinity, -Infinity]
-  return extra.map((x, i) => {
-    if (x === 0) return null
-    for (const r of [0, 1] as const) {
-      if ((i - last[r]!) * gapPx >= width) {
-        last[r] = i
-        return r
-      }
-    }
-    return null
-  })
-}

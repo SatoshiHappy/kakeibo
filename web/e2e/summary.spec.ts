@@ -6,6 +6,11 @@ test('推移: 期間を選ぶと表の月の数が変わり、月を押すとそ
   await page.goto('/trend')
   const table = page.getByRole('region', { name: '月ごとの表' })
   await expect(table.getByRole('row')).toHaveCount(1 + 6)
+  // 表 G の G4: 臨時はグラフに出さず(印・額・凡例なし)、額は月の表の臨時の列で見る
+  const chart = page.getByRole('region', { name: '毎月変わる支出の推移' })
+  await expect(chart.getByText(/臨時/)).toHaveCount(0)
+  await expect(chart.locator('.recharts-reference-dot')).toHaveCount(0)
+  await expect(table.getByRole('columnheader', { name: '臨時' })).toBeVisible()
   await page.getByRole('button', { name: '12か月' }).click()
   await expect(table.getByRole('row')).toHaveCount(1 + 12)
   await expect(page.getByRole('region', { name: `${monthLabel(currentMonth())}の内訳` })).toBeVisible()

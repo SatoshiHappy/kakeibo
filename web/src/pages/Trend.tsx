@@ -1,12 +1,12 @@
-// 月ごとの推移(見本はモック 14 版の trend)。正本: データと照合 §4.1・表 G
+// 月ごとの推移(見本はモック 14 版の trend。臨時の印・額の札・凡例は 2026-11-20 のユーザー指示で外した = 表 G の G4 がモックより優先)。正本: データと照合 §4.1・表 G
 import { useState, type CSSProperties } from 'react'
 import { useSearchParams } from 'react-router'
-import { Area, CartesianGrid, ComposedChart, Line, ReferenceDot, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps, type TooltipValueType } from 'recharts'
+import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps, type TooltipValueType } from 'recharts'
 import { Screen, TopBar } from '../components/Shell'
 import { trend, type CategoryAmount, type TrendPoint } from '../lib/categories'
 import { currentMonth, monthLabel, yen } from '../lib/format'
 import { useApiQuery } from '../lib/query'
-import { axisTicks, extraLabel, extraRows, manYen, monthBreakdown, monthRows, periodMonths, type NamedCategory } from '../lib/trend'
+import { axisTicks, manYen, monthBreakdown, monthRows, periodMonths, type NamedCategory } from '../lib/trend'
 
 const PERIODS = [6, 12, 24] as const
 type TrendResponse = { points: TrendPoint[]; lastMonth: CategoryAmount[]; categories: NamedCategory[] }
@@ -41,19 +41,14 @@ export function Trend() {
 }
 
 function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; months: string[]; picked: string; onPick: (m: string) => void }) {
-  const [width, setWidth] = useState(360)
   const t = trend(months, data.points, data.lastMonth)
   const rows = monthRows(months, data.points)
   const stackTop = (i: number) => t.bands.reduce((a, b) => a + b.values[i]!, 0)
   // 横軸の値は年つきの YYYY-MM(24 か月では「11月」が 2 回出るので、字は tickFormatter で月だけにする)
-  const chartData = months.map((m, i) => ({ month: m, ...Object.fromEntries(t.bands.map((b) => [b.key, b.values[i]!])), total: stackTop(i), extra: t.extra[i]! }))
+  const chartData = months.map((m, i) => ({ month: m, ...Object.fromEntries(t.bands.map((b) => [b.key, b.values[i]!])), total: stackTop(i) }))
   const ticks = axisTicks(t.maxStack)
   // 縦軸の幅: 目盛りの字(11px)が切れないよう、いちばん長い字に合わせる(34px より狭くしない)
   const yWidth = Math.max(34, Math.max(...ticks.map((v) => manYen(v).length)) * 8 + 8)
-  // 札の段: 描いた幅から隣の月の間を出す(縦軸・右 8px・横軸の両端 28px を引く)
-  const gap = months.length > 1 ? (width - yWidth - 8 - 56) / (months.length - 1) : width
-  const labelRows = extraRows(t.extra, gap)
-  const twoRows = labelRows.includes(1)
   const breakdown = monthBreakdown(picked, data.points, data.categories)
   const isCurrent = picked === currentMonth()
   const top = `${short(months[0]!)}〜${monthLabel(months.at(-1)!)}`
@@ -65,8 +60,8 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
           <span>毎月変わる支出 · {monthLabel(months[0]!)}〜{short(months.at(-1)!)}</span>
         </h2>
         <div className="trendchart" role="img" aria-label={`${top}の毎月変わる支出の積み上げ。値は下の表`}>
-          <ResponsiveContainer width="100%" height={twoRows ? 220 : 200} onResize={(w) => setWidth(w)}>
-            <ComposedChart data={chartData} margin={{ top: twoRows ? 48 : 28, right: 8, bottom: 0, left: 0 }}>
+          <ResponsiveContainer width="100%" height={180}>
+            <ComposedChart data={chartData} margin={{ top: 12, right: 8, bottom: 0, left: 0 }}>
               <CartesianGrid vertical={false} style={{ stroke: 'var(--border)' }} />
               <XAxis dataKey="month" tickFormatter={short} tickLine={false} axisLine={false} padding={{ left: 28, right: 28 }} tick={{ fontSize: 11, style: { fill: 'var(--muted)' } }} interval="preserveStartEnd" />
               <YAxis width={yWidth} tickLine={false} axisLine={false} ticks={ticks} domain={[0, ticks.at(-1)!]} tickFormatter={manYen} tick={{ fontSize: 11, style: { fill: 'var(--muted)' } }} />
@@ -76,10 +71,6 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
                 <Area key={b.key} dataKey={b.key} name={b.name} stackId="s" type="linear" isAnimationActive={false} activeDot={false} className="band" style={{ '--band': `var(${b.color})` } as CSSProperties} />
               ))}
               <Line dataKey="total" name="合計" type="linear" isAnimationActive={false} dot={false} activeDot={{ r: 4, style: { fill: 'var(--fg)', stroke: 'var(--bg)', strokeWidth: 2 } }} style={{ fill: 'none', stroke: 'var(--fg)', strokeWidth: 2 }} />
-              {/* 臨時は積まず、その月に印と額の札を付ける(要求「集計」。縦軸は臨時を除いた最大に合わせる) */}
-              {t.extra.map((x, i) =>
-                x !== 0 ? <ReferenceDot key={i} x={chartData[i]!.month} y={stackTop(i)} ifOverflow="visible" shape={(d) => <ExtraMark cx={Number(d.cx)} cy={Number(d.cy)} amount={x} row={labelRows[i] ?? null} />} /> : null,
-              )}
             </ComposedChart>
           </ResponsiveContainer>
         </div>
@@ -93,10 +84,6 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
           <li>
             <span className="line" style={{ background: 'var(--fg)' }} />
             合計
-          </li>
-          <li>
-            <span className="dot" style={{ background: 'var(--c9)' }} />
-            臨時(積まない)
           </li>
         </ul>
       </section>
@@ -161,22 +148,6 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
   )
 }
 
-/** 臨時の印: 合計の上から点線を伸ばし、上に「臨時 ¥9.8万」の札 */
-function ExtraMark({ cx, cy, amount, row }: { cx: number; cy: number; amount: number; row: 0 | 1 | null }) {
-  // 札の段が無い(近い月の札で埋まっている)ときは、合計の上の点だけ(額は表とツールチップ)
-  if (row === null) return <circle cx={cx} cy={cy - 8} r={4} style={{ fill: 'var(--c9)', stroke: 'var(--bg)', strokeWidth: 2 }} aria-hidden="true" />
-  const top = 4 + row * 20
-  return (
-    <g aria-hidden="true">
-      <line x1={cx} x2={cx} y1={cy - 4} y2={top + 18} style={{ stroke: 'var(--c9)', strokeWidth: 1.5, strokeDasharray: '2 2' }} />
-      <rect x={cx - 36} y={top} width={72} height={18} rx={9} style={{ fill: 'var(--c9)' }} />
-      <text x={cx} y={top + 13} textAnchor="middle" className="rlab">
-        {`臨時 ${extraLabel(amount)}`}
-      </text>
-    </g>
-  )
-}
-
 function TrendTip({ p, bands, names }: { p: TooltipContentProps<TooltipValueType, string | number>; bands: string[]; names: Map<string, string> }) {
   if (!p.active || !p.payload?.length) return null
   const row = p.payload[0]!.payload as Record<string, number | string>
@@ -193,7 +164,6 @@ function TrendTip({ p, bands, names }: { p: TooltipContentProps<TooltipValueType
           </span>
         ) : null,
       )}
-      {Number(row.extra) !== 0 && <span>臨時 {yen(Number(row.extra))}</span>}
     </div>
   )
 }

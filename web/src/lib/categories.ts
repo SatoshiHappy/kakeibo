@@ -1,5 +1,5 @@
 // 画面が集計の応答から作る規則。正本: docs/設計/データと照合.md 表 G(グラフ)・表 H(ホームの行)・§6 の J9・J10
-// 費目の色は基盤 §2.2(予算のある毎月変わる費目に並び順で --c1〜--c6、「ほか」は --c7、臨時は --c9)
+// 費目の色は基盤 §2.2(予算のある毎月変わる費目に並び順で --c1〜--c6、「ほか」は --c7)
 
 export type CategoryAmount = {
   categoryId: number
@@ -11,7 +11,6 @@ export type CategoryAmount = {
 
 const BUDGET_COLORS = ['--c1', '--c2', '--c3', '--c4', '--c5', '--c6']
 export const OTHER_COLOR = '--c7'
-export const EXTRA_COLOR = '--c9'
 
 /** 予算のある毎月変わる費目(G1・H3)に、並び順で色を振る(7 個目からは初めに戻る) */
 function budgetColors(cats: CategoryAmount[]) {
@@ -78,9 +77,7 @@ export type Trend = {
   months: string[]
   /** 積む帯(G1 の費目ごと + G2 の「ほか」)。values は月ごと。描く値なので負は 0(J10) */
   bands: { key: string; name: string; color: string; values: number[] }[]
-  /** G4: 月ごとの臨時の費目の和(0 の月は印を付けない) */
-  extra: number[]
-  /** 縦軸の最大 = 積んだ額の最大(臨時を除く) */
+  /** 縦軸の最大 = 積んだ額の最大 */
   maxStack: number
 }
 
@@ -94,14 +91,12 @@ export function trend(months: string[], points: TrendPoint[], lastMonth: Categor
   const index = new Map(months.map((m, i) => [m, i]))
   const own = new Map(budgeted.map((c) => [c.categoryId, months.map(() => 0)]))
   const other = months.map(() => 0)
-  const extra = months.map(() => 0)
   for (const p of points) {
     const i = index.get(p.month)
     if (i === undefined) continue
     if (p.kind === 'variable' && budgetedIds.has(p.categoryId)) own.get(p.categoryId)![i]! += p.amount // G1
     else if (p.kind === 'variable') other[i]! += p.amount // G2
-    else if (p.kind === 'extra') extra[i]! += p.amount // G4
-    // G3(固定費)は出さない
+    // G3(固定費)・G4(臨時)はグラフに出さない
   }
   const clamp = (v: number[]) => v.map((x) => Math.max(x, 0))
   const bands = [
@@ -109,5 +104,5 @@ export function trend(months: string[], points: TrendPoint[], lastMonth: Categor
     { key: 'other', name: 'ほか', color: OTHER_COLOR, values: clamp(other) },
   ]
   const maxStack = Math.max(0, ...months.map((_, i) => bands.reduce((a, b) => a + b.values[i]!, 0)))
-  return { months, bands, extra, maxStack }
+  return { months, bands, maxStack }
 }

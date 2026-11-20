@@ -341,7 +341,6 @@ ul.plain.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 4px 12
 /* 推移の帯: 塗りは面だけ(上の縁の線を塗ると端と端を結んだ三角になる)。帯の間は地の色の 2px の隙間 */
 .trendchart .band .recharts-area-area { fill: var(--band); fill-opacity: 1; stroke: none; }
 .trendchart .band .recharts-area-curve { fill: none; stroke: var(--bg); stroke-width: 2; }
-.trendchart .rlab { font-size: 11px; font-weight: 700; fill: var(--bg); }
 .scrollx { overflow-x: auto; }
 .mtable { width: 100%; border-collapse: collapse; font-size: 13px; }
 .mtable th, .mtable td { padding: 0 6px; border-top: 1px solid var(--border); text-align: left; white-space: nowrap; }

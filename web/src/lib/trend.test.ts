@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { axisTicks, extraLabel, extraRows, manYen, monthBreakdown, monthRows, periodMonths, totalsByKind } from './trend'
+import { axisTicks, manYen, monthBreakdown, monthRows, periodMonths, totalsByKind } from './trend'
 
 const p = (month: string, categoryId: number, kind: string, amount: number) => ({ month, categoryId, kind, amount })
 
@@ -57,23 +57,5 @@ describe('推移の縦軸の目盛り', () => {
     expect(manYen(50_000)).toBe('5万')
     expect(manYen(150_000)).toBe('15万')
     expect(manYen(2000)).toBe('0.2万')
-  })
-  it('臨時の札は 1 万円以上なら「¥9.8万」(.0 は省く)、それより下は円のまま。境は 9,999・10,000', () => {
-    expect(extraLabel(98_000)).toBe('¥9.8万')
-    expect(extraLabel(100_000)).toBe('¥10万')
-    expect(extraLabel(10_000)).toBe('¥1万')
-    expect(extraLabel(9_999)).toBe('¥9,999')
-    expect(extraLabel(123_456)).toBe('¥12.3万')
-    expect(extraLabel(-50_000)).toBe('−¥5万')
-  })
-})
-
-describe('臨時の札の段', () => {
-  it('間が札の幅に足りれば上の段、足りなければ下の段、どちらにも置けなければ出さない(境は幅ちょうど)', () => {
-    expect(extraRows([0, 5, 0, 0, 5, 0], 56)).toEqual([null, 0, null, null, 0, null])
-    expect(extraRows([5, 5, 5], 76)).toEqual([0, 0, 0])
-    expect(extraRows([5, 5, 5], 75)).toEqual([0, 1, 0])
-    expect(extraRows([5, 5, 5], 30)).toEqual([0, 1, null])
-    expect(extraRows([5, 5, 5, 5], 38)).toEqual([0, 1, 0, 1])
   })
 })
