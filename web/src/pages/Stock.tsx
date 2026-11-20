@@ -1,11 +1,14 @@
 // 消耗品の在庫(見本はモック 14 版・15 版の stock)。正本: データと照合 §1.14・§1.15・§2.5・表 S・表 U、基盤 §7
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Icon } from '../components/Icon'
 import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
 import { ApiError } from '../lib/api'
 import { pushState, turnOffPush, turnOnPush, type PushState } from '../lib/push'
+import { EditWaiting } from '../components/EditWaiting'
+import { useEditDialog } from '../components/useEditDialog'
+import { fetchedOf, useEditTarget, type EditView } from '../lib/editView'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import { forecastText, stockSections, type StockItem } from '../lib/stock'
 
@@ -39,9 +42,10 @@ function errorText(e: unknown): string {
 
 export function Stock() {
   const q = useApiQuery<StockResponse>(PATH)
-  const [editing, setEditing] = useState<StockItem | 'new' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const actions = useStockActions(setError)
+  // 直す小窓は開いた後に取った応答から作る(表 E)
+  const edit = useEditTarget(q.data?.items, fetchedOf(q))
 
   const right = (
     <>
@@ -49,7 +53,7 @@ export function Stock() {
         <p>新しい包みを使い始めたら「1つ使った」を押す。増えるのはレシートから自動。</p>
         <p>数がずれたら品物を押して直す。なくなる日は、使った記録が 2 回たまると出る。</p>
       </InfoTip>
-      <button className="textbtn" type="button" onClick={() => setEditing('new')}>
+      <button className="textbtn" type="button" onClick={() => edit.open('new')}>
         + 品物
       </button>
     </>
@@ -66,13 +70,13 @@ export function Stock() {
         </div>
       )}
       {q.data ? (
-        <StockBody items={q.data.items} onEdit={setEditing} actions={actions} />
+        <StockBody items={q.data.items} onEdit={(i) => edit.open(i.id)} actions={actions} />
       ) : q.isError ? (
         <p className="note">読み込めませんでした。通信のある所で開き直してください。</p>
       ) : (
         <p className="note">読み込み中…</p>
       )}
-      <StockDialog target={editing} onClose={() => setEditing(null)} onRetire={(i) => actions.retire(i, true)} />
+      <StockDialog view={edit.view} onClose={edit.close} onRetire={(i) => actions.retire(i, true)} />
     </Screen>
   )
 }
@@ -259,24 +263,13 @@ function PushBox() {
 }
 
 /** 品物を足す・直す小窓。名前が重なると口が断るので、応答を待ってから閉じる(誤りをその場で直せるように) */
-function StockDialog({ target, onClose, onRetire }: { target: StockItem | 'new' | null; onClose: () => void; onRetire: (i: StockItem) => void }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  const first = useRef<HTMLInputElement>(null)
+function StockDialog({ view, onClose, onRetire }: { view: EditView<StockItem>; onClose: () => void; onRetire: (i: StockItem) => void }) {
   const titleId = useId()
   const [error, setError] = useState<string | null>(null)
-  const isNew = target === 'new'
-  const item = target !== 'new' ? target : null
-
-  useEffect(() => {
-    const d = ref.current
-    if (!d) return
-    if (target !== null && !d.open) {
-      setError(null)
-      d.showModal()
-      first.current?.focus()
-    }
-    if (target === null && d.open) d.close()
-  }, [target])
+  const { ref, first, ready } = useEditDialog(view, () => setError(null))
+  const isNew = view.kind === 'new'
+  // 入力を作った時の品物(表 E の E6)。変えた口だけを呼ぶ比べもこの値でする
+  const item = view.kind === 'edit' ? view.item : null
 
   const save = useMutation({
     mutationFn: async (v: { name: string; count: number; notifyDays: number }) => {
@@ -299,8 +292,9 @@ function StockDialog({ target, onClose, onRetire }: { target: StockItem | 'new' 
 
   return (
     <dialog ref={ref} className="sheet" aria-labelledby={titleId} onClose={onClose}>
-      {target !== null && (
-        // key: 開くたびに入力欄を品物の今の値から作り直す
+      {(view.kind === 'waiting' || view.kind === 'failed') && <EditWaiting title="品物を直す" titleId={titleId} failed={view.kind === 'failed'} onClose={onClose} />}
+      {ready && (
+        // key: 開くたびに入力欄を、入力を作った時の品物の値(表 E の E4・E6)から作り直す
         <form key={item?.id ?? 'new'} onSubmit={submit}>
           <h2 id={titleId}>{isNew ? '品物を足す' : '品物を直す'}</h2>
           <label className="fld">

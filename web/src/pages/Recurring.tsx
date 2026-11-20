@@ -1,11 +1,14 @@
 // 毎月決まった支出(家賃・ネット代など)。正本: データと照合 §1.17・表 Q・§4.12
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent } from 'react'
 import { Confirm } from '../components/Confirm'
 import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
 import { ApiError } from '../lib/api'
 import { jstToday, yen } from '../lib/format'
+import { EditWaiting } from '../components/EditWaiting'
+import { useEditDialog } from '../components/useEditDialog'
+import { fetchedOf, useEditTarget, type EditView } from '../lib/editView'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 
 const PATH = '/api/recurring'
@@ -41,7 +44,8 @@ const md = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8,
 
 export function RecurringPage() {
   const q = useApiQuery<RecurringResponse>(PATH)
-  const [editing, setEditing] = useState<Recurring | 'new' | null>(null)
+  // 直す小窓は開いた後に取った応答から作る(表 E)
+  const edit = useEditTarget(q.data?.items, fetchedOf(q))
   const [error, setError] = useState<string | null>(null)
   const right = (
     <>
@@ -50,7 +54,7 @@ export function RecurringPage() {
         <p>カードで払うものは明細から入るので、口座振替・現金などのものを登録します。</p>
         <p>最初に作る日を空にすると、今日以後で最初のその日に作ります。</p>
       </InfoTip>
-      <button className="textbtn" type="button" onClick={() => setEditing('new')}>
+      <button className="textbtn" type="button" onClick={() => edit.open('new')}>
         + 足す
       </button>
     </>
@@ -73,7 +77,7 @@ export function RecurringPage() {
       ) : (
         <div className="panel">
           {data.items.map((r) => (
-            <button key={r.id} className="lrow recur" type="button" onClick={() => setEditing(r)}>
+            <button key={r.id} className="lrow recur" type="button" onClick={() => edit.open(r.id)}>
               <span className="mi">
                 <span>
                   {r.name}
@@ -88,42 +92,33 @@ export function RecurringPage() {
           ))}
         </div>
       )}
-      {data && <RecurringDialog target={editing} data={data} onClose={() => setEditing(null)} onStopError={setError} />}
+      {data && <RecurringDialog view={edit.view} data={data} onClose={edit.close} onStopError={setError} />}
     </Screen>
   )
 }
 
 /** 足す・直す小窓。口が断る誤り(やめた費目・過ぎた日)をその場で直せるよう、応答を待ってから閉じる */
 function RecurringDialog({
-  target,
+  view,
   data,
   onClose,
   onStopError,
 }: {
-  target: Recurring | 'new' | null
+  view: EditView<Recurring>
   data: RecurringResponse
   onClose: () => void
   onStopError: (message: string | null) => void
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  const first = useRef<HTMLInputElement>(null)
   const requestId = useRef('')
   const titleId = useId()
   const [error, setError] = useState<string | null>(null)
   const [confirmStop, setConfirmStop] = useState(false)
-  const item = target !== 'new' ? target : null
-
-  useEffect(() => {
-    const d = ref.current
-    if (!d) return
-    if (target !== null && !d.open) {
-      setError(null)
-      requestId.current = crypto.randomUUID() // 開くたびに 1 つ。押し直しても登録が 2 つにならない
-      d.showModal()
-      first.current?.focus()
-    }
-    if (target === null && d.open) d.close()
-  }, [target])
+  const { ref, first, ready } = useEditDialog(view, () => {
+    setError(null)
+    requestId.current = crypto.randomUUID() // 開くたびに 1 つ。押し直しても登録が 2 つにならない
+  })
+  // 入力を作った時の登録(表 E の E6)。送る版(baseNextOn)と日の比べもこの値でする
+  const item = view.kind === 'edit' ? view.item : null
 
   const save = useMutation({
     mutationFn: async (v: Draft) => {
@@ -178,7 +173,8 @@ function RecurringDialog({
 
   return (
     <dialog ref={ref} className="sheet" aria-labelledby={titleId} onClose={onClose}>
-      {target !== null && (
+      {(view.kind === 'waiting' || view.kind === 'failed') && <EditWaiting title="定期の支出を直す" titleId={titleId} failed={view.kind === 'failed'} onClose={onClose} />}
+      {ready && (
         <form key={item?.id ?? 'new'} onSubmit={submit}>
           <h2 id={titleId}>{item ? '定期の支出を直す' : '定期の支出を足す'}</h2>
           <label className="fld">

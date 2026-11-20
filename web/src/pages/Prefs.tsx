@@ -5,6 +5,8 @@ import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
 import { ApiError } from '../lib/api'
 import { currentMonth, yen } from '../lib/format'
+import { EditWaiting } from '../components/EditWaiting'
+import { fetchedOf, useEditTarget, type Fetched } from '../lib/editView'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import { budgetTotal, KINDS, kindLabel, moveId, parseBudget, type PrefCategory, type PrefsResponse } from '../lib/prefs'
 
@@ -168,7 +170,7 @@ export function Prefs() {
       ) : (
         <p className="note">{q.isError ? '読み込めませんでした。通信のある所で開き直してください。' : '読み込み中…'}</p>
       )}
-      <CategoryDialog mode={dialog} categories={q.data?.categories ?? []} onClose={() => setDialog(null)} onMove={move} error={dialog === 'edit' ? error : null} />
+      <CategoryDialog mode={dialog} fetched={fetchedOf(q)} categories={q.data?.categories ?? []} onClose={() => setDialog(null)} onMove={move} error={dialog === 'edit' ? error : null} />
     </Screen>
   )
 }
@@ -176,12 +178,15 @@ export function Prefs() {
 /** 費目を足す・直す小窓。口が断る誤り(名前の重なり・やめられない費目)を中に出すので、応答を待って閉じる */
 function CategoryDialog({
   mode,
+  fetched,
   categories,
   onClose,
   onMove,
   error: moveError,
 }: {
   mode: 'add' | 'edit' | null
+  /** 選んだ費目を直す入力は、開いた後に取った応答から作る(表 E) */
+  fetched: Fetched
   categories: PrefCategory[]
   onClose: () => void
   onMove: (id: number, dir: -1 | 1) => void
@@ -190,11 +195,13 @@ function CategoryDialog({
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   const kindId = useId()
-  const [picked, setPicked] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [moved, setMoved] = useState<{ id: number; dir: -1 | 1 } | null>(null)
   const [status, setStatus] = useState('')
   const listRef = useRef<HTMLUListElement>(null)
+  // 選んだ費目(表 E)。選ぶ一覧は今の応答のまま出し、並べ替えは口が今の組と比べて断る(order_mismatch)
+  const edit = useEditTarget(categories, fetched)
+  const nameRef = useRef<HTMLInputElement>(null)
   // 並べ替えで行が動いても、押したボタンにフォーカスを残す(端に着いて押せなくなったら逆向きのボタンへ)
   useEffect(() => {
     if (!moved) return
@@ -210,7 +217,7 @@ function CategoryDialog({
   const close = () => {
     setMoved(null)
     setStatus('')
-    setPicked(null)
+    edit.close()
     setError(null)
     onClose()
   }
@@ -222,7 +229,12 @@ function CategoryDialog({
     onError: (e) => setError(errorText(e)),
     onSettled: refetchAll,
   })
-  const target = categories.find((c) => c.id === picked) ?? null
+  // 入力を作った時の費目(表 E の E6)
+  const target = edit.view.kind === 'edit' ? edit.view.item : null
+  // 直す入力が出た時(選んだ時か、開いた後の応答が届いた時)に名前の欄へ
+  useEffect(() => {
+    if (target !== null) nameRef.current?.focus()
+  }, [target])
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -235,7 +247,10 @@ function CategoryDialog({
       <p role="status" className="visually-hidden">
         {status}
       </p>
-      {mode === 'edit' && target === null ? (
+      {mode === 'edit' && (edit.view.kind === 'waiting' || edit.view.kind === 'failed') ? (
+        // やめるは選ぶ一覧に戻る(E5 と同じ戻り先)
+        <EditWaiting title="費目を直す" titleId={titleId} failed={edit.view.kind === 'failed'} onClose={edit.close} />
+      ) : mode === 'edit' && target === null ? (
         <>
           <h2 id={titleId}>直す費目を選ぶ</h2>
           {moveError && (
@@ -246,7 +261,10 @@ function CategoryDialog({
           <ul className="plain picklist" ref={listRef}>
             {categories.map((c, i) => (
               <li key={c.id} className="pickline">
-                <button className="pickrow cat" type="button" onClick={() => setPicked(c.id)}>
+                <button className="pickrow cat" type="button" onClick={() => {
+                    setStatus('') // 並べ替えの読み上げを、直す入力に持ち越さない
+                    edit.open(c.id)
+                  }}>
                   <span className="pname">{c.name}</span>
                   <span className="faint">
                     {kindLabel(c.kind)}
@@ -284,7 +302,7 @@ function CategoryDialog({
           <h2 id={titleId}>{target ? `「${target.name}」を直す` : '費目を足す'}</h2>
           <label className="fld">
             <span>名前</span>
-            <input name="name" required maxLength={30} defaultValue={target?.name ?? ''} autoComplete="off" />
+            <input ref={nameRef} name="name" required maxLength={30} defaultValue={target?.name ?? ''} autoComplete="off" />
           </label>
           <div className="fld">
             <div className="fldhead">

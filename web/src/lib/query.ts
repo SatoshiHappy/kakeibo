@@ -1,13 +1,13 @@
 // データ取得: TanStack Query。最後の応答を端末(IndexedDB)に残し、開いたら先にそれを出して裏で取り直す(基盤 §2.3)
 // 残し方は TanStack Query の公式の「Building A Persister」(idb-keyval)の形
-import { QueryClient, useQuery, type QueryFilters, type UseQueryOptions } from '@tanstack/react-query'
+import { defaultShouldDehydrateQuery, QueryClient, useQuery, type DefaultOptions, type Query, type QueryFilters, type UseQueryOptions } from '@tanstack/react-query'
 import type { PersistedClient, Persister } from '@tanstack/react-query-persist-client'
 import { del, get, set } from 'idb-keyval'
 import { ApiError, createApi } from './api'
 import { currentMonth } from './format'
 import { loginReloadUrl } from './login'
 
-/** 端末に残した応答を使う期間。gcTime はこれ以上にする(公式の注意: gcTime < maxAge だと早く捨てられる) */
+/** 端末に残した応答を使う期間。gcTime はこれ以上にする(公式の注意: gcTime < maxAge だと早く捨てられる)。応答ごとの期間は persistable */
 export const PERSIST_MAX_AGE = 30 * 24 * 60 * 60 * 1000
 
 /** 応答の形を変えたら上げる(端末に残った古い形の応答を捨てる) */
@@ -20,17 +20,24 @@ export const api = createApi({
   reload: () => location.replace(loginReloadUrl(location.href)),
 })
 
-export const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      gcTime: PERSIST_MAX_AGE,
-      // 残した応答を先に出し、画面を開くたびに裏で取り直す
-      staleTime: 0,
-      // 4xx(ログイン・入力の誤り)はやり直しても変わらない。通信の失敗と 5xx は 1 回だけやり直す
-      retry: (count, error) => count < 1 && !(error instanceof ApiError && error.status !== null && error.status < 500),
-    },
+export const queryDefaults = {
+  queries: {
+    // 開いている間は捨てない(Infinity)。30 日の数を入れると setTimeout の上限(約 24.8 日)を超えてすぐ発火し、
+    // 開いた時に戻した応答が画面の付く前に捨てられて、毎回網の応答を待つことになる(query-core の timeoutManager の注意)。
+    // 端末に残す量は persistable が期間で区切る
+    gcTime: Infinity,
+    // 残した応答を先に出し、画面を開くたびに裏で取り直す
+    staleTime: 0,
+    // 4xx(ログイン・入力の誤り)はやり直しても変わらない。通信の失敗と 5xx は 1 回だけやり直す
+    retry: (count: number, error: Error) => count < 1 && !(error instanceof ApiError && error.status !== null && error.status < 500),
   },
-})
+} satisfies DefaultOptions
+
+export const queryClient = new QueryClient({ defaultOptions: queryDefaults })
+
+/** 端末に残す応答: 取るのに成功し、取ってから PERSIST_MAX_AGE 以内のもの(それより古い応答は残さず、残す量を区切る) */
+export const persistable = (query: Query, now = Date.now()) =>
+  defaultShouldDehydrateQuery(query) && now - query.state.dataUpdatedAt <= PERSIST_MAX_AGE
 
 export const persister = {
   persistClient: async (client: PersistedClient) => set('kakeibo-query', client),

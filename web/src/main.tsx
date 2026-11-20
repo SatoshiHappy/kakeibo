@@ -2,9 +2,10 @@ import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router/dom'
+import { AfterRestore } from './components/AfterRestore'
 import { isStandalone, launchTarget, readAndMarkLaunched } from './lib/launch'
 import { withoutLoginParam } from './lib/login'
-import { CACHE_VERSION, PERSIST_MAX_AGE, persister, queryClient } from './lib/query'
+import { CACHE_VERSION, PERSIST_MAX_AGE, persistable, persister, queryClient } from './lib/query'
 import { startSender } from './lib/trayStore'
 import { createRouter } from './router'
 import './lib/theme' // 表 Y: 残した明暗を当て直し、ほかのタブの変更を受ける
@@ -38,8 +39,13 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <PersistQueryClientProvider client={queryClient} persistOptions={{ persister, maxAge: PERSIST_MAX_AGE, buster: CACHE_VERSION }}>
-      <RouterProvider router={router} />
+    <PersistQueryClientProvider
+      client={queryClient}
+      persistOptions={{ persister, maxAge: PERSIST_MAX_AGE, buster: CACHE_VERSION, dehydrateOptions: { shouldDehydrateQuery: (q) => persistable(q) } }}
+    >
+      <AfterRestore>
+        <RouterProvider router={router} />
+      </AfterRestore>
     </PersistQueryClientProvider>
   </StrictMode>,
 )

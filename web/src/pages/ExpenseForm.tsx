@@ -95,7 +95,8 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
     refetchInterval: (query) => (query.state.data?.receipt?.read === 'reading' && !manual ? POLL_MS : false),
   })
   const stored = useStoredDraft(storeKey(mode))
-  // 初めの値は、画面を開いた後に取った応答だけで作る(端末に残った古い応答から作ると、保存で前の直しを巻き戻す)
+  // 初めの値は、画面を開いた後に取った応答だけで作る(端末に残った古い応答から作ると、保存で前の直しを巻き戻す)。
+  // 端末の応答を戻し終えてから画面を描く(main.tsx の AfterRestore)ので、戻した応答は isFetchedAfterMount に数えない
   const fresh = q.data !== undefined && q.isFetchedAfterMount
   const start = fresh ? startOf(mode, q.data!, undefined, manual) : null
   // 読めなかった・手で入力する(V3)で入力を始めた後に読み取りが終わっても、入力を置き換えない。入れ替えるかは人が選ぶ

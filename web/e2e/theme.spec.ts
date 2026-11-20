@@ -44,6 +44,8 @@ test('明暗の選びの見た目が、推移の期間の切り替え(同じ .se
   for (const path of ['/settings', '/trend']) {
     await page.goto(path)
     const group = page.getByRole('group', { name: path === '/settings' ? '画面の明るさ' : '期間' })
+    // 画面は端末の応答を戻し終えてから描く(基盤 §2.3)ので、出るのを待ってから測る
+    await expect(group).toBeVisible()
     const boxes = await group.getByRole('button').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width))
     const outer = (await group.boundingBox())!.width
     expect(boxes).toHaveLength(3)

@@ -61,3 +61,64 @@ test('品物を足す → 1つ使った → 取り消す → 数を直す → �
   await expect(c).toBeVisible()
 
 })
+
+test('品物を直す小窓は、開いた後に取った応答から始める。端末に残した古い名前から始めない(基盤 表 E の E2・E4)', async ({ page }, info) => {
+  const name = `E2E品物 ${info.project.name} ${crypto.randomUUID().slice(0, 8)}`
+  await page.goto('/stock')
+  const origin = new URL(page.url()).origin
+  const created = await page.request.post('/api/stock', { headers: { origin }, data: { name, count: 1, notifyDays: 7 } })
+  expect(created.status()).toBe(201)
+  const { id } = (await created.json()) as { id: number }
+  await page.reload()
+  await expect(card(page, name)).toBeVisible()
+  // 端末(IndexedDB の kakeibo-query)に古い名前が書かれるのを待ってから、ほかの端末で名前を変える
+  await page.waitForFunction(
+    (n) =>
+      new Promise<boolean>((res) => {
+        const open = indexedDB.open('keyval-store')
+        open.onerror = () => res(false)
+        open.onsuccess = () => {
+          const get = open.result.transaction('keyval').objectStore('keyval').get('kakeibo-query')
+          get.onerror = () => res(false)
+          get.onsuccess = () => res(JSON.stringify(get.result ?? null).includes(n))
+        }
+      }),
+    name,
+  )
+  expect((await page.request.patch(`/api/stock/${id}`, { headers: { origin }, data: { name: `${name} 新` } })).status()).toBe(200)
+  // 開き直す。一覧の取り直しを遅らせ、その間に古い名前の品物を押す
+  await page.route('**/api/stock', async (r) => {
+    await new Promise((s) => setTimeout(s, 1500))
+    await r.continue()
+  })
+  await page.reload()
+  await card(page, name).locator('.kmain').click()
+  const dialog = page.locator('dialog[open]')
+  await expect(dialog).toContainText('読み込み中…')
+  await expect(dialog.getByLabel('名前')).toHaveValue(`${name} 新`)
+})
+
+test('品物を直す小窓は、開いている間に一覧を取り直しても、入力を作った時の値と比べる。触っていない数は送らず、家族の「1つ使った」を巻き戻さない(基盤 表 E の E6)', async ({ page }, info) => {
+  const name = `E2E品物 ${info.project.name} ${crypto.randomUUID().slice(0, 8)}`
+  await page.goto('/stock')
+  const origin = new URL(page.url()).origin
+  const created = await page.request.post('/api/stock', { headers: { origin }, data: { name, count: 3, notifyDays: 7 } })
+  expect(created.status()).toBe(201)
+  const { id } = (await created.json()) as { id: number }
+  await page.reload()
+  await card(page, name).locator('.kmain').click()
+  const dialog = page.getByRole('dialog', { name: '品物を直す' })
+  await expect(dialog.getByLabel('今の数(買い置き)')).toHaveValue('3')
+  // 開いている間に、ほかの端末で「1つ使った」(3 → 2)。こちらは画面に戻って一覧を取り直す
+  expect((await page.request.post(`/api/stock/${id}/use`, { headers: { origin } })).status()).toBe(201)
+  const refetched = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/stock' && r.request().method() === 'GET')
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await refetched
+  // 入力は作った時のまま(取り直しで打っている欄を書き換えない)。日数だけ直して保存する
+  await expect(dialog.getByLabel('今の数(買い置き)')).toHaveValue('3')
+  await dialog.getByLabel('何日前から在庫アラート').fill('3')
+  await dialog.getByRole('button', { name: '保存' }).click()
+  await expect(dialog).toBeHidden()
+  const list = (await (await page.request.get('/api/stock')).json()) as { items: { id: number; quantity: number; notifyDays: number }[] }
+  expect(list.items.find((i) => i.id === id)).toMatchObject({ quantity: 2, notifyDays: 3 })
+})
