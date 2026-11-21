@@ -1,26 +1,31 @@
 // 結合テストが表を直接触る文の置き場(基盤 §8.3 の段 1)。テストの準備と確かめは口(HTTP)で行い、
-// 口で作れない状態(利用者の登録・テストの間の後始末・制約のテスト・古い形の行)だけをここの関数で作る・読む。
-// 表を作り変える段(段 6)で変えてよいのはこのファイルだけ(テストの本体は変えない)
+// 口で作れない状態と読めない値だけをここの関数で作る・読む: 利用者の登録・テストの間の後始末・口では同時に起こせない割り込み・
+// 口が今日より前を断る過去の状態・読む口の無い値(通知済み・購読・読み取りの回など)・表のトリガーと制約の確かめ。
+// 表を作り変える段(段 6)では、ここの関数の中身を新しい表に合わせ、返す形は保つ(テストの本体を変えない)。
+// ほかに表を直接触るのは、制約のテスト(schema.test.ts)と、層の関数を直接試す 1 か所(expense-form.test.ts の claimVersion)だけ
 import { env } from 'cloudflare:workers'
 
-/** テストの間に消す表(文に名前を埋めるので、ここに挙げた名前だけを受ける) */
-type Table =
-  | 'budgets'
-  | 'card_charges'
-  | 'expenses'
-  | 'items'
-  | 'match_rejections'
-  | 'push_subscriptions'
-  | 'receipt_images'
-  | 'receipts'
-  | 'recurring_expenses'
-  | 'statement_imports'
-  | 'stock_items'
-  | 'stock_moves'
+/** テストの間に消す表。消す順(外部キーで指す側 = 子が先)。clearTables はこの順に並べ直して消す */
+const CLEAR_ORDER = [
+  'match_rejections',
+  'push_subscriptions',
+  'stock_moves',
+  'items',
+  'expenses',
+  'card_charges',
+  'statement_imports',
+  'receipt_images',
+  'receipts',
+  'stock_items',
+  'recurring_expenses',
+  'budgets',
+] as const
+type Table = (typeof CLEAR_ORDER)[number]
 
-/** 表の行を全部消す(渡した順に 1 つの batch で。子の表を先に渡す) */
+/** 表の行を全部消す(1 つの batch で。順は渡した順でなく CLEAR_ORDER) */
 export async function clearTables(...tables: Table[]) {
-  await env.DB.batch(tables.map((t) => env.DB.prepare(`DELETE FROM ${t}`)))
+  const set = new Set(tables)
+  await env.DB.batch(CLEAR_ORDER.filter((t) => set.has(t)).map((t) => env.DB.prepare(`DELETE FROM ${t}`)))
 }
 
 /** 利用者を入れる(利用者は Access の許可と D1 の行で決まり、入れる口は無い) */
@@ -30,11 +35,6 @@ export async function addUser(email: string, displayName = email) {
   )
     .bind(email, displayName)
     .run()
-}
-
-/** 支出の今の版(PUT の baseUpdatedAt に渡す) */
-export async function versionOf(id: number) {
-  return (await env.DB.prepare('SELECT updated_at FROM expenses WHERE id = ?').bind(id).first<{ updated_at: string }>())!.updated_at
 }
 
 /** 種類の参照の表(category_kinds)の code。並べて返す(表 M との一致を確かめる。読む口は無い) */
@@ -120,9 +120,11 @@ export async function createdAtOf(expenseId: number) {
   return (await env.DB.prepare('SELECT created_at FROM expenses WHERE id = ?').bind(expenseId).first<{ created_at: string }>())!.created_at
 }
 
-/** 毎月決まった支出の登録を直接入れる(次に作る日を過去にするため。口は今日より前を断る)。id を返す */
-export async function seedRecurring(o: { day: number; nextOn: string; ended?: boolean; amount?: number; payment?: string; category?: number; key: string }) {
-  const user = (await env.DB.prepare("SELECT id FROM users WHERE email = 'alice@example.com'").first<{ id: number }>())!
+/** 毎月決まった支出の登録を直接入れる(次に作る日を過去にするため。口は今日より前を断る)。登録者は email の利用者(先に addUser する)。id を返す */
+export async function seedRecurring(o: { day: number; nextOn: string; ended?: boolean; amount?: number; payment?: string; category?: number; key: string; email?: string }) {
+  const email = o.email ?? 'alice@example.com'
+  const user = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first<{ id: number }>()
+  if (!user) throw new Error(`seedRecurring: 利用者 ${email} がいない(先に addUser する)`)
   await env.DB.prepare(
     `INSERT INTO recurring_expenses (client_request_id, name, category_id, amount, payment_method, day_of_month, next_on, ended_at, created_by, created_at, updated_at)
      VALUES (?, '家賃', ?, ?, ?, ?, ?, ?, ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
@@ -189,16 +191,21 @@ export async function deleteStatementPurchases() {
   await env.DB.prepare("DELETE FROM expenses WHERE origin = 'statement_purchase'").run()
 }
 
-/** 「未分類」の役の行が無い状態を、fn の間だけ作る(消すのはトリガーが止める = 起きない作りなので、試しの間だけトリガーを外す) */
+/**
+ * 「未分類」の役の行が無い状態を、fn の間だけ作る(消すのはトリガーが止める = 起きない作りなので、試しの間だけトリガーを外す)。
+ * トリガーは外す前の本文(sqlite_master)で作り直す(移行の本文を写さない)
+ */
 export async function withoutUncategorized<T>(fn: () => Promise<T>) {
   const row = (await env.DB.prepare("SELECT category_id FROM system_categories WHERE role = 'uncategorized'").first<{ category_id: number }>())!
-  await env.DB.prepare('DROP TRIGGER system_categories_no_delete').run()
-  await env.DB.prepare("DELETE FROM system_categories WHERE role = 'uncategorized'").run()
+  const trigger = (await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'system_categories_no_delete'").first<{ sql: string }>())!
   try {
+    await env.DB.prepare('DROP TRIGGER system_categories_no_delete').run()
+    await env.DB.prepare("DELETE FROM system_categories WHERE role = 'uncategorized'").run()
     return await fn()
   } finally {
-    await env.DB.prepare("INSERT INTO system_categories (role, category_id) VALUES ('uncategorized', ?)").bind(row.category_id).run()
-    await env.DB.prepare("CREATE TRIGGER system_categories_no_delete BEFORE DELETE ON system_categories BEGIN SELECT RAISE(ABORT, 'system_categories is fixed'); END").run()
+    await env.DB.prepare("INSERT OR IGNORE INTO system_categories (role, category_id) VALUES ('uncategorized', ?)").bind(row.category_id).run()
+    await env.DB.prepare('DROP TRIGGER IF EXISTS system_categories_no_delete').run()
+    await env.DB.prepare(trigger.sql).run()
   }
 }
 
@@ -214,4 +221,13 @@ export async function integrityCounts() {
   ).first<{ n: number }>()
   const noItems = await env.DB.prepare('SELECT count(*) AS n FROM expenses e WHERE NOT EXISTS (SELECT 1 FROM items i WHERE i.expense_id = e.id)').first<{ n: number }>()
   return { orphanStatementPurchases: orphan!.n, expensesWithoutItems: noItems!.n }
+}
+
+/** 商品カテゴリと月の予算の行の数(額が NULL の行も数える。予算の読む口は NULL の行と行の無いことを分けない) */
+export async function budgetRowCount(categoryIds: number[], fromMonth: string) {
+  return (
+    await env.DB.prepare('SELECT count(*) AS n FROM budgets WHERE category_id IN (SELECT value FROM json_each(?)) AND from_month = ?')
+      .bind(JSON.stringify(categoryIds), fromMonth)
+      .first<{ n: number }>()
+  )!.n
 }

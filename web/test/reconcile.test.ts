@@ -1,7 +1,7 @@
 // 取り込み(表 C の C10〜C16)と照合(表 A-1・表 B・§2.2〜§2.4)を口から通す
 import { beforeEach, describe, expect, it } from 'vitest'
-import { accessToken, request, serveTestCerts, statementCsv, type StatementLine } from './helpers'
-import { addUser, clearTables, countRows, deleteUncategorizedRole, expenseRows, integrityCounts, statementRows, versionOf, withoutUncategorized } from './db'
+import { accessToken, request, serveTestCerts, statementCsv, type StatementLine, versionOf } from './helpers'
+import { addUser, clearTables, deleteUncategorizedRole, expenseRows, integrityCounts, statementRows, withoutUncategorized } from './db'
 
 let token: string
 let seq = 0
@@ -20,7 +20,7 @@ beforeEach(async () => {
   await addUser('alice@example.com', 'アリス')
   token = await accessToken()
   // テストごとに明細とすべての支出を消して始める(D1 はファイルの中でテストどうし共有されるため)
-  await clearTables('match_rejections', 'expenses', 'card_charges', 'statement_imports')
+  await clearTables('match_rejections', 'expenses', 'card_charges', 'statement_imports', 'budgets')
 })
 
 const auth = () => ({ 'cf-access-jwt-assertion': token })
@@ -125,7 +125,7 @@ describe('取り込み(表 C)', () => {
     form.set('file', new File(['"x"\n'], 'a.csv'))
     const res = await request('/api/statements', { method: 'POST', headers: auth(), body: form })
     expect(res.status).toBe(422)
-    expect(await countRows('statement_imports')).toBe(0)
+    expect((await (await request('/api/statements', { headers: auth() })).json<{ imports: unknown[] }>()).imports).toEqual([])
   })
 })
 
@@ -194,7 +194,7 @@ describe('人の支出を消す・直す(§2.2)', () => {
       method: 'PUT',
       headers: { ...auth(), 'content-type': 'application/json' },
       body: JSON.stringify({
-        baseUpdatedAt: await versionOf(p),
+        baseUpdatedAt: await versionOf(p, token),
         spentOn: day(10),
         storeName: 'x',
         paymentMethod: 'rakuten_card',

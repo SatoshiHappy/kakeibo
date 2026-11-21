@@ -3,8 +3,8 @@ import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { claimVersion } from '../worker/routes/expenses'
 import { jstDate } from '../worker/time'
-import { accessToken, request, serveTestCerts, uploadReceipt } from './helpers'
-import { addUser, clearTables, countRows, createdAtOf, setExpenseVersion, unretireCategories, versionOf } from './db'
+import { accessToken, request, serveTestCerts, uploadReceipt, versionOf } from './helpers'
+import { addUser, clearTables, countRows, createdAtOf, setExpenseVersion, unretireCategories } from './db'
 
 let token: string
 let seq = 0
@@ -26,7 +26,7 @@ beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com')
   token = await accessToken()
-  await clearTables('expenses', 'receipt_images', 'receipts', 'stock_moves', 'stock_items')
+  await clearTables('expenses', 'receipt_images', 'receipts', 'stock_moves', 'stock_items', 'budgets')
   await unretireCategories()
 })
 
@@ -107,7 +107,7 @@ describe('保存の送り直し(§4.7)', () => {
     const { id } = await first.json<{ id: number }>()
     const again = await send({ ...body, items: [{ ...body.items[0], baseAmount: 90 }] })
     expect(again.status).toBe(200)
-    expect(await again.json()).toEqual({ id, reused: true, updatedAt: await versionOf(id) })
+    expect(await again.json()).toEqual({ id, reused: true, updatedAt: await versionOf(id, token) })
     expect(await countRows('expenses')).toBe(1)
   })
 })
@@ -125,7 +125,7 @@ describe('保存の口の検査(§1.6)', () => {
   })
   const post = (b: unknown) => request('/api/expenses', { method: 'POST', headers: headers(), body: JSON.stringify(b) })
   // 版は今のもの(テストで上書きできる)
-  const put = async (id: number, b: object) => request(`/api/expenses/${id}`, { method: 'PUT', headers: headers(), body: JSON.stringify({ baseUpdatedAt: await versionOf(id), ...b }) })
+  const put = async (id: number, b: object) => request(`/api/expenses/${id}`, { method: 'PUT', headers: headers(), body: JSON.stringify({ baseUpdatedAt: await versionOf(id, token), ...b }) })
   const addDay = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
 
   it('日付: 今日(日本時間)までは保存でき、明日は future_date で断る(作る・直すとも)', async () => {
@@ -143,7 +143,7 @@ describe('保存の口の検査(§1.6)', () => {
   it('同時の直し: 開いた時の版(baseUpdatedAt)が今と違えば 409 changed で何も書かない。版が無ければ 400。送り直しの応答は版を返す', async () => {
     const first = base({ spentOn: '2026-10-01', storeName: '前' })
     const { id } = await (await post(first)).json<{ id: number }>()
-    const opened = await versionOf(id) // 2 人が同じ版で開いた
+    const opened = await versionOf(id, token) // 2 人が同じ版で開いた
     const { clientRequestId: _c, receiptId: _r, ...body } = base({ spentOn: '2026-10-01' })
     expect((await put(id, { ...body, storeName: 'さとの直し', baseUpdatedAt: opened })).status).toBe(200)
     const late = await put(id, { ...body, storeName: 'みさの直し', baseUpdatedAt: opened })
@@ -160,7 +160,7 @@ describe('保存の口の検査(§1.6)', () => {
   })
   it('同時の直し: 口の確かめの後・書く前に版が進んでいたら、batch ごと断って品目も消さない(claimVersion)', async () => {
     const { id } = await (await post(base({ spentOn: '2026-10-02' }))).json<{ id: number }>()
-    const opened = await versionOf(id)
+    const opened = await versionOf(id, token)
     await setExpenseVersion(id, '2000-01-01T00:00:00Z') // ほかの直しが入った
     // 層の関数(claimVersion)が返す文を直接流して、版の守りを試す(口では書く前の割り込みを起こせない)。段 3・4 で層と一緒に動かす
     // oxlint-disable-next-line no-restricted-properties
@@ -171,7 +171,7 @@ describe('保存の口の検査(§1.6)', () => {
     expect(await storeNameOf(id)).not.toBe('遅れた直し')
     // 読んだ版のままなら通る
     await db.batch([...claimVersion(db, id, { spentOn: '2026-10-02', storeName: '間に合った直し', paymentMethod: 'cash', baseUpdatedAt: '2000-01-01T00:00:00Z' }, '2026-11-17T00:00:00Z')])
-    expect(await versionOf(id)).toBe('2026-11-17T00:00:00Z')
+    expect(await versionOf(id, token)).toBe('2026-11-17T00:00:00Z')
   })
   it('日付: 本当にない日(2026-02-29・2026-11-31)は 400 invalid_body。うるう日は通る', async () => {
     expect((await post(base({ spentOn: '2026-02-29' }))).status).toBe(400)

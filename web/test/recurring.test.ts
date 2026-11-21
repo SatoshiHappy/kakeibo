@@ -4,22 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createOne, dateIn, firstOn, MAX_TOTAL_PER_RUN, nextAfter, runRecurring } from '../worker/recurring'
 import type { Bindings } from '../worker/types'
 import { accessToken, request, serveTestCerts, statementCsv } from './helpers'
-import {
-  addUser,
-  clearTables,
-  deleteStatementPurchases,
-  endRecurring,
-  FAILING_ITEM_NAME,
-  recurringExpenseCount,
-  recurringMade,
-  recurringNextOn,
-  renameRecurring,
-  seedRecurring,
-  setRecurringCategory,
-  setRecurringNextOn,
-  unretireCategories,
-  withFailingItems,
-} from './db'
+import { addUser, clearTables, deleteStatementPurchases, endRecurring, FAILING_ITEM_NAME, recurringExpenseCount, recurringMade, recurringNextOn, renameRecurring, seedRecurring, setRecurringCategory, setRecurringNextOn, statementRows, unretireCategories, withFailingItems } from './db'
 
 let token: string
 let seq = 0
@@ -41,7 +26,7 @@ beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com')
   token = await accessToken()
-  await clearTables('expenses', 'recurring_expenses')
+  await clearTables('expenses', 'recurring_expenses', 'budgets')
   await unretireCategories()
 })
 
@@ -181,12 +166,12 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     expect((await request('/api/statements', { method: 'POST', headers: { 'cf-access-jwt-assertion': token }, body: form })).status).toBe(201)
     // 取り込みが作った明細の支出を消し、行を自由に戻す(人の支出だけを結ぶ形にする)
     await deleteStatementPurchases()
-    const id = await seed({ day: 5, nextOn: prev, payment: 'rakuten_card', amount: 3980 })
+    await seed({ day: 5, nextOn: prev, payment: 'rakuten_card', amount: 3980 })
     await runRecurring(env as unknown as Bindings, at(prev))
-    // 登録から作った支出に、明細の行(3980 円の 1 行だけ)が結ばれた
-    const list = await (await get(`/api/expenses?month=${prev.slice(0, 7)}`)).json<{ expenses: { recurring: boolean; chargeCount: number }[] }>()
-    expect(list.expenses.filter((e) => e.recurring)).toMatchObject([{ chargeCount: 1 }])
-    expect(id).toBeGreaterThan(0)
+    // 3980 円の明細データの行が指す支出は、登録から作った支出(beforeEach で登録を消すので、登録はこの 1 つだけ)
+    const [charge] = (await statementRows()).filter((c) => c.amount === 3980)
+    const list = await (await get(`/api/expenses?month=${prev.slice(0, 7)}`)).json<{ expenses: { id: number; recurring: boolean }[] }>()
+    expect(list.expenses.find((e) => e.id === charge!.expense_id)).toMatchObject({ recurring: true })
   })
 })
 

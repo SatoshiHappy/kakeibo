@@ -1,8 +1,8 @@
 // 在庫の口。設計書 §2.5・表 S(一覧に出ること)・表 U の各行と境の値(n = −1・0・1、取り消しの経過 10 分ちょうど・10 分 1 秒)
 import { beforeEach, describe, expect, it } from 'vitest'
 import { undoCutoff } from '../worker/domain/stock'
-import { accessToken, atTime, request, serveTestCerts } from './helpers'
-import { addUser, clearTables, versionOf } from './db'
+import { accessToken, atTime, request, serveTestCerts, versionOf } from './helpers'
+import { addUser, clearTables } from './db'
 
 let token: string
 let seq = 0
@@ -94,7 +94,7 @@ describe('数は品目と動きから導く(§2.5)', () => {
     const put = await request(
       `/api/expenses/${expenseId}`,
       json('PUT', {
-        baseUpdatedAt: await versionOf(expenseId),
+        baseUpdatedAt: await versionOf(expenseId, token),
         spentOn: '2026-11-10',
         storeName: 's',
         paymentMethod: 'cash',
@@ -123,7 +123,7 @@ describe('数は品目と動きから導く(§2.5)', () => {
     const put = await request(
       `/api/expenses/${expenseId}`,
       json('PUT', {
-        baseUpdatedAt: await versionOf(expenseId),
+        baseUpdatedAt: await versionOf(expenseId, token),
         spentOn: '2026-11-11',
         storeName: 's',
         paymentMethod: 'cash',

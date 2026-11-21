@@ -2,7 +2,7 @@
 import { jstDate } from '../worker/time'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { accessToken, request, serveTestCerts } from './helpers'
-import { addUser, clearTables } from './db'
+import { addUser, budgetRowCount, clearTables } from './db'
 
 let token: string
 let seq = 0
@@ -209,6 +209,8 @@ describe('予算は毎月変わる費目だけ(§4.11)', () => {
     type P = { categories: { id: number; budget: number | null }[] }
     const p = await (await get('/api/prefs?month=2026-11')).json<P>()
     expect([4, 14, 1].map((id) => p.categories.find((c) => c.id === id)!.budget)).toEqual([null, null, 30000])
+    // 断った分は額が NULL の行も書いていない(読む口は NULL の行と行の無いことを分けない)
+    expect(await budgetRowCount([4, 14], '2026-11')).toBe(0)
   })
 })
 
