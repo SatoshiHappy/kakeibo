@@ -105,8 +105,8 @@ describe('取り込み(表 C)', () => {
     }
     await expect(db.prepare("DELETE FROM system_categories WHERE role = 'uncategorized'").run()).rejects.toThrow('system_categories is fixed')
   })
-  it('C14: 明細の支出を 101 件作る取り込みも通る(1 つの文で束ねる値は D1 の上限 100 まで)', async () => {
-    // 人の支出が無い(beforeEach で消す)ので、101 行の全部が明細の支出になり、1 つの batch で作る鍵が 101 個になる
+  it('C14: 未登録の支出を 101 件作る取り込みも通る(1 つの文で束ねる値は D1 の上限 100 まで)', async () => {
+    // 人の支出が無い(beforeEach で消す)ので、101 件の明細データの全部が未登録の支出になり、1 つの batch で作る鍵が 101 個になる
     const lines = Array.from({ length: 101 }, (_, i) => ({ date: day((i % 28) + 1), shop: `店${i}`, amount: 1000 + i }))
     const r = await importCsv(lines)
     expect(r.status).toBe(201)

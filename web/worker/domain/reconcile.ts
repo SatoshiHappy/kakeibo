@@ -170,8 +170,8 @@ export async function reconcileStatements(env: Env, dates: string[], overlay: Ov
     }
   }
   if (createdKeys.length > 0) {
-    // この batch で作った明細の支出のうち、どの行からも指されないものを消す(他の人が先に同じ行を結んだとき)。
-    // 鍵は json_each で 1 つの値として渡す(D1 は 1 つの文に束ねる値が 100 まで。1 回の batch で作る明細の支出は、どの呼び手でも 100 件を超えうる)
+    // この batch で作った未登録の支出のうち、どの明細データからも指されないものを消す(他の人が先に同じ明細データを紐づけたとき)。
+    // 鍵は json_each で 1 つの値として渡す(D1 は 1 つの文に束ねる値が 100 まで。作る件数に上限が無く、明細の取り込みでは 100 件を超えうる)
     statements.push(
       db
         .prepare(
