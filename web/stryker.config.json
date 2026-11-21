@@ -12,7 +12,7 @@
     "!src/lib/*.test.ts",
     "!src/lib/{api,home,launch,photo,push,query,theme,trayStore}.ts"
   ],
-  "mutate_comment": "計算だけの関数を全部掛け、D1・ブラウザ・網に触れるものだけを外す(新しいファイルは既定で入り、テストが無ければ検出率が下がって見える)",
+  "mutate_comment": "worker/domain/ と src/lib/ と shared/ の計算だけの関数を掛け、D1・ブラウザ・網に触れるものだけを外す(この 3 つの置き場の新しいファイルは既定で入り、テストが無ければ検出率が下がって見える。ほかの置き場の計算は入らないので、足したら mutate に足す)",
   "ignorePatterns": [
     "dist",
     "test-results",

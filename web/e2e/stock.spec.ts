@@ -1,5 +1,6 @@
 // 在庫(基盤 §6 の主な流れ「在庫の 1つ使った」)。開発の D1 に名前の重ならない品物を足し、終わったら一覧から外す
 import { expect, test, type Page } from '@playwright/test'
+import { waitPersisted } from '../e2e-shared/persisted'
 
 // 後始末: 試しの品物を一覧から外す(落ちたときも走る)
 test.afterEach(async ({ page }, info) => {
@@ -72,19 +73,7 @@ test('品物を直す小窓は、開いた後に取った応答から始める�
   await page.reload()
   await expect(card(page, name)).toBeVisible()
   // 端末(IndexedDB の kakeibo-query)に古い名前が書かれるのを待ってから、ほかの端末で名前を変える
-  await page.waitForFunction(
-    (n) =>
-      new Promise<boolean>((res) => {
-        const open = indexedDB.open('keyval-store')
-        open.onerror = () => res(false)
-        open.onsuccess = () => {
-          const get = open.result.transaction('keyval').objectStore('keyval').get('kakeibo-query')
-          get.onerror = () => res(false)
-          get.onsuccess = () => res(JSON.stringify(get.result ?? null).includes(n))
-        }
-      }),
-    name,
-  )
+  await waitPersisted(page, name)
   expect((await page.request.patch(`/api/stock/${id}`, { headers: { origin }, data: { name: `${name} 新` } })).status()).toBe(200)
   // 開き直す。一覧の取り直しを遅らせ、その間に古い名前の品物を押す
   await page.route('**/api/stock', async (r) => {

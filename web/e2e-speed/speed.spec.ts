@@ -1,10 +1,11 @@
 // 速さの基準(基盤 §8.3 の段 0・終わりの基準 E5。要求「開いたら前の内容がすぐ出る」)。
-// 本番のビルドを手元で配信し(playwright.speed.config.ts の webServer)、ホームの口は固定の応答(fixtures.ts)を 2 秒遅らせて返す(網の遅い端末を真似る)。
+// 本番のビルドを手元で配信し(playwright.speed.config.ts の webServer)、ホームの口は固定の応答(e2e-shared/home-response.ts)を 2 秒遅らせて返す(網の遅い端末を真似る)。
 // 初回 = 端末に何も無い。2 回目 = 1 回目の応答を端末(IndexedDB)に残した後に開き直す。
 // 合否 = 2 回目の中央値が 500 ms 未満(網の 2 秒を待たずに前の内容を出していて、描画が大きく遅くなっていない)。
 // 作り変えの前(2026-11-22。fixtures.ts の本番に近い件数)は 294〜316 ms。空のホームでは 179 ms だった
 import { expect, test, type Browser } from '@playwright/test'
-import { HOME_RESPONSE } from './fixtures'
+import { HOME_RESPONSE } from '../e2e-shared/home-response'
+import { waitPersisted } from '../e2e-shared/persisted'
 
 const DELAY_MS = 2000
 const RUNS = 5
@@ -26,19 +27,7 @@ async function once(browser: Browser) {
   }
   const first = await measure()
   // 応答を端末(IndexedDB の kakeibo-query)に残し終えるのを待つ(残る前に開き直すと、2 回目も網を待って測るものが変わる)
-  await page.waitForFunction(
-    (n) =>
-      new Promise<boolean>((res) => {
-        const open = indexedDB.open('keyval-store')
-        open.onerror = () => res(false)
-        open.onsuccess = () => {
-          const get = open.result.transaction('keyval').objectStore('keyval').get('kakeibo-query')
-          get.onerror = () => res(false)
-          get.onsuccess = () => res(JSON.stringify(get.result ?? null).includes(n))
-        }
-      }),
-    HOME_RESPONSE.stockSoon[0]!.name,
-  )
+  await waitPersisted(page, HOME_RESPONSE.stockSoon[0]!.name)
   const second = await measure()
   // 2 回目の裏の取り直しが遅らせた応答を待っている間に閉じるので、その応答の失敗は捨てる
   await context.unrouteAll({ behavior: 'ignoreErrors' })
