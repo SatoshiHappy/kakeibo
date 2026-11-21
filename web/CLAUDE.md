@@ -6,6 +6,7 @@
 - `npm test` = 表の行の検査 → Worker の結合テスト(`test/`)→ 画面の単体テスト(`src/**/*.test.ts`)
 - `npm run typecheck`(`tsc -b`)・`npm run lint`(`oxlint`)
 - `npm run e2e` = 開発サーバーを相手にする E2E(`e2e/`。WebKit の 390px・402px)→ 本番のビルドを相手にする E2E(`e2e-preview/`。Service Worker と表 K)。WebKit は WSL に OS のライブラリが要る(入れ済み。入れ直すなら `sudo env "PATH=$PATH" npx playwright install-deps webkit`)
+- `npm run speed` = 速さの基準(`e2e-speed/`。本番のビルドで 2 回目に開いたとき中身が 300 ms 未満で出るか。基盤 §8.4 の E5)。作り変え(基盤 §8)の各段の終わりに走らせる
 
 ## 選んだ部品(途中で変えない。基盤 §2)
 | 役目 | 部品 |

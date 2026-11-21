@@ -17,5 +17,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["e2e", "e2e-preview", "playwright.config.ts", "playwright.preview.config.ts"]
+  "include": ["e2e", "e2e-preview", "e2e-speed", "playwright.config.ts", "playwright.preview.config.ts", "playwright.speed.config.ts"]
 }
