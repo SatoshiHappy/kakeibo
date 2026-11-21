@@ -13,7 +13,7 @@
     "!src/lib/*.test.ts",
     "!src/lib/{api,home,launch,photo,push,query,theme,trayStore}.ts"
   ],
-  "mutate_comment": "worker/domain/ と src/lib/ と shared/ の計算だけの関数を掛け、D1・ブラウザ・網に触れるものと、口の契約の宣言(shared/contracts。結合テストの contracts.test.ts が確かめる)を外す(この 3 つの置き場の新しいファイルは既定で入り、テストが無ければ検出率が下がって見える。ほかの置き場の計算は入らないので、足したら mutate に足す)",
+  "mutate_comment": "worker/domain/ と src/lib/ と shared/ の計算だけの関数を掛け、D1・ブラウザ・網に触れるものと、口の契約(shared/contracts。schema の検査の規則は口を通す結合テストが確かめ、Node の単体テストでは走らないので掛けない。規則の中の計算は shared/dates.ts のように契約の外のファイルに置く)を外す(この 3 つの置き場の新しいファイルは既定で入り、テストが無ければ検出率が下がって見える。ほかの置き場の計算は入らないので、足したら mutate に足す)",
   "ignorePatterns": [
     "dist",
     "test-results",

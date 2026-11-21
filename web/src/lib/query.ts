@@ -3,8 +3,8 @@
 import { defaultShouldDehydrateQuery, QueryClient, useQuery, type DefaultOptions, type Query, type QueryFilters, type UseQueryOptions } from '@tanstack/react-query'
 import type { PersistedClient, Persister } from '@tanstack/react-query-persist-client'
 import { del, get, set } from 'idb-keyval'
-import type { ContractKey, Params, Res } from '../../shared/contracts'
-import { ApiError, createApi, pathOf } from './api'
+import type { Params, Res } from '../../shared/contracts'
+import { ApiError, createApi, pathOf, type GetKey } from './api'
 import { currentMonth } from './format'
 import { loginReloadUrl } from './login'
 import { withTimeout } from './timeout'
@@ -66,15 +66,9 @@ export const persister = {
   removeClient: () => withTimeout(del('kakeibo-query'), RESTORE_TIMEOUT_MS, undefined),
 } satisfies Persister
 
-/** GET の口の鍵 */
-export type GetKey = Extract<ContractKey, `GET ${string}`>
-
 /** GET の口を 1 つ読む。問い合わせの鍵は作ったパス(pathOf。同じパスは同じ応答を共有する) */
 export function useApiQuery<K extends GetKey>(key: K, params: Params<K>, options: Omit<UseQueryOptions<Res<K>>, 'queryKey' | 'queryFn'> = {}) {
-  const path = pathOf(key, params)
-  // GET の口は体を持たない(K が型の引数のままだと RequestArgs が決まらないので、GET の形に読み替える)
-  const get = api.request as unknown as (k: K, p: Params<K>) => Promise<Res<K>>
-  return useQuery({ ...options, queryKey: [path], queryFn: () => get(key, params) })
+  return useQuery({ ...options, queryKey: [pathOf(key, params)], queryFn: () => api.get(key, params) })
 }
 
 /**
@@ -91,6 +85,6 @@ export async function refetchAfterSave(filters: QueryFilters) {
   const badge = [pathOf('GET /api/home', params)]
   const hit = queryClient.getQueryCache().findAll(filters).some((q) => q.queryKey[0] === badge[0])
   if (hit && !queryClient.getQueryCache().find({ queryKey: badge })?.isActive()) {
-    await queryClient.fetchQuery({ queryKey: badge, queryFn: () => api.request('GET /api/home', params), staleTime: 0 }).catch(() => undefined)
+    await queryClient.fetchQuery({ queryKey: badge, queryFn: () => api.get('GET /api/home', params), staleTime: 0 }).catch(() => undefined)
   }
 }

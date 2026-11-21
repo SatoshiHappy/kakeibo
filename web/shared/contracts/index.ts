@@ -185,7 +185,7 @@ export const contracts = {
       }),
     ),
   },
-  // ?charge= なら支出の候補、?expense= なら明細データの行の候補(どちらか一方)
+  // ?charge= なら支出の候補、?expense= なら明細データの候補(どちらか一方)
   'GET /api/review/search': {
     query: input.reviewSearchQuery,
     response: json(z.union([z.strictObject({ expenses: z.array(reviewExpense) }), z.strictObject({ charges: z.array(reviewCharge) })])),

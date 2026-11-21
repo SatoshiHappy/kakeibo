@@ -5,6 +5,7 @@ import { Icon } from '../components/Icon'
 import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
 import { whenLabel, yen } from '../lib/format'
+import { pathOf } from '../lib/api'
 import { useApiQuery } from '../lib/query'
 import { readFailure, type AiErrorKind } from '../lib/expenseForm'
 import { canContinue, failureLabel, groupPhotos, MAX_PHOTOS_PER_RECEIPT, type SendFailure, type TrayPhoto } from '../lib/tray'
@@ -237,7 +238,7 @@ function Drafts() {
 
 function DraftCard({ d }: { d: Draft }) {
   const when = `${whenLabel(d.uploadedAt)}${d.imageCount > 1 ? ` · ${d.imageCount} 枚` : ''}`
-  const img = <img className="thumb-lg" src={`/api/receipts/${d.id}/images/1`} alt="" loading="lazy" />
+  const img = <img className="thumb-lg" src={pathOf('GET /api/receipts/:id/images/:position', { id: d.id, position: 1 })} alt="" loading="lazy" />
   return (
     <Link className="draft" to={`/receipts/${d.id}`}>
       {img}

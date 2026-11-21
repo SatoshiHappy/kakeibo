@@ -4,7 +4,7 @@ import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Icon } from '../components/Icon'
 import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
-import { ApiError } from '../lib/api'
+import { ApiError, pathOf } from '../lib/api'
 import { pushState, turnOffPush, turnOnPush, type PushState } from '../lib/push'
 import { EditWaiting } from '../components/EditWaiting'
 import { useEditDialog } from '../components/useEditDialog'
@@ -12,13 +12,12 @@ import { fetchedOf, useEditTarget, type EditView } from '../lib/editView'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import { forecastText, stockSections, type StockItem } from '../lib/stock'
 import type { Res } from '../../shared/contracts'
-import { pathOf } from '../lib/api'
 
 const PATH = pathOf('GET /api/stock')
 type StockResponse = Res<'GET /api/stock'>
 
 /** 保存の後に読み直す。予測(表 S)は口が数え、ホームの「そろそろ買う」も古くなる */
-const refetchStock = () => refetchAfterSave({ predicate: (x) => x.queryKey[0] === PATH || String(x.queryKey[0]).startsWith('/api/home') })
+const refetchStock = () => refetchAfterSave({ predicate: (x) => x.queryKey[0] === PATH || String(x.queryKey[0]).startsWith(pathOf('GET /api/home')) })
 
 /** 口の誤り(表 U)を人に伝える文。どれでもなければ通信の失敗の文 */
 function errorText(e: unknown): string {

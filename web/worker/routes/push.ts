@@ -5,7 +5,6 @@ import { nowIso } from '../time'
 import type { AppEnv } from '../types'
 import { subscriptionBody, unsubscribeBody } from '../../shared/contracts/inputs'
 
-
 export const push = new Hono<AppEnv>()
 
 // 画面が pushManager.subscribe の applicationServerKey に渡す公開鍵

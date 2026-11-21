@@ -5,12 +5,12 @@ import { Link } from 'react-router'
 import { Icon } from '../components/Icon'
 import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
-import { ApiError } from '../lib/api'
+import { ApiError, pathOf } from '../lib/api'
 import { jstToday, shortDate } from '../lib/format'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import { billingLabel, importErrorText, resultLines, type ImportResult } from '../lib/statementImport'
 
-const PATH = '/api/statements'
+const PATH = pathOf('GET /api/statements')
 
 export function Import() {
   const input = useRef<HTMLInputElement>(null)
@@ -27,7 +27,7 @@ export function Import() {
       refetchAfterSave({
         predicate: (q) => {
           const k = String(q.queryKey[0])
-          return k === PATH || k === '/api/review' || k.startsWith('/api/home') || k.startsWith('/api/expenses')
+          return k === PATH || k === pathOf('GET /api/review') || k.startsWith(pathOf('GET /api/home')) || k.startsWith(pathOf('GET /api/expenses'))
         },
       }),
   })

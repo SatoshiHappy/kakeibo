@@ -1,4 +1,5 @@
 // 確かめて保存の画面の計算(DOM を使わない)。正本: データと照合 §4.7・表 V・表 T・§5
+import { isRealDate } from '../../shared/dates'
 import { jstToday, yen } from './format'
 
 export type Rate = 0 | 8 | 10 | null
@@ -58,8 +59,8 @@ export type ExpenseDetail = {
     stockQuantity: number | null
   }[]
   adjustments: { kind: 'discount' | 'tax'; amount: number; taxRate: Rate }[]
-  /** 結んだカード明細の行(差の無い自動の結びもここで見て外せる) */
-  charges: { id: number; usedOn: string; merchant: string; amount: number | null }[]
+  /** 紐づけた明細データ(差の無い自動の紐づけもここで見て外せる) */
+  charges: { id: number; usedOn: string; merchant: string; amount: number }[]
   amount: number
   /** 端末に残した入力が、この版の支出から始めたものかを見分ける(表 V の V6) */
   updatedAt: string
@@ -238,14 +239,6 @@ export type Body = {
 }
 
 /** 保存の体を作る。入力の誤りがあれば、人に見せる文の並びを返す(口の検査 §2.2 と同じ条件を先に見る) */
-/** 本当にある日か(口の検査と同じ。2026-02-30 などは無い) */
-export function isRealDate(v: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false
-  // 月 13・日 32 などは Invalid Date(toISOString が投げる)なので先に見る
-  const t = Date.parse(`${v}T00:00:00Z`)
-  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === v
-}
-
 export function toBody(d: ExpenseDraft, today = jstToday(new Date())): { ok: true; body: Body } | { ok: false; errors: string[] } {
   const errors: string[] = []
   if (!isRealDate(d.spentOn)) errors.push('日付を入れてください。')

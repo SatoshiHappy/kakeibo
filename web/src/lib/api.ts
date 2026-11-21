@@ -42,9 +42,12 @@ type RequestOptions = {
   body?: FormData
 }
 
+/** GET の口の鍵 */
+export type GetKey = Extract<ContractKey, `GET ${string}`>
+
 /** 呼ぶときの引数。params は要る値があるときだけ必須、体は契約に体があるときだけ渡す */
 type ParamsArg<K extends ContractKey> = {} extends Params<K> ? [params?: Params<K>] : [params: Params<K>]
-export type RequestArgs<K extends ContractKey> = Body<K> extends undefined ? ParamsArg<K> : [params: Params<K>, body: Body<K>]
+type RequestArgs<K extends ContractKey> = Body<K> extends undefined ? ParamsArg<K> : [params: Params<K>, body: Body<K>]
 
 /**
  * 契約の鍵と params から要求のパスを作る。パスの中の値(:名前)を埋め、残りの値を問い合わせにする(params の並びのまま。undefined は付けない)。
@@ -137,8 +140,14 @@ export function createApi(deps: ApiDeps) {
     return (await send(pathOf(key, params ?? {}), opts)) as Res<K>
   }
 
+  /** GET の口を読む(useApiQuery・refetchAfterSave の読み込みの関数。GET は体を持たないので、鍵が型の引数のままでも呼べる形にする) */
+  async function get<K extends GetKey>(key: K, params: Params<K>): Promise<Res<K>> {
+    return (await send(pathOf(key, params), { method: 'GET' })) as Res<K>
+  }
+
   return {
     request,
+    get,
     /** 入力中の画面が、401 で再読み込みする前に下書きを IndexedDB に残す関数を登録する。戻り値で外す */
     registerDraftSaver(save: () => Promise<void>) {
       draftSavers.add(save)

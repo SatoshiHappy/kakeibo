@@ -50,7 +50,7 @@ const contractPatterns = (Object.keys(contracts) as ContractKey[]).map((key) => 
 })
 
 /** 要求に当たる契約の鍵(無ければ null = 対応表に無いパス。404 を確かめるテストなど) */
-export function contractKeyOf(method: string, path: string): ContractKey | null {
+function contractKeyOf(method: string, path: string): ContractKey | null {
   const pathname = path.split('?')[0]!
   return contractPatterns.find((p) => p.method === method && p.re.test(pathname))?.key ?? null
 }

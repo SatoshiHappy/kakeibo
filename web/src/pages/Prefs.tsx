@@ -17,7 +17,7 @@ const refetchAll = () =>
   refetchAfterSave({
     predicate: (q) => {
       const k = String(q.queryKey[0])
-      return k.startsWith('/api/prefs') || k.startsWith('/api/home') || k.startsWith('/api/summary') || k.startsWith('/api/expenses') || k.startsWith('/api/expense-form')
+      return k.startsWith(pathOf('GET /api/prefs')) || k.startsWith(pathOf('GET /api/home')) || k.startsWith(pathOf('GET /api/summary')) || k.startsWith(pathOf('GET /api/expenses')) || k.startsWith(pathOf('GET /api/expense-form'))
     },
   })
 

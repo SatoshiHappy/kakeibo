@@ -1,6 +1,6 @@
 // 口の応答に何度も出る形(口と画面の契約。基盤 §8.1)。正本は Worker の実物の応答(段 2 は今の形のまま写す)
 // 値の決まりかた: 決まった値は列挙にする(税率・調整の種類・読み取りの表示・支出の出どころ・読み取りの誤り)。
-// 文字にするのは、値が増えることを画面が受ける作りのもの = 商品カテゴリの種類(表 M の M0)と支払い方法(画面は口の一覧の label を出す)
+// 文字にするのは、値が増えることを画面が受ける作りのもの = 商品カテゴリの種類(表 M の M0)と決済方法(画面は口の一覧の label を出す)
 import { z } from 'zod'
 
 export const int = z.number().int()
@@ -115,6 +115,6 @@ export const receiptDetail = z.strictObject({
   images: z.array(z.strictObject({ position: int, stored: z.boolean() })),
 })
 
-/** 確かめる一覧の明細データの行と支出(routes/review.ts の presentCharge・presentExpense) */
+/** 要確認の明細データと支出(routes/review.ts の presentCharge・presentExpense) */
 export const reviewCharge = z.strictObject({ id: int, usedOn: isoDate, merchant: z.string(), cardUser: z.string(), amount: int })
 export const reviewExpense = z.strictObject({ id: int, spentOn: isoDate, storeName: z.string(), paymentMethod: z.string(), amount: int })

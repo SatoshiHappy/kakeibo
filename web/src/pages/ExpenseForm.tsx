@@ -71,7 +71,7 @@ const refetchLists = () =>
   refetchAfterSave({
     predicate: (q) => {
       const k = String(q.queryKey[0])
-      return k === '/api/receipts' || k.startsWith('/api/home') || k.startsWith('/api/expenses') || k === '/api/stock' || k.startsWith('/api/review')
+      return k === pathOf('GET /api/receipts') || k.startsWith(pathOf('GET /api/home')) || k.startsWith(pathOf('GET /api/expenses')) || k === pathOf('GET /api/stock') || k.startsWith(pathOf('GET /api/review'))
     },
   })
 
@@ -718,7 +718,7 @@ function Photos({ receiptId, count, text, children }: { receiptId: number; count
     <div className="photos">
       {Array.from({ length: count }, (_, i) => (
         <button key={i} className="thumbbtn" type="button" aria-label={`レシートの写真 ${i + 1} 枚目を大きく見る`} onClick={() => setShown(i + 1)}>
-          <img className="thumb-lg" src={`/api/receipts/${receiptId}/images/${i + 1}`} alt="" />
+          <img className="thumb-lg" src={pathOf('GET /api/receipts/:id/images/:position', { id: receiptId, position: i + 1 })} alt="" />
         </button>
       ))}
       {(text || children) && (
@@ -727,7 +727,7 @@ function Photos({ receiptId, count, text, children }: { receiptId: number; count
           {children}
         </div>
       )}
-      <Viewer src={shown === null ? null : `/api/receipts/${receiptId}/images/${shown}`} label={`レシートの写真 ${shown ?? ''} 枚目`} onClose={() => setShown(null)} />
+      <Viewer src={shown === null ? null : pathOf('GET /api/receipts/:id/images/:position', { id: receiptId, position: shown })} label={`レシートの写真 ${shown ?? ''} 枚目`} onClose={() => setShown(null)} />
     </div>
   )
 }

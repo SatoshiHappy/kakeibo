@@ -190,7 +190,6 @@ review.get('/search', async (c) => {
   return c.json({ charges: results.map(presentCharge) })
 })
 
-
 async function load(db: D1Database, chargeId: number, expenseId?: number) {
   const charge = await db
     .prepare('SELECT id, used_on, amount, expense_id, expense_origin FROM card_charges WHERE id = ?')

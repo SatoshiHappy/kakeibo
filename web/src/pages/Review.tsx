@@ -17,7 +17,7 @@ const refetchAll = () =>
   refetchAfterSave({
     predicate: (q) => {
       const k = String(q.queryKey[0])
-      return k === PATH || k.startsWith('/api/home') || k.startsWith('/api/expenses')
+      return k === PATH || k.startsWith(pathOf('GET /api/home')) || k.startsWith(pathOf('GET /api/expenses'))
     },
   })
 
@@ -218,7 +218,7 @@ function SearchDialog({ target, onClose, onPick }: { target: { card: Card; by: S
 function SearchBody({ by, titleId, onPick }: { by: Search; titleId: string; onPick: (chargeId: number, expenseId: number) => void }) {
   const isCharge = 'charge' in by
   const q = useApiQuery('GET /api/review/search', isCharge ? { charge: by.charge, expense: undefined } : { charge: undefined, expense: by.expense })
-  // 応答は問い合わせに合わせて支出の候補か明細データの行の候補のどちらか一方
+  // 応答は問い合わせに合わせて支出の候補か明細データの候補のどちらか一方
   const found = q.data
   const rows = isCharge
     ? (found && 'expenses' in found ? found.expenses : []).map((e) => ({ key: e.id, date: e.spentOn, name: e.storeName || '店名なし', amount: e.amount, pick: () => onPick(by.charge, e.id) }))

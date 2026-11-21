@@ -7,11 +7,9 @@ import { api } from './query'
 
 export type HomeResponse = Res<'GET /api/home'>
 
-export const homePath = (month: string) => pathOf('GET /api/home', { month })
-
 /** 印に使う今月のホームの応答。取りに行かず、端末に残した物だけを読む(ホームを開いたときと、保存の後の refetchAfterSave で取り直す) */
 export function useBadgeCounts() {
   const params = { month: currentMonth() }
-  const { data } = useQuery({ queryKey: [pathOf('GET /api/home', params)], queryFn: () => api.request('GET /api/home', params), enabled: false })
+  const { data } = useQuery({ queryKey: [pathOf('GET /api/home', params)], queryFn: () => api.get('GET /api/home', params), enabled: false })
   return { draft: data?.draftCount ?? 0, review: data?.reviewCount ?? 0, stock: data?.stockSoon.length ?? 0 }
 }

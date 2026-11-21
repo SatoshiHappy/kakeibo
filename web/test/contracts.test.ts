@@ -117,7 +117,7 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
     await send('DELETE', '/api/push/subscriptions', { endpoint })
   })
 
-  it('毎月決まった支出', async () => {
+  it('繰り返し入力', async () => {
     const { id } = await sendJson<{ id: number }>('POST', '/api/recurring', {
       clientRequestId: `r-${++seq}`,
       name: '家賃',
@@ -131,9 +131,9 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
     await send('DELETE', `/api/recurring/${id}`)
   })
 
-  it('明細の取り込みと確かめる一覧', async () => {
+  it('明細の取り込みと要確認', async () => {
     await clearTables('match_rejections', 'expenses', 'card_charges', 'statement_imports')
-    // 結ぶ: 日付のずれた候補(表 L の L1)
+    // 紐づけ: 日付のずれた候補(表 L の L1)
     const a = await saveExpense(day(10), 500)
     await importCsv([{ date: day(12), amount: 500 }])
     await send('GET', '/api/statements')
@@ -141,14 +141,14 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
     const [ra] = (await statementRows()).map((r) => r.id)
     await send('GET', `/api/review/search?charge=${ra}`)
     await send('POST', '/api/review/link', { chargeId: ra, expenseId: a })
-    // 差あり → このまま(ack-diff)・別の買い物(reject)
+    // 金額不一致 → このまま(ack-diff)・別の買い物(reject)
     const b = await saveExpense(day(14), 1000)
     await importCsv([{ date: day(16), amount: 1001 }])
     const rb = (await statementRows()).find((r) => r.amount === 1001)!.id
     await send('POST', '/api/review/link', { chargeId: rb, expenseId: b })
     await send('POST', '/api/review/ack-diff', { expenseId: b })
     await send('POST', '/api/review/reject', { chargeId: rb, expenseId: b })
-    // どれでもない → 明細に無いを確かめた(ack-no-statement)
+    // どれでもない → 明細未検出を確かめた(ack-no-statement)
     const c = await saveExpense(day(18), 700)
     await importCsv([{ date: day(20), amount: 700 }])
     const rc = (await statementRows()).find((r) => r.amount === 700)!.id

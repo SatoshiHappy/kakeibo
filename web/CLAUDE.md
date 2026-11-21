@@ -28,7 +28,7 @@
 
 ## API の呼び方
 - 画面から API を呼ぶのは `src/lib/query.ts` の `api.request(key, params, body)` と `useApiQuery(key, params)` だけ。`fetch` を直接書かない(401 の扱い = 基盤の表 K を 1 か所に保つ)。
-- 鍵は契約(`shared/contracts/index.ts` の対応表)の「メソッド + パス」(例: `'PUT /api/expenses/:id'`)。パスの中の値と問い合わせの値は `params` で渡す。応答と体の型は契約から取り(`Res<K>`・`Body<K>`)、自由な型を書かない。口を足す・形を変えるときは契約を先に直す(結合テストの `request` が成功の応答を全部契約に通す。基盤 §8.1)。
+- 鍵は契約(`shared/contracts/index.ts` の対応表)の「メソッド + パス」(例: `'PUT /api/expenses/:id'`)。パスの中の値と問い合わせの値は `params` で渡す。応答と体の型は契約から取る(`Res<K>`・`Body<K>`。呼ぶ所に自由な型を書かない)。計算の関数が受ける局所の型は、契約の値をそのまま渡せる狭い型にしてよい(渡す所で tsc が契約とのずれを落とす)。読み直しの条件・画像の URL などのパスも `pathOf(key, params)` で作り、`'/api/...'` を手で書かない。口を足す・形を変えるときは契約を先に直す(結合テストの `request` が成功の応答を全部契約に通す。基盤 §8.1)。
 - 画面は契約を型だけ読む(`import type`。zod を画面の束に入れない。lint が落とす)。
 - 1 つの画面は API 1 回で出す(基盤 §2.3)。足りなければ画面用の口を Worker に足す。
 - 保存は押した時点で画面に出し(`useMutation` の `onMutate` で cache を直す)、失敗したら `onError` で戻して知らせる(基盤 §2.3)。

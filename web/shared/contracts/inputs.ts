@@ -1,26 +1,21 @@
 // 口の入力(問い合わせと体)の型。画面の API・Worker・外の AI の道具(worker/mcp.ts)が同じ型を使う(基盤 §8.1・§5)。
 // 中身は段 2 で Worker の口から動かしたまま(検査の規則は変えない)。説明(describe)は MCP の道具の説明になるので、正本(データと照合 §1.6・§5)の定義どおりに書く
 import { z } from 'zod'
+import { isRealDate } from '../dates'
 import { KIND_CODES, KIND_RULES } from '../kinds'
+import { adjustmentKind, taxRate } from './common'
 
 export const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).describe('YYYY-MM')
 
-/** 本当にある日か(2026-02-30 などを断る) */
-export function isRealDate(v: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false
-  // 月 13・日 32 などは Invalid Date(toISOString が投げる)なので先に見る
-  const t = Date.parse(`${v}T00:00:00Z`)
-  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === v
-}
-export const isoDate = z.string().refine(isRealDate, { message: '本当にある日付 YYYY-MM-DD' })
+/** 入力の日付は本当にある日だけ(応答の日付 common.ts の isoDate は形だけを見る) */
+const realDate = z.string().refine(isRealDate, { message: '本当にある日付 YYYY-MM-DD' })
 
 /** 月を 1 つ受ける問い合わせ(ホーム・一覧・予算・月の集計) */
 export const monthQuery = z.object({ month })
 
 // ---- 支出(データと照合 §1.6・§2.2・§2.3・§5)
 
-const date = isoDate.describe('YYYY-MM-DD(買った日。通販は注文日。本当にある日で、今日(日本時間)より後は不可)')
-const rate = z.union([z.literal(0), z.literal(8), z.literal(10)]).nullable()
+const date = realDate.describe('YYYY-MM-DD(買った日。通販は注文日。本当にある日で、今日(日本時間)より後は不可)')
 
 // 在庫の品物の欄: 作るときは省ける(null)。直す(PUT・update_expense)ときは品目を全部置き換えるので省けない
 // (省くと黙って在庫の結び付きが外れ、在庫の数が減るため)
@@ -45,7 +40,7 @@ const itemOf = (create: boolean) =>
     .object({
       name: z.string().max(200).nullable().describe('品名'),
       categoryId: z.number().int().describe('費目の id(費目の一覧の id。やめた費目は使えない)'),
-      taxRate: rate.describe('品目の税率(%)。不明なら null'),
+      taxRate: taxRate.describe('品目の税率(%)。不明なら null'),
       baseAmount: z
         .number()
         .int()
@@ -56,13 +51,13 @@ const itemOf = (create: boolean) =>
     .refine((it) => (it.stockItemId === null) === (it.stockQuantity === null), { message: 'stockItemId と stockQuantity は両方入れるか両方 null' })
     .refine((it) => it.stockItemId === null || it.baseAmount > 0, { message: '在庫の品物は額が正の品目だけに付けられる(返品で在庫は増えない)' })
 const adjustmentSchema = z.object({
-  kind: z.enum(['discount', 'tax']).describe('レシート全体にかかる値引き(discount)か外税(tax)。内税・ポイントで払った分は入れない'),
+  kind: adjustmentKind.describe('レシート全体にかかる値引き(discount)か外税(tax)。内税・ポイントで払った分は入れない'),
   amount: z
     .number()
     .int()
     .refine((v) => v !== 0)
     .describe('レシートに印字された額(円。0 は不可)。値引きは品目と逆の符号、外税は品目と同じ符号(買い物は値引きが負・外税が正、返品のレシートは外税が負)'),
-  taxRate: rate.describe('その率の品目だけにかかるなら率、全部の品目にかかるなら null'),
+  taxRate: taxRate.describe('その率の品目だけにかかるなら率、全部の品目にかかるなら null'),
 })
 const expenseContentOf = (create: boolean) =>
   z.object({
@@ -129,7 +124,7 @@ export const subscriptionBody = z.object({
 })
 export const unsubscribeBody = z.object({ endpoint })
 
-// ---- 毎月決まった支出(§1.17・§4.12)
+// ---- 繰り返し入力(§1.17・§4.12)
 
 const recurringFields = {
   name: z.string().trim().min(1).max(100),
@@ -138,11 +133,11 @@ const recurringFields = {
   paymentMethod: z.string().min(1),
   dayOfMonth: z.number().int().min(1).max(31),
 }
-export const createRecurringBody = z.object({ clientRequestId: z.string().min(1).max(100), ...recurringFields, nextOn: isoDate.nullable().default(null) })
+export const createRecurringBody = z.object({ clientRequestId: z.string().min(1).max(100), ...recurringFields, nextOn: realDate.nullable().default(null) })
 // baseNextOn: 小窓を開いた時の次に作る日。nextOn がそれと同じなら日は直していないので、今の next_on を残す(開いている間に Cron が進めても戻さない)
-export const updateRecurringBody = z.object({ ...recurringFields, nextOn: isoDate, baseNextOn: isoDate.optional() })
+export const updateRecurringBody = z.object({ ...recurringFields, nextOn: realDate, baseNextOn: realDate.optional() })
 
-// ---- 確かめる一覧(§4.9・表 L)
+// ---- 要確認(§4.9・表 L)
 
 export const reviewSearchQuery = z.union([
   z.object({ charge: z.coerce.number().int().positive(), expense: z.undefined() }),

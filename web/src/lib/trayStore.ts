@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from 'react'
 import { get, set } from 'idb-keyval'
 import { shrinkToJpeg } from './photo'
-import { ApiError } from './api'
+import { ApiError, pathOf } from './api'
 import { api, refetchAfterSave } from './query'
 import { groupPhotos, MAX_PHOTOS_PER_RECEIPT, requestIdOf, type SendFailure, type TrayPhoto } from './tray'
 
@@ -130,7 +130,7 @@ export const setContinued = async (id: string, cont: boolean) => {
 /** 断られた知らせを閉じる(写真は並びに残る) */
 export const dismissRejected = () => (hasRejected(state) ? update(state.photos.map((p) => ({ ...p, rejected: false }))) : Promise.resolve())
 
-const refetchDrafts = () => refetchAfterSave({ predicate: (q) => q.queryKey[0] === '/api/receipts' || String(q.queryKey[0]).startsWith('/api/home') })
+const refetchDrafts = () => refetchAfterSave({ predicate: (q) => q.queryKey[0] === pathOf('GET /api/receipts') || String(q.queryKey[0]).startsWith(pathOf('GET /api/home')) })
 
 /**
  * レシートを送る。通信の失敗(応答の無い失敗)なら少し待って 1 回だけ送り直す: iOS のホーム画面のアプリは、裏から戻した直後の

@@ -60,7 +60,6 @@ export async function stockOverview(db: D1Database, now: Date): Promise<StockOve
   })
 }
 
-
 async function body<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
   return schema.safeParse(await c.req.json().catch(() => undefined))
 }

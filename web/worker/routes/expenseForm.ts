@@ -5,7 +5,6 @@ import { expenseDetail } from './expenses'
 import { receiptDetail } from './receipts'
 import { expenseFormQuery } from '../../shared/contracts/inputs'
 
-
 export const expenseForm = new Hono<AppEnv>()
 
 expenseForm.get('/', async (c) => {
