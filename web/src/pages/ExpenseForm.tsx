@@ -8,7 +8,7 @@ import { useModal } from '../components/useModal'
 import { Icon } from '../components/Icon'
 import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
-import { ApiError } from '../lib/api'
+import { ApiError, pathOf } from '../lib/api'
 import {
   adjustmentSummary,
   blankItem,
@@ -49,8 +49,14 @@ export function EditExpenseForm() {
   return <ExpenseFormPage key={`e${id}`} mode={{ kind: 'expense', expenseId: Number(id) }} />
 }
 
-const pathOf = (m: Mode) =>
-  m.kind === 'receipt' ? `/api/expense-form?receipt=${m.receiptId}` : m.kind === 'expense' ? `/api/expense-form?expense=${m.expenseId}` : '/api/expense-form'
+const formParams = (m: Mode) =>
+  m.kind === 'receipt'
+    ? { receipt: m.receiptId, expense: undefined }
+    : m.kind === 'expense'
+      ? { receipt: undefined, expense: m.expenseId }
+      : { receipt: undefined, expense: undefined }
+/** 入力の画面の口の問い合わせの鍵(useApiQuery と同じパス) */
+const formKey = (m: Mode) => pathOf('GET /api/expense-form', formParams(m))
 const storeKey = (m: Mode) => `kakeibo-form:${m.kind === 'receipt' ? `receipt-${m.receiptId}` : m.kind === 'expense' ? `expense-${m.expenseId}` : 'new'}`
 /** 戻る先: 確かめるから開いた直す画面(`?from=review`)は確かめるへ、ほかの直す画面は一覧へ、下書き・手入力は撮るへ */
 const backOf = (m: Mode, from: string | null) =>
@@ -91,7 +97,7 @@ function useStoredDraft(key: string) {
 function ExpenseFormPage({ mode }: { mode: Mode }) {
   const navigate = useNavigate()
   const [manual, setManual] = useState(false)
-  const q = useApiQuery<FormResponse>(pathOf(mode), {
+  const q = useApiQuery('GET /api/expense-form', formParams(mode), {
     refetchInterval: (query) => (query.state.data?.receipt?.read === 'reading' && !manual ? POLL_MS : false),
   })
   const stored = useStoredDraft(storeKey(mode))
@@ -243,17 +249,14 @@ function Editor(props: {
     mutationFn: async () => {
       const b = toBody(draft)
       if (!b.ok) throw new FormErrors(b.errors)
-      // 直し始めた時の版を送る(ほかの人が後から直していたら口が 409 changed で断る)。読み直した応答の版でなく、入力を始めた版(下書きが持つ)
-      if (mode.kind === 'expense') return api.request(`/api/expenses/${mode.expenseId}`, { method: 'PUT', json: { ...b.body, baseUpdatedAt: draft.baseUpdatedAt } })
+      // 直し始めた時の版を送る(ほかの人が後から直していたら口が 409 changed で断る)。読み直した応答の版でなく、入力を始めた版(下書きが持つ)(直す画面の下書きは版を必ず持つ。無ければ空で送り、口が 400 で断る)
+      if (mode.kind === 'expense') return api.request('PUT /api/expenses/:id', { id: mode.expenseId }, { ...b.body, baseUpdatedAt: draft.baseUpdatedAt ?? '' })
       const receiptId = mode.kind === 'receipt' ? mode.receiptId : null
-      const r = await api.request<{ id: number; reused?: boolean; updatedAt?: string }>('/api/expenses', {
-        method: 'POST',
-        json: { ...b.body, clientRequestId: draft.clientRequestId, receiptId },
-      })
+      const r = await api.request('POST /api/expenses', {}, { ...b.body, clientRequestId: draft.clientRequestId, receiptId })
       // 前に押した保存が届いていた(応答だけ落ちた)。その後に直した入力を捨てないよう、今の入力で直す
-      if (r.reused) {
+      if ('reused' in r) {
         try {
-          await api.request(`/api/expenses/${r.id}`, { method: 'PUT', json: { ...b.body, baseUpdatedAt: r.updatedAt } })
+          await api.request('PUT /api/expenses/:id', { id: r.id }, { ...b.body, baseUpdatedAt: r.updatedAt })
         } catch (e) {
           // 前の保存は届いていて、その後にほかの人が直した。入れ直すと支出が 2 つになるので、一覧から開くよう知らせる
           if (e instanceof ApiError && e.code === 'changed') throw new FormErrors(['この支出は前に押した保存で保存済みで、その後ほかの人が直しました。今の入力は保存していません。一覧から開いて直してください。'])
@@ -269,8 +272,8 @@ function Editor(props: {
   const remove = useMutation({
     mutationFn: () =>
       mode.kind === 'expense'
-        ? api.request(`/api/expenses/${mode.expenseId}`, { method: 'DELETE' })
-        : api.request(`/api/receipts/${(mode as { receiptId: number }).receiptId}`, { method: 'DELETE' }),
+        ? api.request('DELETE /api/expenses/:id', { id: mode.expenseId })
+        : api.request('DELETE /api/receipts/:id', { id: (mode as { receiptId: number }).receiptId }),
     onSuccess: leave,
     onError: (e) => {
       setConfirm(null)
@@ -281,26 +284,26 @@ function Editor(props: {
   // 押した時点で段から行を消し、失敗したら戻して知らせる(基盤 §2.3)。支出の版は進まないので、直している入力はそのまま保存できる
   const qc = useQueryClient()
   const unlink = useMutation({
-    mutationFn: (chargeId: number) => api.request('/api/review/reject', { method: 'POST', json: { chargeId, expenseId: data.expense!.id } }),
+    mutationFn: (chargeId: number) => api.request('POST /api/review/reject', {}, { chargeId, expenseId: data.expense!.id }),
     onMutate: async (chargeId) => {
       setErrors([])
-      await qc.cancelQueries({ queryKey: [pathOf(mode)] })
-      const before = qc.getQueryData<FormResponse>([pathOf(mode)])
-      if (before?.expense) qc.setQueryData<FormResponse>([pathOf(mode)], { ...before, expense: { ...before.expense, charges: before.expense.charges.filter((c) => c.id !== chargeId) } })
+      await qc.cancelQueries({ queryKey: [formKey(mode)] })
+      const before = qc.getQueryData<FormResponse>([formKey(mode)])
+      if (before?.expense) qc.setQueryData<FormResponse>([formKey(mode)], { ...before, expense: { ...before.expense, charges: before.expense.charges.filter((c) => c.id !== chargeId) } })
       return { before }
     },
     onError: (e, _v, ctx) => {
-      if (ctx?.before) qc.setQueryData([pathOf(mode)], ctx.before)
+      if (ctx?.before) qc.setQueryData([formKey(mode)], ctx.before)
       setErrors([errorText(e)])
     },
     onSettled: () => {
-      void refetchAfterSave({ queryKey: [pathOf(mode)] })
+      void refetchAfterSave({ queryKey: [formKey(mode)] })
       void refetchLists()
     },
   })
   const reread = useMutation({
-    mutationFn: () => api.request(`/api/receipts/${(mode as { receiptId: number }).receiptId}/read`, { method: 'POST' }),
-    onSettled: () => refetchAfterSave({ queryKey: [pathOf(mode)] }),
+    mutationFn: () => api.request('POST /api/receipts/:id/read', { id: (mode as { receiptId: number }).receiptId }),
+    onSettled: () => refetchAfterSave({ queryKey: [formKey(mode)] }),
     onError: (e) => setErrors([errorText(e)]),
   })
 
@@ -498,13 +501,13 @@ function StatementEditor({ mode, data }: { mode: Mode; data: FormResponse }) {
     setCats((c) => c.map((x, i) => (i === index ? categoryId : x)))
     setError(null)
     try {
-      await api.request(`/api/expenses/${e.id}/items/${e.items[index]!.position}`, { method: 'PATCH', json: { categoryId } })
+      await api.request('PATCH /api/expenses/:id/items/:position', { id: e.id, position: e.items[index]!.position }, { categoryId })
     } catch (err) {
       setCats(before)
       setError(errorText(err))
     } finally {
       void refetchLists()
-      void refetchAfterSave({ queryKey: [pathOf(mode)] })
+      void refetchAfterSave({ queryKey: [formKey(mode)] })
     }
   }
   return (

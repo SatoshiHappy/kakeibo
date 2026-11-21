@@ -139,11 +139,11 @@ const refetchDrafts = () => refetchAfterSave({ predicate: (q) => q.queryKey[0] =
  */
 async function postReceipt(form: FormData): Promise<{ id: number }> {
   try {
-    return await api.request<{ id: number }>('/api/receipts', { method: 'POST', body: form })
+    return await api.request('POST /api/receipts', {}, form)
   } catch (e) {
     if (!(e instanceof ApiError) || e.status !== null) throw e
     await new Promise((r) => setTimeout(r, RETRY_MS))
-    return api.request<{ id: number }>('/api/receipts', { method: 'POST', body: form })
+    return api.request('POST /api/receipts', {}, form)
   }
 }
 const RETRY_MS = 800
@@ -236,7 +236,7 @@ async function drain() {
     void refetchDrafts()
     // 読み取りは裏で進める。失敗は口が下書きに残し(表 R)、一覧に「読めなかった」と出る
     api
-      .request(`/api/receipts/${id}/read`, { method: 'POST' })
+      .request('POST /api/receipts/:id/read', { id })
       .catch((e: unknown) => console.error('receipt_read_failed', id, e))
       .finally(() => void refetchDrafts())
   }

@@ -213,7 +213,7 @@ const POLL_MS = 5000
 
 /** まだ支出にしていない下書き(§4.6)。読み取り中があれば 5 秒ごとに読み直す */
 function Drafts() {
-  const q = useApiQuery<{ drafts: Draft[] }>('/api/receipts', {
+  const q = useApiQuery('GET /api/receipts', {}, {
     refetchInterval: (query) => (query.state.data?.drafts.some((d) => d.read === 'reading') ? POLL_MS : false),
   })
   if (!q.data) return q.isError ? <p className="note">下書きを読み込めませんでした。</p> : null

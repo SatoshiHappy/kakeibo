@@ -29,7 +29,7 @@ const MARK: Record<string, { icon: IconName; cls: string } | undefined> = {
 export function List() {
   const nav = useMonthParam()
   const { month, params } = nav
-  const q = useApiQuery<ListResponse>(`/api/expenses?month=${month}`)
+  const q = useApiQuery('GET /api/expenses', { month })
   // ホームの「固定費」の行から来たら固定費で絞って始める(?filter=fixed。ほかの値は「すべて」)
   const [filter, setFilter] = useState<Filter>(() => (params.get('filter') === 'fixed' ? 'fixed' : 'all'))
   const total = q.data?.expenses.reduce((a, e) => a + e.amount, 0) ?? null

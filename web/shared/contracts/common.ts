@@ -1,6 +1,6 @@
 // 口の応答に何度も出る形(口と画面の契約。基盤 §8.1)。正本は Worker の実物の応答(段 2 は今の形のまま写す)
-// 値の決まりかた: 参照の表(費目の種類・支払い方法・支出の出どころ・読み取りの誤り)の code は文字(新しい値が増えても古い画面を止めない = 表 M の M0 と同じ考え)。
-// 表の CHECK と口のコードが決める値(税率・調整の種類・読み取りの表示)は列挙にする
+// 値の決まりかた: 決まった値は列挙にする(税率・調整の種類・読み取りの表示・支出の出どころ・読み取りの誤り)。
+// 文字にするのは、値が増えることを画面が受ける作りのもの = 商品カテゴリの種類(表 M の M0)と支払い方法(画面は口の一覧の label を出す)
 import { z } from 'zod'
 
 export const int = z.number().int()
@@ -11,6 +11,10 @@ export const isoTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/
 export const taxRate = z.union([z.literal(0), z.literal(8), z.literal(10)]).nullable()
 export const adjustmentKind = z.enum(['discount', 'tax'])
 export const systemRole = z.literal('uncategorized').nullable()
+/** 支出の出どころ(参照の表 expense_origins) */
+export const expenseOrigin = z.enum(['person', 'statement_purchase', 'statement_fee'])
+/** 読み取りの誤り(参照の表 ai_error_kinds) */
+export const aiErrorKind = z.enum(['invalid_output', 'quota', 'timeout', 'other'])
 
 export const idOnly = z.strictObject({ id: int })
 export const ok = z.strictObject({ ok: z.literal(true) })
@@ -43,7 +47,7 @@ export const categoryTotal = z.strictObject({ categoryId: int, name: z.string(),
 /** 支出の一覧の 1 行(routes/expenses.ts の presentRow) */
 export const expenseRowShape = {
   id: int,
-  origin: z.string(),
+  origin: expenseOrigin,
   receiptId: int.nullable(),
   spentOn: isoDate,
   storeName: z.string(),
@@ -104,7 +108,7 @@ export const receiptDetail = z.strictObject({
   id: int,
   uploadedAt: isoTime,
   read: readDisplay,
-  errorKind: z.string().nullable(),
+  errorKind: aiErrorKind.nullable(),
   result: aiRead.nullable(),
   model: z.string().nullable(),
   expenseId: int.nullable(),

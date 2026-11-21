@@ -5,12 +5,12 @@ import { Link, useNavigate } from 'react-router'
 import { Confirm } from '../components/Confirm'
 import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
-import { ApiError } from '../lib/api'
+import { ApiError, pathOf } from '../lib/api'
 import { shortDate, yen } from '../lib/format'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
-import { cardOf, confirmOf, type Action, type Card, type Charge, type Expense, type ReviewResponse } from '../lib/review'
+import { cardOf, confirmOf, type Action, type Card, type ReviewResponse } from '../lib/review'
 
-const PATH = '/api/review'
+const PATH = pathOf('GET /api/review')
 type Search = { charge: number } | { expense: number }
 
 const refetchAll = () =>
@@ -33,23 +33,23 @@ function errorText(e: unknown) {
 async function run(a: Action) {
   switch (a.kind) {
     case 'link':
-      return api.request(`${PATH}/link`, { method: 'POST', json: { chargeId: a.chargeId, expenseId: a.expenseId } })
+      return api.request('POST /api/review/link', {}, { chargeId: a.chargeId, expenseId: a.expenseId })
     case 'reject':
-      for (const p of a.pairs) await api.request(`${PATH}/reject`, { method: 'POST', json: p })
+      for (const p of a.pairs) await api.request('POST /api/review/reject', {}, p)
       return
     case 'none':
-      return api.request(`${PATH}/none`, { method: 'POST', json: { chargeId: a.chargeId } })
+      return api.request('POST /api/review/none', {}, { chargeId: a.chargeId })
     case 'ackNoStatement':
-      return api.request(`${PATH}/ack-no-statement`, { method: 'POST', json: { expenseId: a.expenseId } })
+      return api.request('POST /api/review/ack-no-statement', {}, { expenseId: a.expenseId })
     case 'ackDiff':
-      return api.request(`${PATH}/ack-diff`, { method: 'POST', json: { expenseId: a.expenseId, diff: a.diff } })
+      return api.request('POST /api/review/ack-diff', {}, { expenseId: a.expenseId, diff: a.diff })
     default:
       throw new Error(`not_an_api_action:${a.kind}`)
   }
 }
 
 export function Review() {
-  const q = useApiQuery<ReviewResponse>(PATH)
+  const q = useApiQuery('GET /api/review', {})
   const qc = useQueryClient()
   const navigate = useNavigate()
   const [error, setError] = useState<string | null>(null)
@@ -217,10 +217,12 @@ function SearchDialog({ target, onClose, onPick }: { target: { card: Card; by: S
 
 function SearchBody({ by, titleId, onPick }: { by: Search; titleId: string; onPick: (chargeId: number, expenseId: number) => void }) {
   const isCharge = 'charge' in by
-  const q = useApiQuery<{ expenses?: Expense[]; charges?: Charge[] }>(isCharge ? `${PATH}/search?charge=${by.charge}` : `${PATH}/search?expense=${by.expense}`)
+  const q = useApiQuery('GET /api/review/search', isCharge ? { charge: by.charge, expense: undefined } : { charge: undefined, expense: by.expense })
+  // 応答は問い合わせに合わせて支出の候補か明細データの行の候補のどちらか一方
+  const found = q.data
   const rows = isCharge
-    ? (q.data?.expenses ?? []).map((e) => ({ key: e.id, date: e.spentOn, name: e.storeName || '店名なし', amount: e.amount, pick: () => onPick(by.charge, e.id) }))
-    : (q.data?.charges ?? []).map((c) => ({ key: c.id, date: c.usedOn, name: c.merchant, amount: c.amount, pick: () => onPick(c.id, (by as { expense: number }).expense) }))
+    ? (found && 'expenses' in found ? found.expenses : []).map((e) => ({ key: e.id, date: e.spentOn, name: e.storeName || '店名なし', amount: e.amount, pick: () => onPick(by.charge, e.id) }))
+    : (found && 'charges' in found ? found.charges : []).map((c) => ({ key: c.id, date: c.usedOn, name: c.merchant, amount: c.amount, pick: () => onPick(c.id, (by as { expense: number }).expense) }))
   return (
     <>
       <h2 id={titleId}>{isCharge ? 'この明細に結ぶ支出を選ぶ' : 'この支出に足す明細の行を選ぶ'}</h2>

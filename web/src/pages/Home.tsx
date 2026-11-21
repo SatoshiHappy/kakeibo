@@ -5,14 +5,14 @@ import { Icon } from '../components/Icon'
 import { MonthBar, Screen, useMonthParam } from '../components/Shell'
 import { homeRows, pieSlices, type HomeRows, type Slice } from '../lib/categories'
 import { jstToday, monthLabel, shortDate, yen } from '../lib/format'
-import { homePath, type HomeResponse } from '../lib/home'
+import type { HomeResponse } from '../lib/home'
 import { useApiQuery } from '../lib/query'
 import { savingsLine } from '../lib/savings'
 
 export function Home() {
   const nav = useMonthParam()
   const { month, thisMonth } = nav
-  const q = useApiQuery<HomeResponse>(homePath(month))
+  const q = useApiQuery('GET /api/home', { month })
 
   const top = (
     <MonthBar nav={nav} title={monthLabel(month)} layout="center" />

@@ -15,12 +15,12 @@ const PATH = '/api/statements'
 export function Import() {
   const input = useRef<HTMLInputElement>(null)
   const historyId = useId()
-  const history = useApiQuery<{ imports: { billingMonth: string; rows: number; lastImportedAt: string }[] }>(PATH)
+  const history = useApiQuery('GET /api/statements', {})
   const send = useMutation({
     mutationFn: (file: File) => {
       const form = new FormData()
       form.set('file', file)
-      return api.request<ImportResult>(PATH, { method: 'POST', body: form })
+      return api.request('POST /api/statements', {}, form)
     },
     // 取り込みで照合が変わるので、明細・支出・確かめる・ホームを読み直す
     onSettled: () =>

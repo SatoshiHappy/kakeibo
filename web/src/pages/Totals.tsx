@@ -5,7 +5,7 @@ import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
 import { jstToday, shortDate, yen } from '../lib/format'
 import { useApiQuery } from '../lib/query'
-import { totalsByKind, type TotalCategory } from '../lib/trend'
+import { totalsByKind } from '../lib/trend'
 
 export function Totals() {
   const today = jstToday()
@@ -17,7 +17,7 @@ export function Totals() {
   ]
   const [picked, setPicked] = useState(choices[0]!.key)
   // 期間を切り替える間も前の応答を出しておく(前の年の選びが消えないように)
-  const q = useApiQuery<{ firstYear: number | null; categories: TotalCategory[] }>(picked === 'all' ? '/api/summary/totals' : `/api/summary/totals?year=${picked}`, {
+  const q = useApiQuery('GET /api/summary/totals', { year: picked === 'all' ? undefined : String(picked) }, {
     placeholderData: keepPreviousData,
   })
   // 去年より前の記録があれば、その年も選べる(医療費控除の目安を前の年でも見る)

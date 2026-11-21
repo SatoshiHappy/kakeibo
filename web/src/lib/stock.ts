@@ -1,16 +1,8 @@
 // 在庫の画面の並べ方と文言(見本はモック 14 版の stock)。状態(そろそろ買う・まだある)は API の表 S の結果をそのまま使う
 import { shortDate } from './format'
+import type { Res } from '../../shared/contracts'
 
-export type StockItem = {
-  id: number
-  name: string
-  notifyDays: number
-  retired: boolean
-  quantity: number
-  state: 'soon' | 'ok' | null
-  forecast: { paceDays: number; runOutOn: string; daysLeft: number } | null
-  undoableMoveId: number | null
-}
+export type StockItem = Res<'GET /api/stock'>['items'][number]
 
 const daysOrLast = (i: StockItem) => (i.forecast === null ? Number.POSITIVE_INFINITY : i.forecast.daysLeft)
 

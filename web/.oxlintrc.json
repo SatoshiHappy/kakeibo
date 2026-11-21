@@ -34,6 +34,42 @@
           }
         ]
       }
+    },
+    {
+      "files": [
+        "src/**/*.ts",
+        "src/**/*.tsx",
+        "shared/**/*.ts"
+      ],
+      "excludeFiles": [
+        "shared/contracts/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/shared/contracts",
+                  "**/shared/contracts/**"
+                ],
+                "allowTypeImports": true,
+                "message": "画面と shared の計算は契約を型だけ読む(import type)。zod を画面の束に入れない(基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "zod",
+                  "zod/**"
+                ],
+                "allowTypeImports": true,
+                "message": "画面と shared の計算は zod を値で読まない(画面の束に入れない。基盤 §8.1)"
+              }
+            ]
+          }
+        ],
+        "typescript/no-import-type-side-effects": "error"
+      }
     }
   ]
 }

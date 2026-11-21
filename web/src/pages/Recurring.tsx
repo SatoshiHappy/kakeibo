@@ -4,21 +4,17 @@ import { useId, useRef, useState, type FormEvent } from 'react'
 import { Confirm } from '../components/Confirm'
 import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
-import { ApiError } from '../lib/api'
+import { ApiError, pathOf } from '../lib/api'
 import { jstToday, yen } from '../lib/format'
 import { EditWaiting } from '../components/EditWaiting'
 import { useEditDialog } from '../components/useEditDialog'
 import { fetchedOf, useEditTarget, type EditView } from '../lib/editView'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
+import type { Res } from '../../shared/contracts'
 
-const PATH = '/api/recurring'
-type Recurring = { id: number; name: string; categoryId: number; amount: number; paymentMethod: string; dayOfMonth: number; nextOn: string }
-type RecurringResponse = {
-  items: Recurring[]
-  categories: { id: number; name: string }[]
-  paymentMethods: { code: string; label: string }[]
-  today: string
-}
+const PATH = pathOf('GET /api/recurring')
+type RecurringResponse = Res<'GET /api/recurring'>
+type Recurring = RecurringResponse['items'][number]
 type Draft = Omit<Recurring, 'id' | 'nextOn'> & { nextOn: string | null; baseNextOn?: string }
 
 /** 保存の後に読み直す(一覧と、作った支出が出る画面) */
@@ -43,7 +39,7 @@ function errorText(e: unknown): string {
 const md = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`
 
 export function RecurringPage() {
-  const q = useApiQuery<RecurringResponse>(PATH)
+  const q = useApiQuery('GET /api/recurring', {})
   // 直す小窓は開いた後に取った応答から作る(表 E)
   const edit = useEditTarget(q.data?.items, fetchedOf(q))
   const [error, setError] = useState<string | null>(null)
@@ -122,8 +118,9 @@ function RecurringDialog({
 
   const save = useMutation({
     mutationFn: async (v: Draft) => {
-      if (item === null) return api.request(PATH, { method: 'POST', json: { clientRequestId: requestId.current, ...v } })
-      return api.request(`${PATH}/${item.id}`, { method: 'PUT', json: { ...v, baseNextOn: item.nextOn } })
+      if (item === null) return api.request('POST /api/recurring', {}, { clientRequestId: requestId.current, ...v })
+      // 直すときの次に作る日は入力に必ずある(作るときだけ省ける)
+      return api.request('PUT /api/recurring/:id', { id: item.id }, { ...v, nextOn: v.nextOn!, baseNextOn: item.nextOn })
     },
     onSuccess: () => onClose(),
     onError: (e) => setError(errorText(e)),
@@ -132,7 +129,7 @@ function RecurringDialog({
   const qc = useQueryClient()
   // 止めるは断られて直す入力が無いので、押した時点で一覧から外して閉じ、失敗したら戻して知らせる(基盤 §2.3)
   const stop = useMutation({
-    mutationFn: async (id: number) => api.request(`${PATH}/${id}`, { method: 'DELETE' }),
+    mutationFn: async (id: number) => api.request('DELETE /api/recurring/:id', { id }),
     onMutate: async (id) => {
       await qc.cancelQueries({ queryKey: [PATH] }) // 読み込み中の古い一覧で、外した登録が戻らないように
       onStopError(null)

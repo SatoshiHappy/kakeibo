@@ -11,9 +11,11 @@ import { useEditDialog } from '../components/useEditDialog'
 import { fetchedOf, useEditTarget, type EditView } from '../lib/editView'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import { forecastText, stockSections, type StockItem } from '../lib/stock'
+import type { Res } from '../../shared/contracts'
+import { pathOf } from '../lib/api'
 
-const PATH = '/api/stock'
-type StockResponse = { items: StockItem[] }
+const PATH = pathOf('GET /api/stock')
+type StockResponse = Res<'GET /api/stock'>
 
 /** 保存の後に読み直す。予測(表 S)は口が数え、ホームの「そろそろ買う」も古くなる */
 const refetchStock = () => refetchAfterSave({ predicate: (x) => x.queryKey[0] === PATH || String(x.queryKey[0]).startsWith('/api/home') })
@@ -41,7 +43,7 @@ function errorText(e: unknown): string {
 }
 
 export function Stock() {
-  const q = useApiQuery<StockResponse>(PATH)
+  const q = useApiQuery('GET /api/stock', {})
   const [error, setError] = useState<string | null>(null)
   const actions = useStockActions(setError)
   // 直す小窓は開いた後に取った応答から作る(表 E)
@@ -103,19 +105,19 @@ function useStockActions(setError: (m: string | null) => void) {
     onSettled: refetchStock,
   }
   const use = useMutation({
-    mutationFn: (item: StockItem) => api.request<{ moveId: number }>(`${PATH}/${item.id}/use`, { method: 'POST' }),
+    mutationFn: (item: StockItem) => api.request('POST /api/stock/:id/use', { id: item.id }),
     onMutate: (item) => optimistic(item.id, (i) => ({ ...i, quantity: i.quantity - 1, undoableMoveId: null })),
     onSuccess: (r, item) => patch(item.id, (i) => ({ ...i, undoableMoveId: r.moveId })),
     ...settle,
   })
   const undo = useMutation({
-    mutationFn: (item: StockItem) => api.request<void>(`${PATH}/${item.id}/moves/${item.undoableMoveId}`, { method: 'DELETE' }),
+    mutationFn: (item: StockItem) => api.request('DELETE /api/stock/:id/moves/:moveId', { id: item.id, moveId: item.undoableMoveId! }),
     onMutate: (item) => optimistic(item.id, (i) => ({ ...i, quantity: i.quantity + 1, undoableMoveId: null })),
     ...settle,
   })
   // 一覧から外す・戻す(データと照合 §1.14。記録は残り、戻せる)
   const retire = useMutation({
-    mutationFn: ({ item, retired }: { item: StockItem; retired: boolean }) => api.request(`${PATH}/${item.id}`, { method: 'PATCH', json: { retired } }),
+    mutationFn: ({ item, retired }: { item: StockItem; retired: boolean }) => api.request('PATCH /api/stock/:id', { id: item.id }, { retired }),
     onMutate: ({ item, retired }) => optimistic(item.id, (i) => ({ ...i, retired, undoableMoveId: null })),
     ...settle,
   })
@@ -273,10 +275,10 @@ function StockDialog({ view, onClose, onRetire }: { view: EditView<StockItem>; o
 
   const save = useMutation({
     mutationFn: async (v: { name: string; count: number; notifyDays: number }) => {
-      if (item === null) return api.request(PATH, { method: 'POST', json: v })
+      if (item === null) return api.request('POST /api/stock', {}, v)
       if (v.name !== item.name || v.notifyDays !== item.notifyDays)
-        await api.request(`${PATH}/${item.id}`, { method: 'PATCH', json: { name: v.name, notifyDays: v.notifyDays } })
-      if (v.count !== item.quantity) await api.request(`${PATH}/${item.id}/count`, { method: 'POST', json: { count: v.count } })
+        await api.request('PATCH /api/stock/:id', { id: item.id }, { name: v.name, notifyDays: v.notifyDays })
+      if (v.count !== item.quantity) await api.request('POST /api/stock/:id/count', { id: item.id }, { count: v.count })
     },
     onSuccess: () => onClose(),
     onError: (e) => setError(errorText(e)),

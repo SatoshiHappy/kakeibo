@@ -3,13 +3,14 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
-import { ApiError } from '../lib/api'
+import { ApiError, pathOf } from '../lib/api'
 import { currentMonth, yen } from '../lib/format'
 import { EditWaiting } from '../components/EditWaiting'
 import { fetchedOf, useEditTarget, type Fetched } from '../lib/editView'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import { KIND_CODES, KIND_RULES, kindRule } from '../../shared/kinds'
 import { budgetTotal, kindOptions, moveId, parseBudget, type PrefCategory, type PrefsResponse } from '../lib/prefs'
+import type { Body } from '../../shared/contracts'
 
 /** 予算・費目が変わると古くなる画面(ホーム・推移・総計・一覧・確かめて保存) */
 const refetchAll = () =>
@@ -31,8 +32,8 @@ function errorText(e: unknown) {
 
 export function Prefs() {
   const month = currentMonth()
-  const path = `/api/prefs?month=${month}`
-  const q = useApiQuery<PrefsResponse>(path)
+  const path = pathOf('GET /api/prefs', { month })
+  const q = useApiQuery('GET /api/prefs', { month })
   const qc = useQueryClient()
   const [error, setError] = useState<string | null>(null)
   const [dialog, setDialog] = useState<'add' | 'edit' | null>(null)
@@ -42,7 +43,7 @@ export function Prefs() {
     // 続けて直しても、口へは直した順に 1 つずつ送る(前の額が後から書かれないように)
     scope: { id: 'budget' },
     mutationFn: ({ id, amount }: { id: number; amount: number | null }) =>
-      api.request('/api/budgets', { method: 'PUT', json: { categoryId: id, fromMonth: month, amount } }),
+      api.request('PUT /api/budgets', {}, { categoryId: id, fromMonth: month, amount }),
     onMutate: async ({ id, amount }) => {
       setError(null)
       await qc.cancelQueries({ queryKey: [path] })
@@ -61,7 +62,7 @@ export function Prefs() {
   const order = useMutation({
     // 続けて押しても、口へは押した順に 1 つずつ送る(古い並びが後から書かれないように)。画面はすぐ並べ替える
     scope: { id: 'category-order' },
-    mutationFn: (ids: number[]) => api.request('/api/categories/order', { method: 'PUT', json: { ids } }),
+    mutationFn: (ids: number[]) => api.request('PUT /api/categories/order', {}, { ids }),
     onMutate: async (ids) => {
       setError(null)
       await qc.cancelQueries({ queryKey: [path] })
@@ -223,8 +224,8 @@ function CategoryDialog({
     onClose()
   }
   const send = useMutation({
-    mutationFn: (b: { id: number | null; body: Record<string, unknown> }) =>
-      b.id === null ? api.request('/api/categories', { method: 'POST', json: b.body }) : api.request(`/api/categories/${b.id}`, { method: 'PATCH', json: b.body }),
+    mutationFn: (b: { id: null; body: Body<'POST /api/categories'> } | { id: number; body: Body<'PATCH /api/categories/:id'> }) =>
+      b.id === null ? api.request('POST /api/categories', {}, b.body) : api.request('PATCH /api/categories/:id', { id: b.id }, b.body),
     onMutate: () => setError(null),
     onSuccess: close,
     onError: (e) => setError(errorText(e)),
@@ -242,7 +243,9 @@ function CategoryDialog({
     const f = new FormData(e.currentTarget)
     // 直すときは、種類を変えたときだけ送る(選べない種類の費目の名前だけを直しても種類を変えない。表 M の M0)
     const kind = String(f.get('kind'))
-    send.mutate({ id: target?.id ?? null, body: { name: String(f.get('name')).trim(), ...(target === null || kind !== target.kind ? { kind } : {}) } })
+    const name = String(f.get('name')).trim()
+    if (target === null) send.mutate({ id: null, body: { name, kind } })
+    else send.mutate({ id: target.id, body: { name, ...(kind !== target.kind ? { kind } : {}) } })
   }
 
   return (

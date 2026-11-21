@@ -1,9 +1,10 @@
 // 費目と予算の画面の計算(データと照合 §4.11)
+import type { Res } from '../../shared/contracts'
 import { KIND_CODES, kindRule } from '../../shared/kinds'
 import { parseYen } from './expenseForm'
 
-export type PrefCategory = { id: number; name: string; kind: string; retired: boolean; systemRole: string | null; budget: number | null }
-export type PrefsResponse = { month: string; categories: PrefCategory[] }
+export type PrefsResponse = Res<'GET /api/prefs'>
+export type PrefCategory = PrefsResponse['categories'][number]
 
 /** 予算の計: やめていない毎月変わる費目の予算の合計(ホームの「予算」と同じ範囲。予算は表 M の monthly の種類だけが持つ = §4.11) */
 export function budgetTotal(cats: PrefCategory[]) {

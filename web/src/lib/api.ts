@@ -1,5 +1,6 @@
 // 画面の API 呼び出しは全部ここを通す。正本: docs/設計/基盤.md §3.2・表 K
 // 依存(fetch・sessionStorage・再読み込み)は差し替えられる形にして、表 K の各行を単体テストで通す
+import type { Body, ContractKey, Params, Res } from '../../shared/contracts'
 import { withTimeout } from './timeout'
 
 /** 下書きの保存を待つ上限(表 K の K2)。端末の置き場(IndexedDB)が答えなくても、ログインには進む */
@@ -34,11 +35,34 @@ export type ApiDeps = {
   reload: () => void
 }
 
-export type RequestOptions = {
-  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+type RequestOptions = {
+  method: string
   /** JSON の体。FormData を送るときは body を使う */
   json?: unknown
   body?: FormData
+}
+
+/** 呼ぶときの引数。params は要る値があるときだけ必須、体は契約に体があるときだけ渡す */
+type ParamsArg<K extends ContractKey> = {} extends Params<K> ? [params?: Params<K>] : [params: Params<K>]
+export type RequestArgs<K extends ContractKey> = Body<K> extends undefined ? ParamsArg<K> : [params: Params<K>, body: Body<K>]
+
+/**
+ * 契約の鍵と params から要求のパスを作る。パスの中の値(:名前)を埋め、残りの値を問い合わせにする(params の並びのまま。undefined は付けない)。
+ * 問い合わせの鍵(queryKey)にもこのパスを使う(同じ params の並びなら同じ鍵)
+ */
+export function pathOf(key: ContractKey, params: object = {}): string {
+  const values = params as Record<string, unknown>
+  const used = new Set<string>()
+  const path = key.slice(key.indexOf(' ') + 1).replace(/:([a-zA-Z]+)/g, (_, name: string) => {
+    used.add(name)
+    const v = values[name]
+    if (v === undefined || v === null) throw new Error(`pathOf: ${key} の ${name} が無い`)
+    return encodeURIComponent(String(v))
+  })
+  const query = new URLSearchParams()
+  for (const [k, v] of Object.entries(values)) if (!used.has(k) && v !== undefined) query.set(k, String(v))
+  const qs = query.toString()
+  return qs === '' ? path : `${path}?${qs}`
 }
 
 export function createApi(deps: ApiDeps) {
@@ -69,13 +93,13 @@ export function createApi(deps: ApiDeps) {
   }
   const goToLogin = () => saveDraftsAndReload(true)
 
-  async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  async function send(path: string, opts: RequestOptions): Promise<unknown> {
     const headers: Record<string, string> = { 'X-Requested-With': 'XMLHttpRequest' }
     if (opts.json !== undefined) headers['Content-Type'] = 'application/json'
     let res: Response
     try {
       res = await deps.fetch(path, {
-        method: opts.method ?? 'GET',
+        method: opts.method,
         headers,
         body: opts.json !== undefined ? JSON.stringify(opts.json) : opts.body,
         credentials: 'same-origin',
@@ -87,7 +111,7 @@ export function createApi(deps: ApiDeps) {
       // K1
       deps.storage.removeItem(RELOAD_FLAG)
       setState('ok')
-      return (res.status === 204 ? undefined : await res.json()) as T
+      return res.status === 204 ? undefined : await res.json()
     }
     if (res.status === 401) {
       if (deps.storage.getItem(RELOAD_FLAG) !== null) setState('login_failed') // K3
@@ -103,6 +127,14 @@ export function createApi(deps: ApiDeps) {
     // K5
     const body = (await res.json().catch(() => null)) as Record<string, unknown> | null
     throw new ApiError(res.status, typeof body?.error === 'string' ? body.error : `http_${res.status}`, body)
+  }
+
+  /** 口を呼ぶ(鍵 = 契約の「メソッド + パス」)。応答の型は契約から取る(画面は応答を検査しない。契約に通すのは結合テスト = 基盤 §8.4 の E2) */
+  async function request<K extends ContractKey>(key: K, ...[params, body]: RequestArgs<K>): Promise<Res<K>> {
+    const method = key.slice(0, key.indexOf(' '))
+    const b = body as Body<K> | undefined
+    const opts: RequestOptions = b instanceof FormData ? { method, body: b } : b === undefined ? { method } : { method, json: b }
+    return (await send(pathOf(key, params ?? {}), opts)) as Res<K>
   }
 
   return {

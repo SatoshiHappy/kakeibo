@@ -10,7 +10,7 @@ import { saveSetting, useColorSetting, type ColorSetting } from '../lib/theme'
 const SCHEME_NAME = { light: 'ライト', dark: 'ダーク' } as const
 
 export function Settings() {
-  const me = useApiQuery<{ displayName: string }>('/api/me')
+  const me = useApiQuery('GET /api/me', {})
   const { review } = useBadgeCounts()
   return (
     <Screen label="設定" tabs top={<TopBar title="設定" />}>

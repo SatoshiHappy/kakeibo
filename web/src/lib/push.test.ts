@@ -5,7 +5,7 @@ const request = vi.fn()
 vi.mock('./query', () => ({ api: { request: (...a: unknown[]) => request(...a) } }))
 const { pushState, turnOffPush } = await import('./push')
 
-const sub = { endpoint: 'https://push.example/1', toJSON: () => ({ endpoint: 'https://push.example/1', keys: {} }), unsubscribe: vi.fn(async () => true) }
+const sub = { endpoint: 'https://push.example/1', toJSON: () => ({ endpoint: 'https://push.example/1', keys: { p256dh: 'p', auth: 'a' } }), unsubscribe: vi.fn(async () => true) }
 let current: typeof sub | null
 
 beforeEach(() => {
@@ -23,7 +23,13 @@ describe('通知の状態', () => {
   it('端末に購読があれば、開くたびに口へ登録し直す(前の登録が失敗していても宛先ができる)', async () => {
     request.mockResolvedValue(undefined)
     expect(await pushState()).toBe('on')
-    expect(request).toHaveBeenCalledWith('/api/push/subscriptions', { method: 'PUT', json: sub.toJSON() })
+    expect(request).toHaveBeenCalledWith('PUT /api/push/subscriptions', {}, { endpoint: sub.endpoint, keys: { p256dh: 'p', auth: 'a' } })
+  })
+  it('鍵の無い購読は鍵を空の文字で送る(口が 400 で断る)', async () => {
+    current = { ...sub, toJSON: () => ({ endpoint: sub.endpoint, keys: undefined as unknown as { p256dh: string; auth: string } }) }
+    request.mockResolvedValue(undefined)
+    await pushState()
+    expect(request).toHaveBeenCalledWith('PUT /api/push/subscriptions', {}, { endpoint: sub.endpoint, keys: { p256dh: '', auth: '' } })
   })
   it('登録し直しが失敗しても状態は on のまま(次に開いたときにやり直す)', async () => {
     request.mockRejectedValue(new Error('offline'))
@@ -38,6 +44,6 @@ describe('通知の状態', () => {
     request.mockRejectedValue(new Error('offline'))
     expect(await turnOffPush()).toBe('off')
     expect(sub.unsubscribe).toHaveBeenCalledTimes(1)
-    expect(request).toHaveBeenCalledWith('/api/push/subscriptions', { method: 'DELETE', json: { endpoint: sub.endpoint } })
+    expect(request).toHaveBeenCalledWith('DELETE /api/push/subscriptions', {}, { endpoint: sub.endpoint })
   })
 })

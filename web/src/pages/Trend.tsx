@@ -16,7 +16,7 @@ export function Trend() {
   const [n, setN] = useState<(typeof PERIODS)[number]>(6)
   const to = currentMonth()
   const months = periodMonths(to, n)
-  const q = useApiQuery<TrendResponse>(`/api/summary/trend?from=${months[0]}&to=${to}`)
+  const q = useApiQuery('GET /api/summary/trend', { from: months[0]!, to })
   const [picked, setPicked] = useState(to)
   // 設定から開いたら設定へ、ホームのグラフから開いたらホームへ戻る
   const [search] = useSearchParams()

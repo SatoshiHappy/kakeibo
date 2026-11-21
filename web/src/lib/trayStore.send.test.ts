@@ -26,14 +26,14 @@ const store = await import('./trayStore')
 /** 口の応答を 1 回ずつ決める。read の頼みはいつも成功 */
 function respond(...results: ({ id: number } | ApiError)[]) {
   request.mockImplementation(async (path: string) => {
-    if (path.endsWith('/read')) return undefined
+    if (path === 'POST /api/receipts/:id/read') return undefined
     const r = results.shift()
     if (!r) throw new Error('unexpected_post')
     if (r instanceof ApiError) throw r
     return r
   })
 }
-const posts = () => request.mock.calls.filter(([path]) => path === '/api/receipts').length
+const posts = () => request.mock.calls.filter(([key]) => key === 'POST /api/receipts').length
 /** 送信待ちが残っていて、送っていない(止まっている) */
 const stalled = () => store.isStalled(store.trayState())
 const rejected = () => store.hasRejected(store.trayState())
@@ -57,7 +57,7 @@ describe('表 D 送信待ちのレシートを送った結果', () => {
     await store.sendTray()
     await store.idle()
     expect(posts()).toBe(2)
-    expect(request.mock.calls.filter(([p]) => String(p).endsWith('/read')).map(([p]) => p)).toEqual(['/api/receipts/11/read', '/api/receipts/12/read'])
+    expect(request.mock.calls.filter(([k]) => k === 'POST /api/receipts/:id/read').map(([, p]) => (p as { id: number }).id)).toEqual([11, 12])
     expect(left()).toEqual([])
   })
 
@@ -131,7 +131,7 @@ describe('送信待ちの写真', () => {
     const gate = new Promise<void>((r) => (release = r))
     let n = 0
     request.mockImplementation(async (path: string) => {
-      if (path.endsWith('/read')) return undefined
+      if (path === 'POST /api/receipts/:id/read') return undefined
       n += 1
       if (n === 1) await gate
       return { id: 60 + n }
@@ -152,7 +152,7 @@ describe('止まった送信の続き', () => {
     await store.addPhotos([file()])
     let n = 0
     request.mockImplementation(async (path: string) => {
-      if (path.endsWith('/read')) return undefined
+      if (path === 'POST /api/receipts/:id/read') return undefined
       n += 1
       if (n === 1) void store.resumeSending() // 1 回目の送信の最中に online が来た
       if (n <= 2) throw new ApiError(null, 'offline')
@@ -227,7 +227,7 @@ describe('端末に書けないとき', () => {
     } finally {
       failWrites = false
     }
-    expect(request.mock.calls.filter(([p]) => String(p).endsWith('/read')).map(([p]) => p)).toEqual(['/api/receipts/91/read', '/api/receipts/92/read'])
+    expect(request.mock.calls.filter(([k]) => k === 'POST /api/receipts/:id/read').map(([, p]) => (p as { id: number }).id)).toEqual([91, 92])
     expect(store.trayState().photos).toEqual([])
     expect(store.isStalled(store.trayState())).toBe(false)
   })

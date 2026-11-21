@@ -2,6 +2,12 @@
 import { base64UrlToBytes } from './base64url'
 import { api } from './query'
 
+/** 口に送る購読(送り先と鍵)。鍵が無い購読は空の文字で送り、口が 400 で断る */
+function subscriptionOf(sub: PushSubscription) {
+  const keys = sub.toJSON().keys ?? {}
+  return { endpoint: sub.endpoint, keys: { p256dh: keys.p256dh ?? '', auth: keys.auth ?? '' } }
+}
+
 export type PushState = 'unsupported' | 'denied' | 'off' | 'on'
 
 const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
@@ -14,7 +20,7 @@ export async function pushState(): Promise<PushState> {
   if (!sub) return 'off'
   // 端末に購読があっても、口への登録が前に失敗していれば宛先が無い。開くたびに登録し直す(同じ endpoint は書き換えるだけ)。
   // 失敗しても次に開いたときにまたやり直す
-  await api.request('/api/push/subscriptions', { method: 'PUT', json: sub.toJSON() }).catch((e: unknown) => console.error('push_resubscribe_failed', e))
+  await api.request('PUT /api/push/subscriptions', {}, subscriptionOf(sub)).catch((e: unknown) => console.error('push_resubscribe_failed', e))
   return 'on'
 }
 
@@ -23,10 +29,10 @@ export async function turnOnPush(): Promise<PushState> {
   if (!supported()) return 'unsupported'
   const permission = await Notification.requestPermission()
   if (permission !== 'granted') return permission === 'denied' ? 'denied' : 'off'
-  const { publicKey } = await api.request<{ publicKey: string }>('/api/push/key')
+  const { publicKey } = await api.request('GET /api/push/key')
   const reg = await navigator.serviceWorker.ready
   const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToBytes(publicKey) })
-  await api.request('/api/push/subscriptions', { method: 'PUT', json: sub.toJSON() })
+  await api.request('PUT /api/push/subscriptions', {}, subscriptionOf(sub))
   return 'on'
 }
 
@@ -37,7 +43,7 @@ export async function turnOffPush(): Promise<PushState> {
   if (sub) {
     // 端末の購読を先に外す。口から消せなくても、送った通知が 404・410 で返って口が宛先を消す(基盤 §7)
     await sub.unsubscribe()
-    await api.request('/api/push/subscriptions', { method: 'DELETE', json: { endpoint: sub.endpoint } }).catch((e: unknown) => console.error('push_unregister_failed', e))
+    await api.request('DELETE /api/push/subscriptions', {}, { endpoint: sub.endpoint }).catch((e: unknown) => console.error('push_unregister_failed', e))
   }
   return 'off'
 }

@@ -1,14 +1,11 @@
 // 確かめる画面のカード(表 L の項目 → 問い・並べる記録・理由・操作)。正本: データと照合 表 L・§4.9
+import type { Res } from '../../shared/contracts'
 import { shortDate, yen } from './format'
 
-export type Charge = { id: number; usedOn: string; merchant: string; cardUser: string; amount: number }
-export type Expense = { id: number; spentOn: string; storeName: string; paymentMethod: string; amount: number }
-export type ReviewItem =
-  | { type: 'row_candidates'; charge: Charge; candidates: Expense[] }
-  | { type: 'merge_candidates'; expense: Expense; charges: Charge[] }
-  | { type: 'no_statement'; expense: Expense; duplicateSuspects: Charge[] }
-  | { type: 'diff'; expense: Expense; diff: number; charges: Charge[] }
-export type ReviewResponse = { items: ReviewItem[]; paymentMethods: { code: string; label: string }[] }
+export type ReviewResponse = Res<'GET /api/review'>
+export type ReviewItem = ReviewResponse['items'][number]
+export type Charge = Extract<ReviewItem, { type: 'row_candidates' }>['charge']
+export type Expense = Extract<ReviewItem, { type: 'row_candidates' }>['candidates'][number]
 
 export type Action =
   | { kind: 'link'; chargeId: number; expenseId: number; label: string }

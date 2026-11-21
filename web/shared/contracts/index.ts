@@ -3,6 +3,7 @@
 // 画面は型だけを読む(import type)。値(zod)を読むのは Worker とテスト(画面の束に zod を入れない)
 import { z } from 'zod'
 import {
+  aiErrorKind,
   categoryAmount,
   categoryTotal,
   codeLabel,
@@ -24,6 +25,7 @@ import {
   savingsMonth,
   systemRole,
 } from './common'
+import * as input from './inputs'
 
 /** 成功の応答の種類。json = 体を schema に通す / empty = 中身なし(204)/ body = JSON でない本体 / jsonRpc = 形は MCP の SDK が決める */
 type ResponseSpec =
@@ -31,6 +33,9 @@ type ResponseSpec =
   | { kind: 'empty' }
   | { kind: 'body'; contentType: string }
   | { kind: 'jsonRpc' }
+
+/** query = 問い合わせの値 / body = JSON の体 / form = 体が FormData(写真・明細のファイル) */
+type Contract = { query?: z.ZodType; body?: z.ZodType; form?: true; response: ResponseSpec }
 
 const json = <S extends z.ZodType>(schema: S) => ({ kind: 'json', schema }) as const
 const empty = { kind: 'empty' } as const
@@ -42,6 +47,7 @@ export const contracts = {
   'POST /api/mcp': { response: { kind: 'jsonRpc' } },
 
   'GET /api/home': {
+    query: input.monthQuery,
     response: json(
       z.strictObject({
         month: isoMonth,
@@ -54,6 +60,7 @@ export const contracts = {
     ),
   },
   'GET /api/expense-form': {
+    query: input.expenseFormQuery,
     response: json(
       z.strictObject({
         categories: z.array(categoryRow),
@@ -66,6 +73,7 @@ export const contracts = {
   },
 
   'GET /api/expenses': {
+    query: input.monthQuery,
     response: json(
       z.strictObject({
         expenses: z.array(z.strictObject({ ...expenseRowShape, categoryIds: z.array(int) })),
@@ -76,9 +84,9 @@ export const contracts = {
   },
   'GET /api/expenses/:id': { response: json(expenseDetail) },
   // 201 = 作った / 200 = 同じ clientRequestId の送り直し(作った時の版を返す)
-  'POST /api/expenses': { response: json(z.union([idOnly, z.strictObject({ id: int, reused: z.literal(true), updatedAt: isoTime })])) },
-  'PUT /api/expenses/:id': { response: json(idOnly) },
-  'PATCH /api/expenses/:id/items/:position': { response: json(idOnly) },
+  'POST /api/expenses': { body: input.createBody, response: json(z.union([idOnly, z.strictObject({ id: int, reused: z.literal(true), updatedAt: isoTime })])) },
+  'PUT /api/expenses/:id': { body: input.expenseBody, response: json(idOnly) },
+  'PATCH /api/expenses/:id/items/:position': { body: input.itemCategoryBody, response: json(idOnly) },
   'DELETE /api/expenses/:id': { response: empty },
 
   'GET /api/payment-methods': { response: json(z.strictObject({ paymentMethods: z.array(codeLabel) })) },
@@ -89,18 +97,21 @@ export const contracts = {
       }),
     ),
   },
-  'POST /api/categories': { response: json(idOnly) },
-  'PUT /api/categories/order': { response: json(z.strictObject({ ids: z.array(int) })) },
-  'PATCH /api/categories/:id': { response: json(idOnly) },
+  'POST /api/categories': { body: input.createCategoryBody, response: json(idOnly) },
+  'PUT /api/categories/order': { body: input.categoryOrderBody, response: json(z.strictObject({ ids: z.array(int) })) },
+  'PATCH /api/categories/:id': { body: input.updateCategoryBody, response: json(idOnly) },
   'GET /api/prefs': {
+    query: input.monthQuery,
     response: json(z.strictObject({ month: isoMonth, categories: z.array(z.strictObject({ ...categoryRow.shape, budget: int.nullable() })) })),
   },
-  'PUT /api/budgets': { response: json(ok) },
-  'GET /api/summary': { response: json(z.strictObject({ month: isoMonth, categories: z.array(categoryAmount) })) },
+  'PUT /api/budgets': { body: input.budgetBody, response: json(ok) },
+  'GET /api/summary': { query: input.monthQuery, response: json(z.strictObject({ month: isoMonth, categories: z.array(categoryAmount) })) },
   'GET /api/summary/totals': {
+    query: input.totalsQuery,
     response: json(z.strictObject({ year: int.nullable(), firstYear: int.nullable(), categories: z.array(categoryTotal) })),
   },
   'GET /api/summary/trend': {
+    query: input.trendQuery,
     response: json(
       z.strictObject({
         from: isoMonth,
@@ -132,15 +143,15 @@ export const contracts = {
       }),
     ),
   },
-  'POST /api/stock': { response: json(idOnly) },
-  'PATCH /api/stock/:id': { response: json(idOnly) },
+  'POST /api/stock': { body: input.createStockBody, response: json(idOnly) },
+  'PATCH /api/stock/:id': { body: input.updateStockBody, response: json(idOnly) },
   'POST /api/stock/:id/use': { response: json(moveId) },
-  'POST /api/stock/:id/count': { response: json(moveId) },
+  'POST /api/stock/:id/count': { body: input.stockCountBody, response: json(moveId) },
   'DELETE /api/stock/:id/moves/:moveId': { response: empty },
 
   'GET /api/push/key': { response: json(z.strictObject({ publicKey: z.string() })) },
-  'PUT /api/push/subscriptions': { response: json(ok) },
-  'DELETE /api/push/subscriptions': { response: empty },
+  'PUT /api/push/subscriptions': { body: input.subscriptionBody, response: json(ok) },
+  'DELETE /api/push/subscriptions': { body: input.unsubscribeBody, response: empty },
 
   'GET /api/recurring': {
     response: json(
@@ -155,8 +166,8 @@ export const contracts = {
     ),
   },
   // 201 = 作った / 200 = 同じ clientRequestId の送り直し
-  'POST /api/recurring': { response: json(z.union([idOnly, z.strictObject({ id: int, reused: z.literal(true) })])) },
-  'PUT /api/recurring/:id': { response: json(idOnly) },
+  'POST /api/recurring': { body: input.createRecurringBody, response: json(z.union([idOnly, z.strictObject({ id: int, reused: z.literal(true) })])) },
+  'PUT /api/recurring/:id': { body: input.updateRecurringBody, response: json(idOnly) },
   'DELETE /api/recurring/:id': { response: empty },
 
   'GET /api/review': {
@@ -176,16 +187,17 @@ export const contracts = {
   },
   // ?charge= なら支出の候補、?expense= なら明細データの行の候補(どちらか一方)
   'GET /api/review/search': {
+    query: input.reviewSearchQuery,
     response: json(z.union([z.strictObject({ expenses: z.array(reviewExpense) }), z.strictObject({ charges: z.array(reviewCharge) })])),
   },
-  'POST /api/review/link': { response: json(ok) },
-  'POST /api/review/reject': { response: json(ok) },
-  'POST /api/review/none': { response: json(ok) },
-  'POST /api/review/ack-no-statement': { response: json(ok) },
-  'POST /api/review/ack-diff': { response: json(ok) },
+  'POST /api/review/link': { body: input.reviewPairBody, response: json(ok) },
+  'POST /api/review/reject': { body: input.reviewPairBody, response: json(ok) },
+  'POST /api/review/none': { body: input.reviewNoneBody, response: json(ok) },
+  'POST /api/review/ack-no-statement': { body: input.reviewAckNoStatementBody, response: json(ok) },
+  'POST /api/review/ack-diff': { body: input.reviewAckDiffBody, response: json(ok) },
 
   // 201 = 新しいレシート / 200 = 同じ clientRequestId の送り直し
-  'POST /api/receipts': { response: json(idOnly) },
+  'POST /api/receipts': { form: true, response: json(idOnly) },
   'GET /api/receipts': {
     response: json(
       z.strictObject({
@@ -194,7 +206,7 @@ export const contracts = {
             id: int,
             uploadedAt: isoTime,
             read: readDisplay,
-            errorKind: z.string().nullable(),
+            errorKind: aiErrorKind.nullable(),
             storeName: z.string().nullable(),
             printedTotal: int.nullable(),
             imageCount: int,
@@ -209,6 +221,7 @@ export const contracts = {
   'DELETE /api/receipts/:id': { response: empty },
 
   'POST /api/statements': {
+    form: true,
     response: json(
       z.strictObject({
         billingMonth: isoMonth,
@@ -224,9 +237,22 @@ export const contracts = {
     ),
   },
   'GET /api/statements': { response: json(z.strictObject({ imports: z.array(z.strictObject({ billingMonth: isoMonth, rows: int, lastImportedAt: isoTime })) })) },
-} satisfies Record<string, { response: ResponseSpec }>
+} satisfies Record<string, Contract>
 
 export type ContractKey = keyof typeof contracts
+
+type C<K extends ContractKey> = (typeof contracts)[K]
+
+/** 鍵のメソッドとパス */
+export type MethodOf<K extends ContractKey> = K extends `${infer M} ${string}` ? M : never
+export type PathOf<K extends ContractKey> = K extends `${string} ${infer P}` ? P : never
+/** パスの中の値の名前(:id など) */
+type PathParamNames<P extends string> = P extends `${string}:${infer N}/${infer R}` ? N | PathParamNames<`/${R}`> : P extends `${string}:${infer N}` ? N : never
+
+/** 呼ぶときの params = パスの中の値と問い合わせの値 */
+export type Params<K extends ContractKey> = { [N in PathParamNames<PathOf<K>>]: string | number } & (C<K> extends { query: infer S extends z.ZodType } ? z.input<S> : unknown)
+/** 呼ぶときの体(JSON の体・FormData・無し) */
+export type Body<K extends ContractKey> = C<K> extends { body: infer S extends z.ZodType } ? z.input<S> : C<K> extends { form: true } ? FormData : undefined
 
 /** 口の成功の応答の型(JSON でない口は undefined) */
 export type Res<K extends ContractKey> = (typeof contracts)[K]['response'] extends { kind: 'json'; schema: infer S extends z.ZodType } ? z.infer<S> : undefined
