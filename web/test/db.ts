@@ -80,3 +80,27 @@ export async function receiptImageKeys(receiptId: number) {
 export async function countRows(table: Table) {
   return (await env.DB.prepare(`SELECT count(*) AS n FROM ${table}`).first<{ n: number }>())!.n
 }
+
+/**
+ * 明細データの行(id の順)と、行が指す支出・指し方。読む口は無い。
+ * 形は今の列の名前のまま返す(段 6 で表が変わっても、ここで同じ形に直してテストの本体を変えない)
+ */
+export async function statementRows() {
+  const { results } = await env.DB.prepare('SELECT id, used_on, amount, fee, expense_id, expense_origin FROM card_charges ORDER BY id').all<{
+    id: number
+    used_on: string
+    amount: number | null
+    fee: number
+    expense_id: number | null
+    expense_origin: string | null
+  }>()
+  return results
+}
+
+/** 支出の全部(id の順。月をまたいで読む口は無い)。amount = 支出の額(商品の額の和)。形は statementRows と同じく今の列の名前 */
+export async function expenseRows() {
+  const { results } = await env.DB.prepare(
+    'SELECT id, origin, spent_on, (SELECT SUM(amount) FROM items WHERE expense_id = e.id) AS amount FROM expenses e ORDER BY id',
+  ).all<{ id: number; origin: string; spent_on: string; amount: number }>()
+  return results
+}

@@ -1,12 +1,10 @@
 // 確かめる一覧(表 L)と表 A-2・表 A-3、一覧での人の操作
-import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { accessToken, request, serveTestCerts } from './helpers'
-import { addUser, versionOf } from './db'
+import { addUser, clearTables, expenseRows, statementRows, versionOf } from './db'
 
 let token: string
 let seq = 0
-const db = env.DB
 const now = new Date(Date.now() + 9 * 3600_000)
 const thisMonth = now.toISOString().slice(0, 7)
 const prevMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 7)
@@ -18,12 +16,7 @@ beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com')
   token = await accessToken()
-  await db.batch([
-    db.prepare('DELETE FROM match_rejections'),
-    db.prepare('DELETE FROM expenses'),
-    db.prepare('DELETE FROM card_charges'),
-    db.prepare('DELETE FROM statement_imports'),
-  ])
+  await clearTables('match_rejections', 'expenses', 'card_charges', 'statement_imports')
 })
 
 const send = (path: string, method: string, body?: unknown) =>
@@ -57,7 +50,7 @@ async function saveExpense(spentOn: string, amount: number, paymentMethod = 'rak
 
 type Item = { type: string; charge?: { id: number }; expense?: { id: number }; candidates?: { id: number }[]; charges?: { id: number }[]; diff?: number; duplicateSuspects?: unknown[] }
 const list = async () => (await (await send('/api/review', 'GET')).json<{ items: Item[] }>()).items
-const chargeIds = async () => ((await db.prepare('SELECT id FROM card_charges ORDER BY id').all<{ id: number }>()).results).map((r) => r.id)
+const chargeIds = async () => (await statementRows()).map((r) => r.id)
 
 describe('L1 行の候補', () => {
   it('日付がずれた候補がある行は L1 に出て、選ぶと結ばれる', async () => {
@@ -73,7 +66,7 @@ describe('L1 行の候補', () => {
     await importCsv([{ date: day(12), amount: 500 }])
     const [r] = await chargeIds()
     expect((await send('/api/review/none', 'POST', { chargeId: r })).status).toBe(200)
-    const ch = await db.prepare('SELECT expense_origin FROM card_charges WHERE id = ?').bind(r).first<{ expense_origin: string }>()
+    const ch = (await statementRows()).find((c) => c.id === r)
     expect(ch!.expense_origin).toBe('statement_purchase')
     // P は「明細に無い」に出る(表 A-2 の 4 行)
     const items = await list()
@@ -88,7 +81,7 @@ describe('表 A-2(自由な支出 P の側)', () => {
     const [l2] = await list()
     expect(l2).toMatchObject({ type: 'merge_candidates', expense: { id: p } })
     await send('/api/review/link', 'POST', { chargeId: l2.charges![0].id, expenseId: p })
-    const origins = (await db.prepare('SELECT origin FROM expenses').all<{ origin: string }>()).results.map((r) => r.origin)
+    const origins = (await expenseRows()).map((r) => r.origin)
     expect(origins).toEqual(['person'])
   })
   it('A-2 の 3 行: 明細がまだ来ていない月は出さない', async () => {
@@ -158,7 +151,7 @@ describe('表 A-3(差あり)', () => {
   it('「別の買い物」で外すと、行は明細の支出になり、組は候補に戻らない', async () => {
     const { p, r } = await linkedWithDiff()
     expect((await send('/api/review/reject', 'POST', { chargeId: r, expenseId: p })).status).toBe(200)
-    const ch = await db.prepare('SELECT expense_origin FROM card_charges WHERE id = ?').bind(r).first<{ expense_origin: string }>()
+    const ch = (await statementRows()).find((c) => c.id === r)
     expect(ch!.expense_origin).toBe('statement_purchase')
     expect((await list()).some((i) => i.type === 'row_candidates')).toBe(false)
   })
@@ -175,7 +168,7 @@ describe('支出 1 : 明細の行 N(通販の分割発送)', () => {
     await send('/api/review/link', 'POST', { chargeId: r1, expenseId: p })
     await send('/api/review/link', 'POST', { chargeId: r2, expenseId: p })
     expect(await list()).toEqual([])
-    const origins = (await db.prepare('SELECT origin FROM expenses').all<{ origin: string }>()).results.map((r) => r.origin)
+    const origins = (await expenseRows()).map((r) => r.origin)
     expect(origins).toEqual(['person'])
   })
   it('人の支出に結ばれた行は付け替えられない(先に外す)', async () => {
@@ -183,7 +176,7 @@ describe('支出 1 : 明細の行 N(通販の分割発送)', () => {
     const b = await saveExpense(day(11), 100)
     await importCsv([{ date: day(10), amount: 100 }])
     const [r] = await chargeIds()
-    const ch = await db.prepare('SELECT expense_id FROM card_charges WHERE id = ?').bind(r).first<{ expense_id: number }>()
+    const ch = (await statementRows()).find((c) => c.id === r)
     expect(ch!.expense_id).toBe(a)
     expect((await send('/api/review/link', 'POST', { chargeId: r, expenseId: b })).status).toBe(409)
   })
@@ -202,8 +195,7 @@ async function editExpense(id: number, spentOn: string, amount: number, paymentM
   expect(res.status).toBe(200)
 }
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
-const chargeRows = async () =>
-  (await db.prepare('SELECT id, expense_id, expense_origin FROM card_charges ORDER BY id').all<{ id: number; expense_id: number | null; expense_origin: string | null }>()).results
+const chargeRows = statementRows
 const mergeFor = async (p: number) => (await list()).find((i) => i.type === 'merge_candidates' && i.expense!.id === p)
 
 describe('表 A-1・表 A-2 の残りの行', () => {
