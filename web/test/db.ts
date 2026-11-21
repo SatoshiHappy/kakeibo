@@ -75,3 +75,8 @@ export async function receiptImageKeys(receiptId: number) {
   const { results } = await env.DB.prepare('SELECT r2_key FROM receipt_images WHERE receipt_id = ? ORDER BY position').bind(receiptId).all<{ r2_key: string }>()
   return results.map((r) => r.r2_key)
 }
+
+/** 表の行の数(「何も書かない」を表の全体で確かめる。月をまたいで数える口は無い) */
+export async function countRows(table: Table) {
+  return (await env.DB.prepare(`SELECT count(*) AS n FROM ${table}`).first<{ n: number }>())!.n
+}
