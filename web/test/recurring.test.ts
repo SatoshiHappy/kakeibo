@@ -3,18 +3,37 @@ import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createOne, dateIn, firstOn, MAX_TOTAL_PER_RUN, nextAfter, runRecurring } from '../worker/recurring'
 import type { Bindings } from '../worker/types'
-import { accessToken, request, serveTestCerts } from './helpers'
-import { addUser } from './db'
+import { accessToken, request, serveTestCerts, statementCsv } from './helpers'
+import {
+  addUser,
+  clearTables,
+  deleteStatementPurchases,
+  endRecurring,
+  FAILING_ITEM_NAME,
+  recurringExpenseCount,
+  recurringMade,
+  recurringNextOn,
+  renameRecurring,
+  seedRecurring,
+  setRecurringCategory,
+  setRecurringNextOn,
+  unretireCategories,
+  withFailingItems,
+} from './db'
 
 let token: string
 let seq = 0
-const db = env.DB
 const json = (method: string, body?: unknown) => ({
   method,
   headers: { 'cf-access-jwt-assertion': token, 'content-type': 'application/json' },
   ...(body === undefined ? {} : { body: JSON.stringify(body) }),
 })
 const get = (path: string) => request(path, { headers: { 'cf-access-jwt-assertion': token } })
+/** 登録から作った支出を、人が一覧から消す(口で) */
+async function deleteMade(month: string) {
+  const { expenses } = await (await get(`/api/expenses?month=${month}`)).json<{ expenses: { id: number; recurring: boolean }[] }>()
+  for (const e of expenses.filter((x) => x.recurring)) expect((await request(`/api/expenses/${e.id}`, json('DELETE'))).status).toBe(204)
+}
 /** 日本時間のその日の 9 時(Cron の 0 時 UTC) */
 const at = (date: string) => new Date(`${date}T00:00:00Z`)
 
@@ -22,33 +41,13 @@ beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com')
   token = await accessToken()
-  await db.batch([db.prepare('DELETE FROM expenses'), db.prepare('DELETE FROM recurring_expenses'), db.prepare('UPDATE categories SET retired_at = NULL')])
+  await clearTables('expenses', 'recurring_expenses')
+  await unretireCategories()
 })
 
-/** 登録を直接入れる(次に作る日を過去にするため。口は今日より前を断る) */
-async function seed(o: { day: number; nextOn: string; ended?: boolean; amount?: number; payment?: string; category?: number }) {
-  const key = `seed-${++seq}`
-  const user = (await db.prepare("SELECT id FROM users WHERE email = 'alice@example.com'").first<{ id: number }>())!
-  await db
-    .prepare(
-      `INSERT INTO recurring_expenses (client_request_id, name, category_id, amount, payment_method, day_of_month, next_on, ended_at, created_by, created_at, updated_at)
-       VALUES (?, '家賃', ?, ?, ?, ?, ?, ?, ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
-    )
-    .bind(key, o.category ?? 4, o.amount ?? 101500, o.payment ?? 'bank_transfer', o.day, o.nextOn, o.ended ? '2026-01-02T00:00:00Z' : null, user.id)
-    .run()
-  return (await db.prepare('SELECT id FROM recurring_expenses WHERE client_request_id = ?').bind(key).first<{ id: number }>())!.id
-}
-const made = async (id: number) =>
-  (
-    await db
-      .prepare(
-        `SELECT e.spent_on, e.store_name, e.payment_method, e.origin, i.category_id, i.amount FROM expenses e JOIN items i ON i.expense_id = e.id
-         WHERE e.recurring_id = ? ORDER BY e.spent_on`,
-      )
-      .bind(id)
-      .all<{ spent_on: string; store_name: string; payment_method: string; origin: string; category_id: number; amount: number }>()
-  ).results
-const nextOn = async (id: number) => (await db.prepare('SELECT next_on FROM recurring_expenses WHERE id = ?').bind(id).first<{ next_on: string }>())!.next_on
+const seed = (o: { day: number; nextOn: string; ended?: boolean; amount?: number; payment?: string; category?: number }) => seedRecurring({ ...o, key: `seed-${++seq}` })
+const made = recurringMade
+const nextOn = recurringNextOn
 
 describe('日付の計算', () => {
   it('その月に無い日は月末(2 月 31 日 → 28 日、うるう年 → 29 日)', () => {
@@ -94,7 +93,7 @@ describe('表 Q 毎月決まった支出を作るか', () => {
   it('Q1: 上限は作った数でなく試した数で数える(もうある日だけが続いても 10 回で止める)', async () => {
     const id = await seed({ day: 1, nextOn: '2024-01-01' })
     await runRecurring(env as unknown as Bindings, at('2026-10-27'))
-    await db.prepare("UPDATE recurring_expenses SET next_on = '2024-01-01' WHERE id = ?").bind(id).run()
+    await setRecurringNextOn(id, '2024-01-01')
     expect(await runRecurring(env as unknown as Bindings, at('2026-10-27'))).toEqual({ created: 0, skipped: MAX_TOTAL_PER_RUN, failed: 0 })
     expect(await nextOn(id)).toBe('2024-11-01')
   })
@@ -105,16 +104,11 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     const row = { id: bad, name: '家賃', category_id: 99999, amount: 101500, payment_method: 'bank_transfer', day_of_month: 27, next_on: '2026-10-27', updated_at: '2026-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
     // 品目の費目が無い(外部キー)= batch の 3 つ目で落ちる
     await expect(createOne(env as unknown as Bindings, row, { on: '2026-10-27', updatedAt: '2026-01-01T00:00:00Z' }, at('2026-10-27'))).rejects.toThrow()
-    expect(await db.prepare('SELECT COUNT(*) AS n FROM expenses WHERE recurring_id = ?').bind(bad).first<{ n: number }>()).toEqual({ n: 0 })
+    expect(await recurringExpenseCount(bad)).toBe(0)
     expect(await nextOn(bad)).toBe('2026-10-27')
     // 判定の中の失敗は数えて、ほかの登録は作る(品目の書き込みだけを落とすトリガーを試しの間だけ置く)
-    await db.prepare("UPDATE recurring_expenses SET name = 'こわれる' WHERE id = ?").bind(bad).run()
-    await db.prepare("CREATE TRIGGER test_items_fail BEFORE INSERT ON items WHEN NEW.name = 'こわれる' BEGIN SELECT RAISE(ABORT, 'boom'); END").run()
-    try {
-      expect(await runRecurring(env as unknown as Bindings, at('2026-10-27'))).toEqual({ created: 1, skipped: 0, failed: 1 })
-    } finally {
-      await db.prepare('DROP TRIGGER test_items_fail').run()
-    }
+    await renameRecurring(bad, FAILING_ITEM_NAME)
+    await withFailingItems(async () => expect(await runRecurring(env as unknown as Bindings, at('2026-10-27'))).toEqual({ created: 1, skipped: 0, failed: 1 }))
     expect(await made(bad)).toEqual([])
     expect(await nextOn(bad)).toBe('2026-10-27')
     expect((await made(good)).map((r) => r.spent_on)).toEqual(['2026-10-27'])
@@ -123,7 +117,7 @@ describe('表 Q 毎月決まった支出を作るか', () => {
   it('Q1: その日の支出がもうある(次に作る日を作った日に戻した)ときは作り直さず、次の月へ進めて止まらない', async () => {
     const id = await seed({ day: 27, nextOn: '2026-09-27' })
     await runRecurring(env as unknown as Bindings, at('2026-09-27'))
-    await db.prepare("UPDATE recurring_expenses SET next_on = '2026-09-27' WHERE id = ?").bind(id).run()
+    await setRecurringNextOn(id, '2026-09-27')
     expect(await runRecurring(env as unknown as Bindings, at('2026-10-27'))).toEqual({ created: 1, skipped: 1, failed: 0 })
     expect((await made(id)).map((r) => r.spent_on)).toEqual(['2026-09-27', '2026-10-27'])
     expect(await nextOn(id)).toBe('2026-11-27')
@@ -135,7 +129,7 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     // 読んだ時の updated_at と違う = 読んだ後に直された
     expect(await createOne(env as unknown as Bindings, row, { on: '2026-10-27', updatedAt: '2000-01-01T00:00:00Z' }, at('2026-10-27'))).toEqual({ kind: 'changed' })
     // 止められた
-    await db.prepare("UPDATE recurring_expenses SET ended_at = '2026-10-26T00:00:00Z' WHERE id = ?").bind(id).run()
+    await endRecurring(id, '2026-10-26T00:00:00Z')
     expect(await createOne(env as unknown as Bindings, row, { on: '2026-10-27', updatedAt: '2026-01-01T00:00:00Z' }, at('2026-10-27'))).toEqual({ kind: 'changed' })
     expect(await made(id)).toEqual([])
     expect(await nextOn(id)).toBe('2026-10-27')
@@ -159,7 +153,7 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     await runRecurring(env as unknown as Bindings, at('2026-10-27'))
     await runRecurring(env as unknown as Bindings, at('2026-10-27'))
     expect(await made(id)).toHaveLength(1)
-    await db.prepare('DELETE FROM expenses WHERE recurring_id = ?').bind(id).run()
+    await deleteMade('2026-10')
     await runRecurring(env as unknown as Bindings, at('2026-10-27'))
     expect(await made(id)).toEqual([])
   })
@@ -169,7 +163,7 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     const row = { id, name: '家賃', category_id: 4, amount: 101500, payment_method: 'bank_transfer', day_of_month: 27, next_on: '2026-10-27', updated_at: '2026-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
     const read = { on: '2026-10-27', updatedAt: '2026-01-01T00:00:00Z' }
     expect((await createOne(env as unknown as Bindings, row, { ...read }, at('2026-10-27'))).kind).toBe('created')
-    await db.prepare('DELETE FROM expenses WHERE recurring_id = ?').bind(id).run()
+    await deleteMade('2026-10')
     // 2 回目は同じ読んだ値・同じ時刻(scheduledTime)。進めた行(next_on・updated_at)が 1 回目と同じになっても作らない
     expect(await createOne(env as unknown as Bindings, row, { ...read }, at('2026-10-27'))).toEqual({ kind: 'changed' })
     expect(await made(id)).toEqual([])
@@ -180,23 +174,19 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     const jst = new Date(Date.now() + 9 * 3600_000)
     const thisMonth = jst.toISOString().slice(0, 7)
     const prev = new Date(Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth() - 1, 5)).toISOString().slice(0, 10)
-    const m = Number(thisMonth.slice(5, 7))
-    const csv = [
-      `"利用日","利用店名・商品名","利用者","支払方法","利用金額","手数料/利息","支払総額","${m}月支払金額","当月請求額","${(m % 12) + 1}月繰越残高","新規サイン"`,
-      `"${prev.replace(/-/g, '/')}","NET","本人","1回払い","3980","0","3980","3980","3980","0","*"`,
-    ].join('\n')
-    await db.batch([db.prepare('DELETE FROM match_rejections'), db.prepare('DELETE FROM card_charges'), db.prepare('DELETE FROM statement_imports')])
+    const csv = statementCsv([{ date: prev, shop: 'NET', amount: 3980 }], thisMonth)
+    await clearTables('match_rejections', 'card_charges', 'statement_imports')
     const form = new FormData()
     form.set('file', new File([csv], 'a.csv'))
     expect((await request('/api/statements', { method: 'POST', headers: { 'cf-access-jwt-assertion': token }, body: form })).status).toBe(201)
     // 取り込みが作った明細の支出を消し、行を自由に戻す(人の支出だけを結ぶ形にする)
-    await db.prepare("DELETE FROM expenses WHERE origin = 'statement_purchase'").run()
+    await deleteStatementPurchases()
     const id = await seed({ day: 5, nextOn: prev, payment: 'rakuten_card', amount: 3980 })
     await runRecurring(env as unknown as Bindings, at(prev))
-    const linked = await db
-      .prepare('SELECT e.recurring_id FROM card_charges c JOIN expenses e ON e.id = c.expense_id WHERE c.amount = 3980')
-      .first<{ recurring_id: number }>()
-    expect(linked?.recurring_id).toBe(id)
+    // 登録から作った支出に、明細の行(3980 円の 1 行だけ)が結ばれた
+    const list = await (await get(`/api/expenses?month=${prev.slice(0, 7)}`)).json<{ expenses: { recurring: boolean; chargeCount: number }[] }>()
+    expect(list.expenses.filter((e) => e.recurring)).toMatchObject([{ chargeCount: 1 }])
+    expect(id).toBeGreaterThan(0)
   })
 })
 
@@ -223,7 +213,7 @@ describe('毎月決まった支出の口(§4.12)', () => {
   it('断る: 体が読めない・やめた費目・知らない支払い方法・今日より前の日(結果の優先順どおり)', async () => {
     const post = (b: object) => request('/api/recurring', json('POST', { clientRequestId: `r-${++seq}`, ...base, ...b }))
     expect((await post({ amount: 0 })).status).toBe(400)
-    await db.prepare("UPDATE categories SET retired_at = '2026-01-01T00:00:00Z' WHERE id = 7").run()
+    expect((await request('/api/categories/7', json('PATCH', { retired: true }))).status).toBe(200)
     expect(await (await post({ categoryId: 7, paymentMethod: 'nope' })).json()).toEqual({ error: 'invalid_category' })
     expect(await (await post({ paymentMethod: 'nope', nextOn: '2000-01-01' })).json()).toEqual({ error: 'invalid_payment_method' })
     expect(await (await post({ nextOn: '2000-01-01' })).json()).toEqual({ error: 'past_date' })
@@ -234,7 +224,7 @@ describe('毎月決まった支出の口(§4.12)', () => {
     const { id } = await res.json<{ id: number }>()
     const today = (await (await get('/api/recurring')).json<{ today: string }>()).today
     expect((await request(`/api/recurring/${id}`, json('PUT', { ...base, amount: 99000, nextOn: today }))).status).toBe(200)
-    expect((await db.prepare('SELECT amount FROM recurring_expenses WHERE id = ?').bind(id).first<{ amount: number }>())!.amount).toBe(99000)
+    expect((await (await get('/api/recurring')).json<{ items: { id: number; amount: number }[] }>()).items.find((i) => i.id === id)).toMatchObject({ amount: 99000 })
     expect((await request(`/api/recurring/${id}`, json('DELETE'))).status).toBe(204)
     expect((await (await get('/api/recurring')).json<{ items: unknown[] }>()).items).toEqual([])
     expect(await (await request(`/api/recurring/${id}`, json('PUT', { ...base, nextOn: today }))).json()).toEqual({ error: 'not_found' })
@@ -260,18 +250,19 @@ describe('毎月決まった支出の口(§4.12)', () => {
 
   it('直す小窓を開いている間に次に作る日が進んでも、日を直していなければ進んだ日を残す(戻さない)', async () => {
     const id = await seed({ day: 27, nextOn: '2026-08-27' })
-    await db.prepare("UPDATE recurring_expenses SET next_on = '2026-09-27' WHERE id = ?").bind(id).run() // Cron が進めた
+    await setRecurringNextOn(id, '2026-09-27') // Cron が進めた
     const res = await request(`/api/recurring/${id}`, json('PUT', { ...base, amount: 95000, nextOn: '2026-08-27', baseNextOn: '2026-08-27' }))
     expect(res.status).toBe(200)
     expect(await nextOn(id)).toBe('2026-09-27')
   })
 
   it('費目の守り: やめた費目で登録はできない(DB でも止まる)。未分類を使う登録があっても、未分類をやめるのは system_category', async () => {
-    await db.prepare("UPDATE categories SET retired_at = '2026-01-01T00:00:00Z' WHERE id = 7").run()
+    expect((await request('/api/categories/7', json('PATCH', { retired: true }))).status).toBe(200)
     await expect(seed({ day: 1, nextOn: '2030-01-01', category: 7 })).rejects.toThrow(/recurring expense category retired/)
     const ok = await seed({ day: 1, nextOn: '2030-01-01', category: 3 })
-    await expect(db.prepare('UPDATE recurring_expenses SET category_id = 7 WHERE id = ?').bind(ok).run()).rejects.toThrow(/recurring expense category retired/)
-    const unc = (await db.prepare("SELECT category_id FROM system_categories WHERE role = 'uncategorized'").first<{ category_id: number }>())!.category_id
+    await expect(setRecurringCategory(ok, 7)).rejects.toThrow(/recurring expense category retired/)
+    const { categories } = await (await get('/api/categories')).json<{ categories: { id: number; systemRole: string | null }[] }>()
+    const unc = categories.find((c) => c.systemRole === 'uncategorized')!.id
     await seed({ day: 1, nextOn: '2030-01-01', category: unc })
     const res = await request(`/api/categories/${unc}`, json('PATCH', { retired: true }))
     expect(await res.json()).toEqual({ error: 'system_category' })

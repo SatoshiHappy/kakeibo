@@ -119,3 +119,72 @@ export async function setExpenseVersion(expenseId: number, updatedAt: string) {
 export async function createdAtOf(expenseId: number) {
   return (await env.DB.prepare('SELECT created_at FROM expenses WHERE id = ?').bind(expenseId).first<{ created_at: string }>())!.created_at
 }
+
+/** 毎月決まった支出の登録を直接入れる(次に作る日を過去にするため。口は今日より前を断る)。id を返す */
+export async function seedRecurring(o: { day: number; nextOn: string; ended?: boolean; amount?: number; payment?: string; category?: number; key: string }) {
+  const user = (await env.DB.prepare("SELECT id FROM users WHERE email = 'alice@example.com'").first<{ id: number }>())!
+  await env.DB.prepare(
+    `INSERT INTO recurring_expenses (client_request_id, name, category_id, amount, payment_method, day_of_month, next_on, ended_at, created_by, created_at, updated_at)
+     VALUES (?, '家賃', ?, ?, ?, ?, ?, ?, ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+  )
+    .bind(o.key, o.category ?? 4, o.amount ?? 101500, o.payment ?? 'bank_transfer', o.day, o.nextOn, o.ended ? '2026-01-02T00:00:00Z' : null, user.id)
+    .run()
+  return (await env.DB.prepare('SELECT id FROM recurring_expenses WHERE client_request_id = ?').bind(o.key).first<{ id: number }>())!.id
+}
+
+/** 登録から作った支出と品目(日付の順)。形は今の列の名前(statementRows と同じ考え) */
+export async function recurringMade(recurringId: number) {
+  const { results } = await env.DB.prepare(
+    `SELECT e.spent_on, e.store_name, e.payment_method, e.origin, i.category_id, i.amount FROM expenses e JOIN items i ON i.expense_id = e.id
+     WHERE e.recurring_id = ? ORDER BY e.spent_on`,
+  )
+    .bind(recurringId)
+    .all<{ spent_on: string; store_name: string; payment_method: string; origin: string; category_id: number; amount: number }>()
+  return results
+}
+
+/** 登録から作った支出の数(品目の有無によらない) */
+export async function recurringExpenseCount(recurringId: number) {
+  return (await env.DB.prepare('SELECT COUNT(*) AS n FROM expenses WHERE recurring_id = ?').bind(recurringId).first<{ n: number }>())!.n
+}
+
+/** 登録の次に作る日(止めた登録も読む。読む口は止めていない登録だけ) */
+export async function recurringNextOn(recurringId: number) {
+  return (await env.DB.prepare('SELECT next_on FROM recurring_expenses WHERE id = ?').bind(recurringId).first<{ next_on: string }>())!.next_on
+}
+
+/** 登録の次に作る日を書き換える(Cron が進めた・作った日に戻した状態。口は今日より前を断る) */
+export async function setRecurringNextOn(recurringId: number, nextOn: string) {
+  await env.DB.prepare('UPDATE recurring_expenses SET next_on = ? WHERE id = ?').bind(nextOn, recurringId).run()
+}
+
+/** 登録を止めた時刻を書く(Cron が読んだ後に止められた状態。口では同時に起こせない) */
+export async function endRecurring(recurringId: number, endedAt: string) {
+  await env.DB.prepare('UPDATE recurring_expenses SET ended_at = ? WHERE id = ?').bind(endedAt, recurringId).run()
+}
+
+/** 登録の名前を書き換える(下の失敗のトリガーに当てるため) */
+export async function renameRecurring(recurringId: number, name: string) {
+  await env.DB.prepare('UPDATE recurring_expenses SET name = ? WHERE id = ?').bind(name, recurringId).run()
+}
+
+/** 登録の商品カテゴリを書き換える(口を通さずに、表のトリガーが断るかを確かめる) */
+export async function setRecurringCategory(recurringId: number, categoryId: number) {
+  await env.DB.prepare('UPDATE recurring_expenses SET category_id = ? WHERE id = ?').bind(categoryId, recurringId).run()
+}
+
+/** 名前が FAILING_ITEM_NAME の品目を書くと失敗するトリガーを、fn の間だけ置く(途中の書き込みの失敗を起こす) */
+export const FAILING_ITEM_NAME = 'こわれる'
+export async function withFailingItems<T>(fn: () => Promise<T>) {
+  await env.DB.prepare(`CREATE TRIGGER test_items_fail BEFORE INSERT ON items WHEN NEW.name = '${FAILING_ITEM_NAME}' BEGIN SELECT RAISE(ABORT, 'boom'); END`).run()
+  try {
+    return await fn()
+  } finally {
+    await env.DB.prepare('DROP TRIGGER test_items_fail').run()
+  }
+}
+
+/** 明細の取り込みが作った支出を消し、明細データの行を自由に戻す(口は明細の支出を消させない) */
+export async function deleteStatementPurchases() {
+  await env.DB.prepare("DELETE FROM expenses WHERE origin = 'statement_purchase'").run()
+}
