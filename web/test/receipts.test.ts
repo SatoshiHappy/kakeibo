@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { models } from '../worker/ai/model'
 import { readDisplay } from '../worker/routes/receipts'
 import { accessToken, atTime, request, serveTestCerts } from './helpers'
-import { addUser, countRows, receiptAi, receiptImageKeys, setReceiptAttempt } from './db'
+import { addUser, receiptAi, receiptImageKeys, setReceiptAttempt } from './db'
 
 type Gen = ConstructorParameters<typeof MockLanguageModelV4>[0] extends infer O
   ? O extends { doGenerate?: infer G }
@@ -92,12 +92,13 @@ describe('画像を送る', () => {
     expect(res.headers.get('etag')).not.toBe(etag)
   })
   it('同じ送信の ID の送り直しは下書きを増やさない', async () => {
-    const before = await countRows('receipts')
+    const draftCount = async () => (await (await get('/api/receipts')).json<{ drafts: unknown[] }>()).drafts.length
+    const before = await draftCount()
     const a = await (await upload([jpeg()], 'same')).json<{ id: number }>()
     const res = await upload([jpeg()], 'same')
     expect(res.status).toBe(200)
     expect((await res.json<{ id: number }>()).id).toBe(a.id)
-    expect(await countRows('receipts')).toBe(before + 1)
+    expect(await draftCount()).toBe(before + 1)
   })
   it('JPEG 以外は受けない', async () => {
     const png = new File([new Uint8Array([1])], 'a.png', { type: 'image/png' })

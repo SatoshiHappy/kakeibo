@@ -50,7 +50,8 @@ export function request(path: string, init: RequestInit = {}) {
 
 /**
  * 時計を at に合わせて fn を呼ぶ(口が記録する時刻を過去・先にする。表の時刻を書き換えない)。Date だけを偽にし、待ちの関数は本物のまま。
- * 前提: ログインの証明の検証は発行の時刻(iat)の古さを見ない(worker/auth.ts。見るようにしたら、ここで証明を at で作り直す)。
+ * 前提: ログインの証明は本物の時刻で作り、有効は 1 時間(accessToken の expiresIn)。偽の時計で 1 時間より先にすると切れて 401 になる。
+ * 検証は発行の時刻(iat)の古さを見ない(worker/auth.ts)。先へ 1 時間を超えて進めるか iat の古さを見るようにしたら、証明を at で作り直す。
  * 口が応答を返した後に回す処理(waitUntil など)は本物の時刻で記録する。偽の時計の中から呼ばない(入れ子にすると外の偽の時計を外すので断る)
  */
 export async function atTime<T>(at: Date | string, fn: () => T | Promise<T>): Promise<T> {

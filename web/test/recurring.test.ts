@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createOne, dateIn, firstOn, MAX_TOTAL_PER_RUN, nextAfter, runRecurring } from '../worker/recurring'
 import type { Bindings } from '../worker/types'
 import { accessToken, request, serveTestCerts, statementCsv } from './helpers'
-import { addUser, clearTables, deleteStatementPurchases, endRecurring, FAILING_ITEM_NAME, recurringExpenseCount, recurringMade, recurringNextOn, renameRecurring, seedRecurring, setRecurringCategory, setRecurringNextOn, statementRows, unretireCategories, withFailingItems } from './db'
+import { addUser, clearTables, deleteStatementPurchases, endRecurring, FAILING_ITEM_NAME, recurringExpenseCount, recurringMade, recurringNextOn, renameRecurring, seedRecurring, setRecurringCategory, setRecurringNextOn, unretireCategories, withFailingItems } from './db'
 
 let token: string
 let seq = 0
@@ -168,10 +168,12 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     await deleteStatementPurchases()
     await seed({ day: 5, nextOn: prev, payment: 'rakuten_card', amount: 3980 })
     await runRecurring(env as unknown as Bindings, at(prev))
-    // 3980 円の明細データの行が指す支出は、登録から作った支出(beforeEach で登録を消すので、登録はこの 1 つだけ)
-    const [charge] = (await statementRows()).filter((c) => c.amount === 3980)
+    // 登録から作った支出(beforeEach で登録を消すので 1 つだけ)に、3980 円の明細データの行がちょうど 1 つ結ばれた
     const list = await (await get(`/api/expenses?month=${prev.slice(0, 7)}`)).json<{ expenses: { id: number; recurring: boolean }[] }>()
-    expect(list.expenses.find((e) => e.id === charge!.expense_id)).toMatchObject({ recurring: true })
+    const made = list.expenses.filter((e) => e.recurring)
+    expect(made).toHaveLength(1)
+    const detail = await (await get(`/api/expenses/${made[0]!.id}`)).json<{ charges: { amount: number }[] }>()
+    expect(detail.charges.map((c) => c.amount)).toEqual([3980])
   })
 })
 
