@@ -10,3 +10,5 @@ web/playwright-report/
 
 # 文書(docs/)は別のリポジトリで管理する(2026-11-16 ユーザー決定)
 /docs/
+web/reports/
+web/.stryker-tmp/

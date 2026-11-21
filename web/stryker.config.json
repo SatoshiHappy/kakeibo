@@ -1,0 +1,49 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "vitest",
+  "vitest": {
+    "configFile": "vitest.mutation.config.ts"
+  },
+  "mutate": [
+    "shared/**/*.ts",
+    "worker/domain/match.ts",
+    "worker/domain/distribute.ts",
+    "worker/domain/stock.ts",
+    "worker/domain/statement-csv.ts",
+    "worker/domain/savings.ts",
+    "src/lib/base64url.ts",
+    "src/lib/categories.ts",
+    "src/lib/editView.ts",
+    "src/lib/expenseForm.ts",
+    "src/lib/expenseList.ts",
+    "src/lib/format.ts",
+    "src/lib/home.ts",
+    "src/lib/login.ts",
+    "src/lib/prefs.ts",
+    "src/lib/review.ts",
+    "src/lib/savings.ts",
+    "src/lib/statementImport.ts",
+    "src/lib/stock.ts",
+    "src/lib/timeout.ts",
+    "src/lib/tray.ts",
+    "src/lib/trend.ts"
+  ],
+  "ignorePatterns": [
+    "dist",
+    "test-results",
+    "playwright-report",
+    "reports",
+    ".wrangler"
+  ],
+  "reporters": [
+    "clear-text",
+    "progress",
+    "html"
+  ],
+  "thresholds": {
+    "high": 90,
+    "low": 80,
+    "break": 80
+  },
+  "tsconfigFile": "stryker-skip-tsconfig-rewrite.json"
+}
