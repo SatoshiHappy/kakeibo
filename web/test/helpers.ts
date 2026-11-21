@@ -3,6 +3,8 @@
 import { env } from 'cloudflare:workers'
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey } from 'jose'
 import { vi } from 'vitest'
+import { z } from 'zod'
+import { contracts, type ContractKey } from '../shared/contracts'
 import { app } from '../worker/app'
 
 export const KID = 'test-key'
@@ -41,11 +43,46 @@ export async function accessToken(opts: TokenOptions = {}) {
 
 export const ORIGIN = 'http://kakeibo.test'
 
-/** ブラウザと同じく、状態を変える要求には同じオリジンの Origin を付ける(テストで上書きできる)。 */
-export function request(path: string, init: RequestInit = {}) {
+/** 契約の鍵(「メソッド + パス」)ごとのパスの形。パスの中の値(:名前)は 1 つの区切りに当たる */
+const contractPatterns = (Object.keys(contracts) as ContractKey[]).map((key) => {
+  const [method, path] = key.split(' ') as [string, string]
+  return { key, method, re: new RegExp(`^${path.replace(/:[a-zA-Z]+/g, '[^/]+')}$`) }
+})
+
+/** 要求に当たる契約の鍵(無ければ null = 対応表に無いパス。404 を確かめるテストなど) */
+export function contractKeyOf(method: string, path: string): ContractKey | null {
+  const pathname = path.split('?')[0]!
+  return contractPatterns.find((p) => p.method === method && p.re.test(pathname))?.key ?? null
+}
+
+/** このファイルのテストが成功の応答を受けた契約の鍵(contracts.test.ts が全部の鍵を通したかを数える) */
+export const calledContracts = new Set<ContractKey>()
+
+/** 成功の応答を契約に通す(基盤 §8.4 の E2)。外れたら投げる */
+async function checkContract(key: ContractKey, res: Response) {
+  const spec: { kind: string; schema?: z.ZodType; contentType?: string } = contracts[key].response
+  if (spec.kind === 'json') {
+    const parsed = spec.schema!.safeParse(await res.clone().json())
+    if (!parsed.success) throw new Error(`契約に外れた応答: ${key}\n${z.prettifyError(parsed.error)}`)
+  } else if (spec.kind === 'empty') {
+    if (res.status !== 204) throw new Error(`契約に外れた応答: ${key} は 204 のはずが ${res.status}`)
+  } else if (spec.kind === 'body') {
+    if (res.headers.get('content-type') !== spec.contentType) throw new Error(`契約に外れた応答: ${key} の Content-Type が ${res.headers.get('content-type')}`)
+  }
+  calledContracts.add(key)
+}
+
+/**
+ * ブラウザと同じく、状態を変える要求には同じオリジンの Origin を付ける(テストで上書きできる)。
+ * 成功の応答(2xx)は、契約の対応表(shared/contracts)の schema に通す
+ */
+export async function request(path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers)
   if (!headers.has('origin')) headers.set('origin', ORIGIN)
-  return app.request(`${ORIGIN}${path}`, { ...init, headers }, env)
+  const res = await app.request(`${ORIGIN}${path}`, { ...init, headers }, env)
+  const key = contractKeyOf((init.method ?? 'GET').toUpperCase(), path)
+  if (key && res.ok) await checkContract(key, res)
+  return res
 }
 
 /**

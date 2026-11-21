@@ -1,0 +1,200 @@
+// 口と画面の契約(shared/contracts。基盤 §8.4 の E2)。
+// 1) Worker のルートと契約の対応表の鍵が一致する 2) このファイルで全部の鍵を 1 回以上、成功の応答で呼び、契約に通す(request が通す = helpers.ts)。
+// ほかのテストも request を通るので、そこでの成功の応答も契約に通っている(このファイルは「全部の鍵」を数えるため)
+import { MockLanguageModelV4 } from 'ai/test'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { contracts, type ContractKey } from '../shared/contracts'
+import { models } from '../worker/ai/model'
+import { app } from '../worker/app'
+import { jstDate } from '../worker/time'
+import { addUser, clearTables, statementRows } from './db'
+import { accessToken, calledContracts, request, serveTestCerts, statementCsv, uploadReceipt, versionOf } from './helpers'
+
+let token: string
+let seq = 0
+const send = async (method: string, path: string, body?: unknown) => {
+  const res = await request(path, {
+    method,
+    headers: { 'cf-access-jwt-assertion': token, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  expect(res.ok, `${method} ${path} → ${res.status}`).toBe(true)
+  return res
+}
+const sendJson = async <T,>(method: string, path: string, body?: unknown) => (await (await send(method, path, body)).json()) as T
+
+const thisMonth = jstDate().slice(0, 7)
+const [y, m] = thisMonth.split('-').map(Number) as [number, number]
+const prevMonth = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7)
+const day = (d: number) => `${prevMonth}-${String(d).padStart(2, '0')}`
+
+const saveExpense = async (spentOn: string, amount: number, paymentMethod = 'rakuten_card') =>
+  (
+    await sendJson<{ id: number }>('POST', '/api/expenses', {
+      clientRequestId: `c-${++seq}`,
+      receiptId: null,
+      spentOn,
+      storeName: '店',
+      paymentMethod,
+      items: [{ name: 'x', categoryId: 1, taxRate: null, baseAmount: amount }],
+      adjustments: [],
+    })
+  ).id
+const importCsv = async (lines: { date: string; amount: number }[]) => {
+  const form = new FormData()
+  form.set('file', new File([statementCsv(lines, thisMonth)], 'a.csv'))
+  const res = await request('/api/statements', { method: 'POST', headers: { 'cf-access-jwt-assertion': token }, body: form })
+  expect(res.status).toBe(201)
+}
+
+beforeAll(async () => {
+  serveTestCerts()
+  await addUser('alice@example.com', 'アリス')
+  token = await accessToken()
+  await clearTables('match_rejections', 'expenses', 'card_charges', 'statement_imports', 'receipt_images', 'receipts', 'stock_moves', 'stock_items', 'recurring_expenses', 'budgets')
+})
+
+describe('契約の対応表', () => {
+  it('Worker のルート(中間の処理を除く)と対応表の鍵が一致する', () => {
+    const routes = new Set(
+      app.routes
+        .filter((r) => r.method !== 'ALL')
+        .map((r) => `${r.method} ${r.path.replace(/\{[^}]*\}/g, '')}`),
+    )
+    expect([...routes].sort()).toEqual(Object.keys(contracts).sort())
+  })
+})
+
+describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
+  it('利用者・ホーム・入力の画面・集計', async () => {
+    await send('GET', '/api/me')
+    await send('GET', `/api/home?month=${thisMonth}`)
+    await send('GET', '/api/expense-form')
+    await send('GET', '/api/payment-methods')
+    await send('GET', `/api/prefs?month=${thisMonth}`)
+    await send('PUT', '/api/budgets', { categoryId: 1, fromMonth: thisMonth, amount: 30000 })
+    await send('GET', `/api/summary?month=${thisMonth}`)
+    await send('GET', '/api/summary/totals')
+    await send('GET', `/api/summary/trend?from=${prevMonth}&to=${thisMonth}`)
+  })
+
+  it('商品カテゴリ', async () => {
+    const { categories } = await sendJson<{ categories: { id: number }[] }>('GET', '/api/categories')
+    const { id } = await sendJson<{ id: number }>('POST', '/api/categories', { name: `契約${++seq}`, kind: 'variable' })
+    await send('PATCH', `/api/categories/${id}`, { name: `契約${++seq}` })
+    await send('PUT', '/api/categories/order', { ids: [...categories.map((c) => c.id), id] })
+  })
+
+  it('支出', async () => {
+    const id = await saveExpense(day(3), 500, 'cash')
+    await send('GET', `/api/expenses?month=${prevMonth}`)
+    await send('GET', `/api/expenses/${id}`)
+    await send('PUT', `/api/expenses/${id}`, {
+      baseUpdatedAt: await versionOf(id, token),
+      spentOn: day(3),
+      storeName: '店',
+      paymentMethod: 'cash',
+      items: [{ name: 'x', categoryId: 1, taxRate: null, baseAmount: 600, stockItemId: null, stockQuantity: null }],
+      adjustments: [],
+    })
+    await send('PATCH', `/api/expenses/${id}/items/1`, { categoryId: 2 })
+    await send('DELETE', `/api/expenses/${id}`)
+  })
+
+  it('在庫', async () => {
+    await send('GET', '/api/stock')
+    const { id } = await sendJson<{ id: number }>('POST', '/api/stock', { name: `品物${++seq}`, count: 2 })
+    await send('PATCH', `/api/stock/${id}`, { notifyDays: 5 })
+    await send('POST', `/api/stock/${id}/count`, { count: 3 })
+    const { moveId } = await sendJson<{ moveId: number }>('POST', `/api/stock/${id}/use`, {})
+    await send('DELETE', `/api/stock/${id}/moves/${moveId}`)
+  })
+
+  it('通知の購読', async () => {
+    await send('GET', '/api/push/key')
+    const endpoint = 'https://web.push.apple.com/contract'
+    await send('PUT', '/api/push/subscriptions', { endpoint, keys: { p256dh: 'p', auth: 'a' } })
+    await send('DELETE', '/api/push/subscriptions', { endpoint })
+  })
+
+  it('毎月決まった支出', async () => {
+    const { id } = await sendJson<{ id: number }>('POST', '/api/recurring', {
+      clientRequestId: `r-${++seq}`,
+      name: '家賃',
+      categoryId: 4,
+      amount: 101500,
+      paymentMethod: 'bank_transfer',
+      dayOfMonth: 27,
+    })
+    const { today } = await sendJson<{ today: string }>('GET', '/api/recurring')
+    await send('PUT', `/api/recurring/${id}`, { name: '家賃', categoryId: 4, amount: 99000, paymentMethod: 'bank_transfer', dayOfMonth: 27, nextOn: today })
+    await send('DELETE', `/api/recurring/${id}`)
+  })
+
+  it('明細の取り込みと確かめる一覧', async () => {
+    await clearTables('match_rejections', 'expenses', 'card_charges', 'statement_imports')
+    // 結ぶ: 日付のずれた候補(表 L の L1)
+    const a = await saveExpense(day(10), 500)
+    await importCsv([{ date: day(12), amount: 500 }])
+    await send('GET', '/api/statements')
+    await send('GET', '/api/review')
+    const [ra] = (await statementRows()).map((r) => r.id)
+    await send('GET', `/api/review/search?charge=${ra}`)
+    await send('POST', '/api/review/link', { chargeId: ra, expenseId: a })
+    // 差あり → このまま(ack-diff)・別の買い物(reject)
+    const b = await saveExpense(day(14), 1000)
+    await importCsv([{ date: day(16), amount: 1001 }])
+    const rb = (await statementRows()).find((r) => r.amount === 1001)!.id
+    await send('POST', '/api/review/link', { chargeId: rb, expenseId: b })
+    await send('POST', '/api/review/ack-diff', { expenseId: b })
+    await send('POST', '/api/review/reject', { chargeId: rb, expenseId: b })
+    // どれでもない → 明細に無いを確かめた(ack-no-statement)
+    const c = await saveExpense(day(18), 700)
+    await importCsv([{ date: day(20), amount: 700 }])
+    const rc = (await statementRows()).find((r) => r.amount === 700)!.id
+    await send('POST', '/api/review/none', { chargeId: rc })
+    await send('POST', '/api/review/ack-no-statement', { expenseId: c })
+  })
+
+  it('レシート', async () => {
+    const read = {
+      storeName: '店',
+      purchasedOn: day(5),
+      paymentMethod: 'cash',
+      items: [{ name: '牛乳', baseAmount: 200, taxRate: 8, categoryId: 1, stockItemId: null, stockQuantity: null }],
+      adjustments: [],
+      printedTotal: 216,
+    }
+    vi.spyOn(models, 'languageModel').mockImplementation(
+      () =>
+        new MockLanguageModelV4({
+          doGenerate: async () => ({
+            content: [{ type: 'text' as const, text: JSON.stringify(read) }],
+            finishReason: { unified: 'stop' as const, raw: 'stop' },
+            usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
+            warnings: [],
+          }),
+        }),
+    )
+    const id = await uploadReceipt(token, `rc-${++seq}`)
+    await send('GET', '/api/receipts')
+    await send('GET', `/api/receipts/${id}`)
+    await send('GET', `/api/receipts/${id}/images/1`)
+    await send('POST', `/api/receipts/${id}/read`)
+    await send('DELETE', `/api/receipts/${id}`)
+  })
+
+  it('外の AI の口(MCP)', async () => {
+    const res = await request('/api/mcp', {
+      method: 'POST',
+      headers: { 'cf-access-jwt-assertion': token, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    })
+    expect(res.status).toBe(200)
+  })
+
+  it('対応表の全部の鍵を呼んだ', () => {
+    const missing = (Object.keys(contracts) as ContractKey[]).filter((k) => !calledContracts.has(k))
+    expect(missing).toEqual([])
+  })
+})

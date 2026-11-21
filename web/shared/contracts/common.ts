@@ -1,0 +1,116 @@
+// 口の応答に何度も出る形(口と画面の契約。基盤 §8.1)。正本は Worker の実物の応答(段 2 は今の形のまま写す)
+// 値の決まりかた: 参照の表(費目の種類・支払い方法・支出の出どころ・読み取りの誤り)の code は文字(新しい値が増えても古い画面を止めない = 表 M の M0 と同じ考え)。
+// 表の CHECK と口のコードが決める値(税率・調整の種類・読み取りの表示)は列挙にする
+import { z } from 'zod'
+
+export const int = z.number().int()
+export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+export const isoMonth = z.string().regex(/^\d{4}-\d{2}$/)
+/** UTC の ISO 8601(秒まで) */
+export const isoTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/)
+export const taxRate = z.union([z.literal(0), z.literal(8), z.literal(10)]).nullable()
+export const adjustmentKind = z.enum(['discount', 'tax'])
+export const systemRole = z.literal('uncategorized').nullable()
+
+export const idOnly = z.strictObject({ id: int })
+export const ok = z.strictObject({ ok: z.literal(true) })
+export const moveId = z.strictObject({ moveId: int })
+
+export const codeLabel = z.strictObject({ code: z.string(), label: z.string() })
+
+/** 在庫の見込み(表 S) */
+export const forecast = z.strictObject({ paceDays: z.number(), runOutOn: isoDate, daysLeft: int })
+
+/** へそくりの月ごとの点(shared/savings.ts の SavingsMonth) */
+export const savingsMonth = z.strictObject({
+  month: isoMonth,
+  budget: int,
+  spent: int,
+  saved: int.nullable(),
+  withdrawn: int,
+  cumulative: int,
+  estimated: z.boolean(),
+})
+
+/** ホームのへそくり(§4.13) */
+export const savings = z.strictObject({ total: int, months: int, current: int.nullable() })
+
+/** 商品カテゴリごとの額。予算を返す口(ホーム・月の集計・推移の先月)の形 */
+export const categoryAmount = z.strictObject({ categoryId: int, name: z.string(), kind: z.string(), amount: int, budget: int.nullable() })
+/** 予算を返さない口(総計)の形 */
+export const categoryTotal = z.strictObject({ categoryId: int, name: z.string(), kind: z.string(), amount: int })
+
+/** 支出の一覧の 1 行(routes/expenses.ts の presentRow) */
+export const expenseRowShape = {
+  id: int,
+  origin: z.string(),
+  receiptId: int.nullable(),
+  spentOn: isoDate,
+  storeName: z.string(),
+  paymentMethod: z.string(),
+  registeredBy: z.string(),
+  amount: int,
+  chargeCount: int,
+  diff: int.nullable(),
+  updatedAt: isoTime,
+  noStatementAcked: z.boolean(),
+  acceptedDiff: int.nullable(),
+  recurring: z.boolean(),
+}
+
+/** 支出の 1 件の詳しい形(routes/expenses.ts の expenseDetail) */
+export const expenseDetail = z.strictObject({
+  ...expenseRowShape,
+  items: z.array(
+    z.strictObject({
+      position: int,
+      name: z.string().nullable(),
+      categoryId: int,
+      taxRate,
+      baseAmount: int,
+      amount: int,
+      stockItemId: int.nullable(),
+      stockQuantity: int.nullable(),
+    }),
+  ),
+  adjustments: z.array(z.strictObject({ kind: adjustmentKind, amount: int, taxRate })),
+  charges: z.array(z.strictObject({ id: int, billingMonth: isoMonth, usedOn: isoDate, merchant: z.string(), cardUser: z.string(), amount: int })),
+})
+
+/** AI が読んだレシートの中身(worker/ai/reader.ts の receiptReadSchema を保存した形)。在庫の項目を足す前に保存した行には在庫の 2 つが無い */
+export const aiRead = z.strictObject({
+  storeName: z.string(),
+  purchasedOn: isoDate.nullable(),
+  paymentMethod: z.string(),
+  items: z.array(
+    z.strictObject({
+      name: z.string(),
+      baseAmount: int,
+      taxRate,
+      categoryId: int,
+      stockItemId: int.nullable().optional(),
+      stockQuantity: int.nullable().optional(),
+    }),
+  ),
+  adjustments: z.array(z.strictObject({ kind: adjustmentKind, amount: int, taxRate })),
+  printedTotal: int.nullable(),
+})
+
+/** 読み取りの表示(表 R。routes/receipts.ts の readDisplay) */
+export const readDisplay = z.enum(['reading', 'timed_out', 'read', 'failed'])
+
+/** レシートの詳しい形(routes/receipts.ts の present) */
+export const receiptDetail = z.strictObject({
+  id: int,
+  uploadedAt: isoTime,
+  read: readDisplay,
+  errorKind: z.string().nullable(),
+  result: aiRead.nullable(),
+  model: z.string().nullable(),
+  expenseId: int.nullable(),
+  images: z.array(z.strictObject({ position: int, stored: z.boolean() })),
+})
+
+/** 確かめる一覧の明細データの行と支出(routes/review.ts の presentCharge・presentExpense) */
+export const reviewCharge = z.strictObject({ id: int, usedOn: isoDate, merchant: z.string(), cardUser: z.string(), amount: int })
+export const reviewExpense = z.strictObject({ id: int, spentOn: isoDate, storeName: z.string(), paymentMethod: z.string(), amount: int })
