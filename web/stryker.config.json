@@ -17,7 +17,6 @@
     "src/lib/expenseForm.ts",
     "src/lib/expenseList.ts",
     "src/lib/format.ts",
-    "src/lib/home.ts",
     "src/lib/login.ts",
     "src/lib/prefs.ts",
     "src/lib/review.ts",

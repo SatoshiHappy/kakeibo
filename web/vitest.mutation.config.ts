@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   test: {
-    include: ['src/**/*.test.ts', 'test/match.test.ts', 'test/distribute.test.ts', 'test/stock.test.ts', 'test/statement-csv.test.ts'],
+    include: ['src/**/*.test.ts', 'test/match.test.ts', 'test/distribute.test.ts', 'test/stock.test.ts', 'test/statement-csv.test.ts', 'test/savings-domain.test.ts', 'test/kinds-rules.test.ts'],
     environment: 'node',
   },
 })
