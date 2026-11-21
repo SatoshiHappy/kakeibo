@@ -131,7 +131,7 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
     await send('DELETE', `/api/recurring/${id}`)
   })
 
-  it('明細の取り込みと要確認', async () => {
+  it('金融機関の明細の取り込みと要確認', async () => {
     await clearTables('match_rejections', 'expenses', 'card_charges', 'statement_imports')
     // 紐づけ: 日付のずれた候補(表 L の L1)
     const a = await saveExpense(day(10), 500)

@@ -732,7 +732,7 @@ function Photos({ receiptId, count, text, children }: { receiptId: number; count
   )
 }
 
-/** 結んだカード明細の行と「この明細とは別の買い物」(差の無い自動の結びも人が外せる = 要求「照合」。2026-11-17 ユーザー回答)。
+/** 紐づけた明細データと「この明細とは別の買い物」(差の無い自動の紐づけも人が外せる = 要求「照合」。2026-11-17 ユーザー回答)。
  * 外すのは確かめるの「別の買い物」と同じ口(POST /api/review/reject)。送るのは呼ぶ側(Editor)の unlink */
 function LinkedCharges({ charges, busy, pending, onUnlink }: { charges: ExpenseDetail['charges']; busy: boolean; pending: boolean; onUnlink: (chargeId: number) => void }) {
   const [target, setTarget] = useState<number | null>(null)
@@ -749,7 +749,7 @@ function LinkedCharges({ charges, busy, pending, onUnlink }: { charges: ExpenseD
                 {shortDate(c.usedOn)} {c.merchant}
               </span>
             </span>
-            <b className="num">{c.amount === null ? '—' : yen(c.amount)}</b>
+            <b className="num">{yen(c.amount)}</b>
             <button className="textbtn" type="button" disabled={busy} onClick={() => setTarget(c.id)}>
               この明細とは別の買い物
             </button>

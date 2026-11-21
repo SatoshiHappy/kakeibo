@@ -141,4 +141,12 @@ describe('契約の鍵で呼ぶ', () => {
     expect(calls[1]!.init.body).toBe(form)
     expect((calls[1]!.init.headers as Record<string, string>)['Content-Type']).toBeUndefined()
   })
+  it('GET の口は api.get で読む(体を送らず、パスの中の値を埋めて残りを問い合わせにする)', async () => {
+    const { api, calls } = setup([json(200, { id: 3 }), json(200, { items: [] })])
+    await api.get('GET /api/receipts/:id', { id: 3 })
+    expect(calls[0]).toMatchObject({ path: '/api/receipts/3', init: { method: 'GET' } })
+    expect(calls[0]!.init.body).toBeUndefined()
+    await api.get('GET /api/expenses', { month: '2026-11' })
+    expect(calls[1]).toMatchObject({ path: '/api/expenses?month=2026-11', init: { method: 'GET' } })
+  })
 })

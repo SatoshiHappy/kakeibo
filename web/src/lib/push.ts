@@ -29,7 +29,7 @@ export async function turnOnPush(): Promise<PushState> {
   if (!supported()) return 'unsupported'
   const permission = await Notification.requestPermission()
   if (permission !== 'granted') return permission === 'denied' ? 'denied' : 'off'
-  const { publicKey } = await api.request('GET /api/push/key')
+  const { publicKey } = await api.get('GET /api/push/key', {})
   const reg = await navigator.serviceWorker.ready
   const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToBytes(publicKey) })
   await api.request('PUT /api/push/subscriptions', {}, subscriptionOf(sub))
