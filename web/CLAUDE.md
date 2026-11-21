@@ -27,7 +27,9 @@
 | 字体 | `@fontsource/noto-sans-jp`・`@fontsource/inter`(同梱。`src/main.tsx` で読む。外のオリジンから読まない) |
 
 ## API の呼び方
-- 画面から API を呼ぶのは `src/lib/query.ts` の `api.request` と `useApiQuery` だけ。`fetch` を直接書かない(401 の扱い = 基盤の表 K を 1 か所に保つ)。
+- 画面から API を呼ぶのは `src/lib/query.ts` の `api.request(key, params, body)` と `useApiQuery(key, params)` だけ。`fetch` を直接書かない(401 の扱い = 基盤の表 K を 1 か所に保つ)。
+- 鍵は契約(`shared/contracts/index.ts` の対応表)の「メソッド + パス」(例: `'PUT /api/expenses/:id'`)。パスの中の値と問い合わせの値は `params` で渡す。応答と体の型は契約から取り(`Res<K>`・`Body<K>`)、自由な型を書かない。口を足す・形を変えるときは契約を先に直す(結合テストの `request` が成功の応答を全部契約に通す。基盤 §8.1)。
+- 画面は契約を型だけ読む(`import type`。zod を画面の束に入れない。lint が落とす)。
 - 1 つの画面は API 1 回で出す(基盤 §2.3)。足りなければ画面用の口を Worker に足す。
 - 保存は押した時点で画面に出し(`useMutation` の `onMutate` で cache を直す)、失敗したら `onError` で戻して知らせる(基盤 §2.3)。
 - 保存の後の読み直しは `refetchAfterSave`(`src/lib/query.ts`)で行う。`invalidateQueries` だけだと、最初の読み込みの途中に保存したとき保存の前の内容が出たままになる。
@@ -47,7 +49,7 @@
 
 ## 費目の種類
 - 種類で扱いが分かれる規則(ホームの合計・予算・グラフ・推移の臨時の列・固定費の 1 行・総計の並び)は、`shared/kinds.ts` の印(表 M)で分ける。`kind === 'variable'` のように種類の名前で分けない。SQL も `kindsWith(...)` を `json_each(?)` で渡す。
-- `shared/` は画面と口の両方が読む。依存を持たない計算だけを置く。
+- `shared/` は画面と口の両方が読む。置くのは依存を持たない計算と、`shared/contracts/` の口の契約(zod の schema)だけ(基盤 §8.1)。
 
 ## Worker の SQL
 - 長さの変わる配列は `json_each(?)` で 1 つの値として渡す(`IN (?,?,…)` を組み立てない。D1 は 1 つの文に束ねる値が 100 まで = https://developers.cloudflare.com/d1/platform/limits/ )。

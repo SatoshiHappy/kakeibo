@@ -1,7 +1,7 @@
 // ホームの口が返す固定の応答(速さの基準 e2e-speed/ と、本番のビルドの E2E e2e-preview/ が使う)。
 // どちらも最初の商品カテゴリの名前が出るのを待つ(件数を変えても、待つ物は変わらない)。
 // 速さの基準が実際の描画(円グラフ・商品カテゴリの行・在庫アラートの行)を通るよう、本番に近い件数を入れる(額と名前は作り物)
-import type { HomeResponse } from '../src/lib/home'
+import type { Res } from '../shared/contracts'
 
 const names = ['食費', '外食', '日用品', '趣味', '交通', '衣服', '医療', '交際']
 
@@ -17,4 +17,4 @@ export const HOME_RESPONSE = {
   reviewCount: 1,
   savings: { total: 52000, months: 3, current: 12000 },
   stockSoon: Array.from({ length: 6 }, (_, i) => ({ id: i + 1, name: `品物${i + 1}`, quantity: 1, forecast: { paceDays: 30, runOutOn: '2026-11-30', daysLeft: 8 + i } })),
-} satisfies HomeResponse
+} satisfies Res<'GET /api/home'>
