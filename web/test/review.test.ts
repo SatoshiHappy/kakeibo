@@ -1,6 +1,6 @@
 // 確かめる一覧(表 L)と表 A-2・表 A-3、一覧での人の操作
 import { beforeEach, describe, expect, it } from 'vitest'
-import { accessToken, request, serveTestCerts } from './helpers'
+import { accessToken, request, serveTestCerts, statementCsv } from './helpers'
 import { addUser, clearTables, expenseRows, statementRows, versionOf } from './db'
 
 let token: string
@@ -9,8 +9,6 @@ const now = new Date(Date.now() + 9 * 3600_000)
 const thisMonth = now.toISOString().slice(0, 7)
 const prevMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 7)
 const day = (d: number) => `${prevMonth}-${String(d).padStart(2, '0')}`
-const m = Number(thisMonth.slice(5, 7))
-const HEADER = `"利用日","利用店名・商品名","利用者","支払方法","利用金額","手数料/利息","支払総額","${m}月支払金額","当月請求額","${(m % 12) + 1}月繰越残高","新規サイン"`
 
 beforeEach(async () => {
   serveTestCerts()
@@ -27,7 +25,7 @@ const send = (path: string, method: string, body?: unknown) =>
   })
 
 async function importCsv(lines: { date: string; amount: number; shop?: string }[]) {
-  const text = [HEADER, ...lines.map((l) => `"${l.date.replace(/-/g, '/')}","${l.shop ?? 'S'}","本人","1回払い","${l.amount}","0","${l.amount}","${l.amount}","${l.amount}","0","*"`)].join('\n')
+  const text = statementCsv(lines.map((l) => ({ ...l, shop: l.shop ?? 'S' })), thisMonth)
   const form = new FormData()
   form.set('file', new File([text], 'a.csv'))
   const res = await request('/api/statements', { method: 'POST', headers: { 'cf-access-jwt-assertion': token }, body: form })

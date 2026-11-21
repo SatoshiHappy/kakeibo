@@ -58,3 +58,19 @@ export async function atTime<T>(at: Date | string, fn: () => T | Promise<T>): Pr
     vi.useRealTimers()
   }
 }
+
+/** 明細の CSV の 1 行(楽天カードの形)。shop・fee・payment は省けば既定 */
+export type StatementLine = { date: string; shop?: string; amount: number | '-'; fee?: number; payment?: string }
+
+/** 楽天カードの明細の CSV(billingMonth = 見出しの「◯月支払金額」の月。YYYY-MM) */
+export function statementCsv(lines: StatementLine[], billingMonth: string) {
+  const m = Number(billingMonth.slice(5, 7))
+  const header = `"利用日","利用店名・商品名","利用者","支払方法","利用金額","手数料/利息","支払総額","${m}月支払金額","当月請求額","${(m % 12) + 1}月繰越残高","新規サイン"`
+  return [
+    header,
+    ...lines.map(
+      (l) =>
+        `"${l.date.replace(/-/g, '/')}","${l.shop ?? 'ショップ'}","本人","${l.payment ?? '1回払い'}","${l.amount}","${l.fee ?? 0}","${l.amount}","${l.amount}","${l.amount}","0","*"`,
+    ),
+  ].join('\n')
+}

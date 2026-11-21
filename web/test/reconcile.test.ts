@@ -1,7 +1,7 @@
 // 取り込み(表 C の C10〜C16)と照合(表 A-1・表 B・§2.2〜§2.4)を口から通す
 import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { accessToken, request, serveTestCerts } from './helpers'
+import { accessToken, request, serveTestCerts, statementCsv, type StatementLine } from './helpers'
 import { addUser, versionOf } from './db'
 
 let token: string
@@ -14,18 +14,8 @@ const thisMonth = now.toISOString().slice(0, 7)
 const prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))
 const prevMonth = prev.toISOString().slice(0, 7)
 const day = (d: number) => `${prevMonth}-${String(d).padStart(2, '0')}`
-const m = Number(thisMonth.slice(5, 7))
-const HEADER = `"利用日","利用店名・商品名","利用者","支払方法","利用金額","手数料/利息","支払総額","${m}月支払金額","当月請求額","${(m % 12) + 1}月繰越残高","新規サイン"`
-
-type Line = { date: string; shop?: string; amount: number | '-'; fee?: number; payment?: string }
-const csv = (lines: Line[]) =>
-  [
-    HEADER,
-    ...lines.map(
-      (l) =>
-        `"${l.date.replace(/-/g, '/')}","${l.shop ?? 'ショップ'}","本人","${l.payment ?? '1回払い'}","${l.amount}","${l.fee ?? 0}","${l.amount}","${l.amount}","${l.amount}","0","*"`,
-    ),
-  ].join('\n')
+type Line = StatementLine
+const csv = (lines: Line[]) => statementCsv(lines, thisMonth)
 
 beforeEach(async () => {
   serveTestCerts()

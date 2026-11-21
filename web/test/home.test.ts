@@ -1,17 +1,13 @@
 // ホームの口(設計書 §4.5)
-import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { SavingsMonth } from '../shared/savings'
 import { dateIn } from '../worker/recurring'
 import { addMonths, jstDate } from '../worker/time'
-import { accessToken, request, serveTestCerts } from './helpers'
-import { addUser } from './db'
+import { accessToken, atTime, request, serveTestCerts, statementCsv } from './helpers'
+import { addUser, clearTables } from './db'
 
 let token: string
-let userId: number
 let seq = 0
-const db = env.DB
-const AT = '2026-11-01T00:00:00Z'
 const json = (method: string, body: unknown) => ({
   method,
   headers: { 'cf-access-jwt-assertion': token, 'content-type': 'application/json' },
@@ -33,17 +29,7 @@ beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com')
   token = await accessToken()
-  userId = (await db.prepare("SELECT id FROM users WHERE email = 'alice@example.com'").first<{ id: number }>())!.id
-  await db.batch([
-    db.prepare('DELETE FROM expenses'),
-    db.prepare('DELETE FROM card_charges'),
-    db.prepare('DELETE FROM statement_imports'),
-    db.prepare('DELETE FROM receipt_images'),
-    db.prepare('DELETE FROM receipts'),
-    db.prepare('DELETE FROM stock_moves'),
-    db.prepare('DELETE FROM stock_items'),
-    db.prepare('DELETE FROM budgets'),
-  ])
+  await clearTables('expenses', 'card_charges', 'statement_imports', 'receipt_images', 'receipts', 'stock_moves', 'stock_items', 'budgets')
 })
 
 async function expense(spentOn: string, categoryId: number, amount: number, paymentMethod = 'cash') {
@@ -76,23 +62,18 @@ describe('ホームの口', () => {
   })
   it('下書きの数 = どの支出からも指されないレシート', async () => {
     for (const k of ['a', 'b']) {
-      await db
-        .prepare("INSERT INTO receipts (client_request_id, uploaded_by, uploaded_at, ai_status, ai_attempt, ai_requested_at) VALUES (?, ?, ?, 'waiting', 1, ?)")
-        .bind(`r-${k}-${++seq}`, userId, AT, AT)
-        .run()
+      const form = new FormData()
+      form.set('clientRequestId', `r-${k}-${++seq}`)
+      form.append('images', new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'r.jpg', { type: 'image/jpeg' }))
+      expect((await request('/api/receipts', { method: 'POST', headers: { 'cf-access-jwt-assertion': token }, body: form })).status).toBe(201)
     }
     expect((await home('2026-11')).draftCount).toBe(2)
   })
   it('確かめることの数は確かめる一覧の項目の数と同じ', async () => {
     await expense('2026-10-10', 1, 500, 'rakuten_card')
-    const imp = await db
-      .prepare("INSERT INTO statement_imports (client_request_id, billing_month, imported_by, imported_at, rows_in_file, rows_new, rows_changed, rows_missing) VALUES (?, '2026-11', ?, ?, 1, 1, 0, 0)")
-      .bind(`i-${++seq}`, userId, AT)
-      .run()
-    await db
-      .prepare("INSERT INTO card_charges (import_id, billing_month, used_on, merchant, card_user, payment_type, amount_cell, amount, fee, ordinal) VALUES (?, '2026-11', '2026-10-12', 'shop', '本人', '1回払い', '500', 500, 0, 1)")
-      .bind(imp.meta.last_row_id)
-      .run()
+    const form = new FormData()
+    form.set('file', new File([statementCsv([{ date: '2026-10-12', shop: 'shop', amount: 500 }], '2026-11')], 'a.csv'))
+    expect((await request('/api/statements', { method: 'POST', headers: { 'cf-access-jwt-assertion': token }, body: form })).status).toBe(201)
     const review = await (await get('/api/review')).json<{ items: unknown[] }>()
     expect(review.items).toHaveLength(1)
     expect((await home('2026-11')).reviewCount).toBe(1)
@@ -102,14 +83,13 @@ describe('ホームの口', () => {
       (await (await request('/api/stock', json('POST', { name, count }))).json<{ id: number }>()).id
     const empty = await reg('紙', 0) // S1
     const plenty = await reg('洗剤', 5) // S2(まだある)
-    const paced = await reg('ラップ', 0)
     // ラップ: 2 日前と 12 日前に使った → ペース 10 日・なくなる日は 2 日前 + 10 日 → あと 8 日(既定の 7 日より後)
     // 知らせる日数を 30 にして、そろそろ買うに入れる
-    await request(`/api/stock/${paced}`, json('PATCH', { notifyDays: 30 }))
     const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z')
-    await db.batch(
-      [12, 2].map((n) => db.prepare("INSERT INTO stock_moves (stock_item_id, kind, delta, moved_by, moved_at) VALUES (?, 'use', -1, ?, ?)").bind(paced, userId, day(n))),
-    )
+    // 13 日前に 2 個で入れ、2 回使って残り 0(口は数が 1 以上のときだけ「使った」を受ける)
+    const paced = await atTime(day(13), () => reg('ラップ', 2))
+    for (const n of [12, 2]) expect((await atTime(day(n), () => request(`/api/stock/${paced}/use`, json('POST', {})))).status).toBe(201)
+    await request(`/api/stock/${paced}`, json('PATCH', { notifyDays: 30 }))
     const soon = (await home('2026-11')).stockSoon
     expect(soon.map((s) => s.id)).toEqual([empty, paced])
     expect(soon[0]).toMatchObject({ name: '紙', quantity: 0, forecast: null })
@@ -122,8 +102,8 @@ describe('ホームの口', () => {
 const thisMonth = jstDate().slice(0, 7)
 const shift = (n: number) => addMonths(thisMonth, n)
 const lastDay = (month: string) => dateIn(month, 31)
-const budget = (categoryId: number, fromMonth: string, amount: number | null) =>
-  db.prepare('INSERT INTO budgets (category_id, from_month, amount) VALUES (?, ?, ?)').bind(categoryId, fromMonth, amount).run()
+const budget = async (categoryId: number, fromMonth: string, amount: number | null) =>
+  expect((await request('/api/budgets', json('PUT', { categoryId, fromMonth, amount }))).status).toBe(200)
 const savingsOf = async () => (await home(thisMonth)).savings!
 
 describe('浮いた額の積み上げ(表 P)', () => {
@@ -166,7 +146,7 @@ describe('浮いた額の積み上げ(表 P)', () => {
     await budget(1, thisMonth, 0)
     await expense(`${thisMonth}-02`, 1, 2500)
     expect((await savingsOf()).current).toBeNull()
-    await db.prepare('UPDATE budgets SET amount = 1 WHERE category_id = 1 AND from_month = ?').bind(thisMonth).run()
+    await budget(1, thisMonth, 1)
     expect(await savingsOf()).toEqual({ total: 10000, months: 1, current: -2499 })
   })
   it('P5: 先の月の支出は起きない(支出の口が今日より後の日付を断る)', async () => {
@@ -219,7 +199,10 @@ describe('月を足す(addMonths)', () => {
 })
 
 describe('表 Z 浮いた額の累計から引く支出', () => {
-  const savingsId = async () => (await db.prepare("SELECT id FROM categories WHERE kind = 'savings' ORDER BY id LIMIT 1").first<{ id: number }>())!.id
+  const savingsId = async () => {
+    const { categories } = await (await get('/api/categories')).json<{ categories: { id: number; kind: string }[] }>()
+    return Math.min(...categories.filter((c) => c.kind === 'savings').map((c) => c.id))
+  }
   it('Z1: 前の月に貯蓄から使った分を累計から引く(予算を入れる前の月でも)', async () => {
     const sid = await savingsId()
     await expense(`${shift(-3)}-05`, sid, 2000) // 予算を入れる前の月
@@ -274,7 +257,10 @@ describe('表 Z 浮いた額の累計から引く支出', () => {
 
 describe('推移の浮いた額(§4.1・表 I の元)', () => {
   const trendOf = async (from: string, to: string) => (await (await get(`/api/summary/trend?from=${from}&to=${to}`)).json<{ savings: SavingsMonth[]; savingsTotal: number }>())
-  const savingsId = async () => (await db.prepare("SELECT id FROM categories WHERE kind = 'savings' ORDER BY id LIMIT 1").first<{ id: number }>())!.id
+  const savingsId = async () => {
+    const { categories } = await (await get('/api/categories')).json<{ categories: { id: number; kind: string }[] }>()
+    return Math.min(...categories.filter((c) => c.kind === 'savings').map((c) => c.id))
+  }
   it('月ごとの浮いた額と累計。期間の前の分も累計に入り、今月は見込み。累計の題はホームの累計と同じ', async () => {
     await budget(1, shift(-3), 10000)
     await expense(`${shift(-3)}-03`, 1, 8000) // +2000(期間の前)
