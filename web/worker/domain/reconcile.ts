@@ -170,14 +170,15 @@ export async function reconcileStatements(env: Env, dates: string[], overlay: Ov
     }
   }
   if (createdKeys.length > 0) {
-    // この batch で作った明細の支出のうち、どの行からも指されないものを消す(他の人が先に同じ行を結んだとき)
+    // この batch で作った明細の支出のうち、どの行からも指されないものを消す(他の人が先に同じ行を結んだとき)。
+    // 鍵は json_each で 1 つの値として渡す(D1 は 1 つの文に束ねる値が 100 まで。1 回の batch で作る明細の支出は、どの呼び手でも 100 件を超えうる)
     statements.push(
       db
         .prepare(
-          `DELETE FROM expenses WHERE client_request_id IN (${createdKeys.map(() => '?').join(',')})
+          `DELETE FROM expenses WHERE client_request_id IN (SELECT value FROM json_each(?))
            AND NOT EXISTS (SELECT 1 FROM card_charges WHERE expense_id = expenses.id)`,
         )
-        .bind(...createdKeys),
+        .bind(JSON.stringify(createdKeys)),
     )
   }
   return statements
