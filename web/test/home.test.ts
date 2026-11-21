@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { SavingsMonth } from '../shared/savings'
 import { dateIn } from '../worker/recurring'
 import { addMonths, jstDate } from '../worker/time'
-import { accessToken, atTime, request, serveTestCerts, statementCsv } from './helpers'
+import { accessToken, atTime, request, serveTestCerts, statementCsv, uploadReceipt } from './helpers'
 import { addUser, clearTables } from './db'
 
 let token: string
@@ -61,12 +61,7 @@ describe('ホームの口', () => {
     expect(h.categories).toEqual(summary.categories)
   })
   it('下書きの数 = どの支出からも指されないレシート', async () => {
-    for (const k of ['a', 'b']) {
-      const form = new FormData()
-      form.set('clientRequestId', `r-${k}-${++seq}`)
-      form.append('images', new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'r.jpg', { type: 'image/jpeg' }))
-      expect((await request('/api/receipts', { method: 'POST', headers: { 'cf-access-jwt-assertion': token }, body: form })).status).toBe(201)
-    }
+    for (const k of ['a', 'b']) await uploadReceipt(token, `r-${k}-${++seq}`)
     expect((await home('2026-11')).draftCount).toBe(2)
   })
   it('確かめることの数は確かめる一覧の項目の数と同じ', async () => {

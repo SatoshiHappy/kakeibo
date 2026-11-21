@@ -104,3 +104,18 @@ export async function expenseRows() {
   ).all<{ id: number; origin: string; spent_on: string; amount: number }>()
   return results
 }
+
+/** やめた商品カテゴリを全部戻す(テストの間の後始末。全部を戻す口は無い) */
+export async function unretireCategories() {
+  await env.DB.prepare('UPDATE categories SET retired_at = NULL').run()
+}
+
+/** 支出の版を書き換える(口の確かめの後・書く前に、ほかの人の直しが入った状態。口では同時に起こせない) */
+export async function setExpenseVersion(expenseId: number, updatedAt: string) {
+  await env.DB.prepare('UPDATE expenses SET updated_at = ? WHERE id = ?').bind(updatedAt, expenseId).run()
+}
+
+/** 支出を作った時刻(読む口に出ない) */
+export async function createdAtOf(expenseId: number) {
+  return (await env.DB.prepare('SELECT created_at FROM expenses WHERE id = ?').bind(expenseId).first<{ created_at: string }>())!.created_at
+}

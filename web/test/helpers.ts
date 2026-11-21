@@ -74,3 +74,13 @@ export function statementCsv(lines: StatementLine[], billingMonth: string) {
     ),
   ].join('\n')
 }
+
+/** レシートの写真 1 枚で下書きを作る(口で。中身は JPEG の始まりと終わりだけ)。下書きの id を返す */
+export async function uploadReceipt(token: string, clientRequestId: string) {
+  const form = new FormData()
+  form.set('clientRequestId', clientRequestId)
+  form.append('images', new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'r.jpg', { type: 'image/jpeg' }))
+  const res = await request('/api/receipts', { method: 'POST', headers: { 'cf-access-jwt-assertion': token }, body: form })
+  if (res.status !== 201) throw new Error(`receipt upload: ${res.status}`)
+  return (await res.json<{ id: number }>()).id
+}

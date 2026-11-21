@@ -3,16 +3,16 @@ import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { claimVersion } from '../worker/routes/expenses'
 import { jstDate } from '../worker/time'
-import { accessToken, request, serveTestCerts } from './helpers'
-import { addUser, versionOf } from './db'
+import { accessToken, request, serveTestCerts, uploadReceipt } from './helpers'
+import { addUser, clearTables, countRows, createdAtOf, setExpenseVersion, unretireCategories, versionOf } from './db'
 
 let token: string
-let userId: number
 let seq = 0
-const db = env.DB
-const AT = '2026-11-01T00:00:00Z'
 const headers = () => ({ 'cf-access-jwt-assertion': token, 'content-type': 'application/json' })
 const get = (path: string) => request(path, { headers: { 'cf-access-jwt-assertion': token } })
+const retireCategory = async (id: number) =>
+  expect((await request(`/api/categories/${id}`, { method: 'PATCH', headers: headers(), body: JSON.stringify({ retired: true }) })).status).toBe(200)
+const storeNameOf = async (id: number) => (await (await get(`/api/expenses/${id}`)).json<{ storeName: string }>()).storeName
 
 type Form = {
   categories: { id: number; name: string; retired: boolean; systemRole: string | null }[]
@@ -26,24 +26,11 @@ beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com')
   token = await accessToken()
-  userId = (await db.prepare("SELECT id FROM users WHERE email = 'alice@example.com'").first<{ id: number }>())!.id
-  await db.batch([
-    db.prepare('DELETE FROM expenses'),
-    db.prepare('DELETE FROM receipt_images'),
-    db.prepare('DELETE FROM receipts'),
-    db.prepare('DELETE FROM stock_moves'),
-    db.prepare('DELETE FROM stock_items'),
-    db.prepare("UPDATE categories SET retired_at = NULL"),
-  ])
+  await clearTables('expenses', 'receipt_images', 'receipts', 'stock_moves', 'stock_items')
+  await unretireCategories()
 })
 
-async function receipt() {
-  const r = await db
-    .prepare("INSERT INTO receipts (client_request_id, uploaded_by, uploaded_at, ai_status, ai_attempt, ai_requested_at) VALUES (?, ?, ?, 'waiting', 1, ?)")
-    .bind(`f-${++seq}`, userId, AT, AT)
-    .run()
-  return r.meta.last_row_id
-}
+const receipt = () => uploadReceipt(token, `f-${++seq}`)
 
 async function expense(receiptId: number | null, categoryId: number, stockItemId: number | null = null) {
   const res = await request('/api/expenses', {
@@ -73,7 +60,7 @@ describe('確かめて保存の画面の口', () => {
     expect((await get('/api/expense-form?expense=999999')).status).toBe(404)
   })
   it('手入力: レシートも支出も null。費目・在庫の品物はやめていないものだけ。支払い方法は全部', async () => {
-    await db.prepare("UPDATE categories SET retired_at = ? WHERE id = 2").bind(AT).run()
+    await retireCategory(2)
     const f = await (await get('/api/expense-form')).json<Form>()
     expect(f.receipt).toBeNull()
     expect(f.expense).toBeNull()
@@ -92,8 +79,8 @@ describe('確かめて保存の画面の口', () => {
     const s = await request('/api/stock', { method: 'POST', headers: headers(), body: JSON.stringify({ name: '紙', count: 0 }) })
     const stockId = (await s.json<{ id: number }>()).id
     const e = await expense(r, 2, stockId)
-    await db.prepare("UPDATE categories SET retired_at = ? WHERE id IN (2, 3)").bind(AT).run()
-    await db.prepare('UPDATE stock_items SET retired_at = ? WHERE id = ?').bind(AT, stockId).run()
+    for (const c of [2, 3]) await retireCategory(c)
+    expect((await request(`/api/stock/${stockId}`, { method: 'PATCH', headers: headers(), body: JSON.stringify({ retired: true }) })).status).toBe(200)
     const f = await (await get(`/api/expense-form?expense=${e}`)).json<Form>()
     expect(f.expense).toMatchObject({ id: e, receiptId: r })
     expect(f.receipt).toMatchObject({ id: r, expenseId: e })
@@ -121,8 +108,7 @@ describe('保存の送り直し(§4.7)', () => {
     const again = await send({ ...body, items: [{ ...body.items[0], baseAmount: 90 }] })
     expect(again.status).toBe(200)
     expect(await again.json()).toEqual({ id, reused: true, updatedAt: await versionOf(id) })
-    const { n } = (await db.prepare("SELECT count(*) AS n FROM expenses WHERE client_request_id = 'resend-1'").first<{ n: number }>())!
-    expect(n).toBe(1)
+    expect(await countRows('expenses')).toBe(1)
   })
 })
 
@@ -163,11 +149,11 @@ describe('保存の口の検査(§1.6)', () => {
     const late = await put(id, { ...body, storeName: 'みさの直し', baseUpdatedAt: opened })
     expect(late.status).toBe(409)
     expect(await late.json()).toEqual({ error: 'changed' })
-    expect((await env.DB.prepare('SELECT store_name FROM expenses WHERE id = ?').bind(id).first<{ store_name: string }>())!.store_name).toBe('さとの直し')
+    expect(await storeNameOf(id)).toBe('さとの直し')
     const { baseUpdatedAt: _b, ...noVersion } = { ...body, baseUpdatedAt: '' }
     expect((await request(`/api/expenses/${id}`, { method: 'PUT', headers: headers(), body: JSON.stringify(noVersion) })).status).toBe(400)
     // 送り直し(同じ clientRequestId)は reused と、作った時の版を返す(作った後に直されていれば、その版での直しは断られる)
-    const created = (await env.DB.prepare('SELECT created_at FROM expenses WHERE id = ?').bind(id).first<{ created_at: string }>())!.created_at
+    const created = await createdAtOf(id)
     const again = await post(first)
     expect(await again.json()).toEqual({ id, reused: true, updatedAt: created })
     expect((await put(id, { ...body, storeName: '送り直しの直し', baseUpdatedAt: created })).status).toBe(409)
@@ -175,12 +161,12 @@ describe('保存の口の検査(§1.6)', () => {
   it('同時の直し: 口の確かめの後・書く前に版が進んでいたら、batch ごと断って品目も消さない(claimVersion)', async () => {
     const { id } = await (await post(base({ spentOn: '2026-10-02' }))).json<{ id: number }>()
     const opened = await versionOf(id)
-    await env.DB.prepare("UPDATE expenses SET updated_at = '2000-01-01T00:00:00Z' WHERE id = ?").bind(id).run() // ほかの直しが入った
+    await setExpenseVersion(id, '2000-01-01T00:00:00Z') // ほかの直しが入った
     const db = env.DB
     const write = db.batch([...claimVersion(db, id, { spentOn: '2026-10-02', storeName: '遅れた直し', paymentMethod: 'cash', baseUpdatedAt: opened }, '2026-11-17T00:00:00Z'), db.prepare('DELETE FROM items WHERE expense_id = ?').bind(id)])
     await expect(write).rejects.toThrow('NOT NULL constraint failed: expenses.updated_at')
-    expect(await db.prepare('SELECT count(*) AS n FROM items WHERE expense_id = ?').bind(id).first<{ n: number }>()).toEqual({ n: 1 })
-    expect((await db.prepare('SELECT store_name FROM expenses WHERE id = ?').bind(id).first<{ store_name: string }>())!.store_name).not.toBe('遅れた直し')
+    expect((await (await get(`/api/expenses/${id}`)).json<{ items: unknown[] }>()).items).toHaveLength(1)
+    expect(await storeNameOf(id)).not.toBe('遅れた直し')
     // 読んだ版のままなら通る
     await db.batch([...claimVersion(db, id, { spentOn: '2026-10-02', storeName: '間に合った直し', paymentMethod: 'cash', baseUpdatedAt: '2000-01-01T00:00:00Z' }, '2026-11-17T00:00:00Z')])
     expect(await versionOf(id)).toBe('2026-11-17T00:00:00Z')
@@ -191,9 +177,7 @@ describe('保存の口の検査(§1.6)', () => {
     expect((await post(base({ spentOn: '2024-02-29' }))).status).toBe(201)
   })
   it('在庫の品物は額が正の品目だけ(返品・0 円には付けられない)', async () => {
-    const stock = (
-      await db.prepare('INSERT INTO stock_items (name, notify_days, created_by, created_at) VALUES (?, 7, ?, ?)').bind('洗剤', userId, AT).run()
-    ).meta.last_row_id
+    const stock = (await (await request('/api/stock', { method: 'POST', headers: headers(), body: JSON.stringify({ name: '洗剤', count: 0 }) })).json<{ id: number }>()).id
     const item = (baseAmount: number) => [{ name: 'x', categoryId: 1, taxRate: null, baseAmount, stockItemId: stock, stockQuantity: 1 }]
     expect((await post(base({ items: item(-300) }))).status).toBe(400)
     expect((await post(base({ items: item(0) }))).status).toBe(400)
@@ -217,15 +201,15 @@ describe('保存の口の検査(§1.6)', () => {
       }),
     )
     const { id } = await created.json<{ id: number }>()
-    await db.prepare('UPDATE categories SET retired_at = ? WHERE id = 3').bind(AT).run()
+    await retireCategory(3)
     const patch = (position: number, categoryId: number) =>
       request(`/api/expenses/${id}/items/${position}`, { method: 'PATCH', headers: headers(), body: JSON.stringify({ categoryId }) })
     expect((await patch(1, 3)).status).toBe(200)
     expect((await patch(2, 4)).status).toBe(200)
-    await db.prepare('UPDATE categories SET retired_at = ? WHERE id = 4').bind(AT).run()
+    await retireCategory(4)
     // 4 はもうこの支出の品目 2 に付いているので使える。やめた 5 は付いていないので使えない
     expect((await patch(1, 4)).status).toBe(200)
-    await db.prepare('UPDATE categories SET retired_at = ? WHERE id = 5').bind(AT).run()
+    await retireCategory(5)
     expect((await patch(1, 5)).status).toBe(400)
   })
 })
