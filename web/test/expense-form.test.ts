@@ -162,6 +162,8 @@ describe('保存の口の検査(§1.6)', () => {
     const { id } = await (await post(base({ spentOn: '2026-10-02' }))).json<{ id: number }>()
     const opened = await versionOf(id)
     await setExpenseVersion(id, '2000-01-01T00:00:00Z') // ほかの直しが入った
+    // 層の関数(claimVersion)が返す文を直接流して、版の守りを試す(口では書く前の割り込みを起こせない)。段 3・4 で層と一緒に動かす
+    // oxlint-disable-next-line no-restricted-properties
     const db = env.DB
     const write = db.batch([...claimVersion(db, id, { spentOn: '2026-10-02', storeName: '遅れた直し', paymentMethod: 'cash', baseUpdatedAt: opened }, '2026-11-17T00:00:00Z'), db.prepare('DELETE FROM items WHERE expense_id = ?').bind(id)])
     await expect(write).rejects.toThrow('NOT NULL constraint failed: expenses.updated_at')

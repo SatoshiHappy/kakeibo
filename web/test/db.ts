@@ -188,3 +188,30 @@ export async function withFailingItems<T>(fn: () => Promise<T>) {
 export async function deleteStatementPurchases() {
   await env.DB.prepare("DELETE FROM expenses WHERE origin = 'statement_purchase'").run()
 }
+
+/** 「未分類」の役の行が無い状態を、fn の間だけ作る(消すのはトリガーが止める = 起きない作りなので、試しの間だけトリガーを外す) */
+export async function withoutUncategorized<T>(fn: () => Promise<T>) {
+  const row = (await env.DB.prepare("SELECT category_id FROM system_categories WHERE role = 'uncategorized'").first<{ category_id: number }>())!
+  await env.DB.prepare('DROP TRIGGER system_categories_no_delete').run()
+  await env.DB.prepare("DELETE FROM system_categories WHERE role = 'uncategorized'").run()
+  try {
+    return await fn()
+  } finally {
+    await env.DB.prepare("INSERT INTO system_categories (role, category_id) VALUES ('uncategorized', ?)").bind(row.category_id).run()
+    await env.DB.prepare("CREATE TRIGGER system_categories_no_delete BEFORE DELETE ON system_categories BEGIN SELECT RAISE(ABORT, 'system_categories is fixed'); END").run()
+  }
+}
+
+/** 「未分類」の役の行を消す(トリガーが断るかを確かめる) */
+export async function deleteUncategorizedRole() {
+  await env.DB.prepare("DELETE FROM system_categories WHERE role = 'uncategorized'").run()
+}
+
+/** 整合の確かめ: どの明細データからも指されない明細の支出の数と、品目の無い支出の数(どちらも 0 のはず) */
+export async function integrityCounts() {
+  const orphan = await env.DB.prepare(
+    "SELECT count(*) AS n FROM expenses e WHERE e.origin = 'statement_purchase' AND NOT EXISTS (SELECT 1 FROM card_charges c WHERE c.expense_id = e.id)",
+  ).first<{ n: number }>()
+  const noItems = await env.DB.prepare('SELECT count(*) AS n FROM expenses e WHERE NOT EXISTS (SELECT 1 FROM items i WHERE i.expense_id = e.id)').first<{ n: number }>()
+  return { orphanStatementPurchases: orphan!.n, expensesWithoutItems: noItems!.n }
+}

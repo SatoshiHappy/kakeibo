@@ -1,8 +1,39 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
+  "plugins": [
+    "react",
+    "typescript",
+    "oxc"
+  ],
   "rules": {
     "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
+    "react/only-export-components": [
+      "warn",
+      {
+        "allowConstantExport": true
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": [
+        "test/**/*.ts"
+      ],
+      "excludeFiles": [
+        "test/db.ts",
+        "test/schema.test.ts",
+        "test/apply-migrations.ts"
+      ],
+      "rules": {
+        "no-restricted-properties": [
+          "error",
+          {
+            "object": "env",
+            "property": "DB",
+            "message": "テストの本体は表を直接触らない。口(request)で準備・確かめをし、口で作れない状態だけ test/db.ts の関数を使う(基盤 §8.3 の段 1)"
+          }
+        ]
+      }
+    }
+  ]
 }

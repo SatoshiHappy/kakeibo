@@ -1,12 +1,10 @@
 // 取り込み(表 C の C10〜C16)と照合(表 A-1・表 B・§2.2〜§2.4)を口から通す
-import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { accessToken, request, serveTestCerts, statementCsv, type StatementLine } from './helpers'
-import { addUser, versionOf } from './db'
+import { addUser, clearTables, countRows, deleteUncategorizedRole, expenseRows, integrityCounts, statementRows, versionOf, withoutUncategorized } from './db'
 
 let token: string
 let seq = 0
-const db = env.DB
 
 // 今日から見た「先月の日付」と請求月(今月)を作る。見出しの M は今月の月
 const now = new Date(Date.now() + 9 * 3600_000)
@@ -22,12 +20,7 @@ beforeEach(async () => {
   await addUser('alice@example.com', 'アリス')
   token = await accessToken()
   // テストごとに明細とすべての支出を消して始める(D1 はファイルの中でテストどうし共有されるため)
-  await db.batch([
-    db.prepare('DELETE FROM match_rejections'),
-    db.prepare('DELETE FROM expenses'),
-    db.prepare('DELETE FROM card_charges'),
-    db.prepare('DELETE FROM statement_imports'),
-  ])
+  await clearTables('match_rejections', 'expenses', 'card_charges', 'statement_imports')
 })
 
 const auth = () => ({ 'cf-access-jwt-assertion': token })
@@ -57,18 +50,11 @@ async function saveExpense(spentOn: string, amount: number, paymentMethod = 'rak
   return (await res.json<{ id: number }>()).id
 }
 
-const charges = async () =>
-  (await db.prepare('SELECT id, used_on, amount, fee, expense_id, expense_origin FROM card_charges ORDER BY id').all()).results as {
-    id: number
-    used_on: string
-    amount: number | null
-    fee: number
-    expense_id: number | null
-    expense_origin: string | null
-  }[]
-const expenseRows = async () =>
-  (await db.prepare('SELECT id, origin, spent_on, (SELECT SUM(amount) FROM items WHERE expense_id = e.id) AS amount FROM expenses e ORDER BY id').all())
-    .results as { id: number; origin: string; spent_on: string; amount: number }[]
+const charges = statementRows
+const uncategorizedId = async () =>
+  (await (await request('/api/categories', { headers: auth() })).json<{ categories: { id: number; systemRole: string | null }[] }>()).categories.find((c) => c.systemRole === 'uncategorized')!.id
+const patchCategory = async (id: number, body: object) =>
+  expect((await request(`/api/categories/${id}`, { method: 'PATCH', headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify(body) })).status).toBe(200)
 
 describe('取り込み(表 C)', () => {
   it('C14: 候補の無い新しい行は明細の支出(未分類)になる', async () => {
@@ -77,24 +63,17 @@ describe('取り込み(表 C)', () => {
     expect(r.body).toMatchObject({ billingMonth: thisMonth, rowsNew: 1 })
     const [ch] = await charges()
     expect(ch.expense_origin).toBe('statement_purchase')
-    const cat = await db.prepare('SELECT i.category_id, sc.role FROM items i JOIN system_categories sc ON sc.category_id = i.category_id WHERE i.expense_id = ?').bind(ch.expense_id).first()
-    expect(cat).toMatchObject({ role: 'uncategorized' })
+    const detail = await (await request(`/api/expenses/${ch!.expense_id}`, { headers: auth() })).json<{ items: { categoryId: number }[] }>()
+    expect(detail.items.map((i) => i.categoryId)).toEqual([await uncategorizedId()])
   })
   it('「未分類」の行(system_categories)が無ければ、品目の費目が NOT NULL で断られ batch ごと何も書かない(§1.3)', async () => {
-    const row = (await db.prepare("SELECT category_id FROM system_categories WHERE role = 'uncategorized'").first<{ category_id: number }>())!
-    // 消すのはトリガーが止める(起きない作り)ので、試しの間だけ外して無い状態を作る
-    await db.prepare('DROP TRIGGER system_categories_no_delete').run()
-    await db.prepare("DELETE FROM system_categories WHERE role = 'uncategorized'").run()
-    try {
+    await withoutUncategorized(async () => {
       const r = await importCsv([{ date: day(10), amount: 1200 }])
       expect(r.status).toBe(500)
       expect(await charges()).toEqual([])
       expect(await expenseRows()).toEqual([])
-    } finally {
-      await db.prepare("INSERT INTO system_categories (role, category_id) VALUES ('uncategorized', ?)").bind(row.category_id).run()
-      await db.prepare("CREATE TRIGGER system_categories_no_delete BEFORE DELETE ON system_categories BEGIN SELECT RAISE(ABORT, 'system_categories is fixed'); END").run()
-    }
-    await expect(db.prepare("DELETE FROM system_categories WHERE role = 'uncategorized'").run()).rejects.toThrow('system_categories is fixed')
+    })
+    await expect(deleteUncategorizedRole()).rejects.toThrow('system_categories is fixed')
   })
   it('C14: 未登録の支出を 101 件作る取り込みも通る(1 つの文で束ねる値は D1 の上限 100 まで)', async () => {
     // 人の支出が無い(beforeEach で消す)ので、101 件の明細データの全部が未登録の支出になり、1 つの batch で作る鍵が 101 個になる
@@ -146,7 +125,7 @@ describe('取り込み(表 C)', () => {
     form.set('file', new File(['"x"\n'], 'a.csv'))
     const res = await request('/api/statements', { method: 'POST', headers: auth(), body: form })
     expect(res.status).toBe(422)
-    expect((await db.prepare('SELECT count(*) AS n FROM statement_imports').first<{ n: number }>())!.n).toBe(0)
+    expect(await countRows('statement_imports')).toBe(0)
   })
 })
 
@@ -252,20 +231,14 @@ describe('手数料の支出の費目(表 F)', () => {
     expect(res.status).toBe(201)
     return (await res.json<{ id: number }>()).id
   }
-  const uncategorized = async () =>
-    (await db.prepare("SELECT category_id AS id FROM system_categories WHERE role = 'uncategorized'").first<{ id: number }>())!.id
+  const uncategorized = uncategorizedId
   // 手数料の支出の費目を、元にした行の店の名前ごとに返す
-  const feeCategories = async () =>
-    Object.fromEntries(
-      (
-        await db
-          .prepare(
-            `SELECT e.store_name AS shop, i.category_id AS cat FROM expenses e JOIN items i ON i.expense_id = e.id
-             WHERE e.origin = 'statement_fee'`,
-          )
-          .all<{ shop: string; cat: number }>()
-      ).results.map((r) => [r.shop, r.cat]),
-    )
+  // 手数料の支出の日付は請求月の 1 日(routes/statements.ts)なので、請求月(今月)の一覧から引く
+  const feeCategories = async () => {
+    type L = { expenses: { origin: string; storeName: string; categoryIds: number[] }[] }
+    const { expenses } = await (await request(`/api/expenses?month=${thisMonth}`, { headers: auth() })).json<L>()
+    return Object.fromEntries(expenses.filter((e) => e.origin === 'statement_fee').map((e) => [e.storeName, e.categoryIds[0]]))
+  }
 
   it('F1: 額のある行が結ばれていない(候補が 2 つ)なら未分類', async () => {
     await saveItems(day(5), [[1, 500]])
@@ -284,7 +257,8 @@ describe('手数料の支出の費目(表 F)', () => {
   })
   it('F3: 費目が 2 種類以上なら額の合計が最も大きい費目。同じ額なら並び順が先(J8)', async () => {
     // 並び順と ID が逆になるように、日用品(3)を食費(1)より前に並べる
-    await db.prepare('UPDATE categories SET sort_order = CASE id WHEN 1 THEN 3 WHEN 3 THEN 1 END WHERE id IN (1, 3)').run()
+    await patchCategory(1, { sortOrder: 3 })
+    await patchCategory(3, { sortOrder: 1 })
     try {
       await saveItems(day(5), [[1, 200], [3, 250], [1, 100]]) // 食費 300 > 日用品 250: 並び順が後でも額で食費
       await saveItems(day(6), [[1, 250], [3, 250]]) // 同じ額: 並び順が先の日用品
@@ -294,28 +268,29 @@ describe('手数料の支出の費目(表 F)', () => {
       ])
       expect(await feeCategories()).toEqual({ A: 1, B: 3 })
     } finally {
-      await db.prepare('UPDATE categories SET sort_order = id WHERE id IN (1, 3)').run()
+      await patchCategory(1, { sortOrder: 1 })
+      await patchCategory(3, { sortOrder: 3 })
     }
   })
   it('F3: 同じ額で並び順も同じなら、費目の ID が小さい方(J8)', async () => {
-    await db.prepare('UPDATE categories SET sort_order = 1 WHERE id = 3').run()
+    await patchCategory(3, { sortOrder: 1 })
     try {
       await saveItems(day(6), [[3, 250], [1, 250]])
       await importCsv([{ date: day(6), amount: 500, fee: 40, shop: 'B' }])
       expect(await feeCategories()).toEqual({ B: 1 })
     } finally {
-      await db.prepare('UPDATE categories SET sort_order = 3 WHERE id = 3').run()
+      await patchCategory(3, { sortOrder: 3 })
     }
   })
   it('F9: 選んだ費目がやめた費目なら未分類', async () => {
     await saveItems(day(5), [[12, 700]])
     await importCsv([{ date: day(5), amount: 700, shop: 'A' }, { date: day(20), amount: 100, shop: 'Z' }])
-    await db.prepare("UPDATE categories SET retired_at = '2026-11-16T00:00:00Z' WHERE id = 12").run()
+    await patchCategory(12, { retired: true })
     try {
       await importCsv([{ date: day(5), amount: '-', fee: 30, shop: 'A' }, { date: day(21), amount: 100, shop: 'Y' }])
       expect(await feeCategories()).toEqual({ A: await uncategorized() })
     } finally {
-      await db.prepare('UPDATE categories SET retired_at = NULL WHERE id = 12').run()
+      await patchCategory(12, { retired: false })
     }
   })
   it('F4・F5: 額が - で、同じ利用日・店・利用者の額のある行が 0 か 2 以上なら未分類', async () => {
@@ -372,12 +347,7 @@ describe('整合の問い合わせ(§3.0。どれも 0 件)', () => {
       { date: day(8), amount: '-', fee: 10, shop: 'D' },
     ])
     await request(`/api/expenses/${a}`, { method: 'DELETE', headers: auth() })
-    const orphan = await db
-      .prepare("SELECT count(*) AS n FROM expenses e WHERE e.origin = 'statement_purchase' AND NOT EXISTS (SELECT 1 FROM card_charges c WHERE c.expense_id = e.id)")
-      .first<{ n: number }>()
-    expect(orphan!.n).toBe(0)
-    const noItems = await db.prepare('SELECT count(*) AS n FROM expenses e WHERE NOT EXISTS (SELECT 1 FROM items i WHERE i.expense_id = e.id)').first<{ n: number }>()
-    expect(noItems!.n).toBe(0)
+    expect(await integrityCounts()).toEqual({ orphanStatementPurchases: 0, expensesWithoutItems: 0 })
   })
 })
 

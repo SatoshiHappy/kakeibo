@@ -55,6 +55,7 @@
 ## テスト
 - 業務の規則は API 側に置き、`test/` の結合テストで守る(`@cloudflare/vitest-plugin`)。
 - 画面が応答から作る規則(表 G・表 H など)は、計算だけの関数にして `src/**/*.test.ts` で通す(DOM を使わない)。
+- 結合テストの準備と確かめは口(`request`)で行い、表を直接触らない(lint の `no-restricted-properties` が `env.DB` を落とす)。口で作れない状態(利用者の登録・テストの間の後始末・同時の割り込み・読む口の無い値)だけ `test/db.ts` に関数を足して使う。除くのは制約のテスト(`test/schema.test.ts`)だけ。時刻を過去・先にするときは表を書き換えず `atTime`(`test/helpers.ts`)で口に記録させる(基盤 §8.3 の段 1)。
 - `test/` の D1 を使わないテスト(計算だけの関数のテスト)は名前を `*.unit.test.ts` にする(ミューテーションテストが Node で走らせる = `vitest.mutation.config.ts`)。計算だけの関数のファイルを足したら、ミューテーションテストの対象(`stryker.config.json` の `mutate`)に入っているかを確かめる。
 - デシジョン表の行は、テストの題に行の番号をそのまま書く(`C13`・`K2`。数字だけの表は `A-1 の 2 行`)。`scripts/check-table-rows.mjs` が `npm test` の前に漏れを見つける。
 
