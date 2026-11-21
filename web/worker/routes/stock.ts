@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { stockStatus, undoCutoff, type StockStatus } from '../domain/stock'
 import { jstDate, nowIso } from '../time'
 import type { AppEnv } from '../types'
+import { createStockBody, stockCountBody, updateStockBody } from '../../shared/contracts/inputs'
 
 /** 品物 s の数 n(s)(§2.5)。`s` は stock_items の別名 */
 export const QUANTITY_SQL = `(COALESCE((SELECT SUM(i.stock_quantity) FROM items i WHERE i.stock_item_id = s.id), 0)
@@ -59,9 +60,6 @@ export async function stockOverview(db: D1Database, now: Date): Promise<StockOve
   })
 }
 
-const name = z.string().trim().min(1).max(50)
-const notifyDays = z.number().int().min(0).max(365)
-const count = z.number().int().min(0)
 
 async function body<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
   return schema.safeParse(await c.req.json().catch(() => undefined))
@@ -101,7 +99,7 @@ stock.get('/', async (c) => {
 
 // 品物を登録する。最初の数は入れ直し(count)として同じ batch で書く(§2.5)
 stock.post('/', async (c) => {
-  const parsed = await body(c, z.object({ name, notifyDays: notifyDays.default(7), count }))
+  const parsed = await body(c, createStockBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const b = parsed.data
   const db = c.env.DB
@@ -129,7 +127,7 @@ stock.post('/', async (c) => {
 
 // 名前・知らせる日数を直す・やめる/戻す(§1.14。やめていてもできる。数は変わらない)
 stock.patch('/:id{[0-9]+}', async (c) => {
-  const parsed = await body(c, z.object({ name: name.optional(), notifyDays: notifyDays.optional(), retired: z.boolean().optional() }))
+  const parsed = await body(c, updateStockBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const b = parsed.data
   const id = Number(c.req.param('id'))
@@ -169,7 +167,7 @@ stock.post('/:id{[0-9]+}/use', async (c) => {
 
 // 今の数を入れ直す(表 U の U1・U2・U5)。delta = c − n(s) を同じ文で数える(§2.5)
 stock.post('/:id{[0-9]+}/count', async (c) => {
-  const parsed = await body(c, z.object({ count }))
+  const parsed = await body(c, stockCountBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const id = Number(c.req.param('id'))
   const c_ = parsed.data.count

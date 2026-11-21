@@ -4,75 +4,8 @@ import { z } from 'zod'
 import { distribute, NoDistributionTarget } from '../domain/distribute'
 import { reconcileStatements } from '../domain/reconcile'
 import { jstDate, nowIso } from '../time'
-import { isoDate, month } from '../schemas'
+import { createBody, expenseBody, itemCategoryBody, month, type ExpenseContent } from '../../shared/contracts/inputs'
 import type { AppEnv } from '../types'
-
-// 入力の型は画面と MCP(worker/mcp.ts)の両方が使う。説明(describe)は MCP の道具の説明になるので、正本(データと照合 §1.6・§5)の定義どおりに書く
-const date = isoDate.describe('YYYY-MM-DD(買った日。通販は注文日。本当にある日で、今日(日本時間)より後は不可)')
-const rate = z.union([z.literal(0), z.literal(8), z.literal(10)]).nullable()
-
-// 在庫の品物の欄: 作るときは省ける(null)。直す(PUT・update_expense)ときは品目を全部置き換えるので省けない
-// (省くと黙って在庫の結び付きが外れ、在庫の数が減るため)
-const stockItemIdOf = (create: boolean) => {
-  const t = z
-    .number()
-    .int()
-    .nullable()
-    .describe(
-      create
-        ? '在庫の品物の id(在庫の品物に当たる品目だけ。やめた品物は使えない。額が正の品目だけ)。無ければ null'
-        : '在庫の品物の id(額が正の品目だけ)。無ければ null。省けない: get_expense の値をそのまま写す(null にすると在庫の結び付きが外れる)',
-    )
-  return create ? t.default(null) : t
-}
-const stockQuantityOf = (create: boolean) => {
-  const t = z.number().int().min(1).nullable().describe('在庫に足す個数(買った単位。12 ロール入り 1 つ = 1)。品物が無ければ null')
-  return create ? t.default(null) : t
-}
-const itemOf = (create: boolean) =>
-  z
-    .object({
-      name: z.string().max(200).nullable().describe('品名'),
-      categoryId: z.number().int().describe('費目の id(費目の一覧の id。やめた費目は使えない)'),
-      taxRate: rate.describe('品目の税率(%)。不明なら null'),
-      baseAmount: z
-        .number()
-        .int()
-        .describe('値札の額から、その品目の直下の値引き行を引いた額(円)。値引き行は単独の品目にせず真上の品目から引く。返品は負'),
-      stockItemId: stockItemIdOf(create),
-      stockQuantity: stockQuantityOf(create),
-    })
-    .refine((it) => (it.stockItemId === null) === (it.stockQuantity === null), { message: 'stockItemId と stockQuantity は両方入れるか両方 null' })
-    .refine((it) => it.stockItemId === null || it.baseAmount > 0, { message: '在庫の品物は額が正の品目だけに付けられる(返品で在庫は増えない)' })
-const adjustmentSchema = z.object({
-  kind: z.enum(['discount', 'tax']).describe('レシート全体にかかる値引き(discount)か外税(tax)。内税・ポイントで払った分は入れない'),
-  amount: z
-    .number()
-    .int()
-    .refine((v) => v !== 0)
-    .describe('レシートに印字された額(円。0 は不可)。値引きは品目と逆の符号、外税は品目と同じ符号(買い物は値引きが負・外税が正、返品のレシートは外税が負)'),
-  taxRate: rate.describe('その率の品目だけにかかるなら率、全部の品目にかかるなら null'),
-})
-const bodyOf = (create: boolean) =>
-  z.object({
-    spentOn: date,
-    storeName: z.string().max(200).describe('店の名前(レシートの表記。支店名があれば含める)'),
-    paymentMethod: z.string().describe('支払い方法のコード(支払い方法の一覧の code)'),
-    items: z.array(itemOf(create)).min(1).max(200),
-    adjustments: z.array(adjustmentSchema).max(20).describe('レシート全体にかかる値引き・外税。無ければ []'),
-  })
-/** 直す(PUT・MCP の update_expense)。baseUpdatedAt = 直し始めた時の支出の版(読んだ支出の updatedAt)。今の版と違えば 409 changed */
-export const expenseBody = bodyOf(false).extend({
-  baseUpdatedAt: z.string().min(1).describe('直し始めた時に読んだ支出の updatedAt(ほかの人が後から直していたら保存を断る)'),
-})
-/** 作る・直すの両方にある中身(品目と値引き・外税) */
-type Content = z.infer<ReturnType<typeof bodyOf>>
-/** 作る(POST・MCP の add_expense) */
-export const createBody = bodyOf(true).extend({
-  clientRequestId: z.string().min(1).max(100).describe('この支出を表す一意の文字列(UUID など)。送り直すときは同じ値'),
-  receiptId: z.number().int().nullable(),
-})
-export const itemCategoryBody = z.object({ categoryId: z.number().int().describe('費目の id(やめた費目は、この支出の品目にすでに付いているものだけ使える)') })
 
 type ExpenseRow = {
   id: number
@@ -107,12 +40,12 @@ async function validCategoryIds(db: D1Database, ids: number[], allowRetired: Set
   return ids.every((id) => usable.has(id))
 }
 
-function amounts(body: Content) {
+function amounts(body: ExpenseContent) {
   const positioned = body.items.map((it, i) => ({ position: i + 1, baseAmount: it.baseAmount, taxRate: it.taxRate }))
   return distribute(positioned, body.adjustments)
 }
 
-function itemStatements(db: D1Database, expenseRef: { sql: string; bind: unknown }, body: Content, dist: Map<number, number>) {
+function itemStatements(db: D1Database, expenseRef: { sql: string; bind: unknown }, body: ExpenseContent, dist: Map<number, number>) {
   return [
     ...body.items.map((it, i) =>
       db

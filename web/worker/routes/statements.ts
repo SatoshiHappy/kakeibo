@@ -6,6 +6,7 @@ import { parseStatementCsv, type ParsedRow } from '../domain/statement-csv'
 import { reviewItems } from './review'
 import { jstDate, nowIso } from '../time'
 import type { AppEnv } from '../types'
+import { expectedSchema } from '../../shared/contracts/inputs'
 
 const MAX_FILE_BYTES = 1024 * 1024
 
@@ -18,13 +19,6 @@ function rowRef(billingMonth: string, r: ParsedRow): Ref {
     binds: [billingMonth, r.usedOn, r.merchant, r.cardUser, r.amountCell, r.ordinal],
   }
 }
-
-/** 期待の行数・合計額(表 C の C17)。MCP の道具も同じ型を使う(基盤 §5)。 */
-export const expectedFields = {
-  expectedRows: z.number().int().min(0).describe('見出しの 1 行を除いたデータの行の数(空の行は数えない。利用金額が - の行も数える)'),
-  expectedTotal: z.number().int().describe('利用金額の列(5 列目)の和。- の行は数えない。支払総額・当月請求額の列ではない'),
-}
-const expectedSchema = z.object(expectedFields)
 
 /** フォームの期待値。両方とも無ければ null、片方だけ・整数でない・型に外れるなら 'invalid'(表 C の前の要求の形の検査)。 */
 function expectedOf(form: FormData): z.infer<typeof expectedSchema> | null | 'invalid' {

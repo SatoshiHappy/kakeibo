@@ -1,21 +1,15 @@
 // 確かめて保存の画面の口(1 つの画面は API 1 回。基盤 §2.3)。正本: docs/設計/データと照合.md §4.7・表 V
 import { Hono } from 'hono'
-import { z } from 'zod'
 import type { AppEnv } from '../types'
 import { expenseDetail } from './expenses'
 import { receiptDetail } from './receipts'
+import { expenseFormQuery } from '../../shared/contracts/inputs'
 
-const id = z.coerce.number().int().positive()
-const query = z.union([
-  z.object({ receipt: id, expense: z.undefined() }),
-  z.object({ receipt: z.undefined(), expense: id }),
-  z.object({ receipt: z.undefined(), expense: z.undefined() }),
-])
 
 export const expenseForm = new Hono<AppEnv>()
 
 expenseForm.get('/', async (c) => {
-  const q = query.safeParse({ receipt: c.req.query('receipt'), expense: c.req.query('expense') })
+  const q = expenseFormQuery.safeParse({ receipt: c.req.query('receipt'), expense: c.req.query('expense') })
   if (!q.success) return c.json({ error: 'invalid_query' }, 400)
   const db = c.env.DB
 

@@ -1,10 +1,10 @@
 // 確かめる一覧と、一覧での人の操作。正本: docs/設計/データと照合.md 表 A-2・表 A-3・表 L・§2.2〜§2.4
 import { Hono } from 'hono'
-import { z } from 'zod'
 import { dayDiff, Matcher, type FreeExpense, type FreeRow } from '../domain/match'
 import { idRef, reconcileStatements } from '../domain/reconcile'
 import { nowIso } from '../time'
 import type { AppEnv } from '../types'
+import { reviewAckDiffBody, reviewAckNoStatementBody, reviewNoneBody, reviewPairBody, reviewSearchQuery } from '../../shared/contracts/inputs'
 
 type ChargeRow = {
   id: number
@@ -147,14 +147,10 @@ review.get('/', async (c) => {
 
 const SEARCH_DAYS = 31
 const SEARCH_LIMIT = 20
-const searchQuery = z.union([
-  z.object({ charge: z.coerce.number().int().positive(), expense: z.undefined() }),
-  z.object({ charge: z.undefined(), expense: z.coerce.number().int().positive() }),
-])
 
 // 探して足す(データと照合 §4.9): 相手の日付の前後 31 日から、額の差・日付の差の小さい順に 20 件
 review.get('/search', async (c) => {
-  const q = searchQuery.safeParse({ charge: c.req.query('charge'), expense: c.req.query('expense') })
+  const q = reviewSearchQuery.safeParse({ charge: c.req.query('charge'), expense: c.req.query('expense') })
   if (!q.success) return c.json({ error: 'invalid_query' }, 400)
   const db = c.env.DB
   if (q.data.charge !== undefined) {
@@ -194,7 +190,6 @@ review.get('/search', async (c) => {
   return c.json({ charges: results.map(presentCharge) })
 })
 
-const pair = z.object({ chargeId: z.number().int(), expenseId: z.number().int() })
 
 async function load(db: D1Database, chargeId: number, expenseId?: number) {
   const charge = await db
@@ -210,7 +205,7 @@ async function load(db: D1Database, chargeId: number, expenseId?: number) {
 
 // 行を人の支出に結ぶ(候補を選ぶ・支出を探して足す・まとめる候補を選ぶ)。額が違ってもよい(差は表 A-3)
 review.post('/link', async (c) => {
-  const parsed = pair.safeParse(await c.req.json().catch(() => undefined))
+  const parsed = reviewPairBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const db = c.env.DB
   const { charge, expense } = await load(db, parsed.data.chargeId, parsed.data.expenseId)
@@ -240,7 +235,7 @@ review.post('/link', async (c) => {
 
 // 「別の買い物」: 組を拒否に入れ、結ばれていれば外す(§2.2)
 review.post('/reject', async (c) => {
-  const parsed = pair.safeParse(await c.req.json().catch(() => undefined))
+  const parsed = reviewPairBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const db = c.env.DB
   const user = c.get('user')
@@ -288,7 +283,7 @@ review.post('/reject', async (c) => {
 
 // 「どれでもない」: 今の候補を全部拒否に入れ、表 A-1(7 行 → 明細の支出)を掛ける(§2.3)
 review.post('/none', async (c) => {
-  const parsed = z.object({ chargeId: z.number().int() }).safeParse(await c.req.json().catch(() => undefined))
+  const parsed = reviewNoneBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const db = c.env.DB
   const user = c.get('user')
@@ -329,7 +324,7 @@ review.post('/none', async (c) => {
 
 // 「明細に無い」を確認済みにする(表 A-2 の 5 行)
 review.post('/ack-no-statement', async (c) => {
-  const parsed = z.object({ expenseId: z.number().int() }).safeParse(await c.req.json().catch(() => undefined))
+  const parsed = reviewAckNoStatementBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   try {
     await c.env.DB.prepare(
@@ -346,8 +341,7 @@ review.post('/ack-no-statement', async (c) => {
 
 // 「差あり」を「このまま」にする: 今の差を覚える。差が変わればまた出る(表 A-3)
 review.post('/ack-diff', async (c) => {
-  // diff: 画面で見た差(明細 − 支出)。渡したら、今の差が同じときだけ覚える(見ていない差を確認済みにしない)
-  const parsed = z.object({ expenseId: z.number().int(), diff: z.number().int().optional() }).safeParse(await c.req.json().catch(() => undefined))
+  const parsed = reviewAckDiffBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const db = c.env.DB
   const diffSql = `(SELECT SUM(amount) FROM card_charges WHERE expense_id = e.id) - (SELECT SUM(amount) FROM items WHERE expense_id = e.id)`

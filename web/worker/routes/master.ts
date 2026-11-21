@@ -1,9 +1,8 @@
 // 費目・予算・支払い方法・集計の口。正本: docs/仕様/要求.md の集計・docs/設計/データと照合.md §1.3・§1.4・§4
 import { Hono } from 'hono'
-import { z } from 'zod'
-import { KIND_CODES, KIND_RULES, kindRule } from '../../shared/kinds'
+import { kindRule } from '../../shared/kinds'
 import { jstDate, nowIso } from '../time'
-import { month } from '../schemas'
+import { budgetBody, categoryOrderBody, createCategoryBody, month, totalsQuery, trendQuery, updateCategoryBody } from '../../shared/contracts/inputs'
 import type { AppEnv } from '../types'
 import { savings as savingsOf } from '../domain/savings'
 import { readSavingsMonths } from './savings'
@@ -25,11 +24,10 @@ master.get('/categories', async (c) => {
 })
 
 // 種類の値は参照の表 category_kinds が正本(§1.3)。書く前に確かめ、無ければ 400(結果の優先順は §1.3)
-const kind = z.string().min(1).max(20).describe(`費目の種類: ${KIND_CODES.map((k) => `${k}(${KIND_RULES[k].label})`).join('・')}`)
 const kindExists = async (db: D1Database, k: string) => (await db.prepare('SELECT 1 FROM category_kinds WHERE code = ?').bind(k).first()) !== null
 
 master.post('/categories', async (c) => {
-  const parsed = z.object({ name: z.string().trim().min(1).max(30), kind }).safeParse(await c.req.json().catch(() => undefined))
+  const parsed = createCategoryBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   if (!(await kindExists(c.env.DB, parsed.data.kind))) return c.json({ error: 'invalid_kind' }, 400)
   try {
@@ -48,10 +46,7 @@ master.post('/categories', async (c) => {
 // 費目の並びを入れ直す(§4.11)。ids = すべての費目(やめた費目を含む)を新しい並びで 1 回ずつ。1 つの batch で書く。
 // 結果の優先順: 体の形・同じ id の重なり 400 → 今の費目の組と違う 409 order_mismatch(画面の一覧が古い)
 master.put('/categories/order', async (c) => {
-  const parsed = z
-    .object({ ids: z.array(z.number().int()).min(1).max(500) })
-    .refine((b) => new Set(b.ids).size === b.ids.length)
-    .safeParse(await c.req.json().catch(() => undefined))
+  const parsed = categoryOrderBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const db = c.env.DB
   const ids = parsed.data.ids
@@ -64,9 +59,7 @@ master.put('/categories/order', async (c) => {
 
 // 名前・並び・種類を変える・やめる/戻す(§1.3)。規則が指す費目はやめられない(トリガー。BEFORE UPDATE なので名前の UNIQUE より先に当たる)
 master.patch('/categories/:id{[0-9]+}', async (c) => {
-  const parsed = z
-    .object({ name: z.string().trim().min(1).max(30).optional(), sortOrder: z.number().int().optional(), kind: kind.optional(), retired: z.boolean().optional() })
-    .safeParse(await c.req.json().catch(() => undefined))
+  const parsed = updateCategoryBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const db = c.env.DB
   const id = Number(c.req.param('id'))
@@ -130,9 +123,7 @@ master.get('/prefs', async (c) => {
 
 // 予算: ある月から効く額を入れる。null は「この月から予算なし」(§1.4)
 master.put('/budgets', async (c) => {
-  const parsed = z
-    .object({ categoryId: z.number().int(), fromMonth: month, amount: z.number().int().min(0).nullable() })
-    .safeParse(await c.req.json().catch(() => undefined))
+  const parsed = budgetBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const b = parsed.data
   // 予算は毎月変わる支出の種類(表 M の monthly)だけ(固定費・臨時は比べない。§4.11・2026-11-17 ユーザー回答)。結果の優先順: 体 → 費目が無い → 種類
@@ -184,8 +175,9 @@ master.get('/summary', async (c) => {
 
 // 費目ごとの総計(§4.4): year を渡せばその年、渡さなければ通算
 master.get('/summary/totals', async (c) => {
-  const year = c.req.query('year')
-  if (year !== undefined && !/^\d{4}$/.test(year)) return c.json({ error: 'invalid_year' }, 400)
+  const q = totalsQuery.safeParse({ year: c.req.query('year') })
+  if (!q.success) return c.json({ error: 'invalid_year' }, 400)
+  const year = q.data.year
   const range = year === undefined ? null : ({ start: `${year}-01-01`, months: 12 } as const)
   // firstYear: 記録のいちばん古い年(画面が去年より前の年を選べるように。記録が無ければ null)
   const [categories, first] = await Promise.all([
@@ -197,7 +189,7 @@ master.get('/summary/totals', async (c) => {
 
 // 月ごとの費目別の合計(積み上げ折れ線。月をまたいで累計しない。§4.1)。種類で分けるのは画面(表 G)
 master.get('/summary/trend', async (c) => {
-  const q = z.object({ from: month, to: month }).safeParse({ from: c.req.query('from'), to: c.req.query('to') })
+  const q = trendQuery.safeParse({ from: c.req.query('from'), to: c.req.query('to') })
   if (!q.success || q.data.from > q.data.to) return c.json({ error: 'invalid_range' }, 400)
   const { results } = await c.env.DB.prepare(
     `SELECT substr(e.spent_on, 1, 7) AS month, i.category_id AS categoryId, c.kind, SUM(i.amount) AS amount

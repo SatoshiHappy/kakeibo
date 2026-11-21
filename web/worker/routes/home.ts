@@ -2,7 +2,7 @@
 import { Hono } from 'hono'
 import { savings } from '../domain/savings'
 import { soonOrder } from '../domain/stock'
-import { month } from '../schemas'
+import { month } from '../../shared/contracts/inputs'
 import { jstDate } from '../time'
 import type { AppEnv } from '../types'
 import { categoryAmounts } from './master'

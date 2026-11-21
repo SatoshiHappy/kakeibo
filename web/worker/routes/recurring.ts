@@ -2,20 +2,9 @@
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import { firstOn } from '../recurring'
-import { isoDate } from '../schemas'
+import { createRecurringBody as createBody, updateRecurringBody as updateBody } from '../../shared/contracts/inputs'
 import { jstDate, nowIso } from '../time'
 import type { AppEnv } from '../types'
-
-const fields = {
-  name: z.string().trim().min(1).max(100),
-  categoryId: z.number().int(),
-  amount: z.number().int().min(1).max(100_000_000),
-  paymentMethod: z.string().min(1),
-  dayOfMonth: z.number().int().min(1).max(31),
-}
-const createBody = z.object({ clientRequestId: z.string().min(1).max(100), ...fields, nextOn: isoDate.nullable().default(null) })
-// baseNextOn: 小窓を開いた時の次に作る日。nextOn がそれと同じなら日は直していないので、今の next_on を残す(開いている間に Cron が進めても戻さない)
-const updateBody = z.object({ ...fields, nextOn: isoDate, baseNextOn: isoDate.optional() })
 
 type Row = {
   id: number

@@ -7,9 +7,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { KIND_CODES, KIND_RULES, kindsWith } from '../shared/kinds'
-import { createBody, expenseBody, itemCategoryBody } from './routes/expenses'
-import { expectedFields } from './routes/statements'
-import { month } from './schemas'
+import { createBody, expectedFields, expenseBody, itemCategoryBody, month } from '../shared/contracts/inputs'
 import type { AppEnv } from './types'
 
 const expenseFields = expenseBody.shape

@@ -1,0 +1,164 @@
+// 口の入力(問い合わせと体)の型。画面の API・Worker・外の AI の道具(worker/mcp.ts)が同じ型を使う(基盤 §8.1・§5)。
+// 中身は段 2 で Worker の口から動かしたまま(検査の規則は変えない)。説明(describe)は MCP の道具の説明になるので、正本(データと照合 §1.6・§5)の定義どおりに書く
+import { z } from 'zod'
+import { KIND_CODES, KIND_RULES } from '../kinds'
+
+export const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).describe('YYYY-MM')
+
+/** 本当にある日か(2026-02-30 などを断る) */
+export function isRealDate(v: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false
+  // 月 13・日 32 などは Invalid Date(toISOString が投げる)なので先に見る
+  const t = Date.parse(`${v}T00:00:00Z`)
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === v
+}
+export const isoDate = z.string().refine(isRealDate, { message: '本当にある日付 YYYY-MM-DD' })
+
+/** 月を 1 つ受ける問い合わせ(ホーム・一覧・予算・月の集計) */
+export const monthQuery = z.object({ month })
+
+// ---- 支出(データと照合 §1.6・§2.2・§2.3・§5)
+
+const date = isoDate.describe('YYYY-MM-DD(買った日。通販は注文日。本当にある日で、今日(日本時間)より後は不可)')
+const rate = z.union([z.literal(0), z.literal(8), z.literal(10)]).nullable()
+
+// 在庫の品物の欄: 作るときは省ける(null)。直す(PUT・update_expense)ときは品目を全部置き換えるので省けない
+// (省くと黙って在庫の結び付きが外れ、在庫の数が減るため)
+const stockItemIdOf = (create: boolean) => {
+  const t = z
+    .number()
+    .int()
+    .nullable()
+    .describe(
+      create
+        ? '在庫の品物の id(在庫の品物に当たる品目だけ。やめた品物は使えない。額が正の品目だけ)。無ければ null'
+        : '在庫の品物の id(額が正の品目だけ)。無ければ null。省けない: get_expense の値をそのまま写す(null にすると在庫の結び付きが外れる)',
+    )
+  return create ? t.default(null) : t
+}
+const stockQuantityOf = (create: boolean) => {
+  const t = z.number().int().min(1).nullable().describe('在庫に足す個数(買った単位。12 ロール入り 1 つ = 1)。品物が無ければ null')
+  return create ? t.default(null) : t
+}
+const itemOf = (create: boolean) =>
+  z
+    .object({
+      name: z.string().max(200).nullable().describe('品名'),
+      categoryId: z.number().int().describe('費目の id(費目の一覧の id。やめた費目は使えない)'),
+      taxRate: rate.describe('品目の税率(%)。不明なら null'),
+      baseAmount: z
+        .number()
+        .int()
+        .describe('値札の額から、その品目の直下の値引き行を引いた額(円)。値引き行は単独の品目にせず真上の品目から引く。返品は負'),
+      stockItemId: stockItemIdOf(create),
+      stockQuantity: stockQuantityOf(create),
+    })
+    .refine((it) => (it.stockItemId === null) === (it.stockQuantity === null), { message: 'stockItemId と stockQuantity は両方入れるか両方 null' })
+    .refine((it) => it.stockItemId === null || it.baseAmount > 0, { message: '在庫の品物は額が正の品目だけに付けられる(返品で在庫は増えない)' })
+const adjustmentSchema = z.object({
+  kind: z.enum(['discount', 'tax']).describe('レシート全体にかかる値引き(discount)か外税(tax)。内税・ポイントで払った分は入れない'),
+  amount: z
+    .number()
+    .int()
+    .refine((v) => v !== 0)
+    .describe('レシートに印字された額(円。0 は不可)。値引きは品目と逆の符号、外税は品目と同じ符号(買い物は値引きが負・外税が正、返品のレシートは外税が負)'),
+  taxRate: rate.describe('その率の品目だけにかかるなら率、全部の品目にかかるなら null'),
+})
+const expenseContentOf = (create: boolean) =>
+  z.object({
+    spentOn: date,
+    storeName: z.string().max(200).describe('店の名前(レシートの表記。支店名があれば含める)'),
+    paymentMethod: z.string().describe('支払い方法のコード(支払い方法の一覧の code)'),
+    items: z.array(itemOf(create)).min(1).max(200),
+    adjustments: z.array(adjustmentSchema).max(20).describe('レシート全体にかかる値引き・外税。無ければ []'),
+  })
+/** 直す(PUT・MCP の update_expense)。baseUpdatedAt = 直し始めた時の支出の版(読んだ支出の updatedAt)。今の版と違えば 409 changed */
+export const expenseBody = expenseContentOf(false).extend({
+  baseUpdatedAt: z.string().min(1).describe('直し始めた時に読んだ支出の updatedAt(ほかの人が後から直していたら保存を断る)'),
+})
+/** 作る・直すの両方にある中身(品目と値引き・外税) */
+export type ExpenseContent = z.infer<ReturnType<typeof expenseContentOf>>
+/** 作る(POST・MCP の add_expense) */
+export const createBody = expenseContentOf(true).extend({
+  clientRequestId: z.string().min(1).max(100).describe('この支出を表す一意の文字列(UUID など)。送り直すときは同じ値'),
+  receiptId: z.number().int().nullable(),
+})
+export const itemCategoryBody = z.object({ categoryId: z.number().int().describe('費目の id(やめた費目は、この支出の品目にすでに付いているものだけ使える)') })
+
+// ---- 入力の画面(§4.7)
+
+const positiveId = z.coerce.number().int().positive()
+export const expenseFormQuery = z.union([
+  z.object({ receipt: positiveId, expense: z.undefined() }),
+  z.object({ receipt: z.undefined(), expense: positiveId }),
+  z.object({ receipt: z.undefined(), expense: z.undefined() }),
+])
+
+// ---- 商品カテゴリ・予算・集計(§1.3・§1.4・§4.11)
+
+// 種類の値は参照の表 category_kinds が正本(§1.3)。Worker が書く前に表で確かめる
+export const kind = z.string().min(1).max(20).describe(`費目の種類: ${KIND_CODES.map((k) => `${k}(${KIND_RULES[k].label})`).join('・')}`)
+export const createCategoryBody = z.object({ name: z.string().trim().min(1).max(30), kind })
+export const categoryOrderBody = z.object({ ids: z.array(z.number().int()).min(1).max(500) }).refine((b) => new Set(b.ids).size === b.ids.length)
+export const updateCategoryBody = z.object({
+  name: z.string().trim().min(1).max(30).optional(),
+  sortOrder: z.number().int().optional(),
+  kind: kind.optional(),
+  retired: z.boolean().optional(),
+})
+export const budgetBody = z.object({ categoryId: z.number().int(), fromMonth: month, amount: z.number().int().min(0).nullable() })
+/** 総計の年(渡さなければ通算) */
+export const totalsQuery = z.object({ year: z.string().regex(/^\d{4}$/).optional() })
+export const trendQuery = z.object({ from: month, to: month })
+
+// ---- 在庫(§1.14・表 U)
+
+const stockName = z.string().trim().min(1).max(50)
+const notifyDays = z.number().int().min(0).max(365)
+const stockCount = z.number().int().min(0)
+export const createStockBody = z.object({ name: stockName, notifyDays: notifyDays.default(7), count: stockCount })
+export const updateStockBody = z.object({ name: stockName.optional(), notifyDays: notifyDays.optional(), retired: z.boolean().optional() })
+export const stockCountBody = z.object({ count: stockCount })
+
+// ---- 通知の購読(基盤 §7)
+
+const endpoint = z.url({ protocol: /^https$/ }).max(2000)
+export const subscriptionBody = z.object({
+  endpoint,
+  keys: z.object({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) }),
+})
+export const unsubscribeBody = z.object({ endpoint })
+
+// ---- 毎月決まった支出(§1.17・§4.12)
+
+const recurringFields = {
+  name: z.string().trim().min(1).max(100),
+  categoryId: z.number().int(),
+  amount: z.number().int().min(1).max(100_000_000),
+  paymentMethod: z.string().min(1),
+  dayOfMonth: z.number().int().min(1).max(31),
+}
+export const createRecurringBody = z.object({ clientRequestId: z.string().min(1).max(100), ...recurringFields, nextOn: isoDate.nullable().default(null) })
+// baseNextOn: 小窓を開いた時の次に作る日。nextOn がそれと同じなら日は直していないので、今の next_on を残す(開いている間に Cron が進めても戻さない)
+export const updateRecurringBody = z.object({ ...recurringFields, nextOn: isoDate, baseNextOn: isoDate.optional() })
+
+// ---- 確かめる一覧(§4.9・表 L)
+
+export const reviewSearchQuery = z.union([
+  z.object({ charge: z.coerce.number().int().positive(), expense: z.undefined() }),
+  z.object({ charge: z.undefined(), expense: z.coerce.number().int().positive() }),
+])
+export const reviewPairBody = z.object({ chargeId: z.number().int(), expenseId: z.number().int() })
+export const reviewNoneBody = z.object({ chargeId: z.number().int() })
+export const reviewAckNoStatementBody = z.object({ expenseId: z.number().int() })
+// diff: 画面で見た差(明細 − 支出)。渡したら、今の差が同じときだけ覚える(見ていない差を確認済みにしない)
+export const reviewAckDiffBody = z.object({ expenseId: z.number().int(), diff: z.number().int().optional() })
+
+// ---- 明細の取り込み(表 C)
+
+/** 期待の行数・合計額(表 C の C17)。MCP の道具も同じ型を使う(基盤 §5)。 */
+export const expectedFields = {
+  expectedRows: z.number().int().min(0).describe('見出しの 1 行を除いたデータの行の数(空の行は数えない。利用金額が - の行も数える)'),
+  expectedTotal: z.number().int().describe('利用金額の列(5 列目)の和。- の行は数えない。支払総額・当月請求額の列ではない'),
+}
+export const expectedSchema = z.object(expectedFields)
