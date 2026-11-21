@@ -3,7 +3,8 @@ import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { claimVersion } from '../worker/routes/expenses'
 import { jstDate } from '../worker/time'
-import { accessToken, addUser, request, serveTestCerts, versionOf } from './helpers'
+import { accessToken, request, serveTestCerts } from './helpers'
+import { addUser, versionOf } from './db'
 
 let token: string
 let userId: number

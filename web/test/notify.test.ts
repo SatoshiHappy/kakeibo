@@ -3,7 +3,8 @@ import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { alertLine, runStockAlerts } from '../worker/notify'
 import type { Bindings } from '../worker/types'
-import { accessToken, addUser, request, serveTestCerts } from './helpers'
+import { accessToken, request, serveTestCerts } from './helpers'
+import { addUser } from './db'
 
 const db = env.DB
 const NOW = new Date('2026-11-16T00:00:00Z') // 日本時間 11-16 9:00

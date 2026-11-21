@@ -1,7 +1,8 @@
 // 取り込み(表 C の C10〜C16)と照合(表 A-1・表 B・§2.2〜§2.4)を口から通す
 import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { accessToken, addUser, request, serveTestCerts, versionOf } from './helpers'
+import { accessToken, request, serveTestCerts } from './helpers'
+import { addUser, versionOf } from './db'
 
 let token: string
 let seq = 0

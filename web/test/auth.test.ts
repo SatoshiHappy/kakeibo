@@ -2,7 +2,8 @@
 import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { app } from '../worker/app'
-import { accessToken, addUser, ORIGIN, request, serveTestCerts } from './helpers'
+import { accessToken, ORIGIN, request, serveTestCerts } from './helpers'
+import { addUser } from './db'
 
 beforeEach(async () => {
   serveTestCerts()

@@ -1,11 +1,10 @@
 // 一覧の画面の口(データと照合 §4.8)
-import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { accessToken, addUser, request, serveTestCerts } from './helpers'
+import { accessToken, request, serveTestCerts } from './helpers'
+import { addUser, clearTables } from './db'
 
 let token: string
 let seq = 0
-const db = env.DB
 const headers = () => ({ 'cf-access-jwt-assertion': token, 'content-type': 'application/json' })
 
 type List = {
@@ -18,7 +17,7 @@ beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com')
   token = await accessToken()
-  await db.batch([db.prepare('DELETE FROM expenses'), db.prepare('DELETE FROM receipts')])
+  await clearTables('expenses', 'receipts')
 })
 
 async function expense(spentOn: string, categoryIds: number[]) {

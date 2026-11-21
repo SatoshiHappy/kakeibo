@@ -3,7 +3,8 @@ import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createOne, dateIn, firstOn, MAX_TOTAL_PER_RUN, nextAfter, runRecurring } from '../worker/recurring'
 import type { Bindings } from '../worker/types'
-import { accessToken, addUser, request, serveTestCerts } from './helpers'
+import { accessToken, request, serveTestCerts } from './helpers'
+import { addUser } from './db'
 
 let token: string
 let seq = 0

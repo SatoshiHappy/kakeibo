@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { SavingsMonth } from '../shared/savings'
 import { dateIn } from '../worker/recurring'
 import { addMonths, jstDate } from '../worker/time'
-import { accessToken, addUser, request, serveTestCerts } from './helpers'
+import { accessToken, request, serveTestCerts } from './helpers'
+import { addUser } from './db'
 
 let token: string
 let userId: number

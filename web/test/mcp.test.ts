@@ -3,7 +3,8 @@ import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { app } from '../worker/app'
 import { jsonOrText } from '../worker/mcp'
-import { accessToken, addUser, ORIGIN, request, serveTestCerts } from './helpers'
+import { accessToken, ORIGIN, request, serveTestCerts } from './helpers'
+import { addUser } from './db'
 
 const db = env.DB
 let token: string

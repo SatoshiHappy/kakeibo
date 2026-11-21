@@ -1,7 +1,8 @@
 // 確かめる一覧(表 L)と表 A-2・表 A-3、一覧での人の操作
 import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { accessToken, addUser, request, serveTestCerts, versionOf } from './helpers'
+import { accessToken, request, serveTestCerts } from './helpers'
+import { addUser, versionOf } from './db'
 
 let token: string
 let seq = 0

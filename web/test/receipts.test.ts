@@ -5,7 +5,8 @@ import { MockLanguageModelV4 } from 'ai/test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { models } from '../worker/ai/model'
 import { readDisplay } from '../worker/routes/receipts'
-import { accessToken, addUser, request, serveTestCerts } from './helpers'
+import { accessToken, request, serveTestCerts } from './helpers'
+import { addUser } from './db'
 
 type Gen = ConstructorParameters<typeof MockLanguageModelV4>[0] extends infer O
   ? O extends { doGenerate?: infer G }

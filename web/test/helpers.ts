@@ -39,14 +39,6 @@ export async function accessToken(opts: TokenOptions = {}) {
     .sign(key)
 }
 
-export async function addUser(email: string, displayName = email) {
-  await env.DB.prepare(
-    "INSERT INTO users (email, display_name, created_at) VALUES (?, ?, '2026-11-15T00:00:00Z') ON CONFLICT (email) DO NOTHING",
-  )
-    .bind(email, displayName)
-    .run()
-}
-
 export const ORIGIN = 'http://kakeibo.test'
 
 /** ブラウザと同じく、状態を変える要求には同じオリジンの Origin を付ける(テストで上書きできる)。 */
@@ -54,9 +46,4 @@ export function request(path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers)
   if (!headers.has('origin')) headers.set('origin', ORIGIN)
   return app.request(`${ORIGIN}${path}`, { ...init, headers }, env)
-}
-
-/** 支出の今の版(PUT の baseUpdatedAt に渡す) */
-export async function versionOf(id: number) {
-  return (await env.DB.prepare('SELECT updated_at FROM expenses WHERE id = ?').bind(id).first<{ updated_at: string }>())!.updated_at
 }

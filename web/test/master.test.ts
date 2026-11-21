@@ -1,12 +1,11 @@
 // 費目・予算・集計の口
 import { jstDate } from '../worker/time'
-import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { accessToken, addUser, request, serveTestCerts } from './helpers'
+import { accessToken, request, serveTestCerts } from './helpers'
+import { addUser, clearTables } from './db'
 
 let token: string
 let seq = 0
-const db = env.DB
 const json = (method: string, body: unknown) => ({
   method,
   headers: { 'cf-access-jwt-assertion': token, 'content-type': 'application/json' },
@@ -18,7 +17,7 @@ beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com')
   token = await accessToken()
-  await db.batch([db.prepare('DELETE FROM expenses'), db.prepare('DELETE FROM budgets')])
+  await clearTables('expenses', 'budgets')
 })
 
 async function expense(spentOn: string, items: [number, number][]) {
@@ -173,10 +172,8 @@ describe('集計と予算', () => {
     const all = await (await get('/api/summary/totals')).json<T>()
     expect(all.year).toBeNull()
     expect(all.categories.find((c) => c.categoryId === 14)!.amount).toBe(7100)
-    // 記録のいちばん古い年(画面が去年より前の年を選ぶため)
-    const min = (await env.DB.prepare('SELECT MIN(spent_on) AS d FROM expenses').first<{ d: string }>())!.d
-    expect((await (await get('/api/summary/totals?year=2024')).json<{ firstYear: number }>()).firstYear).toBe(Number(min.slice(0, 4)))
-    expect(Number(min.slice(0, 4))).toBeLessThanOrEqual(2023)
+    // 記録のいちばん古い年(画面が去年より前の年を選ぶため)。beforeEach で支出を消すので、この中のいちばん古い 2023-12-31 の年
+    expect((await (await get('/api/summary/totals?year=2024')).json<{ firstYear: number }>()).firstYear).toBe(2023)
     expect((await get('/api/summary/totals?year=26')).status).toBe(400)
   })
   it('やめた費目は額が 0 でないときだけ出る(総計・月の集計)', async () => {
@@ -209,7 +206,9 @@ describe('予算は毎月変わる費目だけ(§4.11)', () => {
     expect(await put(4, null)).toEqual([409, 'budget_not_variable'])
     expect(await put(9999, 100)).toEqual([400, 'invalid_category'])
     expect(await put(1, 30000)).toEqual([200, 'ok'])
-    expect(await env.DB.prepare("SELECT count(*) AS n FROM budgets WHERE category_id IN (4, 14) AND from_month = '2026-11'").first<{ n: number }>()).toEqual({ n: 0 })
+    type P = { categories: { id: number; budget: number | null }[] }
+    const p = await (await get('/api/prefs?month=2026-11')).json<P>()
+    expect([4, 14, 1].map((id) => p.categories.find((c) => c.id === id)!.budget)).toEqual([null, null, 30000])
   })
 })
 
@@ -256,7 +255,7 @@ describe('費目と予算の画面の口(データと照合 §4.11)', () => {
       expect((await (await get(`/api/prefs?month=${thisMonth}`)).json<Prefs>()).categories.find((c) => c.id === 12)).toMatchObject({ budget: null })
       expect((await get('/api/prefs?month=2026-13')).status).toBe(400)
     } finally {
-      await db.prepare('UPDATE categories SET retired_at = NULL WHERE id = 12').run()
+      await request('/api/categories/12', json('PATCH', { retired: false }))
     }
   })
 })

@@ -3,7 +3,8 @@ import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { undoCutoff } from '../worker/domain/stock'
 import { nowIso } from '../worker/time'
-import { accessToken, addUser, request, serveTestCerts, versionOf } from './helpers'
+import { accessToken, request, serveTestCerts } from './helpers'
+import { addUser, versionOf } from './db'
 
 let token: string
 let seq = 0

@@ -1,7 +1,7 @@
 // 設計書 §1 の制約が D1 で期待どおり働くことを確かめる(§1.1 の最後の項・§1.9・§1.13 の【未確認】)。
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { addUser } from './helpers'
+import { addUser } from './db'
 
 const db = env.DB
 const now = '2026-11-15T00:00:00Z'
