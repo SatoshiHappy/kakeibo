@@ -1,9 +1,19 @@
-// 速さの基準でホームの口が返す固定の応答(今の応答の形)。基盤 §8.3 の段 2 で契約の schema を作ったら、`satisfies` でその型に合わせる
+// ホームの口が返す固定の応答(速さの基準と、本番のビルドの E2E が使う)。
+// 速さの基準が実際の描画(円グラフ・商品カテゴリの行・在庫アラートの行)を通るよう、本番に近い件数を入れる(額と名前は作り物)
+import type { HomeResponse } from '../src/lib/home'
+
+const names = ['食費', '外食', '日用品', '趣味', '交通', '衣服', '医療', '交際']
+
 export const HOME_RESPONSE = {
   month: '2026-11',
-  categories: [],
-  draftCount: 0,
-  reviewCount: 0,
-  savings: { total: 0, months: 0, current: null },
-  stockSoon: [],
-}
+  categories: [
+    ...names.map((name, i) => ({ categoryId: i + 1, name, kind: 'variable', amount: 3000 * (i + 1), budget: 40000 - 2000 * i })),
+    { categoryId: 20, name: '家賃', kind: 'fixed', amount: 80000, budget: null },
+    { categoryId: 21, name: '通信', kind: 'fixed', amount: 6000, budget: null },
+    { categoryId: 30, name: '旅行', kind: 'extra', amount: 25000, budget: null },
+  ],
+  draftCount: 2,
+  reviewCount: 1,
+  savings: { total: 52000, months: 3, current: 12000 },
+  stockSoon: Array.from({ length: 6 }, (_, i) => ({ id: i + 1, name: `品物${i + 1}`, quantity: 1, forecast: { paceDays: 30, runOutOn: '2026-11-30', daysLeft: 8 + i } })),
+} satisfies HomeResponse

@@ -1,5 +1,5 @@
-// 浮いた額の計算だけの関数(worker/domain/savings.ts)の単体テスト。表 P・表 Z(データと照合 §4.13)。
-// 口を通す結合テストは home.test.ts。ここは D1 を使わず Node でも走る(ミューテーションテストの対象。基盤 §8.3 の段 0)
+// へそくりの計算だけの関数(worker/domain/savings.ts)の単体テスト。表 P・表 Z(データと照合 §4.13)。
+// 口を通す結合テストは home.test.ts。ここは D1 を使わず Node でも走る(名前が *.unit.test.ts = ミューテーションテストの対象。基盤 §8.3 の段 0)
 import { describe, expect, it } from 'vitest'
 import { firstMonth, savings, savingsMonths, type BudgetRow } from '../worker/domain/savings'
 
@@ -17,12 +17,12 @@ describe('予算を入れた最初の月', () => {
   })
 })
 
-describe('月ごとの浮いた額(表 P)', () => {
-  it('予算も貯蓄から使った支出も無ければ、点は無い', () => {
+describe('月ごとのへそくり(表 P)', () => {
+  it('予算もへそくりから使った支出も無ければ、点は無い', () => {
     expect(savingsMonths([], none, none, THIS)).toEqual([])
   })
 
-  it('P1: 終わった月で予算の計が 1 円以上なら、浮いた額を累計に足す(超えた月は負で引く)', () => {
+  it('P1: 終わった月で予算の計が 1 円以上なら、予算残を累計に足す(超えた月は負で引く)', () => {
     const months = savingsMonths([budget(1, '2026-09', 1000)], new Map([['2026-09', 600], ['2026-10', 1300]]), none, THIS)
     expect(months.map((m) => [m.month, m.saved, m.cumulative, m.estimated])).toEqual([
       ['2026-09', 400, 400, false],
@@ -50,7 +50,7 @@ describe('月ごとの浮いた額(表 P)', () => {
     expect(savings(months)).toEqual({ total: 1000, months: 1, current: null })
   })
 
-  it('ある月の予算は、その費目の from_month <= 月のうち最も新しい行(費目ごとに差し替え、ほかの費目は残す)', () => {
+  it('ある月の予算は、その商品カテゴリの from_month <= 月のうち最も新しい行(商品カテゴリごとに差し替え、ほかは残す)', () => {
     const rows = [budget(2, '2026-09', 300), budget(1, '2026-10', 2000), budget(1, '2026-09', 1000)]
     const months = savingsMonths(rows, none, none, THIS)
     expect(months.map((m) => [m.month, m.budget])).toEqual([
@@ -60,14 +60,14 @@ describe('月ごとの浮いた額(表 P)', () => {
     ])
   })
 
-  it('点は今月で止まる(先の月の予算の行があっても先の月の点は作らない = P5)', () => {
+  it('点は今月で止まる(先の月の予算の行があっても先の月の点は作らない)', () => {
     const months = savingsMonths([budget(1, '2026-10', 1000), budget(1, '2026-12', 5000)], none, none, THIS)
     expect(months.map((m) => m.month)).toEqual(['2026-10', THIS])
     expect(months.at(-1)!.budget).toBe(1000)
   })
 })
 
-describe('浮いた額から引く支出(表 Z)', () => {
+describe('へそくりから引く支出(表 Z)', () => {
   it('Z1: 前の月に使った分は、予算を入れる前の月でも累計から引く(数え始めは使った月)', () => {
     const months = savingsMonths([budget(1, '2026-10', 1000)], new Map([['2026-10', 1000]]), new Map([['2026-08', 200]]), THIS)
     expect(months[0]).toMatchObject({ month: '2026-08', budget: 0, saved: null, withdrawn: 200, cumulative: -200 })
@@ -86,7 +86,7 @@ describe('浮いた額から引く支出(表 Z)', () => {
   })
 })
 
-describe('ホームの浮いた額', () => {
+describe('ホームのへそくり', () => {
   it('点が無ければ 0・0・null', () => {
     expect(savings([])).toEqual({ total: 0, months: 0, current: null })
   })

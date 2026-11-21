@@ -6,27 +6,13 @@
   },
   "mutate": [
     "shared/**/*.ts",
-    "worker/domain/match.ts",
-    "worker/domain/distribute.ts",
-    "worker/domain/stock.ts",
-    "worker/domain/statement-csv.ts",
-    "worker/domain/savings.ts",
-    "src/lib/base64url.ts",
-    "src/lib/categories.ts",
-    "src/lib/editView.ts",
-    "src/lib/expenseForm.ts",
-    "src/lib/expenseList.ts",
-    "src/lib/format.ts",
-    "src/lib/login.ts",
-    "src/lib/prefs.ts",
-    "src/lib/review.ts",
-    "src/lib/savings.ts",
-    "src/lib/statementImport.ts",
-    "src/lib/stock.ts",
-    "src/lib/timeout.ts",
-    "src/lib/tray.ts",
-    "src/lib/trend.ts"
+    "worker/domain/*.ts",
+    "!worker/domain/reconcile.ts",
+    "src/lib/*.ts",
+    "!src/lib/*.test.ts",
+    "!src/lib/{api,home,launch,photo,push,query,theme,trayStore}.ts"
   ],
+  "mutate_comment": "計算だけの関数を全部掛け、D1・ブラウザ・網に触れるものだけを外す(新しいファイルは既定で入り、テストが無ければ検出率が下がって見える)",
   "ignorePatterns": [
     "dist",
     "test-results",
@@ -44,5 +30,6 @@
     "low": 80,
     "break": 80
   },
-  "tsconfigFile": "stryker-skip-tsconfig-rewrite.json"
+  "tsconfigFile": "stryker-skip-tsconfig-rewrite.json",
+  "tsconfigFile_comment": "無いファイルを指して tsconfig の書き換えを飛ばす。TypeScript 7 には書き換えが使う JS API(parseConfigFileTextToJson)が無く、tsconfig の参照はリポジトリの中だけなので書き換えは要らない。Stryker の版は package.json で固定する(無いファイルを黙って飛ばす今の振る舞いに頼るため)"
 }

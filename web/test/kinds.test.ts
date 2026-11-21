@@ -1,4 +1,4 @@
-// 表 M 費目の種類と D1 の一致・移行(shared/kinds.ts)。計算だけのテストは kinds-rules.test.ts
+// 表 M 商品カテゴリの種類と D1 の一致・移行(shared/kinds.ts)。計算だけのテストは kinds.unit.test.ts
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { KIND_CODES } from '../shared/kinds'

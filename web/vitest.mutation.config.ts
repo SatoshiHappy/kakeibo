@@ -1,10 +1,7 @@
 // ミューテーションテスト(StrykerJS。stryker.config.json)が走らせる単体テスト(基盤 §8.3 の段 0)。
-// Cloudflare のプラグインを入れない Node の設定で、計算だけの関数のテストを走らせる(Stryker は Cloudflare の pool を選べないため)
-import { defineConfig } from 'vitest/config'
+// Cloudflare のプラグインを入れない Node の設定で、画面の単体テスト(vitest.web.config.ts)と、test/ の D1 を使わないテスト(名前が *.unit.test.ts)を走らせる
+// (Stryker は Cloudflare の pool を選べないため)。配列は mergeConfig が足し合わせる
+import { defineConfig, mergeConfig } from 'vitest/config'
+import web from './vitest.web.config.ts'
 
-export default defineConfig({
-  test: {
-    include: ['src/**/*.test.ts', 'test/match.test.ts', 'test/distribute.test.ts', 'test/stock.test.ts', 'test/statement-csv.test.ts', 'test/savings-domain.test.ts', 'test/kinds-rules.test.ts'],
-    environment: 'node',
-  },
-})
+export default mergeConfig(web, defineConfig({ test: { include: ['test/**/*.unit.test.ts'] } }))

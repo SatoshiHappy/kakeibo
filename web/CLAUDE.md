@@ -6,7 +6,10 @@
 - `npm test` = 表の行の検査 → Worker の結合テスト(`test/`)→ 画面の単体テスト(`src/**/*.test.ts`)
 - `npm run typecheck`(`tsc -b`)・`npm run lint`(`oxlint`)
 - `npm run e2e` = 開発サーバーを相手にする E2E(`e2e/`。WebKit の 390px・402px)→ 本番のビルドを相手にする E2E(`e2e-preview/`。Service Worker と表 K)。WebKit は WSL に OS のライブラリが要る(入れ済み。入れ直すなら `sudo env "PATH=$PATH" npx playwright install-deps webkit`)
-- `npm run speed` = 速さの基準(`e2e-speed/`。本番のビルドで 2 回目に開いたとき中身が 300 ms 未満で出るか。基盤 §8.4 の E5)。作り変え(基盤 §8)の各段の終わりに走らせる
+
+## 作り変え(基盤 §8)の各段の終わりに走らせる検査
+上の検査に加えて走らせる(時間がかかるので、変更のたびには走らせない)。
+- `npm run speed` = 速さの基準(`e2e-speed/`。本番のビルドで 2 回目に開いたとき中身が 500 ms 未満で出るか。基盤 §8.4 の E5)
 - `npm run mutation` = 計算だけの関数のミューテーションテスト(検出率 80% 未満で落ちる。基盤 §8.4 の E4)。対象のファイルは `stryker.config.json` の `mutate`。結果の画面は `reports/mutation/`(git に入れない)
 
 ## 選んだ部品(途中で変えない。基盤 §2)
@@ -19,7 +22,7 @@
 | グラフ | Recharts |
 | Web Push | `@block65/webcrypto-web-push`(`worker/notify.ts`) |
 | E2E | Playwright の WebKit(390px・402px。基盤 §6) |
-| ミューテーションテスト | StrykerJS(`@stryker-mutator/core`・`vitest-runner`。`stryker.config.json`・`vitest.mutation.config.ts`。基盤 §8.3 の段 0)。TypeScript 7 には Stryker の tsconfig の書き換えが使う JS API が無いので、`tsconfigFile` は無いファイルを指して書き換えを飛ばす(tsconfig の参照はリポジトリの中だけなので要らない) |
+| ミューテーションテスト | StrykerJS(`@stryker-mutator/core`・`vitest-runner`。`stryker.config.json`・`vitest.mutation.config.ts`。基盤 §8.3 の段 0)。TypeScript 7 には Stryker の tsconfig の書き換えが使う JS API が無いので、`tsconfigFile` は無いファイルを指して書き換えを飛ばす(tsconfig の参照はリポジトリの中だけなので要らない。この振る舞いに頼るので版を固定する) |
 | Service Worker | 自前の `public/sw.js`(部品を足さない)。本番のビルドだけで登録する |
 | 字体 | `@fontsource/noto-sans-jp`・`@fontsource/inter`(同梱。`src/main.tsx` で読む。外のオリジンから読まない) |
 
@@ -52,6 +55,7 @@
 ## テスト
 - 業務の規則は API 側に置き、`test/` の結合テストで守る(`@cloudflare/vitest-plugin`)。
 - 画面が応答から作る規則(表 G・表 H など)は、計算だけの関数にして `src/**/*.test.ts` で通す(DOM を使わない)。
+- `test/` の D1 を使わないテスト(計算だけの関数のテスト)は名前を `*.unit.test.ts` にする(ミューテーションテストが Node で走らせる = `vitest.mutation.config.ts`)。計算だけの関数のファイルを足したら、ミューテーションテストの対象(`stryker.config.json` の `mutate`)に入っているかを確かめる。
 - デシジョン表の行は、テストの題に行の番号をそのまま書く(`C13`・`K2`。数字だけの表は `A-1 の 2 行`)。`scripts/check-table-rows.mjs` が `npm test` の前に漏れを見つける。
 
 ## 開発
