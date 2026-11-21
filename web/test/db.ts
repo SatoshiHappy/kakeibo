@@ -58,3 +58,20 @@ export async function pushSubscriptions() {
   const { results } = await env.DB.prepare('SELECT endpoint, p256dh FROM push_subscriptions ORDER BY id').all<{ endpoint: string; p256dh: string }>()
   return results
 }
+
+/** レシートの読み取りの回・状態・結果(回と状態の値は読む口に出ない) */
+export async function receiptAi(receiptId: number) {
+  const r = (await env.DB.prepare('SELECT ai_attempt, ai_status, ai_result FROM receipts WHERE id = ?').bind(receiptId).first<{ ai_attempt: number; ai_status: string; ai_result: string | null }>())!
+  return { attempt: r.ai_attempt, status: r.ai_status, result: r.ai_result }
+}
+
+/** レシートの読み取りの回を進める(読み取りの途中にほかの人が読み直した状態。口では同時に起こせない) */
+export async function setReceiptAttempt(receiptId: number, attempt: number) {
+  await env.DB.prepare('UPDATE receipts SET ai_attempt = ? WHERE id = ?').bind(attempt, receiptId).run()
+}
+
+/** レシートの写真の置き場(R2)の鍵(写真の位置の順。読む口に出ない) */
+export async function receiptImageKeys(receiptId: number) {
+  const { results } = await env.DB.prepare('SELECT r2_key FROM receipt_images WHERE receipt_id = ? ORDER BY position').bind(receiptId).all<{ r2_key: string }>()
+  return results.map((r) => r.r2_key)
+}

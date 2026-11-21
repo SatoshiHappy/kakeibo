@@ -5,8 +5,8 @@ import { MockLanguageModelV4 } from 'ai/test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { models } from '../worker/ai/model'
 import { readDisplay } from '../worker/routes/receipts'
-import { accessToken, request, serveTestCerts } from './helpers'
-import { addUser } from './db'
+import { accessToken, atTime, request, serveTestCerts } from './helpers'
+import { addUser, receiptAi, receiptImageKeys, setReceiptAttempt } from './db'
 
 type Gen = ConstructorParameters<typeof MockLanguageModelV4>[0] extends infer O
   ? O extends { doGenerate?: infer G }
@@ -96,8 +96,9 @@ describe('画像を送る', () => {
     const res = await upload([jpeg()], 'same')
     expect(res.status).toBe(200)
     expect((await res.json<{ id: number }>()).id).toBe(a.id)
-    const { count } = (await env.DB.prepare("SELECT count(*) AS count FROM receipts WHERE client_request_id = 'same'").first<{ count: number }>())!
-    expect(count).toBe(1)
+    const { drafts } = await (await get('/api/receipts')).json<{ drafts: { id: number }[] }>()
+    expect(drafts.filter((d) => d.id === a.id)).toHaveLength(1)
+    expect(new Set(drafts.map((d) => d.id)).size).toBe(drafts.length)
   })
   it('JPEG 以外は受けない', async () => {
     const png = new File([new Uint8Array([1])], 'a.png', { type: 'image/png' })
@@ -146,11 +147,15 @@ describe('読み取り', () => {
   })
   it('在庫の品物: 渡した一覧(やめていない品物)に当たれば残す。無い品物・返品の品目は外し、個数が無ければ 1', async () => {
     const at = '2026-11-01T00:00:00Z'
-    const user = (await env.DB.prepare("SELECT id FROM users WHERE email = 'alice@example.com'").first<{ id: number }>())!.id
-    const live = (await env.DB.prepare('INSERT INTO stock_items (name, notify_days, created_by, created_at) VALUES (?, 7, ?, ?)').bind(`洗剤-${++seq}`, user, at).run()).meta.last_row_id
-    const retired = (
-      await env.DB.prepare('INSERT INTO stock_items (name, notify_days, retired_at, created_by, created_at) VALUES (?, 7, ?, ?, ?)').bind(`古い-${++seq}`, at, user, at).run()
-    ).meta.last_row_id
+    const stockItem = async (name: string) => {
+      const res = await atTime(at, () => request('/api/stock', { method: 'POST', headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify({ name, notifyDays: 7, count: 0 }) }))
+      expect(res.status).toBe(201)
+      return (await res.json<{ id: number }>()).id
+    }
+    const live = await stockItem(`洗剤-${++seq}`)
+    const retired = await stockItem(`古い-${++seq}`)
+    const retire = await request(`/api/stock/${retired}`, { method: 'PATCH', headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify({ retired: true }) })
+    expect(retire.status).toBe(200)
     let prompt = ''
     const items = [
       { name: '洗剤', baseAmount: 300, taxRate: 10, categoryId: 1, stockItemId: live, stockQuantity: 2 },
@@ -170,7 +175,8 @@ describe('読み取り', () => {
     expect(prompt).not.toContain(`${retired}: 古い-`)
   })
   it('貯蓄からの費目は AI に渡さず、選んだ応答は読めなかった(invalid_output。表 Z)', async () => {
-    const sid = (await env.DB.prepare("SELECT id FROM categories WHERE kind = 'savings' ORDER BY id LIMIT 1").first<{ id: number }>())!.id
+    const { categories } = await (await get('/api/categories')).json<{ categories: { id: number; kind: string }[] }>()
+    const sid = Math.min(...categories.filter((c) => c.kind === 'savings').map((c) => c.id))
     let prompt = ''
     ai.doGenerate = async (opts: { prompt: { content: { type: string; text?: string }[] }[] }) => {
       prompt = JSON.stringify(opts.prompt)
@@ -197,29 +203,27 @@ describe('読み取り', () => {
     ai.doGenerate = textResult(JSON.stringify(goodRead))
     const body = await (await post(`/api/receipts/${id}/read`)).json<{ read: string }>()
     expect(body.read).toBe('read')
-    const row = await env.DB.prepare('SELECT ai_attempt FROM receipts WHERE id = ?').bind(id).first<{ ai_attempt: number }>()
-    expect(row!.ai_attempt).toBe(2)
+    expect((await receiptAi(id)).attempt).toBe(2)
   })
   it('前の回の遅れた応答は書かない', async () => {
     const { id } = await (await upload()).json<{ id: number }>()
     // 回 1 の読み取りの応答が届く前に、別の人が時間切れの後で読み直して回 2 にした状態を、AI の応答の中で作る
     ai.doGenerate = async () => {
-      await env.DB.prepare('UPDATE receipts SET ai_attempt = 2 WHERE id = ?').bind(id).run()
+      await setReceiptAttempt(id, 2)
       return textResult(JSON.stringify(goodRead))
     }
     expect((await post(`/api/receipts/${id}/read`)).status).toBe(200)
-    const row = await env.DB.prepare('SELECT ai_status, ai_result FROM receipts WHERE id = ?').bind(id).first<{ ai_status: string; ai_result: string | null }>()
-    expect(row).toEqual({ ai_status: 'waiting', ai_result: null })
+    expect(await receiptAi(id)).toMatchObject({ status: 'waiting', result: null })
   })
 })
 
 describe('下書きを捨てる', () => {
   it('置き場(バケット)の画像と行が消える', async () => {
     const { id } = await (await upload()).json<{ id: number }>()
-    const key = (await env.DB.prepare('SELECT r2_key FROM receipt_images WHERE receipt_id = ?').bind(id).first<{ r2_key: string }>())!.r2_key
+    const [key] = await receiptImageKeys(id)
     const res = await request(`/api/receipts/${id}`, { method: 'DELETE', headers: auth() })
     expect(res.status).toBe(204)
-    expect(await env.RECEIPTS.get(key)).toBeNull()
+    expect(await env.RECEIPTS.get(key!)).toBeNull()
     expect((await get(`/api/receipts/${id}`)).status).toBe(404)
   })
 })
