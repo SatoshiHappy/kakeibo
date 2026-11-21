@@ -47,3 +47,14 @@ export function request(path: string, init: RequestInit = {}) {
   if (!headers.has('origin')) headers.set('origin', ORIGIN)
   return app.request(`${ORIGIN}${path}`, { ...init, headers }, env)
 }
+
+/** 時計を at に合わせて fn を呼ぶ(口が記録する時刻を過去・先にする。表の時刻を書き換えない)。Date だけを偽にし、待ちの関数は本物のまま */
+export async function atTime<T>(at: Date | string, fn: () => T | Promise<T>): Promise<T> {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(at)
+  try {
+    return await fn()
+  } finally {
+    vi.useRealTimers()
+  }
+}

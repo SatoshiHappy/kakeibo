@@ -1,14 +1,11 @@
 // 在庫の口。設計書 §2.5・表 S(一覧に出ること)・表 U の各行と境の値(n = −1・0・1、取り消しの経過 10 分ちょうど・10 分 1 秒)
-import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { undoCutoff } from '../worker/domain/stock'
-import { nowIso } from '../worker/time'
-import { accessToken, request, serveTestCerts } from './helpers'
-import { addUser, versionOf } from './db'
+import { accessToken, atTime, request, serveTestCerts } from './helpers'
+import { addUser, clearTables, versionOf } from './db'
 
 let token: string
 let seq = 0
-const db = env.DB
 const json = (method: string, body?: unknown) => ({
   method,
   headers: { 'cf-access-jwt-assertion': token, 'content-type': 'application/json' },
@@ -24,7 +21,7 @@ beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com')
   token = await accessToken()
-  await db.batch([db.prepare('DELETE FROM expenses'), db.prepare('DELETE FROM stock_moves'), db.prepare('DELETE FROM stock_items')])
+  await clearTables('expenses', 'stock_moves', 'stock_items')
 })
 
 async function register(count: number, notifyDays?: number) {
@@ -77,11 +74,7 @@ describe('品物の登録と一覧(§1.14・§2.5)', () => {
   })
   it('一覧は「使った」の日からペースを出す(表 S の S3)', async () => {
     const id = await register(3)
-    await db.batch(
-      ['2026-11-01T01:00:00Z', '2026-11-11T01:00:00Z'].map((at) =>
-        db.prepare("INSERT INTO stock_moves (stock_item_id, kind, delta, moved_by, moved_at) VALUES (?, 'use', -1, 1, ?)").bind(id, at),
-      ),
-    )
+    for (const at of ['2026-11-01T01:00:00Z', '2026-11-11T01:00:00Z']) expect((await atTime(at, () => use(id))).status).toBe(201)
     const item = await find(id)
     expect(item.quantity).toBe(1)
     expect(item.forecast).toMatchObject({ paceDays: 10, runOutOn: '2026-12-01' })
@@ -234,27 +227,27 @@ describe('表 U 在庫の操作', () => {
   })
   it('U8: 押してから 10 分 1 秒(以上)たつと 409', async () => {
     const id = await register(2)
-    const { moveId } = await (await use(id)).json<{ moveId: number }>()
-    const old = nowIso(new Date(Date.now() - 11 * 60 * 1000))
-    await db.prepare('UPDATE stock_moves SET moved_at = ? WHERE id = ?').bind(old, moveId).run()
+    const { moveId } = await (await atTime(new Date(Date.now() - 11 * 60 * 1000), () => use(id))).json<{ moveId: number }>()
     expect(await (await undo(id, moveId)).json()).toEqual({ error: 'undo_expired' })
     expect((await find(id)).quantity).toBe(1)
   })
   it('U9: 最新の動きで 10 分以内なら消え、数が 1 戻り、ペースからも消える', async () => {
-    const id = await register(2)
+    const id = await register(3)
+    // 10 日前の「使った」と合わせて 2 回でペースが出る。最新を取り消すと 1 回に戻り、ペースは無くなる(表 S の S1)
+    await atTime(new Date(Date.now() - 10 * 86_400_000), () => use(id))
     const { moveId } = await (await use(id)).json<{ moveId: number }>()
+    expect((await find(id)).forecast).not.toBeNull()
     expect((await undo(id, moveId)).status).toBe(204)
     expect((await find(id)).quantity).toBe(2)
-    const left = await db.prepare("SELECT count(*) AS n FROM stock_moves WHERE stock_item_id = ? AND kind = 'use'").bind(id).first<{ n: number }>()
-    expect(left!.n).toBe(0)
+    expect((await find(id)).forecast).toBeNull()
   })
   it('一覧は U9 に当たる「使った」の id を返す(最新で 10 分以内だけ。後に入れ直しがあれば null)', async () => {
     const id = await register(3)
     expect((await find(id) as Item & { undoableMoveId: number | null }).undoableMoveId).toBeNull()
     const { moveId } = await (await use(id)).json<{ moveId: number }>()
     expect((await find(id) as Item & { undoableMoveId: number | null }).undoableMoveId).toBe(moveId)
-    await db.prepare('UPDATE stock_moves SET moved_at = ? WHERE id = ?').bind(nowIso(new Date(Date.now() - 11 * 60 * 1000)), moveId).run()
-    expect((await find(id) as Item & { undoableMoveId: number | null }).undoableMoveId).toBeNull()
+    // 11 分後に読むと、取り消せる時間を過ぎている
+    expect((await atTime(new Date(Date.now() + 11 * 60 * 1000), () => find(id)) as Item & { undoableMoveId: number | null }).undoableMoveId).toBeNull()
     const { moveId: second } = await (await use(id)).json<{ moveId: number }>()
     expect((await find(id) as Item & { undoableMoveId: number | null }).undoableMoveId).toBe(second)
     await recount(id, 1)

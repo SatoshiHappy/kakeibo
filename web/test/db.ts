@@ -36,3 +36,9 @@ export async function addUser(email: string, displayName = email) {
 export async function versionOf(id: number) {
   return (await env.DB.prepare('SELECT updated_at FROM expenses WHERE id = ?').bind(id).first<{ updated_at: string }>())!.updated_at
 }
+
+/** 種類の参照の表(category_kinds)の code。並べて返す(表 M との一致を確かめる。読む口は無い) */
+export async function kindCodes() {
+  const { results } = await env.DB.prepare('SELECT code FROM category_kinds ORDER BY code').all<{ code: string }>()
+  return results.map((r) => r.code)
+}
