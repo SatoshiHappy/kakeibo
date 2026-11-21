@@ -349,6 +349,14 @@ ul.plain.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 4px 12
 /* 推移の帯: 塗りは面だけ(上の縁の線を塗ると端と端を結んだ三角になる)。帯の間は地の色の 2px の隙間 */
 .trendchart .band .recharts-area-area { fill: var(--band); fill-opacity: 1; stroke: none; }
 .trendchart .band .recharts-area-curve { fill: none; stroke: var(--bg); stroke-width: 2; }
+/* 浮いた額の累計の線(データと照合 表 I) */
+.savingschart .saved .recharts-area-area { fill: var(--soft); fill-opacity: 1; }
+.savingschart .saved .recharts-area-curve { fill: none; stroke: var(--primary); stroke-width: 2; }
+.savingschart .recharts-area-dot, .savingschart .recharts-active-dot circle { fill: var(--primary); stroke: var(--bg); stroke-width: 2; }
+.savingschart .savedest .recharts-line-curve { fill: none; stroke: var(--primary); stroke-width: 2; stroke-dasharray: 4 4; }
+.savingschart .estdot { fill: var(--bg); stroke: var(--primary); stroke-width: 2; }
+.legend .line.dashed { background: repeating-linear-gradient(90deg, var(--primary) 0 4px, transparent 4px 7px); }
+.savedrows { padding-top: 0; }
 .scrollx { overflow-x: auto; }
 .mtable { width: 100%; border-collapse: collapse; font-size: 13px; }
 .mtable th, .mtable td { padding: 0 6px; border-top: 1px solid var(--border); text-align: left; white-space: nowrap; }

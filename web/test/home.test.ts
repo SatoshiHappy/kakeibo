@@ -1,6 +1,7 @@
 // ホームの口(設計書 §4.5)
 import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
+import type { SavingsMonth } from '../shared/savings'
 import { dateIn } from '../worker/recurring'
 import { addMonths, jstDate } from '../worker/time'
 import { accessToken, addUser, request, serveTestCerts } from './helpers'
@@ -267,5 +268,53 @@ describe('表 Z 浮いた額の累計から引く支出', () => {
     await expense(`${thisMonth}-01`, await savingsId(), 4000)
     const h = await home(thisMonth)
     expect(h.categories.find((c) => c.kind === 'savings')).toMatchObject({ amount: 4000, budget: null })
+  })
+})
+
+describe('推移の浮いた額(§4.1・表 I の元)', () => {
+  const trendOf = async (from: string, to: string) => (await (await get(`/api/summary/trend?from=${from}&to=${to}`)).json<{ savings: SavingsMonth[]; savingsTotal: number }>())
+  const savingsId = async () => (await db.prepare("SELECT id FROM categories WHERE kind = 'savings' ORDER BY id LIMIT 1").first<{ id: number }>())!.id
+  it('月ごとの浮いた額と累計。期間の前の分も累計に入り、今月は見込み。累計の題はホームの累計と同じ', async () => {
+    await budget(1, shift(-3), 10000)
+    await expense(`${shift(-3)}-03`, 1, 8000) // +2000(期間の前)
+    await expense(`${shift(-2)}-03`, 1, 12000) // −2000
+    await expense(`${shift(-1)}-03`, await savingsId(), 5000) // 前の月: +10000、貯蓄から −5000
+    await expense(`${thisMonth}-01`, 1, 4000) // 今月の見込み +6000
+    const t = await trendOf(shift(-2), thisMonth)
+    expect(t.savings).toEqual([
+      { month: shift(-2), budget: 10000, spent: 12000, saved: -2000, withdrawn: 0, cumulative: 0, estimated: false },
+      { month: shift(-1), budget: 10000, spent: 0, saved: 10000, withdrawn: 5000, cumulative: 5000, estimated: false },
+      { month: thisMonth, budget: 10000, spent: 4000, saved: 6000, withdrawn: 0, cumulative: 11000, estimated: true },
+    ])
+    expect(t.savingsTotal).toBe(5000)
+    expect(t.savingsTotal).toBe((await savingsOf()).total)
+  })
+  it('数え始めより前の月は点を返さない。予算の計が 0 の月は saved が null で累計は動かない', async () => {
+    await budget(1, shift(-1), 0)
+    await budget(1, thisMonth, 3000)
+    const t = await trendOf(shift(-3), thisMonth)
+    expect(t.savings).toEqual([
+      { month: shift(-1), budget: 0, spent: 0, saved: null, withdrawn: 0, cumulative: 0, estimated: false },
+      { month: thisMonth, budget: 3000, spent: 0, saved: 3000, withdrawn: 0, cumulative: 3000, estimated: true },
+    ])
+  })
+  it('予算も貯蓄から使った支出も無ければ点は無い', async () => {
+    expect((await trendOf(shift(-2), thisMonth)).savings).toEqual([])
+  })
+  it('今月の貯蓄から使った分は、ホームの累計と今月の見込みの点の両方から引く', async () => {
+    await budget(1, shift(-1), 10000)
+    await expense(`${thisMonth}-01`, await savingsId(), 3000)
+    const t = await trendOf(shift(-1), thisMonth)
+    expect(t.savings.map((m) => m.cumulative)).toEqual([10000, 10000 - 3000 + 10000])
+    expect(t.savingsTotal).toBe(7000)
+    expect(await savingsOf()).toEqual({ total: 7000, months: 1, current: 10000 })
+  })
+  it('貯蓄からの返品が上回った月は withdrawn が負で、累計は増える', async () => {
+    const sid = await savingsId()
+    await expense(`${shift(-1)}-03`, sid, 5000)
+    await expense(`${thisMonth}-02`, sid, -2000)
+    const t = await trendOf(shift(-1), thisMonth)
+    expect(t.savings.map((m) => [m.withdrawn, m.cumulative])).toEqual([[5000, -5000], [-2000, -3000]])
+    expect(t.savingsTotal).toBe(-3000)
   })
 })

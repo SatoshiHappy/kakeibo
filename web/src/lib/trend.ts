@@ -1,5 +1,6 @@
 // 推移の画面の表と内訳(データと照合 §4.1・表 G)。表は負の額のまま出す(§6 の J10)
 import { KIND_CODES, kindRule } from '../../shared/kinds'
+import type { SavingsMonth } from '../../shared/savings'
 import type { TrendPoint } from './categories'
 import { shiftMonth } from './format'
 
@@ -45,3 +46,43 @@ export function axisTicks(max: number): number[] {
 /** 目盛りの字: 万の単位で小数 1 桁まで(「5万」「0.5万」。千の単位は使わない = 2026-11-17 ユーザー指示) */
 export const manYen = (v: number) => (v === 0 ? '0' : `${Number((v / 10_000).toFixed(1))}万`)
 
+
+export type { SavingsMonth }
+
+/**
+ * 表 I の I1〜I4: 累計の線の点。solid = 終わった月の累計(実線)、est = 今月の見込みと、それにつなぐ前の月の点(点線)。
+ * 期間に点が 1 つも無ければ null(枠を出さない = I4)
+ */
+export function savingsLine(months: string[], savings: SavingsMonth[]) {
+  const at = new Map(savings.map((s) => [s.month, s]))
+  if (!months.some((m) => at.has(m))) return null // I4
+  const estIndex = months.findIndex((m) => at.get(m)?.estimated === true)
+  const data = months.map((month, i) => {
+    const s = at.get(month) // I3: 無ければ打たない
+    return {
+      month,
+      solid: s && !s.estimated ? s.cumulative : null, // I1
+      est: s && (s.estimated || i === estIndex - 1) ? s.cumulative : null, // I2
+    }
+  })
+  const values = savings.filter((s) => months.includes(s.month)).map((s) => s.cumulative)
+  // 今月の見込みの点(凡例の「今月の分を足すと」と白い点)
+  const estimate = estIndex >= 0 && at.has(months[estIndex]!) ? { index: estIndex, value: at.get(months[estIndex]!)!.cumulative } : null
+  return { data, estimate, ticks: signedTicks(Math.min(0, ...values), Math.max(0, ...values)) }
+}
+
+/** 縦軸の目盛り: 0 を含み、最小と最大を覆う(刻みは axisTicks と同じ 1・2・5 の並び) */
+export function signedTicks(min: number, max: number): number[] {
+  const step = axisTicks(Math.max(-min, max))[1]!
+  const lo = Math.floor(min / step)
+  const hi = Math.max(lo + 1, Math.ceil(max / step))
+  return Array.from({ length: hi - lo + 1 }, (_, i) => (lo + i) * step)
+}
+
+/** 表 I の I5〜I9: 内訳の浮いた額の行(出さないものは null)。withdrawn は貯蓄から使った額(返品が上回れば負) */
+export function savingsBreakdown(s: SavingsMonth | undefined) {
+  if (!s) return null // I9
+  const saved = s.saved !== null ? { budget: s.budget, spent: s.spent, saved: s.saved, estimated: s.estimated } : null // I5・I6
+  if (saved === null && s.withdrawn === 0) return null // I8
+  return { saved, withdrawn: s.withdrawn === 0 ? null : s.withdrawn } // I6・I7
+}

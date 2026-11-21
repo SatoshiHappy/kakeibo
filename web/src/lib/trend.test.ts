@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { axisTicks, manYen, monthBreakdown, monthRows, periodMonths, totalsByKind } from './trend'
+import { axisTicks, manYen, monthBreakdown, monthRows, periodMonths, savingsBreakdown, savingsLine, signedTicks, totalsByKind, type SavingsMonth } from './trend'
 
 const p = (month: string, categoryId: number, kind: string, amount: number) => ({ month, categoryId, kind, amount })
 
@@ -63,5 +63,62 @@ describe('推移の縦軸の目盛り', () => {
     expect(manYen(50_000)).toBe('5万')
     expect(manYen(150_000)).toBe('15万')
     expect(manYen(2000)).toBe('0.2万')
+  })
+})
+
+const sm = (month: string, cumulative: number, o: Partial<SavingsMonth> = {}): SavingsMonth => ({ month, budget: 10000, spent: 0, saved: 1000, withdrawn: 0, cumulative, estimated: false, ...o })
+
+describe('表 I 推移の浮いた額', () => {
+  const months = ['2026-08', '2026-09', '2026-10', '2026-11']
+  it('I1・I2・I3: 終わった月は実線、今月は前の月から点線、数え始めより前は打たない', () => {
+    const l = savingsLine(months, [sm('2026-09', 2000), sm('2026-10', 5000), sm('2026-11', 9000, { estimated: true })])!
+    expect(l.data).toEqual([
+      { month: '2026-08', solid: null, est: null },
+      { month: '2026-09', solid: 2000, est: null },
+      { month: '2026-10', solid: 5000, est: 5000 },
+      { month: '2026-11', solid: null, est: 9000 },
+    ])
+  })
+  it('I2: 今月だけに点があるときは点線の点 1 つ。見込みの点の位置と額', () => {
+    const l = savingsLine(months, [sm('2026-11', 3000, { estimated: true })])!
+    expect(l.data.at(-1)).toEqual({ month: '2026-11', solid: null, est: 3000 })
+    expect(l.estimate).toEqual({ index: 3, value: 3000 })
+    expect(savingsLine(months, [sm('2026-10', 3000)])!.estimate).toBeNull()
+  })
+  it('I3: 口の今月より後の月(端末の時計が先に進んだとき)は点を打たない', () => {
+    const l = savingsLine(months, [sm('2026-09', 2000), sm('2026-10', 5000, { estimated: true })])!
+    expect(l.data.at(-1)).toEqual({ month: '2026-11', solid: null, est: null })
+    expect(l.estimate).toEqual({ index: 2, value: 5000 })
+  })
+  it('I4: 期間に点が無ければ枠を出さない', () => {
+    expect(savingsLine(months, [])).toBeNull()
+    expect(savingsLine(months, [sm('2026-01', 100)])).toBeNull()
+  })
+  it('縦軸は 0 を含み、累計の最小と最大を覆う', () => {
+    expect(savingsLine(months, [sm('2026-10', -7600), sm('2026-11', 31170, { estimated: true })])!.ticks).toEqual([-20000, 0, 20000, 40000])
+    expect(signedTicks(0, 0)).toEqual([0, 1000])
+    expect(signedTicks(0, 3000)).toEqual([0, 1000, 2000, 3000])
+    expect(signedTicks(-3000, 0)).toEqual([-3000, -2000, -1000, 0])
+  })
+  it('I5: 浮いた額があり貯蓄から使っていない → 予算・使った・浮いた額', () => {
+    expect(savingsBreakdown(sm('2026-10', 0, { budget: 117000, spent: 103030, saved: 13970, estimated: true }))).toEqual({
+      saved: { budget: 117000, spent: 103030, saved: 13970, estimated: true },
+      withdrawn: null,
+    })
+  })
+  it('I6: 浮いた額があり貯蓄から使った → 両方', () => {
+    expect(savingsBreakdown(sm('2026-09', 0, { saved: -3400, withdrawn: 15000 }))).toMatchObject({ saved: { saved: -3400 }, withdrawn: 15000 })
+  })
+  it('I7: 予算の計が 0 で貯蓄から使った → 貯蓄からだけ', () => {
+    expect(savingsBreakdown(sm('2026-09', 0, { budget: 0, saved: null, withdrawn: 15000 }))).toEqual({ saved: null, withdrawn: 15000 })
+  })
+  it('I7: 返品が上回った月は withdrawn が負のまま渡る(画面は + で出す)', () => {
+    expect(savingsBreakdown(sm('2026-09', 0, { budget: 0, saved: null, withdrawn: -2000 }))).toEqual({ saved: null, withdrawn: -2000 })
+  })
+  it('I8: 予算の計が 0 で貯蓄から使っていない → 出さない', () => {
+    expect(savingsBreakdown(sm('2026-09', 0, { budget: 0, saved: null }))).toBeNull()
+  })
+  it('I9: 点が無い月 → 出さない', () => {
+    expect(savingsBreakdown(undefined)).toBeNull()
   })
 })

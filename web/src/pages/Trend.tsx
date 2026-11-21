@@ -6,10 +6,10 @@ import { Screen, TopBar } from '../components/Shell'
 import { trend, type CategoryAmount, type TrendPoint } from '../lib/categories'
 import { currentMonth, monthLabel, yen } from '../lib/format'
 import { useApiQuery } from '../lib/query'
-import { axisTicks, manYen, monthBreakdown, monthRows, periodMonths, type NamedCategory } from '../lib/trend'
+import { axisTicks, manYen, monthBreakdown, monthRows, periodMonths, savingsBreakdown, savingsLine, type NamedCategory, type SavingsMonth } from '../lib/trend'
 
 const PERIODS = [6, 12, 24] as const
-type TrendResponse = { points: TrendPoint[]; lastMonth: CategoryAmount[]; categories: NamedCategory[] }
+type TrendResponse = { points: TrendPoint[]; lastMonth: CategoryAmount[]; categories: NamedCategory[]; savings: SavingsMonth[]; savingsTotal: number }
 const short = (m: string) => `${Number(m.slice(5, 7))}月`
 
 export function Trend() {
@@ -51,6 +51,8 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
   const yWidth = Math.max(34, Math.max(...ticks.map((v) => manYen(v).length)) * 8 + 8)
   const breakdown = monthBreakdown(picked, data.points, data.categories)
   const isCurrent = picked === currentMonth()
+  const saved = savingsLine(months, data.savings)
+  const pickedSaved = savingsBreakdown(data.savings.find((s) => s.month === picked))
   const top = `${short(months[0]!)}〜${monthLabel(months.at(-1)!)}`
 
   return (
@@ -125,12 +127,36 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
         </table>
       </section>
 
+      {saved && <SavingsPanel line={saved} total={data.savingsTotal} />}
+
       <section className="panel" aria-label={`${monthLabel(picked)}の内訳`}>
         <h2>
           <span>
             {short(picked)}の内訳{isCurrent ? '(途中)' : ''}
           </span>
         </h2>
+        {pickedSaved && (
+          <ul className="plain bdown savedrows">
+            {pickedSaved.saved && (
+              <li>
+                <span className="sub num">
+                  予算 {yen(pickedSaved.saved.budget)} · 使った {yen(pickedSaved.saved.spent)}
+                </span>
+                <span>
+                  {pickedSaved.saved.estimated && <span className="sub">見込み </span>}
+                  <b className={`num ${pickedSaved.saved.saved < 0 ? 'bad' : 'good'}`}>{signedYen(pickedSaved.saved.saved)}</b>
+                </span>
+              </li>
+            )}
+            {pickedSaved.withdrawn !== null && (
+              <li>
+                <span>貯蓄から使った</span>
+                {/* 使った分は累計から引くので負で出す(返品が上回った月は累計が増えるので正) */}
+                <b className={`num ${pickedSaved.withdrawn > 0 ? 'bad' : 'good'}`}>{signedYen(-pickedSaved.withdrawn)}</b>
+              </li>
+            )}
+          </ul>
+        )}
         {breakdown.length === 0 ? (
           <p className="note pad">この月の毎月変わる支出はありません。</p>
         ) : (
@@ -145,6 +171,58 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
         )}
       </section>
     </>
+  )
+}
+
+const signedYen = (n: number) => (n < 0 ? yen(n) : `+${yen(n)}`)
+
+/** 浮いた額の累計の線(表 I。見本はモックの案 A)。終わった月は実線と面、今月の見込みは点線 */
+function SavingsPanel({ line, total }: { line: NonNullable<ReturnType<typeof savingsLine>>; total: number }) {
+  const { data, ticks, estimate } = line
+  const yWidth = Math.max(34, Math.max(...ticks.map((v) => manYen(v).length)) * 8 + 8)
+  return (
+    <section className="panel" aria-label="浮いた額の累計">
+      <h2>
+        {/* 額は数え始めからの累計(ホームと同じ)。期間を変えても変わらない */}
+        <span>浮いた額の累計</span>
+        <span className={`num${total < 0 ? ' bad' : ''}`}>{yen(total)}</span>
+      </h2>
+      <div className="trendchart savingschart" role="img" aria-label={`浮いた額の累計の線。今の累計は ${yen(total)}${estimate ? `、今月の分を足すと ${yen(estimate.value)}` : ''}。月ごとの額は内訳`}>
+        <ResponsiveContainer width="100%" height={160}>
+          <ComposedChart data={data} margin={{ top: 12, right: 8, bottom: 0, left: 0 }}>
+            <CartesianGrid vertical={false} style={{ stroke: 'var(--border)' }} />
+            <XAxis dataKey="month" tickFormatter={short} tickLine={false} axisLine={false} padding={{ left: 28, right: 28 }} tick={{ fontSize: 11, style: { fill: 'var(--muted)' } }} interval="preserveStartEnd" />
+            <YAxis width={yWidth} tickLine={false} axisLine={false} ticks={ticks} domain={[ticks[0]!, ticks.at(-1)!]} tickFormatter={manYen} tick={{ fontSize: 11, style: { fill: 'var(--muted)' } }} />
+            <Tooltip cursor={{ style: { stroke: 'var(--faint)' } }} content={(p) => <SavingsTip p={p} />} />
+            <Area dataKey="solid" type="linear" isAnimationActive={false} connectNulls={false} baseValue={0} className="saved" dot={{ r: 4 }} activeDot={{ r: 5 }} />
+            <Line dataKey="est" type="linear" isAnimationActive={false} connectNulls={false} className="savedest" dot={(p) => (p.index === estimate?.index && p.cx != null && p.cy != null ? <circle key={`e${p.index}`} cx={p.cx} cy={p.cy} r={4} className="estdot" /> : <g key={`e${p.index}`} />)} activeDot={false} />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+      {estimate && (
+        <ul className="plain legend">
+          <li>
+            <span className="line dashed" />
+            今月の分を足すと {yen(estimate.value)}
+          </li>
+        </ul>
+      )}
+    </section>
+  )
+}
+
+function SavingsTip({ p }: { p: TooltipContentProps<TooltipValueType, string | number> }) {
+  if (!p.active || !p.payload?.length) return null
+  const row = p.payload[0]!.payload as { month: string; solid: number | null; est: number | null }
+  const v = row.solid ?? row.est
+  if (v === null) return null
+  return (
+    <div className="tip">
+      <b>
+        {short(row.month)} {yen(v)}
+      </b>
+      {row.solid === null && <span>見込み</span>}
+    </div>
   )
 }
 

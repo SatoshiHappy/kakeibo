@@ -5,6 +5,8 @@ import { KIND_CODES, KIND_RULES, kindRule } from '../../shared/kinds'
 import { jstDate, nowIso } from '../time'
 import { month } from '../schemas'
 import type { AppEnv } from '../types'
+import { savings as savingsOf } from '../domain/savings'
+import { readSavingsMonths } from './savings'
 
 
 export const master = new Hono<AppEnv>()
@@ -206,9 +208,12 @@ master.get('/summary/trend', async (c) => {
     .bind(`${q.data.from}-01`, `${q.data.to}-01`)
     .all<{ month: string; categoryId: number; kind: string; amount: number }>()
   // 推移の画面を 1 回で出す(データと照合 §4.1): 最後の月の §4.2(表 G の予算)と費目の名前
-  const [lastMonth, names] = await Promise.all([
+  const [lastMonth, names, saved] = await Promise.all([
     categoryAmounts(c.env.DB, { start: `${q.data.to}-01`, months: 1 }, q.data.to),
     c.env.DB.prepare('SELECT id, name, kind FROM categories ORDER BY sort_order, id').all<{ id: number; name: string; kind: string }>(),
+    // 浮いた額の累計の線(表 I)。期間の月のうち数え始めから今月までの点(累計は期間の前の分も含む)
+    readSavingsMonths(c.env.DB, jstDate().slice(0, 7)),
   ])
-  return c.json({ from: q.data.from, to: q.data.to, points: results, lastMonth, categories: names.results })
+  const savings = saved.filter((m) => m.month >= q.data.from && m.month <= q.data.to)
+  return c.json({ from: q.data.from, to: q.data.to, points: results, lastMonth, categories: names.results, savings, savingsTotal: savingsOf(saved).total })
 })
