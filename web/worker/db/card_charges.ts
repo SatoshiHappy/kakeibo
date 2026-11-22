@@ -1,102 +1,112 @@
 // 明細データ(card_charges)。正本: docs/設計/データと照合.md §1.9・§2.2〜§2.4・§3.0
-import { importByRequestRef, type ChargeKey, type Ref } from './ref'
+import { z } from 'zod'
+import { int, intOrNull, text, textOrNull } from './columns'
+import { CHARGE_BY_KEY, EXPENSE_BY_KEY, IMPORT_BY_KEY, chargeKeyBinds, type ChargeKey } from './parts'
+import { read, write } from './run'
 
-/** 支出に紐づいた明細データ(支出 1 件の詳しい形)。batch に入れる */
-export function chargesOfExpenseStmt(db: D1Database, expenseId: number) {
-  return db.prepare('SELECT id, billing_month, used_on, merchant, card_user, amount FROM card_charges WHERE expense_id = ? ORDER BY used_on, id').bind(expenseId)
-}
+/** 支出に紐づいた明細データ(支出 1 件の詳しい形) */
+export const chargesOfExpense = read(
+  'SELECT id, billing_month, used_on, merchant, card_user, amount FROM card_charges WHERE expense_id = ? ORDER BY used_on, id',
+  z.strictObject({ id: int, billing_month: text, used_on: text, merchant: text, card_user: text, amount: intOrNull }),
+  (expenseId: number) => [expenseId],
+)
 
-export async function countChargesOfExpense(db: D1Database, expenseId: number) {
-  return db.prepare('SELECT count(*) AS n FROM card_charges WHERE expense_id = ?').bind(expenseId).first<{ n: number }>()
-}
+export const countChargesOfExpense = read('SELECT count(*) AS n FROM card_charges WHERE expense_id = ?', z.strictObject({ n: int }), (expenseId: number) => [expenseId])
 
-export async function usedOnOfExpenseCharges(db: D1Database, expenseId: number) {
-  const { results } = await db.prepare('SELECT used_on FROM card_charges WHERE expense_id = ?').bind(expenseId).all<{ used_on: string }>()
-  return results
-}
+export const usedOnOfExpenseCharges = read('SELECT used_on FROM card_charges WHERE expense_id = ?', z.strictObject({ used_on: text }), (expenseId: number) => [expenseId])
 
-/** 額のある全部の明細データ(要確認)。batch に入れる */
-export function pricedChargesStmt(db: D1Database) {
-  return db.prepare(`SELECT id, used_on, merchant, card_user, amount, expense_id, expense_origin FROM card_charges WHERE amount IS NOT NULL`)
-}
+/** 額のある全部の明細データ(要確認) */
+export const pricedCharges = read(
+  `SELECT id, used_on, merchant, card_user, amount, expense_id, expense_origin FROM card_charges WHERE amount IS NOT NULL`,
+  z.strictObject({ id: int, used_on: text, merchant: text, card_user: text, amount: int, expense_id: intOrNull, expense_origin: textOrNull }),
+)
 
 /** 額のある明細データ 1 つの利用日と額 */
-export async function pricedCharge(db: D1Database, id: number) {
-  return db.prepare('SELECT used_on, amount FROM card_charges WHERE id = ? AND amount IS NOT NULL').bind(id).first<{ used_on: string; amount: number }>()
-}
+export const pricedCharge = read(
+  'SELECT used_on, amount FROM card_charges WHERE id = ? AND amount IS NOT NULL',
+  z.strictObject({ used_on: text, amount: int }),
+  (id: number) => [id],
+)
 
 /** 明細データ 1 つ(人の操作の前の確かめ) */
-export async function chargeForAction(db: D1Database, id: number) {
-  return db
-    .prepare('SELECT id, used_on, amount, expense_id, expense_origin FROM card_charges WHERE id = ?')
-    .bind(id)
-    .first<{ id: number; used_on: string; amount: number | null; expense_id: number | null; expense_origin: string | null }>()
-}
+export const chargeForAction = read(
+  'SELECT id, used_on, amount, expense_id, expense_origin FROM card_charges WHERE id = ?',
+  z.strictObject({ id: int, used_on: text, amount: intOrNull, expense_id: intOrNull, expense_origin: textOrNull }),
+  (id: number) => [id],
+)
 
-/** 明細データを人の支出に紐づける(読んだ時の紐づけ先 statementExpenseId のときだけ)。batch に入れる */
-export function linkToPersonStmt(db: D1Database, chargeId: number, expenseId: number, statementExpenseId: number | null) {
-  return db.prepare("UPDATE card_charges SET expense_id = ?, expense_origin = 'person' WHERE id = ? AND expense_id IS ?").bind(expenseId, chargeId, statementExpenseId)
-}
+/** 明細データを人の支出に紐づける(読んだ時の紐づけ先 statementExpenseId のときだけ) */
+export const linkToPerson = write(
+  "UPDATE card_charges SET expense_id = ?, expense_origin = 'person' WHERE id = ? AND expense_id IS ?",
+  (chargeId: number, expenseId: number, statementExpenseId: number | null) => [expenseId, chargeId, statementExpenseId],
+)
 
-/** 明細データを人の支出 expenseId から外す(紐づいているときだけ)。batch に入れる */
-export function unlinkStmt(db: D1Database, chargeId: number, expenseId: number) {
-  return db.prepare('UPDATE card_charges SET expense_id = NULL, expense_origin = NULL WHERE id = ? AND expense_id = ?').bind(chargeId, expenseId)
-}
+/** 明細データを人の支出 expenseId から外す(紐づいているときだけ) */
+export const unlink = write('UPDATE card_charges SET expense_id = NULL, expense_origin = NULL WHERE id = ? AND expense_id = ?', (chargeId: number, expenseId: number) => [
+  chargeId,
+  expenseId,
+])
 
 /** その請求月の取り込み済みの明細データ(取り込みの差の判定。表 C) */
-export async function chargesOfBillingMonth(db: D1Database, billingMonth: string) {
-  const { results } = await db
-    .prepare('SELECT used_on, merchant, card_user, amount_cell, ordinal, payment_type, fee FROM card_charges WHERE billing_month = ?')
-    .bind(billingMonth)
-    .all<{ used_on: string; merchant: string; card_user: string; amount_cell: string; ordinal: number; payment_type: string; fee: number }>()
-  return results
-}
+export const chargesOfBillingMonth = read(
+  'SELECT used_on, merchant, card_user, amount_cell, ordinal, payment_type, fee FROM card_charges WHERE billing_month = ?',
+  z.strictObject({ used_on: text, merchant: text, card_user: text, amount_cell: text, ordinal: int, payment_type: text, fee: int }),
+  (billingMonth: string) => [billingMonth],
+)
 
-/** 同じ batch で入る取り込み(client_request_id で引く)の明細データを入れる。batch に入れる */
-export function insertChargeStmt(
-  db: D1Database,
-  importKey: string,
-  billingMonth: string,
-  r: ChargeKey & { paymentType: string; amount: number | null; fee: number },
-) {
-  const imp = importByRequestRef(importKey)
-  return db
-    .prepare(
-      `INSERT INTO card_charges (import_id, billing_month, used_on, merchant, card_user, payment_type, amount_cell, amount, fee, ordinal)
-       VALUES (${imp.sql}, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .bind(...imp.binds, billingMonth, r.usedOn, r.merchant, r.cardUser, r.paymentType, r.amountCell, r.amount, r.fee, r.ordinal)
-}
+/** 同じ batch で入る取り込み(client_request_id で引く)の明細データを入れる */
+export const insertCharge = write(
+  `INSERT INTO card_charges (import_id, billing_month, used_on, merchant, card_user, payment_type, amount_cell, amount, fee, ordinal)
+   VALUES (${IMPORT_BY_KEY}, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  (importKey: string, r: ChargeKey & { paymentType: string; amount: number | null; fee: number }) => [
+    importKey,
+    r.billingMonth,
+    r.usedOn,
+    r.merchant,
+    r.cardUser,
+    r.paymentType,
+    r.amountCell,
+    r.amount,
+    r.fee,
+    r.ordinal,
+  ],
+)
 
-/** 突き合わせに掛ける明細データ: 利用日が [from, to] の額のある明細データのうち、自由なもの(紐づいていない・未登録の支出)と、同じ batch で自由になるもの。batch に入れる */
-export function reconcileRowsStmt(db: D1Database, from: string, to: string, removedExpenseId: number, freedRowIds: number[]) {
-  return db
-    .prepare(
-      `SELECT id, used_on, amount, CASE WHEN expense_origin = 'statement_purchase' THEN expense_id END AS statement_expense_id
-       FROM card_charges
-       WHERE amount IS NOT NULL AND used_on BETWEEN ? AND ?
-         AND (expense_id IS NULL OR expense_origin = 'statement_purchase' OR expense_id = ?
-              OR id IN (SELECT value FROM json_each(?)))`,
-    )
-    .bind(from, to, removedExpenseId, JSON.stringify(freedRowIds))
-}
+/**
+ * 突き合わせに掛ける明細データ: 利用日が [from, to] の額のある明細データのうち、自由なもの(紐づいていない・未登録の支出)と、
+ * 同じ batch で自由になるもの。書く文が自然な鍵で指すので、鍵の列も読む
+ */
+export const reconcileRows = read(
+  `SELECT id, billing_month, used_on, merchant, card_user, amount_cell, ordinal, amount,
+          CASE WHEN expense_origin = 'statement_purchase' THEN expense_id END AS statement_expense_id
+   FROM card_charges
+   WHERE amount IS NOT NULL AND used_on BETWEEN ? AND ?
+     AND (expense_id IS NULL OR expense_origin = 'statement_purchase' OR expense_id = ?
+          OR id IN (SELECT value FROM json_each(?)))`,
+  z.strictObject({
+    id: int,
+    billing_month: text,
+    used_on: text,
+    merchant: text,
+    card_user: text,
+    amount_cell: text,
+    ordinal: int,
+    amount: int,
+    statement_expense_id: intOrNull,
+  }),
+  (from: string, to: string, removedExpenseId: number, freedRowIds: number[]) => [from, to, removedExpenseId, JSON.stringify(freedRowIds)],
+)
 
-/** 突き合わせが決めた紐づけ: 明細データ r を人の支出 p に紐づける(読んだ時の紐づけ先のときだけ = 書き込みの守り)。batch に入れる */
-export function linkRefToPersonStmt(db: D1Database, p: Ref, r: Ref, statementExpenseId: number | null) {
-  return db
-    .prepare(
-      `UPDATE card_charges SET expense_id = ${p.sql}, expense_origin = 'person'
-       WHERE id = ${r.sql} AND expense_id IS ?`,
-    )
-    .bind(...p.binds, ...r.binds, statementExpenseId)
-}
+/** 突き合わせが決めた紐づけ: 明細データ r を人の支出(鍵 expenseKey)に紐づける(読んだ時の紐づけ先のときだけ = 書き込みの守り) */
+export const linkKeyToPerson = write(
+  `UPDATE card_charges SET expense_id = ${EXPENSE_BY_KEY}, expense_origin = 'person'
+   WHERE id = ${CHARGE_BY_KEY} AND expense_id IS ?`,
+  (expenseKey: string, r: ChargeKey, statementExpenseId: number | null) => [expenseKey, ...chargeKeyBinds(r), statementExpenseId],
+)
 
-/** 明細データ r を、同じ batch で作った未登録の支出(鍵 e で引く)に紐づける(r が紐づいていなくて e があるときだけ)。batch に入れる */
-export function linkToStatementExpenseStmt(db: D1Database, e: Ref, r: Ref) {
-  return db
-    .prepare(
-      `UPDATE card_charges SET expense_id = ${e.sql}, expense_origin = 'statement_purchase'
-       WHERE id = ${r.sql} AND expense_id IS NULL AND ${e.sql} IS NOT NULL`,
-    )
-    .bind(...e.binds, ...r.binds, ...e.binds)
-}
+/** 明細データ r を、同じ batch で作った未登録の支出(鍵 expenseKey)に紐づける(r が紐づいていなくて支出があるときだけ) */
+export const linkToStatementExpense = write(
+  `UPDATE card_charges SET expense_id = ${EXPENSE_BY_KEY}, expense_origin = 'statement_purchase'
+   WHERE id = ${CHARGE_BY_KEY} AND expense_id IS NULL AND ${EXPENSE_BY_KEY} IS NOT NULL`,
+  (expenseKey: string, r: ChargeKey) => [expenseKey, ...chargeKeyBinds(r), expenseKey],
+)

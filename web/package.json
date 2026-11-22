@@ -16,7 +16,8 @@
     "e2e": "playwright test && playwright test -c playwright.preview.config.ts",
     "speed": "playwright test -c playwright.speed.config.ts",
     "mutation": "stryker run",
-    "cf-typegen": "wrangler types"
+    "cf-typegen": "wrangler types",
+    "check:rows": "vitest run -c vitest.rows.config.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.105",

@@ -5,25 +5,26 @@ import { reconcileStatements } from '../domain/reconcile'
 import { nowIso } from '../time'
 import type { AppEnv } from '../types'
 import { reviewAckDiffBody, reviewAckNoStatementBody, reviewNoneBody, reviewPairBody, reviewSearchQuery } from '../../shared/contracts/inputs'
-import { chargeForAction, linkToPersonStmt, pricedCharge, pricedChargesStmt, unlinkStmt } from '../db/card_charges'
+import { chargeForAction, linkToPerson, pricedCharge, pricedCharges, unlink } from '../db/card_charges'
 import { upsertDiffAck } from '../db/diff_acks'
-import { deleteOrphanStatementExpenseStmt, personExpense } from '../db/expenses'
-import { allRejectionsStmt, insertRejectionStmt, rejectedExpensesOf } from '../db/match_rejections'
+import { deleteOrphanStatementExpense, personExpense } from '../db/expenses'
+import { allRejections, insertRejection, rejectedExpensesOf } from '../db/match_rejections'
 import { insertNoStatementAck } from '../db/no_statement_acks'
-import { listMethodLabels } from '../db/payment_methods'
+import { methodLabels } from '../db/payment_methods'
 import {
   expenseForRelease,
   freePersonExpenses,
   personExpenseAmount,
   personExpenseDiff,
-  personExpensesForReviewStmt,
+  personExpensesForReview,
   searchChargesForExpense,
   searchExpensesForCharge,
-  type ChargeRow,
-  type ReviewExpenseRow as ExpenseRow,
 } from '../db/reads/review'
-import { idRef } from '../db/ref'
-import { billingMonthsStmt } from '../db/statement_imports'
+import { all, first, run, type RowOf } from '../db/run'
+import { billingMonths } from '../db/statement_imports'
+
+type ChargeRow = Pick<RowOf<typeof pricedCharges>, 'id' | 'used_on' | 'merchant' | 'card_user' | 'amount'>
+type ExpenseRow = Pick<RowOf<typeof personExpensesForReview>, 'id' | 'spent_on' | 'store_name' | 'payment_method' | 'amount'>
 
 const presentCharge = (c: ChargeRow) => ({ id: c.id, usedOn: c.used_on, merchant: c.merchant, cardUser: c.card_user, amount: c.amount })
 const presentExpense = (e: ExpenseRow) => ({ id: e.id, spentOn: e.spent_on, storeName: e.store_name, paymentMethod: e.payment_method, amount: e.amount })
@@ -40,19 +41,9 @@ function coveredMonths(billingMonths: string[]) {
 
 /** 確かめる一覧の項目(表 L)。一覧の口と、ホームの件数(ホームの口)が使う */
 export async function reviewItems(db: D1Database, w: number) {
-  const [chargesRes, expensesRes, rejectionsRes, monthsRes] = await db.batch([
-    pricedChargesStmt(db),
-    personExpensesForReviewStmt(db),
-    allRejectionsStmt(db),
-    billingMonthsStmt(db),
-  ])
-  const charges = chargesRes.results as ChargeRow[]
-  const expenses = expensesRes.results as ExpenseRow[]
-  const rejections = (rejectionsRes.results as { card_charge_id: number; expense_id: number }[]).map((r) => ({
-    rowId: r.card_charge_id,
-    expenseId: r.expense_id,
-  }))
-  const covered = coveredMonths((monthsRes.results as { billing_month: string }[]).map((m) => m.billing_month))
+  const [charges, expenses, rejectionRows, months] = await run(db, pricedCharges(), personExpensesForReview(), allRejections(), billingMonths())
+  const rejections = rejectionRows.map((r) => ({ rowId: r.card_charge_id, expenseId: r.expense_id }))
+  const covered = coveredMonths(months.map((m) => m.billing_month))
 
   const freeCharges = charges.filter((ch) => ch.expense_id === null || ch.expense_origin === 'statement_purchase')
   const freeRows: FreeRow[] = freeCharges.map((ch) => ({
@@ -125,7 +116,7 @@ review.get('/', async (c) => {
   const db = c.env.DB
   const [items, methods] = await Promise.all([
     reviewItems(db, Number(c.env.MATCH_WINDOW_DAYS)),
-    listMethodLabels(db),
+    all(db, methodLabels()),
   ])
   return c.json({ items, paymentMethods: methods })
 })
@@ -136,22 +127,22 @@ review.get('/search', async (c) => {
   if (!q.success) return c.json({ error: 'invalid_query' }, 400)
   const db = c.env.DB
   if (q.data.charge !== undefined) {
-    const ch = await pricedCharge(db, q.data.charge)
+    const ch = await first(db, pricedCharge(q.data.charge))
     if (!ch) return c.json({ error: 'not_found' }, 404)
-    const results = await searchExpensesForCharge(db, q.data.charge, ch.used_on, ch.amount)
+    const results = await all(db, searchExpensesForCharge(q.data.charge, ch.used_on, ch.amount))
     return c.json({
       expenses: results.map((e) => ({ id: e.id, spentOn: e.spent_on, storeName: e.store_name, paymentMethod: e.payment_method, amount: e.amount })),
     })
   }
-  const e = await personExpenseAmount(db, q.data.expense)
+  const e = await first(db, personExpenseAmount(q.data.expense))
   if (!e) return c.json({ error: 'not_found' }, 404)
-  const results = await searchChargesForExpense(db, q.data.expense, e.spent_on, e.amount)
+  const results = await all(db, searchChargesForExpense(q.data.expense, e.spent_on, e.amount))
   return c.json({ charges: results.map(presentCharge) })
 })
 
 async function load(db: D1Database, chargeId: number, expenseId?: number) {
-  const charge = await chargeForAction(db, chargeId)
-  const expense = expenseId === undefined ? null : await personExpense(db, expenseId)
+  const charge = await first(db, chargeForAction(chargeId))
+  const expense = expenseId === undefined ? null : await first(db, personExpense(expenseId))
   return { charge, expense }
 }
 
@@ -166,14 +157,14 @@ review.post('/link', async (c) => {
   if (charge.expense_origin === 'person') return c.json({ error: 'charge_already_linked' }, 409) // 付け替えは先に外す
   const statementExpenseId = charge.expense_origin === 'statement_purchase' ? charge.expense_id : null
   const writes = [
-    linkToPersonStmt(db, charge.id, expense.id, statementExpenseId),
-    ...(statementExpenseId !== null ? [deleteOrphanStatementExpenseStmt(db, statementExpenseId)] : []),
+    linkToPerson(charge.id, expense.id, statementExpenseId),
+    ...(statementExpenseId !== null ? [deleteOrphanStatementExpense(statementExpenseId)] : []),
   ]
   const matching = await reconcileStatements(c.env, [charge.used_on, expense.spent_on], {
     excludeRowIds: [charge.id],
     excludeExpenseIds: [expense.id],
   })
-  await db.batch([...writes, ...matching])
+  await run(db, ...writes, ...matching)
   return c.json({ ok: true })
 })
 
@@ -186,9 +177,9 @@ review.post('/reject', async (c) => {
   const { charge, expense } = await load(db, parsed.data.chargeId, parsed.data.expenseId)
   if (!charge || !expense) return c.json({ error: 'not_found' }, 404)
   const linked = charge.expense_origin === 'person' && charge.expense_id === expense.id
-  const writes = [insertRejectionStmt(db, charge.id, expense.id, user.id, nowIso()), ...(linked ? [unlinkStmt(db, charge.id, expense.id)] : [])]
+  const writes = [insertRejection(charge.id, expense.id, user.id, nowIso()), ...(linked ? [unlink(charge.id, expense.id)] : [])]
   // 外したことで支出に行が 1 つも残らなければ、その支出も自由になる(評価に重ねる)
-  const freedExpense = linked ? await expenseForRelease(db, expense.id) : null
+  const freedExpense = linked ? await first(db, expenseForRelease(expense.id)) : null
   const matching = await reconcileStatements(c.env, [charge.used_on, expense.spent_on], {
     freedRowIds: linked ? [charge.id] : [],
     extraRejections: [{ rowId: charge.id, expenseId: expense.id }],
@@ -199,12 +190,12 @@ review.post('/reject', async (c) => {
             spentOn: freedExpense.spent_on,
             amount: freedExpense.amount,
             cardCompatible: freedExpense.card_compatible === 1,
-            ref: idRef(freedExpense.id),
+            key: freedExpense.client_request_id,
           },
         }
       : {}),
   })
-  await db.batch([...writes, ...matching])
+  await run(db, ...writes, ...matching)
   return c.json({ ok: true })
 })
 
@@ -218,8 +209,7 @@ review.post('/none', async (c) => {
   if (!charge) return c.json({ error: 'not_found' }, 404)
   if (charge.expense_id !== null || charge.amount === null) return c.json({ error: 'not_free' }, 409)
   const w = Number(c.env.MATCH_WINDOW_DAYS)
-  const results = await freePersonExpenses(db)
-  const rej = await rejectedExpensesOf(db, charge.id)
+  const [results, rej] = await run(db, freePersonExpenses(), rejectedExpensesOf(charge.id))
   const matcher = new Matcher(
     [{ id: charge.id, usedOn: charge.used_on, amount: charge.amount, statementExpenseId: null }],
     results.map((e) => ({ id: e.id, spentOn: e.spent_on, amount: e.amount, cardCompatible: e.card_compatible === 1 })),
@@ -228,11 +218,11 @@ review.post('/none', async (c) => {
   )
   const cands = matcher.candidates({ id: charge.id, usedOn: charge.used_on, amount: charge.amount, statementExpenseId: null })
   const now = nowIso()
-  const writes = cands.map((p) => insertRejectionStmt(db, charge.id, p.id, user.id, now))
+  const writes = cands.map((p) => insertRejection(charge.id, p.id, user.id, now))
   const matching = await reconcileStatements(c.env, [charge.used_on], {
     extraRejections: cands.map((p) => ({ rowId: charge.id, expenseId: p.id })),
   })
-  await db.batch([...writes, ...matching])
+  await run(db, ...writes, ...matching)
   return c.json({ ok: true })
 })
 
@@ -241,7 +231,7 @@ review.post('/ack-no-statement', async (c) => {
   const parsed = reviewAckNoStatementBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   try {
-    await insertNoStatementAck(c.env.DB, parsed.data.expenseId, c.get('user').id, nowIso())
+    await run(c.env.DB, insertNoStatementAck(parsed.data.expenseId, c.get('user').id, nowIso()))
   } catch (e) {
     if (e instanceof Error && e.message.includes('FOREIGN KEY constraint failed')) return c.json({ error: 'not_found' }, 404)
     throw e
@@ -254,13 +244,13 @@ review.post('/ack-diff', async (c) => {
   const parsed = reviewAckDiffBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const db = c.env.DB
-  const row = await personExpenseDiff(db, parsed.data.expenseId)
+  const row = await first(db, personExpenseDiff(parsed.data.expenseId))
   if (!row) return c.json({ error: 'not_found' }, 404)
   if (row.diff === null || row.diff === 0) return c.json({ error: 'no_diff' }, 409)
   const seen = parsed.data.diff ?? row.diff
   if (seen !== row.diff) return c.json({ error: 'changed' }, 409)
   // 読んだ後に差が変わっていたら書かない(書くときに差をもう一度確かめる)
-  const changes = await upsertDiffAck(db, parsed.data.expenseId, seen, c.get('user').id, nowIso())
-  if (changes === 0) return c.json({ error: 'changed' }, 409)
+  const [res] = await run(db, upsertDiffAck(parsed.data.expenseId, seen, c.get('user').id, nowIso()))
+  if (res.changes === 0) return c.json({ error: 'changed' }, 409)
   return c.json({ ok: true })
 })

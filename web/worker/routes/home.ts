@@ -4,6 +4,7 @@ import { savings } from '../domain/savings'
 import { soonOrder } from '../domain/stock'
 import { month } from '../../shared/contracts/inputs'
 import { draftCount } from '../db/reads/home'
+import { first } from '../db/run'
 import { jstDate } from '../time'
 import type { AppEnv } from '../types'
 import { categoryAmounts } from './master'
@@ -20,7 +21,7 @@ home.get('/', async (c) => {
   const thisMonth = jstDate().slice(0, 7)
   const [categories, drafts, review, stock, saved] = await Promise.all([
     categoryAmounts(db, { start: `${m.data}-01`, months: 1 }, m.data),
-    draftCount(db),
+    first(db, draftCount()),
     reviewItems(db, Number(c.env.MATCH_WINDOW_DAYS)),
     stockOverview(db, new Date()),
     // 浮いた額(§4.13): 今月を見ているときだけ読む(表 X の X5 は出さない)

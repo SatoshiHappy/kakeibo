@@ -1,27 +1,27 @@
 // 繰り返し入力から支出を作る判定の読み(2 つ以上の表に触れるもの)。正本: docs/設計/データと照合.md §1.17・表 Q
+import { z } from 'zod'
+import { int, text } from '../columns'
+import { read } from '../run'
 
-export type DueRecurringRow = {
-  id: number
-  name: string
-  category_id: number
-  amount: number
-  payment_method: string
-  day_of_month: number
-  next_on: string
-  updated_at: string
-  created_by: number
-  card_compatible: number
-}
+const dueRow = z.strictObject({
+  id: int,
+  name: text,
+  category_id: int,
+  amount: int,
+  payment_method: text,
+  day_of_month: int,
+  next_on: text,
+  updated_at: text,
+  created_by: int,
+  card_compatible: int,
+})
+export type DueRecurringRow = z.output<typeof dueRow>
 
 /** 止めていない登録のうち next_on が today 以前のもの(古い順) */
-export async function dueRecurring(db: D1Database, today: string) {
-  const { results } = await db
-    .prepare(
-      `SELECT r.id, r.name, r.category_id, r.amount, r.payment_method, r.day_of_month, r.next_on, r.updated_at, r.created_by, p.card_compatible
-       FROM recurring_expenses r JOIN payment_methods p ON p.code = r.payment_method
-       WHERE r.ended_at IS NULL AND r.next_on <= ? ORDER BY r.next_on, r.id`,
-    )
-    .bind(today)
-    .all<DueRecurringRow>()
-  return results
-}
+export const dueRecurring = read(
+  `SELECT r.id, r.name, r.category_id, r.amount, r.payment_method, r.day_of_month, r.next_on, r.updated_at, r.created_by, p.card_compatible
+   FROM recurring_expenses r JOIN payment_methods p ON p.code = r.payment_method
+   WHERE r.ended_at IS NULL AND r.next_on <= ? ORDER BY r.next_on, r.id`,
+  dueRow,
+  (today: string) => [today],
+)

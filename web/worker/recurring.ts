@@ -1,9 +1,9 @@
 // 毎月決まった支出を作る(Cron Trigger。正本: docs/設計/データと照合.md §1.17・表 Q)
-import { insertRecurringExpenseStmt } from './db/expenses'
-import { expenseByRequestRef } from './db/ref'
-import { insertRecurringItemStmt } from './db/items'
+import { insertRecurringExpense } from './db/expenses'
+import { insertRecurringItem } from './db/items'
 import { dueRecurring, type DueRecurringRow as Row } from './db/reads/recurring'
-import { claimNextStmt } from './db/recurring_expenses'
+import { claimNext } from './db/recurring_expenses'
+import { all, run } from './db/run'
 import { reconcileStatements } from './domain/reconcile'
 import { addMonths, jstDate, nowIso } from './time'
 import type { Bindings } from './types'
@@ -36,8 +36,8 @@ export type RecurringRun = { created: number; skipped: number; failed: number }
 export async function runRecurring(env: Bindings, now: Date): Promise<RecurringRun> {
   const db = env.DB
   const today = jstDate(now)
-  const results = await dueRecurring(db, today)
-  const run: RecurringRun = { created: 0, skipped: 0, failed: 0 }
+  const results = await all(db, dueRecurring(today))
+  const out: RecurringRun = { created: 0, skipped: 0, failed: 0 }
   // 日付の古い順に 1 つずつ作る(上限に当たっても、1 つの登録だけが進み続けない)。上限は試した回数で数える(D1 の呼び出しの上限のため)
   const queue = results.map((r) => ({ r, on: r.next_on, updatedAt: r.updated_at }))
   for (let tries = 0; tries < MAX_TOTAL_PER_RUN; tries++) {
@@ -50,7 +50,7 @@ export async function runRecurring(env: Bindings, now: Date): Promise<RecurringR
     } catch (e) {
       // 1 つの登録の失敗で、ほかの登録と在庫の通知を止めない。batch ごと戻るので next_on も進んでいない(次の日にやり直す)
       console.error('recurring create failed', q.r.id, q.on, e)
-      run.failed += 1
+      out.failed += 1
       queue.splice(queue.indexOf(q), 1)
       continue
     }
@@ -58,12 +58,12 @@ export async function runRecurring(env: Bindings, now: Date): Promise<RecurringR
       queue.splice(queue.indexOf(q), 1) // 読んだ後に直された・止められた・ほかの判定が進めた。次の日に読み直す
       continue
     }
-    if (result.kind === 'created') run.created += 1
-    else run.skipped += 1 // その日の支出がもうある(作り直さない。next_on は進めた)
+    if (result.kind === 'created') out.created += 1
+    else out.skipped += 1 // その日の支出がもうある(作り直さない。next_on は進めた)
     q.on = nextAfter(q.on, q.r.day_of_month)
     q.updatedAt = result.updatedAt
   }
-  return run
+  return out
 }
 
 type CreateResult = { kind: 'created' | 'exists'; updatedAt: string } | { kind: 'changed' }
@@ -77,28 +77,28 @@ export async function createOne(env: Bindings, r: Row, cur: { on: string; update
   const next = nextAfter(on, r.day_of_month)
   const key = `recurring-${r.id}-${on}`
   const at = nowIso(now)
-  const claim = claimNextStmt(db, r.id, cur, next, at)
-  const ref = expenseByRequestRef(key)
-  // 人の支出と同じに照合を掛ける(§1.17: 特別扱いしない)。書き込みは同じ batch に入れる(§3.0)
+  const claim = claimNext(r.id, cur, next, at)
+  // 人の支出と同じに突き合わせを掛ける(§1.17: 特別扱いしない)。書き込みは同じ batch に入れる(§3.0)
   const matching = await reconcileStatements(env, [on], {
-    expense: { id: -1, spentOn: on, amount: r.amount, cardCompatible: r.card_compatible === 1, ref },
+    expense: { id: -1, spentOn: on, amount: r.amount, cardCompatible: r.card_compatible === 1, key },
   })
   try {
-    await db.batch([
+    await run(
+      db,
       claim,
       // changes() = 直前の claim が進めた行の数(同じ batch = 同じ接続の続き)。同じ時刻の判定が 2 回走っても、進めた方だけが作る
-      insertRecurringExpenseStmt(db, key, { spentOn: on, name: r.name, paymentMethod: r.payment_method, createdBy: r.created_by, recurringId: r.id }, at),
-      insertRecurringItemStmt(db, ref, r.name, r.category_id, r.amount),
+      insertRecurringExpense(key, { spentOn: on, name: r.name, paymentMethod: r.payment_method, createdBy: r.created_by, recurringId: r.id }, at),
+      insertRecurringItem(key, r.name, r.category_id, r.amount),
       ...matching,
-    ])
+    )
     return { kind: 'created', updatedAt: at }
   } catch (e) {
     const msg = e instanceof Error ? e.message : ''
     if (msg.includes('NOT NULL constraint failed: expenses.client_request_id')) return { kind: 'changed' }
     if (msg.includes('UNIQUE constraint failed: expenses.client_request_id')) {
       // その日の支出がもうある(次に作る日を作った日に戻した・同時に走った)。作り直さず進める(止まらない)
-      const res = await claim.run()
-      return res.meta.changes === 1 ? { kind: 'exists', updatedAt: at } : { kind: 'changed' }
+      const [res] = await run(db, claim)
+      return res.changes === 1 ? { kind: 'exists', updatedAt: at } : { kind: 'changed' }
     }
     throw e
   }

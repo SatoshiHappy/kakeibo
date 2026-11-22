@@ -20,18 +20,22 @@
         "worker/**/*.ts"
       ],
       "excludeFiles": [
-        "worker/db/**"
+        "worker/db/run.ts"
       ],
       "rules": {
         "no-restricted-properties": [
           "error",
           {
             "property": "prepare",
-            "message": "SQL は worker/db/ の層の関数に置く(基盤 §8.1。置き場は web/CLAUDE.md の「Worker の SQL」)"
+            "message": "D1 に文を流すのは worker/db/run.ts の run だけ(基盤 §8.1)。文は worker/db/ の層に read・write で置く"
+          },
+          {
+            "property": "batch",
+            "message": "D1 に文を流すのは worker/db/run.ts の run だけ(基盤 §8.1)。文は worker/db/ の層に read・write で置く"
           },
           {
             "property": "exec",
-            "message": "SQL は worker/db/ の層の関数に置く(基盤 §8.1)。正規表現は String.prototype.match を使う"
+            "message": "D1 に文を流すのは worker/db/run.ts の run だけ(基盤 §8.1)。文は worker/db/ の層に read・write で置く。正規表現は String.prototype.match を使う"
           }
         ]
       }

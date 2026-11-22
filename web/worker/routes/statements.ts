@@ -7,12 +7,12 @@ import { reviewItems } from './review'
 import { jstDate, nowIso } from '../time'
 import type { AppEnv } from '../types'
 import { expectedSchema } from '../../shared/contracts/inputs'
-import { chargesOfBillingMonth, insertChargeStmt } from '../db/card_charges'
-import { chargeRef, expenseByRequestRef, soleSiblingRef } from '../db/ref'
-import { insertFeeExpenseStmt } from '../db/expenses'
-import { insertFeeItemStmt } from '../db/items'
-import { importDestinations, listImportedMonths } from '../db/reads/statements'
-import { insertImportStmt } from '../db/statement_imports'
+import { chargesOfBillingMonth, insertCharge } from '../db/card_charges'
+import { insertFeeExpense } from '../db/expenses'
+import { insertFeeItem } from '../db/items'
+import { importDestinations, importedMonths } from '../db/reads/statements'
+import { all, first, run, type Write } from '../db/run'
+import { insertImport } from '../db/statement_imports'
 
 const MAX_FILE_BYTES = 1024 * 1024
 
@@ -50,7 +50,7 @@ statements.post('/', async (c) => {
 
   const db = c.env.DB
   const user = c.get('user')
-  const existing = await chargesOfBillingMonth(db, billingMonth)
+  const existing = await all(db, chargesOfBillingMonth(billingMonth))
   const existingByKey = new Map(
     existing.map((e) => [
       keyOf(billingMonth, { usedOn: e.used_on, merchant: e.merchant, cardUser: e.card_user, amountCell: e.amount_cell, ordinal: e.ordinal }),
@@ -71,8 +71,8 @@ statements.post('/', async (c) => {
 
   const now = nowIso()
   const importKey = `import-${crypto.randomUUID()}`
-  const writes: D1PreparedStatement[] = [
-    insertImportStmt(db, {
+  const writes: Write[] = [
+    insertImport({
       key: importKey,
       billingMonth,
       importedBy: user.id,
@@ -83,7 +83,7 @@ statements.post('/', async (c) => {
       rowsMissing: missing,
     }),
   ]
-  for (const r of newRows) writes.push(insertChargeStmt(db, importKey, billingMonth, r))
+  for (const r of newRows) writes.push(insertCharge(importKey, { ...r, billingMonth }))
 
   // 額が '-' の行は表 A-1 に掛けない(C12・C13)
   const priced = newRows.filter((r) => r.amount !== null)
@@ -96,21 +96,19 @@ statements.post('/', async (c) => {
         usedOn: r.usedOn,
         amount: r.amount!,
         statementExpenseId: null,
-        ref: chargeRef(billingMonth, r),
+        key: { ...r, billingMonth },
       })),
     },
   )
-  // 手数料の支出(C13・C15): 日付 = 請求月の 1 日、費目 = 表 F。照合(表 A-1)が行を結んだ後に費目を決めるので、照合の後に積む
-  const fees: D1PreparedStatement[] = []
+  // 手数料の支出(C13・C15): 日付 = 請求月の 1 日、商品カテゴリ = 表 F。突き合わせ(表 A-1)が明細データを紐づけた後に決めるので、突き合わせの後に積む
+  const fees: Write[] = []
   for (const r of newRows.filter((x) => x.fee !== 0)) {
-    const ref = chargeRef(billingMonth, r)
+    const key = { ...r, billingMonth }
     const feeKey = `stmt-fee-${crypto.randomUUID()}`
-    // 元の行 O: 額があれば R 自身。'-' なら同じ利用日・店・利用者で額のある行がちょうど 1 つのときだけ(F4・F5 は NULL → 未分類)
-    const origin = r.amount !== null ? ref : soleSiblingRef(r)
-    fees.push(insertFeeExpenseStmt(db, feeKey, ref, `${billingMonth}-01`, r.merchant, user.id, now), insertFeeItemStmt(db, expenseByRequestRef(feeKey), origin, r.fee))
+    fees.push(insertFeeExpense(feeKey, key, `${billingMonth}-01`, user.id, now), insertFeeItem(feeKey, key, r.fee))
   }
   try {
-    await db.batch([...writes, ...matching, ...fees])
+    await run(db, ...writes, ...matching, ...fees)
   } catch (e) {
     // 同じ請求月を 2 人が同時に取り込んだ(行の鍵がぶつかった)。何も書かれていないので、やり直せば取り込み済みとして扱われる
     if (e instanceof Error && e.message.includes('UNIQUE constraint failed')) return c.json({ error: 'conflict' }, 409)
@@ -118,7 +116,7 @@ statements.post('/', async (c) => {
   }
   // 画面の結果(データと照合 §4.10): 今回入れた行の行き先と、取り込んだ後の確かめることの数
   const [dest, items] = await Promise.all([
-    importDestinations(db, importKey),
+    first(db, importDestinations(importKey)),
     reviewItems(db, Number(c.env.MATCH_WINDOW_DAYS)),
   ])
   return c.json(
@@ -139,6 +137,6 @@ statements.post('/', async (c) => {
 
 // 取り込み済みの請求月(データと照合 §4.10)
 statements.get('/', async (c) => {
-  const results = await listImportedMonths(c.env.DB)
+  const results = await all(c.env.DB, importedMonths())
   return c.json({ imports: results.map((r) => ({ billingMonth: r.billing_month, rows: r.rows, lastImportedAt: r.last })) })
 })

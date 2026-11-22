@@ -2,7 +2,8 @@
 // 毎日 1 回の Cron Trigger(scheduled)から呼ぶ。HTTP の口は持たない(Access と §3.1 の判定を外す経路を作らない)
 import { buildPushPayload, type VapidKeys } from '@block65/webcrypto-web-push'
 import { deleteSubscription, listSubscriptions } from './db/push_subscriptions'
-import { clearAlertedStmt, markAlertedStmt } from './db/stock_items'
+import { run } from './db/run'
+import { clearAlerted, markAlerted } from './db/stock_items'
 import { stockOverview, type StockOverviewItem } from './routes/stock'
 import { nowIso } from './time'
 import type { Bindings } from './types'
@@ -34,20 +35,17 @@ export async function runStockAlerts(env: Bindings, now: Date): Promise<AlertRun
   const items = (await stockOverview(db, now)).filter((i) => i.status !== null) // やめた品物は掛けない
   const n1 = items.filter((i) => i.status!.state === 'soon' && !i.alerted)
   const n3 = items.filter((i) => i.status!.state === 'ok' && i.alerted)
-  const run: AlertRun = { alerted: [], cleared: n3.map((i) => i.id), sent: 0, removed: 0, failed: 0 }
-  if (n1.length + n3.length === 0) return run
+  const out: AlertRun = { alerted: [], cleared: n3.map((i) => i.id), sent: 0, removed: 0, failed: 0 }
+  if (n1.length + n3.length === 0) return out
 
   const at = nowIso(now)
-  const results = await db.batch([
-    ...n1.map((i) => markAlertedStmt(db, i.id, at)),
-    ...n3.map((i) => clearAlertedStmt(db, i.id)),
-  ])
-  const toSend = n1.filter((_, k) => results[k]!.meta.changes === 1)
-  run.alerted = toSend.map((i) => i.id)
-  if (toSend.length === 0) return run
+  const results = await run(db, ...n1.map((i) => markAlerted(i.id, at)), ...n3.map((i) => clearAlerted(i.id)))
+  const toSend = n1.filter((_, k) => results[k]!.changes === 1)
+  out.alerted = toSend.map((i) => i.id)
+  if (toSend.length === 0) return out
 
   const data = { title: '在庫アラート', body: toSend.map(alertLine).join('・'), url: '/stock' }
-  const subs = await listSubscriptions(db)
+  const [subs] = await run(db, listSubscriptions())
   for (const sub of subs) {
     let status: number
     try {
@@ -60,19 +58,19 @@ export async function runStockAlerts(env: Bindings, now: Date): Promise<AlertRun
     } catch (e) {
       // 送り直さない(データと照合 §0 の代償)。中身は出さず種類だけを記録する
       console.error('push_failed', e instanceof Error ? e.name : 'unknown')
-      run.failed += 1
+      out.failed += 1
       continue
     }
     if (status >= 200 && status < 300) {
-      run.sent += 1
+      out.sent += 1
     } else if (status === 404 || status === 410) {
       // 端末が購読をやめた
-      await deleteSubscription(db, sub.id)
-      run.removed += 1
+      await run(db, deleteSubscription(sub.id))
+      out.removed += 1
     } else {
       console.error('push_failed', status)
-      run.failed += 1
+      out.failed += 1
     }
   }
-  return run
+  return out
 }

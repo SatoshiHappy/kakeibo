@@ -3,6 +3,7 @@
 import type { MiddlewareHandler } from 'hono'
 import { csrf } from 'hono/csrf'
 import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from 'jose'
+import { first } from './db/run'
 import { userByEmail } from './db/users'
 import type { AppEnv } from './types'
 
@@ -56,7 +57,7 @@ export const authenticate: MiddlewareHandler<AppEnv> = async (c, next) => {
   )
   if (!email) return c.json({ error: 'unauthenticated' }, 401)
 
-  const user = await userByEmail(c.env.DB, email)
+  const user = await first(c.env.DB, userByEmail(email))
   if (!user) return c.json({ error: 'forbidden' }, 403)
 
   c.set('user', user)

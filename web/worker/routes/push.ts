@@ -5,6 +5,7 @@ import { nowIso } from '../time'
 import type { AppEnv } from '../types'
 import { subscriptionBody, unsubscribeBody } from '../../shared/contracts/inputs'
 import { deleteSubscriptionByEndpoint, upsertSubscription } from '../db/push_subscriptions'
+import { run } from '../db/run'
 
 export const push = new Hono<AppEnv>()
 
@@ -16,7 +17,7 @@ push.put('/subscriptions', async (c) => {
   const parsed = subscriptionBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const s = parsed.data
-  await upsertSubscription(c.env.DB, c.get('user').id, { endpoint: s.endpoint, p256dh: s.keys.p256dh, auth: s.keys.auth }, nowIso())
+  await run(c.env.DB, upsertSubscription(c.get('user').id, { endpoint: s.endpoint, p256dh: s.keys.p256dh, auth: s.keys.auth }, nowIso()))
   return c.json({ ok: true })
 })
 
@@ -24,6 +25,6 @@ push.put('/subscriptions', async (c) => {
 push.delete('/subscriptions', async (c) => {
   const parsed = unsubscribeBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
-  await deleteSubscriptionByEndpoint(c.env.DB, parsed.data.endpoint)
+  await run(c.env.DB, deleteSubscriptionByEndpoint(parsed.data.endpoint))
   return c.body(null, 204)
 })

@@ -6,21 +6,25 @@ import { budgetBody, categoryOrderBody, createCategoryBody, month, totalsQuery, 
 import type { AppEnv } from '../types'
 import { savings as savingsOf } from '../domain/savings'
 import { readSavingsMonths } from './savings'
-import { clearBudgetFromStmt, upsertBudget } from '../db/budgets'
-import { categoryKind, categoryRetiredAndKind, insertCategory, listCategoryIds, listCategoryNames, setSortOrderStmt, updateCategoryStmt } from '../db/categories'
+import { clearBudgetFrom, upsertBudget } from '../db/budgets'
+import { categoryIds, categoryNames, categoryState, insertCategory, setSortOrder, updateCategory } from '../db/categories'
 import { kindExists } from '../db/category_kinds'
 import { firstSpentOn } from '../db/expenses'
-import { listMethodLabels } from '../db/payment_methods'
-import { categoryAmountRows, listCategoriesWithRole, listCategoryPrefs, trendPoints } from '../db/reads/master'
+import { methodLabels } from '../db/payment_methods'
+import { categoriesWithRole } from '../db/reads/expenses'
+import { categoryAmountRows, categoryPrefs, trendPoints } from '../db/reads/master'
+import { all, first, run } from '../db/run'
+
+const hasKind = async (db: D1Database, code: string) => (await first(db, kindExists(code))) !== null
 
 export const master = new Hono<AppEnv>()
 
 master.get('/payment-methods', async (c) => {
-  return c.json({ paymentMethods: await listMethodLabels(c.env.DB) })
+  return c.json({ paymentMethods: await all(c.env.DB, methodLabels()) })
 })
 
 master.get('/categories', async (c) => {
-  const results = await listCategoriesWithRole(c.env.DB)
+  const results = await all(c.env.DB, categoriesWithRole())
   return c.json({ categories: results.map((r) => ({ ...r, retired: r.retired === 1 })) })
 })
 
@@ -28,9 +32,10 @@ master.post('/categories', async (c) => {
   const parsed = createCategoryBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   // 種類の値は参照の表 category_kinds が正本(§1.3)。書く前に確かめ、無ければ 400(結果の優先順は §1.3)
-  if (!(await kindExists(c.env.DB, parsed.data.kind))) return c.json({ error: 'invalid_kind' }, 400)
+  if (!(await hasKind(c.env.DB, parsed.data.kind))) return c.json({ error: 'invalid_kind' }, 400)
   try {
-    return c.json({ id: await insertCategory(c.env.DB, parsed.data.name, parsed.data.kind) }, 201)
+    const [res] = await run(c.env.DB, insertCategory(parsed.data.name, parsed.data.kind))
+    return c.json({ id: res.lastRowId }, 201)
   } catch (e) {
     if (e instanceof Error && e.message.includes('UNIQUE constraint failed')) return c.json({ error: 'duplicate_name' }, 409)
     throw e
@@ -44,9 +49,9 @@ master.put('/categories/order', async (c) => {
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const db = c.env.DB
   const ids = parsed.data.ids
-  const now = new Set((await listCategoryIds(db)).map((r) => r.id))
+  const now = new Set((await all(db, categoryIds())).map((r) => r.id))
   if (now.size !== ids.length || ids.some((id) => !now.has(id))) return c.json({ error: 'order_mismatch' }, 409)
-  await db.batch(ids.map((id, i) => setSortOrderStmt(db, id, i + 1)))
+  await run(db, ...ids.map((id, i) => setSortOrder(id, i + 1)))
   return c.json({ ids })
 })
 
@@ -57,15 +62,15 @@ master.patch('/categories/:id{[0-9]+}', async (c) => {
   const db = c.env.DB
   const id = Number(c.req.param('id'))
   const b = parsed.data
-  if (b.kind !== undefined && !(await kindExists(db, b.kind))) return c.json({ error: 'invalid_kind' }, 400)
-  const before = await categoryRetiredAndKind(db, id)
+  if (b.kind !== undefined && !(await hasKind(db, b.kind))) return c.json({ error: 'invalid_kind' }, 400)
+  const before = await first(db, categoryState(id))
   if (!before) return c.json({ error: 'not_found' }, 404)
   // やめる・種類を変える = その月(日本時間)から予算なし(§1.4 の「この月から予算なし」の行を書く)。前の月は当時の予算のまま。戻しても予算は戻らない
   // (種類を変えたときも書くのは、予算は毎月変わる費目だけが持ち、固定費・臨時から戻したときに前の予算が出てこないように。§4.11)
   const retiring = (b.retired === true && before.retired_at === null) || (b.kind !== undefined && b.kind !== before.kind)
   try {
-    const [res] = await db.batch([updateCategoryStmt(db, id, b, nowIso()), ...(retiring ? [clearBudgetFromStmt(db, id, jstDate().slice(0, 7))] : [])])
-    if (res!.meta.changes === 0) return c.json({ error: 'not_found' }, 404)
+    const [res] = await run(db, updateCategory(id, b, nowIso()), ...(retiring ? [clearBudgetFrom(id, jstDate().slice(0, 7))] : []))
+    if (res.changes === 0) return c.json({ error: 'not_found' }, 404)
   } catch (e) {
     const msg = e instanceof Error ? e.message : ''
     if (msg.includes('UNIQUE constraint failed')) return c.json({ error: 'duplicate_name' }, 409)
@@ -80,7 +85,7 @@ master.patch('/categories/:id{[0-9]+}', async (c) => {
 master.get('/prefs', async (c) => {
   const m = month.safeParse(c.req.query('month'))
   if (!m.success) return c.json({ error: 'invalid_month' }, 400)
-  const results = await listCategoryPrefs(c.env.DB, m.data)
+  const results = await all(c.env.DB, categoryPrefs(m.data))
   return c.json({
     month: m.data,
     categories: results.map((r) => ({ ...r, retired: r.retired === 1 })),
@@ -93,11 +98,11 @@ master.put('/budgets', async (c) => {
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const b = parsed.data
   // 予算は毎月変わる支出の種類(表 M の monthly)だけ(固定費・臨時は比べない。§4.11・2026-11-17 ユーザー回答)。結果の優先順: 体 → 費目が無い → 種類
-  const cat = await categoryKind(c.env.DB, b.categoryId)
+  const cat = await first(c.env.DB, categoryState(b.categoryId))
   if (!cat) return c.json({ error: 'invalid_category' }, 400)
   if (!kindRule(cat.kind).monthly) return c.json({ error: 'budget_not_variable' }, 409)
   // 種類は読んだ後に変わりうるが、変わっても予算の行が残るだけ(固定費・臨時の予算はどこでも使わない)
-  await upsertBudget(c.env.DB, b.categoryId, b.fromMonth, b.amount)
+  await run(c.env.DB, upsertBudget(b.categoryId, b.fromMonth, b.amount))
   return c.json({ ok: true })
 })
 
@@ -106,7 +111,7 @@ master.put('/budgets', async (c) => {
  * やめた費目は額が 0 でないか、budgetMonth に効く予算があるときだけ返す。種類で合計を分けるのは画面(表 G・表 H)。
  */
 export async function categoryAmounts(db: D1Database, range: { start: string; months: 1 | 12 } | null, budgetMonth: string | null) {
-  const results = await categoryAmountRows(db, range, budgetMonth)
+  const results = await all(db, categoryAmountRows(range, budgetMonth))
   // やめた費目は、額が 0 でないか、その月に効く予算があるときだけ返す(やめる前の月の予算の計を変えない。§4.2)
   return results
     .filter((r) => r.retired === 0 || r.amount !== 0 || (r.budget ?? null) !== null)
@@ -127,22 +132,19 @@ master.get('/summary/totals', async (c) => {
   const year = q.data.year
   const range = year === undefined ? null : ({ start: `${year}-01-01`, months: 12 } as const)
   // firstYear: 記録のいちばん古い年(画面が去年より前の年を選べるように。記録が無ければ null)
-  const [categories, first] = await Promise.all([
-    categoryAmounts(c.env.DB, range, null),
-    firstSpentOn(c.env.DB),
-  ])
-  return c.json({ year: year === undefined ? null : Number(year), firstYear: first?.d ? Number(first.d.slice(0, 4)) : null, categories })
+  const [categories, oldest] = await Promise.all([categoryAmounts(c.env.DB, range, null), first(c.env.DB, firstSpentOn())])
+  return c.json({ year: year === undefined ? null : Number(year), firstYear: oldest?.d ? Number(oldest.d.slice(0, 4)) : null, categories })
 })
 
 // 月ごとの費目別の合計(積み上げ折れ線。月をまたいで累計しない。§4.1)。種類で分けるのは画面(表 G)
 master.get('/summary/trend', async (c) => {
   const q = trendQuery.safeParse({ from: c.req.query('from'), to: c.req.query('to') })
   if (!q.success || q.data.from > q.data.to) return c.json({ error: 'invalid_range' }, 400)
-  const results = await trendPoints(c.env.DB, q.data.from, q.data.to)
+  const results = await all(c.env.DB, trendPoints(q.data.from, q.data.to))
   // 推移の画面を 1 回で出す(データと照合 §4.1): 最後の月の §4.2(表 G の予算)と費目の名前
   const [lastMonth, names, saved] = await Promise.all([
     categoryAmounts(c.env.DB, { start: `${q.data.to}-01`, months: 1 }, q.data.to),
-    listCategoryNames(c.env.DB),
+    all(c.env.DB, categoryNames()),
     // 浮いた額の累計の線(表 I)。期間の月のうち数え始めから今月までの点(累計は期間の前の分も含む)
     readSavingsMonths(c.env.DB, jstDate().slice(0, 7)),
   ])

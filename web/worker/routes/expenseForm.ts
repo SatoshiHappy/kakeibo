@@ -4,9 +4,10 @@ import type { AppEnv } from '../types'
 import { expenseDetail } from './expenses'
 import { receiptDetail } from './receipts'
 import { expenseFormQuery } from '../../shared/contracts/inputs'
-import { methodsWithCardCompatibleStmt } from '../db/payment_methods'
-import { categoriesWithRoleStmt } from '../db/reads/expenses'
-import { stockChoicesStmt } from '../db/stock_items'
+import { methodsWithCardCompatible } from '../db/payment_methods'
+import { categoriesWithRole } from '../db/reads/expenses'
+import { run } from '../db/run'
+import { stockChoices } from '../db/stock_items'
 
 export const expenseForm = new Hono<AppEnv>()
 
@@ -22,20 +23,16 @@ expenseForm.get('/', async (c) => {
   if (q.data.receipt !== undefined && !receipt) return c.json({ error: 'not_found' }, 404)
 
   // やめた費目・品物は、直す支出に今付いているものだけ選べる(§1.6)
-  const usedCategories = new Set(expense?.items.map((i) => i.categoryId as number) ?? [])
-  const usedStock = new Set(expense?.items.map((i) => i.stockItemId as number | null).filter((v) => v !== null) ?? [])
-  const [categories, methods, stockItems] = await db.batch<Record<string, unknown>>([
-    categoriesWithRoleStmt(db),
-    methodsWithCardCompatibleStmt(db),
-    stockChoicesStmt(db),
-  ])
+  const usedCategories = new Set(expense?.items.map((i) => i.categoryId) ?? [])
+  const usedStock = new Set(expense?.items.map((i) => i.stockItemId).filter((v) => v !== null) ?? [])
+  const [categories, methods, stockItems] = await run(db, categoriesWithRole(), methodsWithCardCompatible(), stockChoices())
   return c.json({
-    categories: categories!.results
-      .filter((r) => r.retired === 0 || usedCategories.has(r.id as number))
+    categories: categories
+      .filter((r) => r.retired === 0 || usedCategories.has(r.id))
       .map((r) => ({ id: r.id, name: r.name, kind: r.kind, retired: r.retired === 1, systemRole: r.systemRole })),
-    paymentMethods: methods!.results.map((r) => ({ code: r.code, label: r.label, cardCompatible: r.card_compatible === 1 })),
-    stockItems: stockItems!.results
-      .filter((r) => r.retired === 0 || usedStock.has(r.id as number))
+    paymentMethods: methods.map((r) => ({ code: r.code, label: r.label, cardCompatible: r.card_compatible === 1 })),
+    stockItems: stockItems
+      .filter((r) => r.retired === 0 || usedStock.has(r.id))
       .map((r) => ({ id: r.id, name: r.name, retired: r.retired === 1 })),
     receipt,
     expense,

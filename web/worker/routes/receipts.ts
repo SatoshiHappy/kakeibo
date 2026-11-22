@@ -4,11 +4,15 @@ import { Hono } from 'hono'
 import { readReceipt } from '../ai/reader'
 import { nowIso } from '../time'
 import type { AppEnv } from '../types'
-import { listActiveCategoriesExceptKinds } from '../db/categories'
-import { insertImageStmt, listImages, markImageStored, storedImageKey } from '../db/receipt_images'
-import { deleteUnsavedReceipt, insertReceiptStmt, receiptIdByRequest, restartRead, writeReadFailure, writeReadResult } from '../db/receipts'
-import { listDrafts, receiptRow, type ReceiptRow } from '../db/reads/receipts'
-import { listActiveStockItems } from '../db/stock_items'
+import { activeCategoriesExceptKinds } from '../db/categories'
+import { imagesOf, insertImage, markImageStored, storedImageKey } from '../db/receipt_images'
+import { deleteUnsavedReceipt, insertReceipt, receiptIdByRequest, restartRead, writeReadFailure, writeReadResult } from '../db/receipts'
+import { drafts, receiptRow, type ReceiptRow } from '../db/reads/receipts'
+import { all, first, run } from '../db/run'
+import { activeStockItems } from '../db/stock_items'
+
+const readReceiptRow = (db: D1Database, id: number) => first(db, receiptRow(id))
+const readImages = (db: D1Database, id: number) => all(db, imagesOf(id))
 
 export const READ_TIMEOUT_SECONDS = 5 * 60
 const MAX_IMAGES = 10
@@ -53,17 +57,18 @@ receipts.post('/', async (c) => {
   const db = c.env.DB
   const user = c.get('user')
   const now = nowIso()
-  const existing = await receiptIdByRequest(db, clientRequestId)
+  const existing = await first(db, receiptIdByRequest(clientRequestId))
 
   if (!existing) {
-    await db.batch([
-      insertReceiptStmt(db, clientRequestId, user.id, now),
-      ...files.map((f, i) => insertImageStmt(db, clientRequestId, i + 1, `receipts/${crypto.randomUUID()}.jpg`, f.size, now)),
-    ])
+    await run(
+      db,
+      insertReceipt(clientRequestId, user.id, now),
+      ...files.map((f, i) => insertImage(clientRequestId, i + 1, `receipts/${crypto.randomUUID()}.jpg`, f.size, now)),
+    )
   }
 
-  const receipt = await receiptIdByRequest(db, clientRequestId)
-  const images = await listImages(db, receipt!.id)
+  const receipt = await first(db, receiptIdByRequest(clientRequestId))
+  const images = await readImages(db, receipt!.id)
   if (images.length !== files.length) return c.json({ error: 'image_count_mismatch' }, 409)
 
   // 送り直しのときは、まだ置けていない画像だけを置く
@@ -71,14 +76,14 @@ receipts.post('/', async (c) => {
     if (img.stored_at !== null) continue
     const file = files[img.position - 1]
     await c.env.RECEIPTS.put(img.r2_key, await file.arrayBuffer(), { httpMetadata: { contentType: 'image/jpeg' } })
-    await markImageStored(db, receipt!.id, img.position, nowIso())
+    await run(db, markImageStored(receipt!.id, img.position, nowIso()))
   }
   return c.json({ id: receipt!.id }, existing ? 200 : 201)
 })
 
 receipts.get('/', async (c) => {
   // 下書き(どの支出からも指されないレシート)の一覧。撮る画面のカードに出す店名・印字の合計・写真の枚数を添える(データと照合 §4.6)
-  const results = await listDrafts(c.env.DB)
+  const results = await all(c.env.DB, drafts())
   const now = new Date()
   return c.json({
     drafts: results.map((r) => ({
@@ -95,8 +100,8 @@ receipts.get('/', async (c) => {
 
 /** レシート 1 枚の詳しい形(`GET /api/receipts/:id` と確かめて保存の画面の口 §4.7)。無ければ null */
 export async function receiptDetail(db: D1Database, id: number) {
-  const row = await receiptRow(db, id)
-  return row ? present(row, await listImages(db, id), new Date()) : null
+  const row = await readReceiptRow(db, id)
+  return row ? present(row, await readImages(db, id), new Date()) : null
 }
 
 receipts.get('/:id{[0-9]+}', async (c) => {
@@ -105,7 +110,7 @@ receipts.get('/:id{[0-9]+}', async (c) => {
 })
 
 receipts.get('/:id{[0-9]+}/images/:position{[0-9]+}', async (c) => {
-  const img = await storedImageKey(c.env.DB, Number(c.req.param('id')), Number(c.req.param('position')))
+  const img = await first(c.env.DB, storedImageKey(Number(c.req.param('id')), Number(c.req.param('position'))))
   if (!img) return c.json({ error: 'not_found' }, 404)
   // 下書きを捨てた後の新しいレシートは同じ id になりうる(receipts は AUTOINCREMENT でない)ので、URL だけで端末に控えさせない。
   // 毎回 R2 の ETag で聞き直させ、同じ写真なら 304 で中身を送らない
@@ -120,9 +125,9 @@ receipts.get('/:id{[0-9]+}/images/:position{[0-9]+}', async (c) => {
 receipts.post('/:id{[0-9]+}/read', async (c) => {
   const db = c.env.DB
   const id = Number(c.req.param('id'))
-  const row = await receiptRow(db, id)
+  const row = await readReceiptRow(db, id)
   if (!row) return c.json({ error: 'not_found' }, 404)
-  const images = await listImages(db, id)
+  const images = await readImages(db, id)
   if (images.some((i) => i.stored_at === null)) return c.json({ error: 'images_not_stored' }, 409)
 
   const display = readDisplay(row.ai_status, row.ai_requested_at, new Date())
@@ -130,16 +135,18 @@ receipts.post('/:id{[0-9]+}/read', async (c) => {
 
   let attempt = row.ai_attempt
   if (display === 'failed' || display === 'timed_out') {
-    if ((await restartRead(db, id, attempt, nowIso())) === 0) return c.json({ error: 'conflict' }, 409)
+    const [res] = await run(db, restartRead(id, attempt, nowIso()))
+    if (res.changes === 0) return c.json({ error: 'conflict' }, 409)
     attempt += 1
   }
 
-  const [categories, stockItems] = await Promise.all([
-    // 貯蓄から引く種類は渡さない(貯蓄から出すかは人が決める。表 Z)
-    listActiveCategoriesExceptKinds(db, kindsWith('withdraw')),
+  const [categories, stockItems] = await run(
+    db,
+    // へそくりから引く種類は渡さない(へそくりから出すかは人が決める。表 Z)
+    activeCategoriesExceptKinds(kindsWith('withdraw')),
     // やめた品物は渡さない(データと照合 §1.14)
-    listActiveStockItems(db),
-  ])
+    activeStockItems(),
+  )
   const bytes: Uint8Array[] = []
   for (const img of images) {
     const obj = await c.env.RECEIPTS.get(img.r2_key)
@@ -150,11 +157,11 @@ receipts.post('/:id{[0-9]+}/read', async (c) => {
   const outcome = await readReceipt(c.env, bytes, categories, stockItems)
   // 今の回の応答だけを書く(遅れた前の回・2 回目の同時の読み取りは 0 行)
   if (outcome.ok) {
-    await writeReadResult(db, id, attempt, JSON.stringify(outcome.result), outcome.model)
+    await run(db, writeReadResult(id, attempt, JSON.stringify(outcome.result), outcome.model))
   } else {
-    await writeReadFailure(db, id, attempt, outcome.kind, outcome.model)
+    await run(db, writeReadFailure(id, attempt, outcome.kind, outcome.model))
   }
-  const after = await receiptRow(db, id)
+  const after = await readReceiptRow(db, id)
   return c.json(present(after!, images, new Date()))
 })
 
@@ -163,11 +170,12 @@ receipts.post('/:id{[0-9]+}/read', async (c) => {
 receipts.delete('/:id{[0-9]+}', async (c) => {
   const db = c.env.DB
   const id = Number(c.req.param('id'))
-  const row = await receiptRow(db, id)
+  const row = await readReceiptRow(db, id)
   if (!row) return c.json({ error: 'not_found' }, 404)
   if (row.expense_id !== null) return c.json({ error: 'saved_receipt' }, 409)
-  const images = await listImages(db, id)
-  if ((await deleteUnsavedReceipt(db, id)) === 0) return c.json({ error: 'saved_receipt' }, 409)
+  const images = await readImages(db, id)
+  const [res] = await run(db, deleteUnsavedReceipt(id))
+  if (res.changes === 0) return c.json({ error: 'saved_receipt' }, 409)
   if (images.length > 0) await c.env.RECEIPTS.delete(images.map((i) => i.r2_key))
   return c.body(null, 204)
 })
