@@ -6,6 +6,7 @@ import { vi } from 'vitest'
 import { z } from 'zod'
 import { contracts, type ContractKey } from '../shared/contracts'
 import { app } from '../worker/app'
+import type { Bindings } from '../worker/types'
 
 export const KID = 'test-key'
 const keys = await generateKeyPair('RS256')
@@ -74,12 +75,12 @@ async function checkContract(key: ContractKey, res: Response) {
 
 /**
  * ブラウザと同じく、状態を変える要求には同じオリジンの Origin を付ける(テストで上書きできる)。
- * 成功の応答(2xx)は、契約の対応表(shared/contracts)の schema に通す
+ * 成功の応答(2xx)は、契約の対応表(shared/contracts)の schema に通す。vars は環境の値を差し替える(書き込みを止めた版など)
  */
-export async function request(path: string, init: RequestInit = {}) {
+export async function request(path: string, init: RequestInit = {}, vars: Partial<Bindings> = {}) {
   const headers = new Headers(init.headers)
   if (!headers.has('origin')) headers.set('origin', ORIGIN)
-  const res = await app.request(`${ORIGIN}${path}`, { ...init, headers }, env)
+  const res = await app.request(`${ORIGIN}${path}`, { ...init, headers }, { ...env, ...vars })
   const key = contractKeyOf((init.method ?? 'GET').toUpperCase(), path)
   if (key && res.ok) await checkContract(key, res)
   return res

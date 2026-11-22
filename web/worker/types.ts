@@ -13,7 +13,11 @@ export type Bindings = Omit<Env, 'VAPID_PUBLIC_KEY'> & {
   // Web Push の VAPID(基盤 §7)。`wrangler secret` だけに置く
   VAPID_PRIVATE_KEY?: string
   VAPID_SUBJECT?: string
+  // 本番の表を移す間だけ '1'(`wrangler deploy --var WRITES_FROZEN:1`)。書き込みの口と毎日の判定を止める
+  WRITES_FROZEN?: string
 }
+
+export const writesFrozen = (env: Pick<Bindings, 'WRITES_FROZEN'>) => env.WRITES_FROZEN === '1'
 
 export type AppEnv = {
   Bindings: Bindings
