@@ -2,14 +2,14 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { reconcileStatements } from '../domain/reconcile'
-import { parseStatementCsv, type ParsedRow } from '../domain/statement-csv'
+import { parseStatementCsv, STATEMENT_PAYMENT_METHOD, type ParsedRow } from '../domain/statement-csv'
 import { reviewItems } from './review'
 import { jstDate, nowIso } from '../time'
 import type { AppEnv } from '../types'
 import { expectedSchema } from '../../shared/contracts/inputs'
 import { chargesOfBillingMonth, insertCharge } from '../db/card_charges'
-import { insertFeeExpense } from '../db/expenses'
-import { insertFeeItem } from '../db/items'
+import { insertExpense } from '../db/expenses'
+import { insertItem } from '../db/items'
 import { importDestinations, importedMonths } from '../db/reads/statements'
 import { all, first, run, type Write } from '../db/run'
 import { insertImport } from '../db/statement_imports'
@@ -97,6 +97,7 @@ statements.post('/', async (c) => {
         amount: r.amount!,
         statementExpenseId: null,
         key: { ...r, billingMonth },
+        importedBy: user.id,
       })),
     },
   )
@@ -105,7 +106,25 @@ statements.post('/', async (c) => {
   for (const r of newRows.filter((x) => x.fee !== 0)) {
     const key = { ...r, billingMonth }
     const feeKey = `stmt-fee-${crypto.randomUUID()}`
-    fees.push(insertFeeExpense(feeKey, key, `${billingMonth}-01`, user.id, now), insertFeeItem(feeKey, key, r.fee))
+    fees.push(
+      insertExpense(
+        {
+          origin: 'statement_fee',
+          key: feeKey,
+          receiptId: null,
+          feeCharge: key,
+          recurringId: null,
+          spentOn: `${billingMonth}-01`,
+          storeName: r.merchant,
+          paymentMethod: STATEMENT_PAYMENT_METHOD,
+          registeredBy: user.id,
+        },
+        { kind: 'none' },
+        now,
+      ),
+      // 商品カテゴリは渡さず、表 F で推定させる(元の明細データの支出は同じ batch の突き合わせが紐づけた後に決まる)
+      insertItem(feeKey, { position: 1, name: null, categoryId: null, feeCharge: key, taxRate: null, baseAmount: r.fee, amount: r.fee, stockItemId: null, stockQuantity: null }),
+    )
   }
   try {
     await run(db, ...writes, ...matching, ...fees)

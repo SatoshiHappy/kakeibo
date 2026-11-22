@@ -1,7 +1,7 @@
 // 支出(expenses)。正本: docs/設計/データと照合.md §1.6・§2.2〜§2.4
 import { z } from 'zod'
 import { int, text, textOrNull } from './columns'
-import { CHARGE_BY_KEY, chargeKeyBinds, type ChargeKey } from './parts'
+import { CHARGE_BY_KEY, chargeKeyBindsOrNull, type ChargeKey } from './parts'
 import { read, write } from './run'
 
 /** 送り直しの確かめ: その要求が作った支出と、作った時の版 */
@@ -11,17 +11,41 @@ export const expenseCreatedByRequest = read(
   (clientRequestId: string) => [clientRequestId],
 )
 
-/** 人の支出を入れる */
-export const insertPersonExpense = write(
-  `INSERT INTO expenses (origin, client_request_id, receipt_id, spent_on, store_name, payment_method, registered_by, created_at, updated_at)
-   VALUES ('person', ?, ?, ?, ?, ?, ?, ?, ?)`,
-  (b: { clientRequestId: string; receiptId: number | null; spentOn: string; storeName: string; paymentMethod: string }, registeredBy: number, now: string) => [
-    b.clientRequestId,
-    b.receiptId,
-    b.spentOn,
-    b.storeName,
-    b.paymentMethod,
-    registeredBy,
+/** 支出を作るときの守り */
+export type CreateGuard =
+  | { kind: 'none' }
+  /** 直前の文(同じ batch)が 1 行を変えたときだけ作る。変えていなければ client_request_id を NULL にして batch ごと断る(繰り返し入力の claimNext の後) */
+  | { kind: 'afterClaim' }
+
+export type NewExpense = {
+  origin: 'person' | 'statement_purchase' | 'statement_fee'
+  /** client_request_id(同じ batch の後の文はこれで支出を指す) */
+  key: string
+  receiptId: number | null
+  /** 手数料の支出が指す明細データ(ほかは null) */
+  feeCharge: ChargeKey | null
+  recurringId: number | null
+  spentOn: string
+  storeName: string
+  paymentMethod: string
+  registeredBy: number
+}
+
+/** 支出を作る。人の保存・未登録の支出・手数料・繰り返し入力の 4 つの出所が使う 1 つの文(列を足すときはここだけ。基盤 §8.3 の段 5) */
+export const insertExpense = write(
+  `INSERT INTO expenses (origin, client_request_id, receipt_id, fee_charge_id, recurring_id, spent_on, store_name, payment_method, registered_by, created_at, updated_at)
+   VALUES (?, CASE WHEN ? = 0 OR changes() = 1 THEN ? END, ?, ${CHARGE_BY_KEY}, ?, ?, ?, ?, ?, ?, ?)`,
+  (e: NewExpense, guard: CreateGuard, now: string) => [
+    e.origin,
+    guard.kind === 'afterClaim' ? 1 : 0,
+    e.key,
+    e.receiptId,
+    ...chargeKeyBindsOrNull(e.feeCharge),
+    e.recurringId,
+    e.spentOn,
+    e.storeName,
+    e.paymentMethod,
+    e.registeredBy,
     now,
     now,
   ],
@@ -77,15 +101,6 @@ export const deleteOrphanStatementExpense = write(
   (id: number) => [id, id],
 )
 
-/** 明細データ r(紐づいていないときだけ)から未登録の支出を鍵 key で作る */
-export const insertStatementExpense = write(
-  `INSERT INTO expenses (origin, client_request_id, spent_on, store_name, payment_method, registered_by, created_at, updated_at)
-   SELECT 'statement_purchase', ?, c.used_on, c.merchant, 'rakuten_card', si.imported_by, ?, ?
-   FROM card_charges c JOIN statement_imports si ON si.id = c.import_id
-   WHERE c.id = ${CHARGE_BY_KEY} AND c.expense_id IS NULL`,
-  (key: string, r: ChargeKey, now: string) => [key, now, now, ...chargeKeyBinds(r)],
-)
-
 /**
  * この batch で作った未登録の支出(鍵 keys)のうち、どの明細データからも指されないものを消す(他の人が先に同じ明細データを紐づけたとき)。
  * 鍵は json_each で 1 つの値として渡す(D1 は 1 つの文に束ねる値が 100 まで。作る件数に上限が無く、金融機関の明細の取り込みでは 100 件を超えうる)
@@ -94,29 +109,6 @@ export const deleteUnlinkedCreated = write(
   `DELETE FROM expenses WHERE client_request_id IN (SELECT value FROM json_each(?))
    AND NOT EXISTS (SELECT 1 FROM card_charges WHERE expense_id = expenses.id)`,
   (keys: string[]) => [JSON.stringify(keys)],
-)
-
-/** 手数料の支出(鍵 feeKey)を、明細データ r を指して入れる */
-export const insertFeeExpense = write(
-  `INSERT INTO expenses (origin, client_request_id, fee_charge_id, spent_on, store_name, payment_method, registered_by, created_at, updated_at)
-   VALUES ('statement_fee', ?, ${CHARGE_BY_KEY}, ?, ?, 'rakuten_card', ?, ?, ?)`,
-  (feeKey: string, r: ChargeKey, spentOn: string, registeredBy: number, now: string) => [feeKey, ...chargeKeyBinds(r), spentOn, r.merchant, registeredBy, now, now],
-)
-
-/** 繰り返し入力から支出を作る。直前の文(同じ batch)が 1 行を変えたときだけ client_request_id が入り、変えていなければ NULL で batch ごと断る */
-export const insertRecurringExpense = write(
-  `INSERT INTO expenses (origin, client_request_id, receipt_id, spent_on, store_name, payment_method, registered_by, created_at, updated_at, recurring_id)
-   SELECT 'person', CASE WHEN changes() = 1 THEN ? END, NULL, ?, ?, ?, ?, ?, ?, ?`,
-  (key: string, r: { spentOn: string; name: string; paymentMethod: string; createdBy: number; recurringId: number }, at: string) => [
-    key,
-    r.spentOn,
-    r.name,
-    r.paymentMethod,
-    r.createdBy,
-    at,
-    at,
-    r.recurringId,
-  ],
 )
 
 /** いちばん古い支出の日(無ければ d = null) */

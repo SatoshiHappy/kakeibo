@@ -34,6 +34,8 @@ export function write<A extends unknown[] = []>(sql: string, binds?: (...args: A
 /** 文を 1 つの batch で流す。結果は渡した順(読む文 = 行の配列、書く文 = WriteMeta)。途中の文が失敗すると全部が戻る */
 export async function run<const Q extends readonly Query[]>(db: D1Database, ...queries: Q): Promise<{ -readonly [K in keyof Q]: Result<Q[K]> }> {
   if (queries.length === 0) return [] as unknown as { -readonly [K in keyof Q]: Result<Q[K]> }
+  // 層の read・write で定義した文だけを流す(型が公開なので、層の外で手で作った文を実行の時にも断る)
+  for (const q of queries) if (!registered.has(q.sql)) throw new Error(`run: 層で定義していない文: ${q.sql.slice(0, 60)}`)
   const results = await db.batch<Record<string, unknown>>(queries.map((q) => db.prepare(q.sql).bind(...q.binds)))
   return queries.map((q, i) => {
     const r = results[i]!

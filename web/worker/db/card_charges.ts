@@ -73,31 +73,6 @@ export const insertCharge = write(
 )
 
 /**
- * 突き合わせに掛ける明細データ: 利用日が [from, to] の額のある明細データのうち、自由なもの(紐づいていない・未登録の支出)と、
- * 同じ batch で自由になるもの。書く文が自然な鍵で指すので、鍵の列も読む
- */
-export const reconcileRows = read(
-  `SELECT id, billing_month, used_on, merchant, card_user, amount_cell, ordinal, amount,
-          CASE WHEN expense_origin = 'statement_purchase' THEN expense_id END AS statement_expense_id
-   FROM card_charges
-   WHERE amount IS NOT NULL AND used_on BETWEEN ? AND ?
-     AND (expense_id IS NULL OR expense_origin = 'statement_purchase' OR expense_id = ?
-          OR id IN (SELECT value FROM json_each(?)))`,
-  z.strictObject({
-    id: int,
-    billing_month: text,
-    used_on: text,
-    merchant: text,
-    card_user: text,
-    amount_cell: text,
-    ordinal: int,
-    amount: int,
-    statement_expense_id: intOrNull,
-  }),
-  (from: string, to: string, removedExpenseId: number, freedRowIds: number[]) => [from, to, removedExpenseId, JSON.stringify(freedRowIds)],
-)
-
-/**
  * 突き合わせが決めた紐づけ: 明細データ r を人の支出(鍵 expenseKey)に紐づける(読んだ時の紐づけ先のときだけ = 書き込みの守り)。
  * 読んだ後にほかの端末が支出を消していたら、無い id 0(id は 1 から)を書いて外部キーで batch ごと断る
  * (何もしないで通すと、同じ batch で入る明細データがどの支出にも紐づかず合計から抜けるため。口は外部キーの誤りを今までどおり返す)
@@ -108,9 +83,12 @@ export const linkKeyToPerson = write(
   (expenseKey: string, r: ChargeKey, statementExpenseId: number | null) => [expenseKey, ...chargeKeyBinds(r), statementExpenseId],
 )
 
-/** 明細データ r を、同じ batch で作った未登録の支出(鍵 expenseKey)に紐づける(r が紐づいていなくて支出があるときだけ) */
+/**
+ * 明細データ r を、同じ batch で作った未登録の支出(鍵 expenseKey)に紐づける(r が紐づいていないときだけ)。
+ * 読んだ後にほかの端末が r を紐づけていたら何もせず、作った支出は同じ batch の deleteUnlinkedCreated が消す
+ */
 export const linkToStatementExpense = write(
   `UPDATE card_charges SET expense_id = ${EXPENSE_BY_KEY}, expense_origin = 'statement_purchase'
-   WHERE id = ${CHARGE_BY_KEY} AND expense_id IS NULL AND ${EXPENSE_BY_KEY} IS NOT NULL`,
-  (expenseKey: string, r: ChargeKey) => [expenseKey, ...chargeKeyBinds(r), expenseKey],
+   WHERE id = ${CHARGE_BY_KEY} AND expense_id IS NULL`,
+  (expenseKey: string, r: ChargeKey) => [expenseKey, ...chargeKeyBinds(r)],
 )

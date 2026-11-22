@@ -1,6 +1,6 @@
 // 毎月決まった支出を作る(Cron Trigger。正本: docs/設計/データと照合.md §1.17・表 Q)
-import { insertRecurringExpense } from './db/expenses'
-import { insertRecurringItem } from './db/items'
+import { insertExpense } from './db/expenses'
+import { insertItem } from './db/items'
 import { dueRecurring, type DueRecurringRow as Row } from './db/reads/recurring'
 import { claimNext } from './db/recurring_expenses'
 import { all, run } from './db/run'
@@ -87,8 +87,32 @@ export async function createOne(env: Bindings, r: Row, cur: { on: string; update
       db,
       claim,
       // changes() = 直前の claim が進めた行の数(同じ batch = 同じ接続の続き)。同じ時刻の判定が 2 回走っても、進めた方だけが作る
-      insertRecurringExpense(key, { spentOn: on, name: r.name, paymentMethod: r.payment_method, createdBy: r.created_by, recurringId: r.id }, at),
-      insertRecurringItem(key, r.name, r.category_id, r.amount),
+      insertExpense(
+        {
+          origin: 'person',
+          key,
+          receiptId: null,
+          feeCharge: null,
+          recurringId: r.id,
+          spentOn: on,
+          storeName: r.name,
+          paymentMethod: r.payment_method,
+          registeredBy: r.created_by,
+        },
+        { kind: 'afterClaim' },
+        at,
+      ),
+      insertItem(key, {
+        position: 1,
+        name: r.name,
+        categoryId: r.category_id,
+        feeCharge: null,
+        taxRate: null,
+        baseAmount: r.amount,
+        amount: r.amount,
+        stockItemId: null,
+        stockQuantity: null,
+      }),
       ...matching,
     )
     return { kind: 'created', updatedAt: at }

@@ -380,6 +380,21 @@ describe('取り込みの画面の結果と取り込み済みの一覧(データ
 })
 
 describe('読んでから書くまでの割り込み', () => {
+  it('突き合わせが未登録の支出を作ると決めた明細データが、書く前にほかの端末で人の支出に紐づいたら、作った支出は同じ batch で消える', async () => {
+    await importCsv([{ date: day(12), amount: 1200 }])
+    const personId = await saveExpense(day(12), 1200) // 未登録の支出をまとめて人の支出に紐づく
+    const [row] = await charges()
+    expect(row).toMatchObject({ expense_id: personId, expense_origin: 'person' })
+    const before = await expenseRows()
+    // 人の支出から外れて自由になったと見て読む(候補の人の支出も外す)= 未登録の支出を作る文
+    const matching = await reconcileStatements(env, [day(12)], { freedRowIds: [row!.id], excludeExpenseIds: [personId] })
+    expect(matching.some((w) => w.sql.startsWith('INSERT INTO expenses'))).toBe(true)
+    // 実際には人の支出に紐づいたまま(= ほかの端末が先に紐づけた)で流す
+    await runWrites(...matching)
+    expect(await expenseRows()).toEqual(before)
+    const [after] = await charges()
+    expect(after).toMatchObject({ expense_id: personId, expense_origin: 'person' })
+  })
   it('突き合わせが紐づけると決めた人の支出が、書く前にほかの端末で消されたら、batch ごと外部キーで断る(何も書かない)', async () => {
     await importCsv([{ date: day(10), amount: 1000 }])
     const [row] = await charges()

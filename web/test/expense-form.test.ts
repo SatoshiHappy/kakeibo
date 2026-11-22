@@ -1,7 +1,7 @@
 // 確かめて保存の画面の口(データと照合 §4.7)
 import { beforeEach, describe, expect, it } from 'vitest'
 import { claimVersion } from '../worker/db/expenses'
-import { deleteItems } from '../worker/db/items'
+import { deleteItems, insertItem } from '../worker/db/items'
 import { jstDate } from '../worker/time'
 import { accessToken, request, serveTestCerts, uploadReceipt, versionOf } from './helpers'
 import { addUser, clearTables, countRows, createdAtOf, runWrites, setExpenseVersion, unretireCategories } from './db'
@@ -170,6 +170,21 @@ describe('保存の口の検査(§1.6)', () => {
     // 読んだ版のままなら通る
     await runWrites(...claimVersion(id, { spentOn: '2026-10-02', storeName: '間に合った直し', paymentMethod: 'cash', baseUpdatedAt: '2000-01-01T00:00:00Z' }, '2026-11-17T00:00:00Z'))
     expect(await versionOf(id, token)).toBe('2026-11-17T00:00:00Z')
+  })
+  it('同時の削除: 口の確かめの後・書く前にほかの端末が支出を消していたら、batch ごと断って何も入れない(口は changed で返す)', async () => {
+    const b = base({ spentOn: '2026-10-03' })
+    const { id } = await (await post(b)).json<{ id: number }>()
+    const opened = await versionOf(id, token)
+    const before = await countRows('items')
+    expect((await request(`/api/expenses/${id}`, { method: 'DELETE', headers: headers() })).status).toBe(204)
+    // 直す口が作る文(版の守り・商品の消しと入れ直し)を、消した後に流す
+    const write = runWrites(
+      ...claimVersion(id, { spentOn: '2026-10-03', storeName: '消された後の直し', paymentMethod: 'cash', baseUpdatedAt: opened }, '2026-11-17T00:00:00Z'),
+      deleteItems(id),
+      insertItem(b.clientRequestId, { position: 1, name: '品物', categoryId: 1, feeCharge: null, taxRate: null, baseAmount: 100, amount: 100, stockItemId: null, stockQuantity: null }),
+    )
+    await expect(write).rejects.toThrow('NOT NULL constraint failed: items.expense_id')
+    expect(await countRows('items')).toBe(before - 1)
   })
   it('日付: 本当にない日(2026-02-29・2026-11-31)は 400 invalid_body。うるう日は通る', async () => {
     expect((await post(base({ spentOn: '2026-02-29' }))).status).toBe(400)

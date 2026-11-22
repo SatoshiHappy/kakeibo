@@ -2,12 +2,13 @@
 import { z } from 'zod'
 import { flag, int, intOrNull, text, textOrNull } from '../columns'
 import { addMonths } from '../../time'
+import { BUDGET_SQL, COUNTED_SQL } from '../parts'
 import { read } from '../run'
 
 /** 商品カテゴリと、month に効く予算 */
 export const categoryPrefs = read(
   `SELECT c.id, c.name, c.kind, c.retired_at IS NOT NULL AS retired, sc.role AS systemRole,
-          (SELECT b.amount FROM budgets b WHERE b.category_id = c.id AND b.from_month <= ? ORDER BY b.from_month DESC LIMIT 1) AS budget
+          ${BUDGET_SQL} AS budget
    FROM categories c LEFT JOIN system_categories sc ON sc.category_id = c.id ORDER BY c.sort_order, c.id`,
   z.strictObject({ id: int, name: text, kind: text, retired: flag, systemRole: textOrNull, budget: intOrNull }),
   (month: string) => [month],
@@ -20,13 +21,13 @@ export const categoryPrefs = read(
  */
 export const categoryAmountRows = read(
   `WITH spent AS (
-     SELECT i.category_id, SUM(i.amount) AS total
-     FROM items i JOIN expenses e ON e.id = i.expense_id
-     WHERE e.spent_on >= ? AND e.spent_on < ?
-     GROUP BY i.category_id
+     SELECT n.category_id, SUM(n.amount) AS total
+     FROM ${COUNTED_SQL} n
+     WHERE n.spent_on >= ? AND n.spent_on < ?
+     GROUP BY n.category_id
    )
    SELECT c.id AS categoryId, c.name, c.kind, c.retired_at IS NOT NULL AS retired, COALESCE(spent.total, 0) AS amount,
-          (SELECT b.amount FROM budgets b WHERE b.category_id = c.id AND b.from_month <= ? ORDER BY b.from_month DESC LIMIT 1) AS budget
+          ${BUDGET_SQL} AS budget
    FROM categories c LEFT JOIN spent ON spent.category_id = c.id
    ORDER BY c.sort_order, c.id`,
   z.strictObject({ categoryId: int, name: text, kind: text, retired: flag, amount: int, budget: intOrNull }),
@@ -36,10 +37,10 @@ export const categoryAmountRows = read(
 
 /** 月 [from, to] の、月・商品カテゴリごとの額の和 */
 export const trendPoints = read(
-  `SELECT substr(e.spent_on, 1, 7) AS month, i.category_id AS categoryId, c.kind, SUM(i.amount) AS amount
-   FROM items i JOIN expenses e ON e.id = i.expense_id JOIN categories c ON c.id = i.category_id
-   WHERE e.spent_on >= ? AND e.spent_on < date(?, '+1 month')
-   GROUP BY month, i.category_id ORDER BY month, i.category_id`,
+  `SELECT substr(n.spent_on, 1, 7) AS month, n.category_id AS categoryId, n.kind, SUM(n.amount) AS amount
+   FROM ${COUNTED_SQL} n
+   WHERE n.spent_on >= ? AND n.spent_on < date(?, '+1 month')
+   GROUP BY month, n.category_id ORDER BY month, n.category_id`,
   z.strictObject({ month: text, categoryId: int, kind: text, amount: int }),
   (from: string, to: string) => [`${from}-01`, `${to}-01`],
 )

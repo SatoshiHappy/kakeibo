@@ -141,7 +141,7 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
     direct.push(recurringRows.recurringIdByRequest(r.client_request_id), recurringRows.recurringState(r.id))
   }
   for (const m of q<{ id: number; stock_item_id: number }>('SELECT id, stock_item_id FROM stock_moves')) direct.push(stockMoves.useMove(m.stock_item_id, m.id))
-  direct.push(cardCharges.reconcileRows(from, to, -1, []), readsReconcile.freeExpensesInRange(from, to), readsReconcile.rejectionsInRange(from, to))
+  direct.push(readsReconcile.reconcileRows(from, to, -1, []), readsReconcile.freeExpensesInRange(from, to), readsReconcile.rejectionsInRange(from, to))
   direct.push(readsRecurring.dueRecurring('2100-12-31'))
   for (const r of direct) {
     try {

@@ -56,6 +56,7 @@
 - 層の関数は `read(文, 行の schema, 束ねる値を作る関数)`・`write(文, 束ねる値を作る関数)` で定義し、文・束ねる値・schema のただのデータを返す。口・突き合わせ・Cron はそれを集めて `run(db, ...)` に渡す。行の型は手で書かず、schema(`z.strictObject`。列の型は `worker/db/columns.ts`)から取る(`RowOf<typeof 読む文>`)。
 - 文は定数(実行時の値で文を変えない)。有無で変わる条件は束ねる値で分ける(`? IS NULL OR …`)。同じ batch で前の文が入れた行も既にある行も、自然な鍵の副問い合わせ(`worker/db/parts.ts` の `EXPENSE_BY_KEY`・`CHARGE_BY_KEY` など)で引く。
 - 置き場: 書く文(INSERT・UPDATE・DELETE)は書く表のファイル `worker/db/<表>.ts`。読む文は、文の中(副問い合わせを含む)に出る表が 1 つならその表のファイル、2 つ以上なら `worker/db/reads/<使う口・処理のファイル名>.ts`(2 つ以上の口が使う読みは、その 1 つのファイルに置き、ほかの口はそれを読む)。ファイルをまたいで埋める部品は `worker/db/parts.ts`。同じファイルに入る同じ文(空白の違いだけ)は 1 つにする。
+- 写しを作らない: 商品の額を足すのは `parts.ts` の「支出の額」(`AMOUNT_SQL` = 1 件の支出の商品の額の和)と「数える額」(`COUNTED_SQL` = 月の合計・予算残・へそくり・推移・総計が足す商品の行)だけ。効く予算は `BUDGET_SQL`。支出と商品を作る文は出所によらず `insertExpense`・`insertItem` の 1 つずつ(列を足すときはそこだけ。基盤 §8.4 の E3)。
 - 文の検査: `test/statements.test.ts` が層の全部の文に、移行を当てた D1 で `EXPLAIN` を掛ける(表・列の名前と値の数の誤りを落とす)。文の中の文字に `?` を書かない(値の数を `?` で数えるため)。
 - 行の schema を変えたら、本番の写しで確かめる: `npm run backup:d1` → `ROWS_BACKUP=<書き出した .sql> npm run check:rows`(`scripts/rows.check.ts`。本番の写しは家族の記録なので npm test に入れない)。
 - 長さの変わる配列は `json_each(?)` で 1 つの値として渡す(`IN (?,?,…)` を組み立てない。D1 は 1 つの文に束ねる値が 100 まで = https://developers.cloudflare.com/d1/platform/limits/ )。

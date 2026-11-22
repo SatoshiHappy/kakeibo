@@ -1,13 +1,13 @@
 // 要確認の口の読み(2 つ以上の表に触れるもの)。正本: docs/設計/データと照合.md 表 A-2・表 A-3・表 L・§4.9
 import { z } from 'zod'
 import { flag, int, intOrNull, text } from '../columns'
-import { DIFF_SQL } from '../parts'
+import { AMOUNT_SQL, DIFF_SQL } from '../parts'
 import { read } from '../run'
 
 /** 人の支出と、額・紐づいた明細データの数と和・片付けた印 */
 export const personExpensesForReview = read(
   `SELECT e.id, e.spent_on, e.store_name, e.payment_method, pm.card_compatible, pm.statement_expected,
-          (SELECT SUM(amount) FROM items WHERE expense_id = e.id) AS amount,
+          ${AMOUNT_SQL} AS amount,
           (SELECT count(*) FROM card_charges WHERE expense_id = e.id) AS charge_count,
           (SELECT SUM(amount) FROM card_charges WHERE expense_id = e.id) AS charge_total,
           EXISTS (SELECT 1 FROM no_statement_acks WHERE expense_id = e.id) AS acked,
@@ -34,7 +34,7 @@ const SEARCH_LIMIT = 20
 
 /** 探して足す(§4.9): 明細データの利用日の前後 31 日の人の支出(拒否した組を除く)を、額の差・日付の差の小さい順に 20 件 */
 export const searchExpensesForCharge = read(
-  `SELECT e.id, e.spent_on, e.store_name, e.payment_method, (SELECT SUM(amount) FROM items WHERE expense_id = e.id) AS amount
+  `SELECT e.id, e.spent_on, e.store_name, e.payment_method, ${AMOUNT_SQL} AS amount
    FROM expenses e
    WHERE e.origin = 'person' AND e.spent_on BETWEEN date(?, '-${SEARCH_DAYS} days') AND date(?, '+${SEARCH_DAYS} days')
      AND NOT EXISTS (SELECT 1 FROM match_rejections m WHERE m.card_charge_id = ? AND m.expense_id = e.id)
@@ -46,7 +46,7 @@ export const searchExpensesForCharge = read(
 
 /** 人の支出 1 件の日付と額 */
 export const personExpenseAmount = read(
-  `SELECT e.spent_on, (SELECT SUM(amount) FROM items WHERE expense_id = e.id) AS amount FROM expenses e WHERE e.id = ? AND e.origin = 'person'`,
+  `SELECT e.spent_on, ${AMOUNT_SQL} AS amount FROM expenses e WHERE e.id = ? AND e.origin = 'person'`,
   z.strictObject({ spent_on: text, amount: int }),
   (id: number) => [id],
 )
@@ -65,7 +65,7 @@ export const searchChargesForExpense = read(
 
 /** 支出 1 件の自然な鍵・日付・カードと合うか・額・紐づいた明細データの数 */
 export const expenseForRelease = read(
-  `SELECT e.id, e.client_request_id, e.spent_on, pm.card_compatible, (SELECT SUM(amount) FROM items WHERE expense_id = e.id) AS amount,
+  `SELECT e.id, e.client_request_id, e.spent_on, pm.card_compatible, ${AMOUNT_SQL} AS amount,
           (SELECT count(*) FROM card_charges WHERE expense_id = e.id) AS n
    FROM expenses e JOIN payment_methods pm ON pm.code = e.payment_method WHERE e.id = ?`,
   z.strictObject({ id: int, client_request_id: text, spent_on: text, card_compatible: int, amount: int, n: int }),
@@ -74,7 +74,7 @@ export const expenseForRelease = read(
 
 /** 紐づいていない人の支出の全部(日付の幅なし) */
 export const freePersonExpenses = read(
-  `SELECT e.id, e.spent_on, pm.card_compatible, (SELECT SUM(amount) FROM items WHERE expense_id = e.id) AS amount
+  `SELECT e.id, e.spent_on, pm.card_compatible, ${AMOUNT_SQL} AS amount
    FROM expenses e JOIN payment_methods pm ON pm.code = e.payment_method
    WHERE e.origin = 'person' AND NOT EXISTS (SELECT 1 FROM card_charges c WHERE c.expense_id = e.id)`,
   z.strictObject({ id: int, spent_on: text, card_compatible: int, amount: int }),

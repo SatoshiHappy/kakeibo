@@ -1,6 +1,7 @@
 // へそくりの読み(ホーム §4.13・推移 §4.1)。正本: docs/設計/データと照合.md §4.13
 import { z } from 'zod'
 import { int, intOrNull, text } from '../columns'
+import { COUNTED_SQL } from '../parts'
 import { read } from '../run'
 
 /** 種類が kinds の商品カテゴリの予算の行 */
@@ -12,10 +13,10 @@ export const budgetsOfKinds = read(
 
 /** 種類が kinds の商品の、月・種類ごとの額の和(thisMonth の終わりまで) */
 export const monthlySumsOfKinds = read(
-  `SELECT substr(e.spent_on, 1, 7) AS month, c.kind, SUM(i.amount) AS amount
-   FROM items i JOIN expenses e ON e.id = i.expense_id JOIN categories c ON c.id = i.category_id
-   WHERE c.kind IN (SELECT value FROM json_each(?)) AND e.spent_on < date(?, '+1 month')
-   GROUP BY month, c.kind`,
+  `SELECT substr(n.spent_on, 1, 7) AS month, n.kind, SUM(n.amount) AS amount
+   FROM ${COUNTED_SQL} n
+   WHERE n.kind IN (SELECT value FROM json_each(?)) AND n.spent_on < date(?, '+1 month')
+   GROUP BY month, n.kind`,
   z.strictObject({ month: text, kind: text, amount: int }),
   (kinds: string[], thisMonth: string) => [JSON.stringify(kinds), `${thisMonth}-01`],
 )

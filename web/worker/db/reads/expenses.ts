@@ -1,12 +1,13 @@
 // 支出の口の読み(2 つ以上の表に触れるもの)。正本: docs/設計/データと照合.md §1.6・§4.8
 import { z } from 'zod'
 import { flag, int, intOrNull, text, textOrNull } from '../columns'
+import { AMOUNT_SQL } from '../parts'
 import { read } from '../run'
 
 const EXPENSE_SELECT = `
   SELECT e.id, e.origin, e.receipt_id, e.spent_on, e.store_name, e.payment_method, e.registered_by, e.updated_at, e.recurring_id,
          u.display_name AS registered_by_name,
-         (SELECT SUM(amount) FROM items WHERE expense_id = e.id) AS amount,
+         ${AMOUNT_SQL} AS amount,
          (SELECT count(*) FROM card_charges WHERE expense_id = e.id) AS charge_count,
          (SELECT SUM(amount) FROM card_charges WHERE expense_id = e.id) AS charge_total,
          EXISTS (SELECT 1 FROM no_statement_acks WHERE expense_id = e.id) AS no_statement_acked,

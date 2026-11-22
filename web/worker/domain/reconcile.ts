@@ -2,19 +2,20 @@
 // 書く文は、元の操作(支出の保存・直し・削除、金融機関の明細の取り込み)の文と同じ 1 つの batch に入れる。
 // そのため評価は「読んだデータに、今回の操作が書くものを重ねた写し」で行う(overlay)。
 // 書く文は明細データ・支出を自然な鍵で指す(同じ batch で入るものも既にあるものも同じ文。基盤 §8.1)
-import { linkKeyToPerson, linkToStatementExpense, reconcileRows } from '../db/card_charges'
-import { deleteOrphanStatementExpense, deleteUnlinkedCreated, insertStatementExpense } from '../db/expenses'
-import { insertStatementItem } from '../db/items'
+import { linkKeyToPerson, linkToStatementExpense } from '../db/card_charges'
+import { deleteOrphanStatementExpense, deleteUnlinkedCreated, insertExpense } from '../db/expenses'
+import { insertItem } from '../db/items'
 import type { ChargeKey } from '../db/parts'
-import { freeExpensesInRange, rejectionsInRange } from '../db/reads/reconcile'
+import { freeExpensesInRange, reconcileRows, rejectionsInRange } from '../db/reads/reconcile'
+import { STATEMENT_PAYMENT_METHOD } from './statement-csv'
 import { run, type Write } from '../db/run'
 import { Matcher, type FreeExpense, type FreeRow } from './match'
 
 type Env = { DB: D1Database; MATCH_WINDOW_DAYS: string }
 
 export type Overlay = {
-  /** 同じ batch で入る新しい明細データ(id は負の仮の番号。key は自然な鍵) */
-  newRows?: (FreeRow & { key: ChargeKey })[]
+  /** 同じ batch で入る新しい明細データ(id は負の仮の番号。key は自然な鍵、importedBy は取り込む人) */
+  newRows?: (FreeRow & { key: ChargeKey; importedBy: number })[]
   /** 同じ batch で入る・直される人の支出(自由なときだけ渡す。id は新しいなら負の仮の番号。key は client_request_id) */
   expense?: FreeExpense & { key: string }
   /** 同じ batch で消える人の支出(紐づいていた明細データは自由になる) */
@@ -53,17 +54,22 @@ export async function reconcileStatements(env: Env, dates: string[], overlay: Ov
 
   const [rowsRes, expensesRes, rejectionsRes] = await run(db, reconcileRows(from, to, removed, freed), freeExpensesInRange(from, to), rejectionsInRange(from, to))
 
-  const chargeKeys = new Map<number, ChargeKey>()
+  /** 明細データの自然な鍵と、未登録の支出を作るときの額と取り込んだ人 */
+  const chargeKeys = new Map<number, { key: ChargeKey; amount: number; importedBy: number }>()
   const excludedRows = new Set(overlay.excludeRowIds ?? [])
   const rows: FreeRow[] = []
   for (const r of rowsRes) {
     if (excludedRows.has(r.id)) continue
     rows.push({ id: r.id, usedOn: r.used_on, amount: r.amount, statementExpenseId: r.statement_expense_id })
-    chargeKeys.set(r.id, { billingMonth: r.billing_month, usedOn: r.used_on, merchant: r.merchant, cardUser: r.card_user, amountCell: r.amount_cell, ordinal: r.ordinal })
+    chargeKeys.set(r.id, {
+      key: { billingMonth: r.billing_month, usedOn: r.used_on, merchant: r.merchant, cardUser: r.card_user, amountCell: r.amount_cell, ordinal: r.ordinal },
+      amount: r.amount,
+      importedBy: r.imported_by,
+    })
   }
   for (const nr of overlay.newRows ?? []) {
     rows.push({ id: nr.id, usedOn: nr.usedOn, amount: nr.amount, statementExpenseId: null })
-    chargeKeys.set(nr.id, nr.key)
+    chargeKeys.set(nr.id, { key: nr.key, amount: nr.amount, importedBy: nr.importedBy })
   }
   const excludedExpenses = new Set(overlay.excludeExpenseIds ?? [])
   const expenseKeys = new Map<number, string>()
@@ -97,7 +103,8 @@ export async function reconcileStatements(env: Env, dates: string[], overlay: Ov
   const statements: Write[] = []
   const createdKeys: string[] = []
   for (const d of decisions) {
-    const r = keyOf(chargeKeys, d.rowId, '明細データ')
+    const charge = keyOf(chargeKeys, d.rowId, '明細データ')
+    const r = charge.key
     if (d.kind === 'link') {
       // 読んだときの値を WHERE に入れる(書き込みの守り)。消える支出に紐づいていた明細データは、同じ batch の前の文で NULL になっている
       statements.push(linkKeyToPerson(keyOf(expenseKeys, d.expenseId, '支出'), r, d.statementExpenseId))
@@ -106,7 +113,25 @@ export async function reconcileStatements(env: Env, dates: string[], overlay: Ov
     } else {
       const key = `stmt-purchase-${crypto.randomUUID()}`
       createdKeys.push(key)
-      statements.push(insertStatementExpense(key, r, now), insertStatementItem(key, r), linkToStatementExpense(key, r))
+      statements.push(
+        insertExpense(
+          {
+            origin: 'statement_purchase',
+            key,
+            receiptId: null,
+            feeCharge: null,
+            recurringId: null,
+            spentOn: r.usedOn,
+            storeName: r.merchant,
+            paymentMethod: STATEMENT_PAYMENT_METHOD,
+            registeredBy: charge.importedBy,
+          },
+          { kind: 'none' },
+          now,
+        ),
+        insertItem(key, { position: 1, name: null, categoryId: null, feeCharge: null, taxRate: null, baseAmount: charge.amount, amount: charge.amount, stockItemId: null, stockQuantity: null }),
+        linkToStatementExpense(key, r),
+      )
     }
   }
   // この batch で作った未登録の支出のうち、どの明細データからも指されないものを消す(他の人が先に同じ明細データを紐づけたとき)

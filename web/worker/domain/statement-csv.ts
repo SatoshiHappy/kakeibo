@@ -1,6 +1,9 @@
 // 楽天カードの明細 CSV を読む。正本: docs/設計/データと照合.md 表 C の C1〜C9 と脚注
 import Papa from 'papaparse'
 
+/** 金融機関の明細(楽天カードの CSV)から作る支出の決済方法 */
+export const STATEMENT_PAYMENT_METHOD = 'rakuten_card'
+
 export type ParsedRow = {
   usedOn: string // YYYY-MM-DD
   merchant: string
