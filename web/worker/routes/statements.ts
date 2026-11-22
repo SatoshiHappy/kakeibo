@@ -51,8 +51,9 @@ statements.post('/', async (c) => {
   const existing = await all(db, rowsOfBillingMonth(STATEMENT_SOURCE, billingMonth))
   const existingByKey = new Map(existing.map((e) => [e.row_key, e]))
 
-  /** 明細データの自然な鍵(取り込み先と、楽天カードの変換が作る行の鍵) */
-  const keyOf = (r: ParsedRow) => ({ source: STATEMENT_SOURCE, rowKey: rowKeyOf(billingMonth, r) })
+  /** 明細データの自然な鍵(取り込み先と、楽天カードの変換が作る行の鍵)。行ごとに 1 回だけ作る */
+  const keys = new Map(rows.map((r) => [r, { source: STATEMENT_SOURCE, rowKey: rowKeyOf(billingMonth, r) }]))
+  const keyOf = (r: ParsedRow) => keys.get(r)!
   const fileKeys = new Set(rows.map((r) => keyOf(r).rowKey))
   const newRows: ParsedRow[] = []
   let changed = 0

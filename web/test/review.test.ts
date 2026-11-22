@@ -14,7 +14,7 @@ beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com')
   token = await accessToken()
-  await clearTables('match_rejections', 'expenses', 'card_charges', 'statement_imports')
+  await clearTables('match_rejections', 'entries', 'statement_rows', 'statement_imports')
 })
 
 const send = (path: string, method: string, body?: unknown) =>

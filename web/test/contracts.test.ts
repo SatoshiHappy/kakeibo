@@ -51,7 +51,7 @@ beforeAll(async () => {
   serveTestCerts()
   await addUser('alice@example.com', 'アリス')
   token = await accessToken()
-  await clearTables('match_rejections', 'expenses', 'card_charges', 'statement_imports', 'receipt_images', 'receipts', 'stock_moves', 'stock_items', 'recurring_expenses', 'budgets')
+  await clearTables('match_rejections', 'entries', 'statement_rows', 'statement_imports', 'receipt_images', 'receipts', 'stock_moves', 'stock_items', 'recurring_entries', 'budgets')
 })
 
 describe('契約の対応表', () => {
@@ -132,7 +132,7 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
   })
 
   it('金融機関の明細の取り込みと要確認', async () => {
-    await clearTables('match_rejections', 'expenses', 'card_charges', 'statement_imports')
+    await clearTables('match_rejections', 'entries', 'statement_rows', 'statement_imports')
     // 紐づけ: 日付のずれた候補(表 L の L1)
     const a = await saveExpense(day(10), 500)
     await importCsv([{ date: day(12), amount: 500 }])

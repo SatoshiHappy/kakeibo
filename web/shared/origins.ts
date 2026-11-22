@@ -18,5 +18,8 @@ export const ORIGIN_RULES: Record<OriginCode, OriginRule> = {
   statement_fee: { byPerson: false, standsForRow: false },
 }
 
+/** 出所 origin(紐づけていない明細データの出所の写しは null)に印 flag が立つか */
+export const originHas = (origin: OriginCode | null, flag: keyof OriginRule) => origin !== null && ORIGIN_RULES[origin][flag]
+
 /** 印 flag が立つ出所(並びは ORIGIN_CODES の順) */
 export const originsWith = (flag: keyof OriginRule): OriginCode[] => ORIGIN_CODES.filter((o) => ORIGIN_RULES[o][flag])

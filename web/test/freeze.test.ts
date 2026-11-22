@@ -18,7 +18,7 @@ beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com')
   token = await accessToken()
-  await clearTables('expenses', 'recurring_expenses')
+  await clearTables('entries', 'recurring_entries')
   await unretireCategories()
 })
 

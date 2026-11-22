@@ -21,7 +21,7 @@ beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com')
   token = await accessToken()
-  await clearTables('expenses', 'stock_moves', 'stock_items')
+  await clearTables('entries', 'stock_moves', 'stock_items')
 })
 
 async function register(count: number, notifyDays?: number) {

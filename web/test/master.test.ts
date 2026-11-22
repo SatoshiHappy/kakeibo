@@ -17,7 +17,7 @@ beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com')
   token = await accessToken()
-  await clearTables('expenses', 'budgets')
+  await clearTables('entries', 'budgets')
 })
 
 async function expense(spentOn: string, items: [number, number][]) {

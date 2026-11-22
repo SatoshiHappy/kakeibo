@@ -25,6 +25,7 @@ import * as readsStatements from '../worker/db/reads/statements'
 import * as receiptImages from '../worker/db/receipt_images'
 import * as receiptsRows from '../worker/db/receipts'
 import * as recurringRows from '../worker/db/recurring_entries'
+import { BY_PERSON_ORIGINS } from '../worker/db/parts'
 import { allStatements, run, type Read } from '../worker/db/run'
 import * as stockItems from '../worker/db/stock_items'
 import * as stockMoves from '../worker/db/stock_moves'
@@ -61,11 +62,11 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   const path = process.env.ROWS_BACKUP?.replace(/^~/, process.env.HOME ?? '~')
   if (!path) throw new Error('ROWS_BACKUP に npm run backup:d1 が書き出した .sql(_raw でない方)を渡す')
   const sqlite = new DatabaseSync(':memory:')
-  sqlite.exec(readFileSync(path, 'utf8'))
+  sqlite.exec(`BEGIN;\n${readFileSync(path, 'utf8')}\nCOMMIT;`) // 写しの PRAGMA defer_foreign_keys も取引の中だけ効く
   // 写しの後の移行を当てる(写しは移行の前の形のことがある。当てた移行は写しの d1_migrations にある)
   const applied = new Set((sqlite.prepare('SELECT name FROM d1_migrations').all() as { name: string }[]).map((r) => r.name))
   const migrationsDir = new URL('../migrations/', import.meta.url).pathname
-  for (const f of readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort()) if (!applied.has(f)) sqlite.exec(readFileSync(`${migrationsDir}${f}`, 'utf8'))
+  for (const f of readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort()) if (!applied.has(f)) sqlite.exec(`BEGIN;\n${readFileSync(`${migrationsDir}${f}`, 'utf8')}\nCOMMIT;`) // 移行の PRAGMA defer_foreign_keys は取引の中だけ効く(D1 の移行は取引で流れる)
   const seen = new Set<string>()
   const db = d1Over(sqlite, seen)
   const q = <T>(sql: string) => sqlite.prepare(sql).all() as T[]
@@ -89,7 +90,7 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   if (!months.includes(thisMonth)) months.push(thisMonth)
   const years = [...new Set(months.map((m) => m.slice(0, 4)))]
   const expenseIds = q<{ id: number }>('SELECT id FROM entries ORDER BY id').map((r) => r.id)
-  const personIds = q<{ id: number }>("SELECT id FROM entries WHERE origin = 'person' ORDER BY id").map((r) => r.id)
+  const personIds = q<{ id: number }>(`SELECT id FROM entries WHERE origin IN ${BY_PERSON_ORIGINS} ORDER BY id`).map((r) => r.id)
   const receiptIds = q<{ id: number }>('SELECT id FROM receipts ORDER BY id').map((r) => r.id)
   const chargeIds = q<{ id: number }>('SELECT id FROM statement_rows WHERE amount IS NOT NULL ORDER BY id').map((r) => r.id)
   for (const m of months) {

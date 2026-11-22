@@ -74,11 +74,11 @@ async function insertImport(source = 'rakuten_card') {
   return res.meta.last_row_id
 }
 
-async function insertRow(importId: number, opts: { amount?: number | null; entryId?: number | null; entryOrigin?: string | null; rowKey?: string; source?: string; direction?: string } = {}) {
+async function insertRow(importId: number, opts: { amount?: number | null; entryId?: number | null; entryOrigin?: string | null; rowKey?: string; source?: string; direction?: string; cardUser?: string | null } = {}) {
   const res = await db
     .prepare(
       `INSERT INTO statement_rows (import_id, source, row_key, occurred_on, description, direction, amount, fee, billing_month, card_user, payment_type, entry_id, entry_origin)
-       VALUES (?, ?, ?, '2026-10-11', 'shop', ?, ?, 0, '2026-11', '本人', '1回払い', ?, ?)`,
+       VALUES (?, ?, ?, '2026-10-11', 'shop', ?, ?, 0, '2026-11', ?, '1回払い', ?, ?)`,
     )
     .bind(
       importId,
@@ -86,6 +86,7 @@ async function insertRow(importId: number, opts: { amount?: number | null; entry
       opts.rowKey ?? `key-${++seq}`,
       opts.direction ?? 'out',
       opts.amount === undefined ? 100 : opts.amount,
+      opts.cardUser === undefined ? '本人' : opts.cardUser,
       opts.entryId ?? null,
       opts.entryOrigin ?? null,
     )
@@ -207,6 +208,12 @@ describe('表 AS 入出金の種類と資産の空・有', () => {
 })
 
 describe('手数料の支出と元の明細データ', () => {
+  it('手数料の支出は元の明細データがあり登録者が無ければ入り、登録者があると断る', async () => {
+    const row = await insertRow(await insertImport())
+    await expect(insertEntry({ origin: 'statement_fee', feeRowId: row, registeredBy: null })).resolves.toBeGreaterThan(0)
+    const row2 = await insertRow(await insertImport())
+    await expect(insertEntry({ origin: 'statement_fee', feeRowId: row2, registeredBy: userId })).rejects.toThrow(/CHECK constraint failed/)
+  })
   it('statement_fee なのに元の明細データが無い支出は入らない', async () => {
     await expect(insertEntry({ origin: 'statement_fee', registeredBy: null })).rejects.toThrow(/CHECK constraint failed/)
   })
@@ -231,6 +238,11 @@ describe('明細の取り込み(statement_imports)', () => {
 })
 
 describe('明細データ(statement_rows)', () => {
+  it('楽天カードの行は利用者が要る(請求月・支払方法も同じ CHECK。読む文の行の schema が NULL の無い文字で読む)', async () => {
+    const imp = await insertImport()
+    await expect(insertRow(imp, { cardUser: null })).rejects.toThrow(/CHECK constraint failed/)
+    await expect(insertRow(imp, { cardUser: '本人' })).resolves.toBeGreaterThan(0)
+  })
   it('額の無い行(楽天の -)は額が NULL で入る', async () => {
     await expect(insertRow(await insertImport(), { amount: null })).resolves.toBeGreaterThan(0)
   })
@@ -272,7 +284,7 @@ describe('明細データ(statement_rows)', () => {
     await db.prepare('DELETE FROM entries WHERE id = ?').bind(entry).run()
     expect(await db.prepare('SELECT entry_id, entry_origin FROM statement_rows WHERE id = ?').bind(row).first()).toEqual({ entry_id: null, entry_origin: null })
   })
-  it('移行 0004 が作った楽天カードの行の鍵(SQLite の json_array)は、取り込みの変換の鍵(rowKeyOf)と同じ文字', async () => {
+  it('移行 0004 と同じ形の json_array(SQLite)が作る楽天カードの行の鍵は、取り込みの変換の鍵(rowKeyOf)と同じ文字(移行そのものは比べるスクリプトが合成の写しで確かめる)', async () => {
     const r = { usedOn: '2026-10-11', merchant: 'ＡＢＣ "店" \\ /支店', cardUser: '本人', amountCell: '-1200', ordinal: 2 }
     const sql = await db
       .prepare('SELECT json_array(?, ?, ?, ?, ?, CAST(? AS INTEGER)) AS k') // 移行では ordinal は INTEGER の列(D1 は JS の数を REAL で束ねる)

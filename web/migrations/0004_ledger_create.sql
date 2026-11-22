@@ -132,7 +132,9 @@ CREATE TABLE statement_rows (
     CHECK (entry_origin IS NULL OR entry_origin <> 'statement_fee'),
   FOREIGN KEY (import_id, source) REFERENCES statement_imports(id, source),
   FOREIGN KEY (entry_id, entry_origin) REFERENCES entries(id, origin) ON DELETE SET NULL,
-  CHECK (amount IS NOT NULL OR entry_id IS NULL)
+  CHECK (amount IS NOT NULL OR entry_id IS NULL),
+  -- 楽天カードの行は請求月・利用者・支払方法を持つ(読む文の行の schema が NULL の無い文字で読む。古い card_charges の NOT NULL を写す)
+  CHECK (source <> 'rakuten_card' OR (billing_month IS NOT NULL AND card_user IS NOT NULL AND payment_type IS NOT NULL))
 ) STRICT;
 CREATE UNIQUE INDEX statement_rows_key ON statement_rows(source, row_key);
 CREATE UNIQUE INDEX statement_rows_one_row_per_statement_purchase ON statement_rows(entry_id) WHERE entry_origin = 'statement_purchase';

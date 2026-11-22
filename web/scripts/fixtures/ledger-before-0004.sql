@@ -349,6 +349,7 @@ VALUES (1, 'rec-1', '家賃', 4, 100000, 'bank_transfer', 27, '2026-12-27', NULL
        (2, 'rec-2', '昔の会費', 13, 500, 'cash', 1, '2026-12-01', '2026-11-10T00:00:00Z', 2, '2026-11-01T00:00:00Z', '2026-11-10T00:00:00Z');
 INSERT INTO receipts (id, client_request_id, uploaded_by, uploaded_at, first_saved_at, ai_status, ai_attempt, ai_requested_at, ai_result, ai_error_kind, ai_model)
 VALUES (1, 'rcpt-1', 1, '2026-10-12T00:00:00Z', '2026-10-12T00:00:00Z', 'failed', 1, '2026-10-12T00:00:00Z', NULL, 'other', NULL);
+INSERT INTO stock_items (id, name, notify_days, retired_at, alerted_at, created_by, created_at) VALUES (1, '洗剤', 14, NULL, NULL, 1, '2026-10-01T00:00:00Z');
 INSERT INTO statement_imports (id, client_request_id, billing_month, imported_by, imported_at, rows_in_file, rows_new, rows_changed, rows_missing)
 VALUES (1, 'import-1', '2026-11', 2, '2026-11-05T00:00:00Z', 5, 5, 0, 0);
 -- 支出: 1 人(レシート・明細データ 2 つに紐づく)、2 人(繰り返し入力)、3 未登録、4 手数料、5 人(拒否・明細に無い・差あり)
@@ -359,7 +360,7 @@ INSERT INTO expenses (id, origin, client_request_id, receipt_id, fee_charge_id, 
  (4, 'statement_fee', 'stmt-fee-1', NULL, 4, '2026-11-01', '家電の分割', 'rakuten_card', 2, '2026-11-05T00:00:00Z', '2026-11-05T00:00:00Z', NULL),
  (5, 'person', 'p-5', NULL, NULL, '2026-10-15', '薬局', 'rakuten_card', 2, '2026-10-15T00:00:00Z', '2026-10-15T00:00:00Z', NULL);
 INSERT INTO items (id, expense_id, position, name, category_id, tax_rate, base_amount, amount, stock_item_id, stock_quantity) VALUES
- (1, 1, 1, '牛乳', 1, 8, 200, 216, NULL, NULL), (2, 1, 2, '洗剤', 3, 10, 300, 330, NULL, NULL),
+ (1, 1, 1, '牛乳', 1, 8, 200, 216, NULL, NULL), (2, 1, 2, '洗剤', 3, 10, 300, 330, 1, 2),
  (3, 2, 1, '家賃', 4, NULL, 100000, 100000, NULL, NULL),
  (4, 3, 1, NULL, 19, NULL, 1500, 1500, NULL, NULL),
  (5, 4, 1, NULL, 17, NULL, 300, 300, NULL, NULL),
@@ -374,3 +375,4 @@ INSERT INTO card_charges (id, import_id, billing_month, used_on, merchant, card_
 INSERT INTO match_rejections (card_charge_id, expense_id, expense_origin, rejected_by, rejected_at) VALUES (5, 5, 'person', 1, '2026-11-06T00:00:00Z');
 INSERT INTO no_statement_acks (expense_id, expense_origin, acked_by, acked_at) VALUES (5, 'person', 2, '2026-11-06T00:00:00Z');
 INSERT INTO diff_acks (expense_id, expense_origin, accepted_diff, acked_by, acked_at) VALUES (1, 'person', -300, 1, '2026-11-06T00:00:00Z');
+INSERT INTO stock_moves (id, stock_item_id, kind, delta, counted, moved_by, moved_at) VALUES (1, 1, 'use', -1, NULL, 1, '2026-10-20T00:00:00Z'), (2, 1, 'count', 0, 1, 2, '2026-10-25T00:00:00Z');

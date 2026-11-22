@@ -1,6 +1,6 @@
 // 確かめる一覧と、一覧での人の操作。正本: docs/設計/データと照合.md 表 A-2・表 A-3・表 L・§2.2〜§2.4
 import { Hono } from 'hono'
-import { ORIGIN_RULES } from '../../shared/origins'
+import { originHas } from '../../shared/origins'
 import { dayDiff, Matcher, type FreeExpense, type FreeRow } from '../domain/match'
 import { reconcileStatements } from '../domain/reconcile'
 import { nowIso } from '../time'
@@ -46,12 +46,12 @@ export async function reviewItems(db: D1Database, w: number) {
   const rejections = rejectionRows.map((r) => ({ rowId: r.statement_row_id, expenseId: r.entry_id }))
   const covered = coveredMonths(months.map((m) => m.billing_month))
 
-  const freeCharges = charges.filter((ch) => ch.entry_id === null || (ch.entry_origin !== null && ORIGIN_RULES[ch.entry_origin].standsForRow))
+  const freeCharges = charges.filter((ch) => ch.entry_id === null || (originHas(ch.entry_origin, 'standsForRow')))
   const freeRows: FreeRow[] = freeCharges.map((ch) => ({
     id: ch.id,
     usedOn: ch.occurred_on,
     amount: ch.amount,
-    statementExpenseId: ch.entry_origin !== null && ORIGIN_RULES[ch.entry_origin].standsForRow ? ch.entry_id : null,
+    statementExpenseId: originHas(ch.entry_origin, 'standsForRow') ? ch.entry_id : null,
   }))
   const freeExpenseRows = expenses.filter((e) => e.charge_count === 0)
   const freeExpenses: FreeExpense[] = freeExpenseRows.map((e) => ({
@@ -88,7 +88,7 @@ export async function reviewItems(db: D1Database, w: number) {
     // 4 行: 明細に無い。別の人の支出に結ばれた似た行(E(P))があれば重複の疑いの印
     const similar = charges.filter(
       (ch) =>
-        ch.entry_origin !== null && ORIGIN_RULES[ch.entry_origin].byPerson &&
+        originHas(ch.entry_origin, 'byPerson') &&
         ch.entry_id !== p.id &&
         ch.amount === p.amount &&
         dayDiff(ch.occurred_on, p.spentOn) <= w &&
@@ -155,8 +155,8 @@ review.post('/link', async (c) => {
   const { charge, expense } = await load(db, parsed.data.chargeId, parsed.data.expenseId)
   if (!charge || !expense) return c.json({ error: 'not_found' }, 404)
   if (charge.amount === null) return c.json({ error: 'charge_without_amount' }, 409)
-  if (charge.entry_origin !== null && ORIGIN_RULES[charge.entry_origin].byPerson) return c.json({ error: 'charge_already_linked' }, 409) // 付け替えは先に外す
-  const statementExpenseId = charge.entry_origin !== null && ORIGIN_RULES[charge.entry_origin].standsForRow ? charge.entry_id : null
+  if (originHas(charge.entry_origin, 'byPerson')) return c.json({ error: 'charge_already_linked' }, 409) // 付け替えは先に外す
+  const statementExpenseId = originHas(charge.entry_origin, 'standsForRow') ? charge.entry_id : null
   const writes = [
     linkToPerson(charge.id, expense.id, statementExpenseId),
     ...(statementExpenseId !== null ? [deleteOrphanStatementExpense(statementExpenseId)] : []),
@@ -177,7 +177,7 @@ review.post('/reject', async (c) => {
   const user = c.get('user')
   const { charge, expense } = await load(db, parsed.data.chargeId, parsed.data.expenseId)
   if (!charge || !expense) return c.json({ error: 'not_found' }, 404)
-  const linked = charge.entry_origin !== null && ORIGIN_RULES[charge.entry_origin].byPerson && charge.entry_id === expense.id
+  const linked = originHas(charge.entry_origin, 'byPerson') && charge.entry_id === expense.id
   const writes = [insertRejection(charge.id, expense.id, user.id, nowIso()), ...(linked ? [unlink(charge.id, expense.id)] : [])]
   // 外したことで支出に行が 1 つも残らなければ、その支出も自由になる(評価に重ねる)
   const freedExpense = linked ? await first(db, expenseForRelease(expense.id)) : null

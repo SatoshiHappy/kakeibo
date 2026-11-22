@@ -26,7 +26,7 @@ beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com')
   token = await accessToken()
-  await clearTables('expenses', 'recurring_expenses', 'budgets')
+  await clearTables('entries', 'recurring_entries', 'budgets')
   await unretireCategories()
 })
 
@@ -160,7 +160,7 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     const thisMonth = jst.toISOString().slice(0, 7)
     const prev = new Date(Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth() - 1, 5)).toISOString().slice(0, 10)
     const csv = statementCsv([{ date: prev, shop: 'NET', amount: 3980 }], thisMonth)
-    await clearTables('match_rejections', 'card_charges', 'statement_imports')
+    await clearTables('match_rejections', 'statement_rows', 'statement_imports')
     const form = new FormData()
     form.set('file', new File([csv], 'a.csv'))
     expect((await request('/api/statements', { method: 'POST', headers: { 'cf-access-jwt-assertion': token }, body: form })).status).toBe(201)

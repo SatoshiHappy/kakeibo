@@ -12,36 +12,21 @@ const CLEAR_ORDER = [
   'push_subscriptions',
   'stock_moves',
   'items',
-  'expenses',
-  'card_charges',
+  'entries',
+  'statement_rows',
   'statement_imports',
   'receipt_images',
   'receipts',
   'stock_items',
-  'recurring_expenses',
+  'recurring_entries',
   'budgets',
 ] as const
 type Table = (typeof CLEAR_ORDER)[number]
-/** テストの本体が使う表の名前(段 6 の前の名前)→ 今の表(段 6 でテストの本体を変えないため) */
-const TABLE_NOW: Record<Table, string> = {
-  match_rejections: 'match_rejections',
-  push_subscriptions: 'push_subscriptions',
-  stock_moves: 'stock_moves',
-  items: 'items',
-  expenses: 'entries',
-  card_charges: 'statement_rows',
-  statement_imports: 'statement_imports',
-  receipt_images: 'receipt_images',
-  receipts: 'receipts',
-  stock_items: 'stock_items',
-  recurring_expenses: 'recurring_entries',
-  budgets: 'budgets',
-}
 
 /** 表の行を全部消す(1 つの batch で。順は渡した順でなく CLEAR_ORDER) */
 export async function clearTables(...tables: Table[]) {
   const set = new Set(tables)
-  await env.DB.batch(CLEAR_ORDER.filter((t) => set.has(t)).map((t) => env.DB.prepare(`DELETE FROM ${TABLE_NOW[t]}`)))
+  await env.DB.batch(CLEAR_ORDER.filter((t) => set.has(t)).map((t) => env.DB.prepare(`DELETE FROM ${t}`)))
 }
 
 /** 利用者を入れる(利用者は Access の許可と D1 の行で決まり、入れる口は無い) */
@@ -100,7 +85,7 @@ export async function receiptImageKeys(receiptId: number) {
 
 /** 表の行の数(「何も書かない」を表の全体で確かめる。月をまたいで数える口は無い) */
 export async function countRows(table: Table) {
-  return (await env.DB.prepare(`SELECT count(*) AS n FROM ${TABLE_NOW[table]}`).first<{ n: number }>())!.n
+  return (await env.DB.prepare(`SELECT count(*) AS n FROM ${table}`).first<{ n: number }>())!.n
 }
 
 /**

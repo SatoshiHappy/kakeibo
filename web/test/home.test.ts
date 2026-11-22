@@ -29,7 +29,7 @@ beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com')
   token = await accessToken()
-  await clearTables('expenses', 'card_charges', 'statement_imports', 'receipt_images', 'receipts', 'stock_moves', 'stock_items', 'budgets')
+  await clearTables('entries', 'statement_rows', 'statement_imports', 'receipt_images', 'receipts', 'stock_moves', 'stock_items', 'budgets')
 })
 
 async function expense(spentOn: string, categoryId: number, amount: number, paymentMethod = 'cash') {

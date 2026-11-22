@@ -22,7 +22,7 @@ beforeEach(async () => {
   await addUser('alice@example.com', 'アリス')
   token = await accessToken()
   // テストごとに明細とすべての支出を消して始める(D1 はファイルの中でテストどうし共有されるため)
-  await clearTables('match_rejections', 'expenses', 'card_charges', 'statement_imports', 'budgets')
+  await clearTables('match_rejections', 'entries', 'statement_rows', 'statement_imports', 'budgets')
 })
 
 const auth = () => ({ 'cf-access-jwt-assertion': token })

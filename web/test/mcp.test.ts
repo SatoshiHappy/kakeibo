@@ -21,7 +21,7 @@ beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com', 'アリス')
   token = await accessToken()
-  await clearTables('match_rejections', 'expenses', 'card_charges', 'statement_imports')
+  await clearTables('match_rejections', 'entries', 'statement_rows', 'statement_imports')
 })
 
 function rpc(method: string, params: unknown, headers: Record<string, string> = { 'cf-access-jwt-assertion': token }) {
@@ -126,13 +126,13 @@ describe('画面の API と同じ規則が掛かる', () => {
     const again = await callTool('add_expense', body)
     expect(again).toMatchObject({ isError: false, status: 200, body: { id: first.body!.id } })
     expect((await callTool('get_expense', { id: first.body!.id })).body).toMatchObject({ registeredBy: 'アリス' })
-    expect(await countRows('expenses')).toBe(1)
+    expect(await countRows('entries')).toBe(1)
   })
 
   it('add_expense: 検査に外れたら道具の失敗として返す(400・書かない)', async () => {
     const out = await callTool('add_expense', expense({ items: [{ name: 'x', categoryId: 9999, taxRate: null, baseAmount: 100 }] }))
     expect(out).toMatchObject({ isError: true, status: 400, body: { error: 'invalid_category' } })
-    expect(await countRows('expenses')).toBe(0)
+    expect(await countRows('entries')).toBe(0)
   })
 
   const importCsv = (lines: Line[], expectedRows = lines.length, expectedTotal = lines.reduce((a, l) => a + (l.amount === '-' ? 0 : l.amount), 0)) =>
@@ -158,8 +158,8 @@ describe('画面の API と同じ規則が掛かる', () => {
     for (const [rows, total] of [[2, 1999], [2, 2001], [1, 2000], [3, 2000]]) {
       expect(await importCsv(lines, rows, total)).toMatchObject({ isError: true, status: 422, body: { error: 'mismatch', check: 'C17', rowsInFile: 2, totalAmount: 2000 } })
     }
-    expect(await countRows('card_charges')).toBe(0)
-    expect(await countRows('expenses')).toBe(0)
+    expect(await countRows('statement_rows')).toBe(0)
+    expect(await countRows('entries')).toBe(0)
     expect(await importCsv(lines, 2, 2000)).toMatchObject({ isError: false, status: 201 })
   })
 

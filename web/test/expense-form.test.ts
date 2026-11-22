@@ -26,7 +26,7 @@ beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com')
   token = await accessToken()
-  await clearTables('expenses', 'receipt_images', 'receipts', 'stock_moves', 'stock_items', 'budgets')
+  await clearTables('entries', 'receipt_images', 'receipts', 'stock_moves', 'stock_items', 'budgets')
   await unretireCategories()
 })
 
@@ -108,7 +108,7 @@ describe('保存の送り直し(§4.7)', () => {
     const again = await send({ ...body, items: [{ ...body.items[0], baseAmount: 90 }] })
     expect(again.status).toBe(200)
     expect(await again.json()).toEqual({ id, reused: true, updatedAt: await versionOf(id, token) })
-    expect(await countRows('expenses')).toBe(1)
+    expect(await countRows('entries')).toBe(1)
   })
 })
 
