@@ -2,7 +2,7 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { reconcileStatements } from '../domain/reconcile'
-import { parseStatementCsv, rowKeyOf, STATEMENT_PAYMENT_METHOD, STATEMENT_SOURCE, type ParsedRow } from '../domain/statement-csv'
+import { parseStatementCsv, rowKeyOf, STATEMENT_PAYMENT_METHOD, STATEMENT_SOURCE } from '../domain/statement-csv'
 import { reviewItems } from './review'
 import { jstDate, nowIso } from '../time'
 import type { AppEnv } from '../types'
@@ -39,7 +39,10 @@ statements.post('/', async (c) => {
   const parsed = parseStatementCsv(await file.arrayBuffer(), jstDate())
   if (!parsed.ok) return c.json({ error: parsed.reason, check: parsed.check }, 422)
 
-  const { billingMonth, rows } = parsed
+  const { billingMonth } = parsed
+  // 行ごとに明細データの自然な鍵(取り込み先と、楽天カードの変換が作る行の鍵)を 1 回だけ作って持たせる
+  const rows = parsed.rows.map((r) => ({ ...r, key: { source: STATEMENT_SOURCE, rowKey: rowKeyOf(billingMonth, r) } }))
+  type Row = (typeof rows)[number]
   // totalAmount = 利用金額の和('-' の行は数えない)。C17: 呼び手が期待値を渡したら、書く前に突き合わせる
   const totalAmount = rows.reduce((sum, r) => sum + (r.amount ?? 0), 0)
   if (expected && (expected.expectedRows !== rows.length || expected.expectedTotal !== totalAmount)) {
@@ -51,14 +54,11 @@ statements.post('/', async (c) => {
   const existing = await all(db, rowsOfBillingMonth(STATEMENT_SOURCE, billingMonth))
   const existingByKey = new Map(existing.map((e) => [e.row_key, e]))
 
-  /** 明細データの自然な鍵(取り込み先と、楽天カードの変換が作る行の鍵)。行ごとに 1 回だけ作る */
-  const keys = new Map(rows.map((r) => [r, { source: STATEMENT_SOURCE, rowKey: rowKeyOf(billingMonth, r) }]))
-  const keyOf = (r: ParsedRow) => keys.get(r)!
-  const fileKeys = new Set(rows.map((r) => keyOf(r).rowKey))
-  const newRows: ParsedRow[] = []
+  const fileKeys = new Set(rows.map((r) => r.key.rowKey))
+  const newRows: Row[] = []
   let changed = 0
   for (const r of rows) {
-    const e = existingByKey.get(keyOf(r).rowKey)
+    const e = existingByKey.get(r.key.rowKey)
     if (!e) newRows.push(r) // C12〜C15
     else if (e.payment_type !== r.paymentType || e.fee !== r.fee) changed += 1 // C11
     // C10: 同じなら飛ばす
@@ -83,7 +83,7 @@ statements.post('/', async (c) => {
   for (const r of newRows) {
     writes.push(
       insertStatementRow(importKey, {
-        key: keyOf(r),
+        key: r.key,
         occurredOn: r.usedOn,
         description: r.merchant,
         direction: 'out',
@@ -109,7 +109,7 @@ statements.post('/', async (c) => {
         usedOn: r.usedOn,
         amount: r.amount!,
         statementExpenseId: null,
-        key: keyOf(r),
+        key: r.key,
         description: r.merchant,
       })),
     },
@@ -124,7 +124,7 @@ statements.post('/', async (c) => {
           origin: 'statement_fee',
           key: feeKey,
           receiptId: null,
-          feeRow: keyOf(r),
+          feeRow: r.key,
           recurringId: null,
           occurredOn: `${billingMonth}-01`,
           storeName: r.merchant,

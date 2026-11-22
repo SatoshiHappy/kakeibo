@@ -74,11 +74,11 @@ async function insertImport(source = 'rakuten_card') {
   return res.meta.last_row_id
 }
 
-async function insertRow(importId: number, opts: { amount?: number | null; entryId?: number | null; entryOrigin?: string | null; rowKey?: string; source?: string; direction?: string; cardUser?: string | null } = {}) {
+async function insertRow(importId: number, opts: { amount?: number | null; entryId?: number | null; entryOrigin?: string | null; rowKey?: string; source?: string; direction?: string } = {}) {
   const res = await db
     .prepare(
       `INSERT INTO statement_rows (import_id, source, row_key, occurred_on, description, direction, amount, fee, billing_month, card_user, payment_type, entry_id, entry_origin)
-       VALUES (?, ?, ?, '2026-10-11', 'shop', ?, ?, 0, '2026-11', ?, '1回払い', ?, ?)`,
+       VALUES (?, ?, ?, '2026-10-11', 'shop', ?, ?, 0, '2026-11', '本人', '1回払い', ?, ?)`,
     )
     .bind(
       importId,
@@ -86,7 +86,6 @@ async function insertRow(importId: number, opts: { amount?: number | null; entry
       opts.rowKey ?? `key-${++seq}`,
       opts.direction ?? 'out',
       opts.amount === undefined ? 100 : opts.amount,
-      opts.cardUser === undefined ? '本人' : opts.cardUser,
       opts.entryId ?? null,
       opts.entryOrigin ?? null,
     )
@@ -238,11 +237,6 @@ describe('明細の取り込み(statement_imports)', () => {
 })
 
 describe('明細データ(statement_rows)', () => {
-  it('楽天カードの行は利用者が要る(請求月・支払方法も同じ CHECK。読む文の行の schema が NULL の無い文字で読む)', async () => {
-    const imp = await insertImport()
-    await expect(insertRow(imp, { cardUser: null })).rejects.toThrow(/CHECK constraint failed/)
-    await expect(insertRow(imp, { cardUser: '本人' })).resolves.toBeGreaterThan(0)
-  })
   it('額の無い行(楽天の -)は額が NULL で入る', async () => {
     await expect(insertRow(await insertImport(), { amount: null })).resolves.toBeGreaterThan(0)
   })

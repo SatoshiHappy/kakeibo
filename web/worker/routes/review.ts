@@ -46,7 +46,7 @@ export async function reviewItems(db: D1Database, w: number) {
   const rejections = rejectionRows.map((r) => ({ rowId: r.statement_row_id, expenseId: r.entry_id }))
   const covered = coveredMonths(months.map((m) => m.billing_month))
 
-  const freeCharges = charges.filter((ch) => ch.entry_id === null || (originHas(ch.entry_origin, 'standsForRow')))
+  const freeCharges = charges.filter((ch) => ch.entry_id === null || originHas(ch.entry_origin, 'standsForRow'))
   const freeRows: FreeRow[] = freeCharges.map((ch) => ({
     id: ch.id,
     usedOn: ch.occurred_on,
