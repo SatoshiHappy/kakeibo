@@ -1,10 +1,9 @@
 // 取り込み(表 C の C10〜C16)と照合(表 A-1・表 B・§2.2〜§2.4)を口から通す
 import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { run } from '../worker/db/run'
 import { reconcileStatements } from '../worker/domain/reconcile'
 import { accessToken, request, serveTestCerts, statementCsv, type StatementLine, versionOf } from './helpers'
-import { addUser, clearTables, deleteUncategorizedRole, expenseRows, integrityCounts, statementRows, withoutUncategorized } from './db'
+import { addUser, clearTables, deleteUncategorizedRole, expenseRows, integrityCounts, runWrites, statementRows, withoutUncategorized } from './db'
 
 let token: string
 let seq = 0
@@ -35,12 +34,14 @@ async function importCsv(lines: Line[]) {
   return { status: res.status, body: await res.json<Record<string, unknown>>() }
 }
 
-async function saveExpense(spentOn: string, amount: number, paymentMethod = 'rakuten_card') {
+/** 人の支出を保存して id と自然な鍵(client_request_id)を返す */
+async function saveExpenseWithKey(spentOn: string, amount: number, paymentMethod = 'rakuten_card') {
+  const key = `e-${++seq}`
   const res = await request('/api/expenses', {
     method: 'POST',
     headers: { ...auth(), 'content-type': 'application/json' },
     body: JSON.stringify({
-      clientRequestId: `e-${++seq}`,
+      clientRequestId: key,
       receiptId: null,
       spentOn,
       storeName: 'レシートの店',
@@ -50,8 +51,10 @@ async function saveExpense(spentOn: string, amount: number, paymentMethod = 'rak
     }),
   })
   expect(res.status).toBe(201)
-  return (await res.json<{ id: number }>()).id
+  return { id: (await res.json<{ id: number }>()).id, key }
 }
+
+const saveExpense = async (spentOn: string, amount: number, paymentMethod = 'rakuten_card') => (await saveExpenseWithKey(spentOn, amount, paymentMethod)).id
 
 const charges = statementRows
 const uncategorizedId = async () =>
@@ -377,20 +380,17 @@ describe('取り込みの画面の結果と取り込み済みの一覧(データ
 })
 
 describe('読んでから書くまでの割り込み', () => {
-  it('突き合わせが紐づけると決めた人の支出が、書く前にほかの端末で消されたら、紐づけは何もせず batch は通る(明細データは自由なまま)', async () => {
+  it('突き合わせが紐づけると決めた人の支出が、書く前にほかの端末で消されたら、batch ごと外部キーで断る(何も書かない)', async () => {
     await importCsv([{ date: day(10), amount: 1000 }])
     const [row] = await charges()
     expect(row!.expense_origin).toBe('statement_purchase')
-    const key = `e-${seq + 1}`
-    const id = await saveExpense(day(10), 999) // 額が違うので、保存の時点では紐づかない
-    // 直した後の値(額 1000)で突き合わせを読んで決める = 未登録の支出の明細データを、この支出にまとめる文
-    // oxlint-disable-next-line no-restricted-properties
+    const { id, key } = await saveExpenseWithKey(day(10), 999) // 額が違うので、保存の時点では紐づかない
+    // 直した後の値(額 1000)で突き合わせを読んで決める = 未登録の支出の明細データを、この支出に紐づける文
     const matching = await reconcileStatements(env, [day(10)], { expense: { id, spentOn: day(10), amount: 1000, cardCompatible: true, key } })
-    expect(matching.length).toBeGreaterThan(0)
+    expect(matching.some((w) => w.sql.includes("expense_origin = 'person'") && w.binds[0] === key)).toBe(true)
     expect((await request(`/api/expenses/${id}`, { method: 'DELETE', headers: auth() })).status).toBe(204)
-    // 口では書く前の割り込みを起こせないので、決めた文を消した後に直接流す
-    // oxlint-disable-next-line no-restricted-properties
-    await run(env.DB, ...matching)
+    // 口では書く前の割り込みを起こせないので、決めた文を消した後に流す
+    await expect(runWrites(...matching)).rejects.toThrow('FOREIGN KEY constraint failed')
     const [after] = await charges()
     expect(after).toMatchObject({ expense_id: row!.expense_id, expense_origin: 'statement_purchase' })
   })

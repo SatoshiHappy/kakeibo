@@ -98,13 +98,14 @@ export const reconcileRows = read(
 )
 
 /**
- * 突き合わせが決めた紐づけ: 明細データ r を人の支出(鍵 expenseKey)に紐づける。読んだ時の紐づけ先のときだけ(書き込みの守り)、
- * かつ支出がまだあるときだけ(読んだ後にほかの端末が消していれば何もしない = 明細データは自由なまま残り、次の突き合わせか要確認に出る。データと照合 §1.1)
+ * 突き合わせが決めた紐づけ: 明細データ r を人の支出(鍵 expenseKey)に紐づける(読んだ時の紐づけ先のときだけ = 書き込みの守り)。
+ * 読んだ後にほかの端末が支出を消していたら、無い id 0(id は 1 から)を書いて外部キーで batch ごと断る
+ * (何もしないで通すと、同じ batch で入る明細データがどの支出にも紐づかず合計から抜けるため。口は外部キーの誤りを今までどおり返す)
  */
 export const linkKeyToPerson = write(
-  `UPDATE card_charges SET expense_id = ${EXPENSE_BY_KEY}, expense_origin = 'person'
-   WHERE id = ${CHARGE_BY_KEY} AND expense_id IS ? AND ${EXPENSE_BY_KEY} IS NOT NULL`,
-  (expenseKey: string, r: ChargeKey, statementExpenseId: number | null) => [expenseKey, ...chargeKeyBinds(r), statementExpenseId, expenseKey],
+  `UPDATE card_charges SET expense_id = COALESCE(${EXPENSE_BY_KEY}, 0), expense_origin = 'person'
+   WHERE id = ${CHARGE_BY_KEY} AND expense_id IS ?`,
+  (expenseKey: string, r: ChargeKey, statementExpenseId: number | null) => [expenseKey, ...chargeKeyBinds(r), statementExpenseId],
 )
 
 /** 明細データ r を、同じ batch で作った未登録の支出(鍵 expenseKey)に紐づける(r が紐づいていなくて支出があるときだけ) */

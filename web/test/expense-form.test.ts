@@ -1,12 +1,10 @@
 // 確かめて保存の画面の口(データと照合 §4.7)
-import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { claimVersion } from '../worker/db/expenses'
 import { deleteItems } from '../worker/db/items'
-import { run } from '../worker/db/run'
 import { jstDate } from '../worker/time'
 import { accessToken, request, serveTestCerts, uploadReceipt, versionOf } from './helpers'
-import { addUser, clearTables, countRows, createdAtOf, setExpenseVersion, unretireCategories } from './db'
+import { addUser, clearTables, countRows, createdAtOf, runWrites, setExpenseVersion, unretireCategories } from './db'
 
 let token: string
 let seq = 0
@@ -165,14 +163,12 @@ describe('保存の口の検査(§1.6)', () => {
     const opened = await versionOf(id, token)
     await setExpenseVersion(id, '2000-01-01T00:00:00Z') // ほかの直しが入った
     // 層の関数(claimVersion)が返す文を直接流して、版の守りを試す(口では書く前の割り込みを起こせない)。段 3・4 で層と一緒に動かす
-    // oxlint-disable-next-line no-restricted-properties
-    const db = env.DB
-    const write = run(db, ...claimVersion(id, { spentOn: '2026-10-02', storeName: '遅れた直し', paymentMethod: 'cash', baseUpdatedAt: opened }, '2026-11-17T00:00:00Z'), deleteItems(id))
+    const write = runWrites(...claimVersion(id, { spentOn: '2026-10-02', storeName: '遅れた直し', paymentMethod: 'cash', baseUpdatedAt: opened }, '2026-11-17T00:00:00Z'), deleteItems(id))
     await expect(write).rejects.toThrow('NOT NULL constraint failed: expenses.updated_at')
     expect((await (await get(`/api/expenses/${id}`)).json<{ items: unknown[] }>()).items).toHaveLength(1)
     expect(await storeNameOf(id)).not.toBe('遅れた直し')
     // 読んだ版のままなら通る
-    await run(db, ...claimVersion(id, { spentOn: '2026-10-02', storeName: '間に合った直し', paymentMethod: 'cash', baseUpdatedAt: '2000-01-01T00:00:00Z' }, '2026-11-17T00:00:00Z'))
+    await runWrites(...claimVersion(id, { spentOn: '2026-10-02', storeName: '間に合った直し', paymentMethod: 'cash', baseUpdatedAt: '2000-01-01T00:00:00Z' }, '2026-11-17T00:00:00Z'))
     expect(await versionOf(id, token)).toBe('2026-11-17T00:00:00Z')
   })
   it('日付: 本当にない日(2026-02-29・2026-11-31)は 400 invalid_body。うるう日は通る', async () => {
