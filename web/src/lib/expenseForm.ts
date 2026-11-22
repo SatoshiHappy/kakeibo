@@ -1,5 +1,6 @@
 // 確かめて保存の画面の計算(DOM を使わない)。正本: データと照合 §4.7・表 V・表 T・§5
 import { isRealDate } from '../../shared/dates'
+import { ORIGIN_RULES, type OriginCode } from '../../shared/origins'
 import { jstToday, yen } from './format'
 
 export type Rate = 0 | 8 | 10 | null
@@ -43,7 +44,7 @@ export type ReceiptDetail = {
 }
 export type ExpenseDetail = {
   id: number
-  origin: 'person' | 'statement_purchase' | 'statement_fee'
+  origin: OriginCode
   receiptId: number | null
   spentOn: string
   storeName: string
@@ -137,7 +138,7 @@ export function startOf(mode: Mode, data: FormResponse, now = new Date(), manual
   if (mode.kind === 'new') return { row: 'V5', draft: blank(jstToday(now), cats) }
   if (mode.kind === 'expense') {
     const e = data.expense!
-    if (e.origin !== 'person') return { row: 'V7' }
+    if (!ORIGIN_RULES[e.origin].byPerson) return { row: 'V7' }
     return {
       row: 'V6',
       draft: {

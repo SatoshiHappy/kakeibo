@@ -47,16 +47,19 @@
 - 入力欄の字は 16px、押す所は 44px 四方以上(`--target-size`)。アイコンだけの押す所には `aria-label`。
 - 画面は `src/components/Shell.tsx` の `Screen`・`TopBar`(月を送る帯は `MonthBar`)で組む。下のタブはホーム・撮る・一覧・在庫・設定の 5 つ、たまに使うものは設定の画面(基盤 §2.2)。
 
-## 費目の種類
+## 費目の種類・入出金の出所
 - 種類で扱いが分かれる規則(ホームの合計・予算・グラフ・推移の臨時の列・固定費の 1 行・総計の並び)は、`shared/kinds.ts` の印(表 M)で分ける。`kind === 'variable'` のように種類の名前で分けない。SQL も `kindsWith(...)` を `json_each(?)` で渡す。
+- 出所で扱いが分かれる規則(人の支出か・未登録の支出か)は、`shared/origins.ts` の印で分ける(`origin === 'person'` と書かない)。SQL は `parts.ts` の `BY_PERSON_ORIGINS`・`STANDS_FOR_ROW_ORIGINS` を `origin IN ${...}` で埋める(印の表から作る定数)。その出所で作る・紐づける文は出所の値を書いてよい。
 - `shared/` は画面と口の両方が読む。置くのは依存を持たない計算と、`shared/contracts/` の口の契約(zod の schema)だけ(基盤 §8.1)。
 
 ## Worker の SQL
 - SQL を書くのは `worker/db/` だけ。D1 に流すのは `worker/db/run.ts` の `run`(と、それを使う `all`・`first`)だけで、何文でも 1 つの batch で流し、読む文の結果の行を schema に通す(lint の `no-restricted-properties` が `run.ts` の外の `.prepare`・`.batch`・`.exec` を落とす。基盤 §8.1)。
 - 層の関数は `read(文, 行の schema, 束ねる値を作る関数)`・`write(文, 束ねる値を作る関数)` で定義し、文・束ねる値・schema のただのデータを返す。口・突き合わせ・Cron はそれを集めて `run(db, ...)` に渡す。行の型は手で書かず、schema(`z.strictObject`。列の型は `worker/db/columns.ts`)から取る(`RowOf<typeof 読む文>`)。
-- 文は定数(実行時の値で文を変えない)。有無で変わる条件は束ねる値で分ける(`? IS NULL OR …`)。同じ batch で前の文が入れた行も既にある行も、自然な鍵の副問い合わせ(`worker/db/parts.ts` の `EXPENSE_BY_KEY`・`CHARGE_BY_KEY` など)で引く。
+- 文は定数(実行時の値で文を変えない)。有無で変わる条件は束ねる値で分ける(`? IS NULL OR …`)。同じ batch で前の文が入れた行も既にある行も、自然な鍵の副問い合わせ(`worker/db/parts.ts` の `ENTRY_BY_KEY`・`ROW_BY_KEY` など)で引く。
 - 置き場: 書く文(INSERT・UPDATE・DELETE)は書く表のファイル `worker/db/<表>.ts`。読む文は、文の中(副問い合わせを含む)に出る表が 1 つならその表のファイル、2 つ以上なら `worker/db/reads/<使う口・処理のファイル名>.ts`(2 つ以上の口が使う読みは、その 1 つのファイルに置き、ほかの口はそれを読む)。ファイルをまたいで埋める部品は `worker/db/parts.ts`。同じファイルに入る同じ文(空白の違いだけ)は 1 つにする。
 - 写しを作らない: 商品の額を足すのは `parts.ts` の額の部品だけ: 「支出の額」(`AMOUNT_SQL` = 1 件の支出の商品の額の和。商品カテゴリごとの内訳は `AMOUNT_BY_CATEGORY_SQL`)と「数える額」(`COUNTED_SQL` = 月の合計・予算残・へそくり・推移・総計が足す商品の行)。SQL で効く予算は `BUDGET_SQL`。支出と商品を作る文は出所によらず `insertExpense`・`insertItem` の 1 つずつ(列を足すときはそこだけ。基盤 §8.4 の E3)。
+- 入出金の表(`entries`)は支出・収入・資金移動を持つ。支出として読む文は `kind = 'expense'` で絞る(収入・資金移動を支出の一覧・集計・突き合わせに混ぜない = 基盤 §8.4 の E7。`test/home.test.ts` が確かめる)。制約の誤りの文で表の名前を見る判定は層に置く(`isRefusedEdit`・`isDuplicateEntryRequest` など)。
+- 表を作り直す移行を足したら、本番の写しで前後を比べる: `MIGRATE_BACKUP=<書き出した .sql> npm run check:migrate`(`scripts/migrate.check.mjs`。確かめの一覧は `scripts/migrate.checks.mjs` を移行ごとに書き直す。本番の写しは npm test に入れない)。
 - 文の検査: `test/statements.test.ts` が層の全部の文に、移行を当てた D1 で `EXPLAIN` を掛ける(表・列の名前と値の数の誤りを落とす)。文の中の文字に `?` を書かない(値の数を `?` で数えるため)。
 - 行の schema を変えたら、本番の写しで確かめる: `npm run backup:d1` → `ROWS_BACKUP=<書き出した .sql> npm run check:rows`(`scripts/rows.check.ts`。本番の写しは家族の記録なので npm test に入れない)。
 - 長さの変わる配列は `json_each(?)` で 1 つの値として渡す(`IN (?,?,…)` を組み立てない。D1 は 1 つの文に束ねる値が 100 まで = https://developers.cloudflare.com/d1/platform/limits/ )。

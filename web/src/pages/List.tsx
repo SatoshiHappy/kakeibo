@@ -7,6 +7,7 @@ import { MonthBar, Screen, useMonthParam } from '../components/Shell'
 import { byDay, dayLabel, matches, rowMark, type Filter, type ListExpense, type ListResponse } from '../lib/expenseList'
 import { yen } from '../lib/format'
 import { useApiQuery } from '../lib/query'
+import { ORIGIN_RULES } from '../../shared/origins'
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: 'all', label: 'すべて' },
@@ -70,7 +71,7 @@ export function List() {
 
 function ListBody({ data, filter, onFilter }: { data: ListResponse; filter: Filter; onFilter: (f: Filter) => void }) {
   const shown = data.expenses.filter((e) => matches(filter, e, data))
-  const names = [...new Set(data.expenses.filter((e) => e.origin === 'person').map((e) => e.registeredBy))]
+  const names = [...new Set(data.expenses.filter((e) => ORIGIN_RULES[e.origin].byPerson).map((e) => e.registeredBy))]
   return (
     <>
       <div className="listtools">
@@ -136,7 +137,7 @@ function Row({ e, data }: { e: ListExpense; data: ListResponse }) {
   const m = MARK[mark.row]
   const pay = data.paymentMethods.find((p) => p.code === e.paymentMethod)
   const warn = e.categoryIds.some((id) => cat.get(id)?.systemRole === 'uncategorized')
-  const kind: IconName = e.origin !== 'person' ? 'card' : e.recurring ? 'repeat' : e.receiptId !== null ? 'camera' : 'pencil'
+  const kind: IconName = !ORIGIN_RULES[e.origin].byPerson ? 'card' : e.recurring ? 'repeat' : e.receiptId !== null ? 'camera' : 'pencil'
   return (
     <Link className="erow" to={`/expenses/${e.id}`}>
       <span className="ithumb" aria-hidden="true">
@@ -159,7 +160,7 @@ function Row({ e, data }: { e: ListExpense; data: ListResponse }) {
           ) : (
             <span className="paytext">{pay?.label ?? ''}</span>
           )}
-          {e.origin === 'person' && (
+          {ORIGIN_RULES[e.origin].byPerson && (
             <span className="who" role="img" aria-label={e.registeredBy}>
               {e.registeredBy.slice(0, 1)}
             </span>

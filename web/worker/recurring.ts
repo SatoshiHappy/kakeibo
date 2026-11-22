@@ -1,8 +1,8 @@
 // 毎月決まった支出を作る(Cron Trigger。正本: docs/設計/データと照合.md §1.17・表 Q)
-import { insertExpense } from './db/expenses'
+import { insertExpense, isDuplicateEntryRequest } from './db/entries'
 import { insertItem } from './db/items'
 import { dueRecurring, type DueRecurringRow as Row } from './db/reads/recurring'
-import { claimNext, isRefusedNext, refuseUnclaimedNext } from './db/recurring_expenses'
+import { claimNext, isRefusedNext, refuseUnclaimedNext } from './db/recurring_entries'
 import { all, run } from './db/run'
 import { reconcileStatements } from './domain/reconcile'
 import { addMonths, jstDate, nowIso } from './time'
@@ -93,9 +93,9 @@ export async function createOne(env: Bindings, r: Row, cur: { on: string; update
           origin: 'person',
           key,
           receiptId: null,
-          feeCharge: null,
+          feeRow: null,
           recurringId: r.id,
-          spentOn: on,
+          occurredOn: on,
           storeName: r.name,
           paymentMethod: r.payment_method,
           registeredBy: r.created_by,
@@ -116,9 +116,8 @@ export async function createOne(env: Bindings, r: Row, cur: { on: string; update
     )
     return { kind: 'created', updatedAt: at }
   } catch (e) {
-    const msg = e instanceof Error ? e.message : ''
     if (isRefusedNext(e)) return { kind: 'changed' }
-    if (msg.includes('UNIQUE constraint failed: expenses.client_request_id')) {
+    if (isDuplicateEntryRequest(e)) {
       // その日の支出がもうある(次に作る日を作った日に戻した・同時に走った)。作り直さず進める(止まらない)
       const [res] = await run(db, claim)
       return res.changes === 1 ? { kind: 'exists', updatedAt: at } : { kind: 'changed' }

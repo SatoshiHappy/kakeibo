@@ -3,6 +3,6 @@ import { write } from './run'
 
 /** 確認済みにする(あれば何もしない)。支出が無ければ外部キーで投げる */
 export const insertNoStatementAck = write(
-  `INSERT INTO no_statement_acks (expense_id, acked_by, acked_at) VALUES (?, ?, ?) ON CONFLICT (expense_id) DO NOTHING`,
+  `INSERT INTO no_statement_acks (entry_id, acked_by, acked_at) VALUES (?, ?, ?) ON CONFLICT (entry_id) DO NOTHING`,
   (expenseId: number, ackedBy: number, at: string) => [expenseId, ackedBy, at],
 )

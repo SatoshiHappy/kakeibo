@@ -1,10 +1,11 @@
 // 一覧の画面の計算(DOM を使わない)。正本: データと照合 §4.8・表 W
 import { kindRule } from '../../shared/kinds'
+import { ORIGIN_RULES, type OriginCode } from '../../shared/origins'
 export type ListCategory = { id: number; name: string; kind: string; retired: boolean; systemRole: string | null }
 export type ListPaymentMethod = { code: string; label: string; statementExpected: boolean }
 export type ListExpense = {
   id: number
-  origin: 'person' | 'statement_purchase' | 'statement_fee'
+  origin: OriginCode
   receiptId: number | null
   spentOn: string
   storeName: string
@@ -27,7 +28,7 @@ export type Mark = { row: 'W1' | 'W2' | 'W3' | 'W4' | 'W5' | 'W6' | 'W7'; label:
 
 /** 表 W: 行の印 */
 export function rowMark(e: ListExpense, methods: ListPaymentMethod[]): Mark {
-  if (e.origin !== 'person') return { row: 'W5', label: '明細から' }
+  if (!ORIGIN_RULES[e.origin].byPerson) return { row: 'W5', label: '明細から' }
   if (e.chargeCount > 0) {
     if (e.diff === 0) return { row: 'W3', label: '明細と一致' }
     return e.acceptedDiff === e.diff ? { row: 'W7', label: '差を確認済み' } : { row: 'W4', label: '差あり' }

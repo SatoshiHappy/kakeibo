@@ -3,6 +3,8 @@ import Papa from 'papaparse'
 
 /** 金融機関の明細(楽天カードの CSV)から作る支出の決済方法 */
 export const STATEMENT_PAYMENT_METHOD = 'rakuten_card'
+/** 取り込み先(参照の表 statement_sources。データと照合 §1.9) */
+export const STATEMENT_SOURCE = 'rakuten_card'
 
 export type ParsedRow = {
   usedOn: string // YYYY-MM-DD
@@ -13,6 +15,9 @@ export type ParsedRow = {
   amount: number | null
   fee: number
   ordinal: number
+  /** 列「{M}月支払金額」「当月請求額」の書いてあるままの文字(引き落としの資金移動を作るときの材料。今は読まない。データと照合 §1.9) */
+  monthPaymentCell: string
+  billedCell: string
 }
 
 export type ParseOutcome =
@@ -90,6 +95,8 @@ export function parseStatementCsv(bytes: ArrayBuffer, todayJst: string): ParseOu
       amountCell: amount === null ? '-' : String(amount),
       amount,
       fee: toInteger(r[5])!,
+      monthPaymentCell: r[7],
+      billedCell: r[8],
     }
   })
 
@@ -113,3 +120,10 @@ export function parseStatementCsv(bytes: ArrayBuffer, todayJst: string): ParseOu
     }),
   }
 }
+
+/**
+ * 楽天カードの明細データの行の鍵(データと照合 §1.9 の row_key): 請求月・利用日・利用店名・利用者・利用金額のそろえた文字・同じ中身の何番目か の JSON の配列。
+ * 作り方を変えると、取り込み直しで同じ明細データが 2 度入る(固定の入力と鍵のテストで守る)。移行 0004 は同じ形を SQLite の json_array で作った
+ */
+export const rowKeyOf = (billingMonth: string, r: Pick<ParsedRow, 'usedOn' | 'merchant' | 'cardUser' | 'amountCell' | 'ordinal'>) =>
+  JSON.stringify([billingMonth, r.usedOn, r.merchant, r.cardUser, r.amountCell, r.ordinal])

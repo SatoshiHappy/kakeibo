@@ -1,6 +1,6 @@
 // 表 C の C1〜C9 と読み方の脚注(BOM・改行・桁区切り・ordinal・請求月の決め方)
 import { describe, expect, it } from 'vitest'
-import { parseStatementCsv } from '../worker/domain/statement-csv'
+import { parseStatementCsv, rowKeyOf } from '../worker/domain/statement-csv'
 
 const HEADER = '"利用日","利用店名・商品名","利用者","支払方法","利用金額","手数料/利息","支払総額","11月支払金額","当月請求額","12月繰越残高","新規サイン"'
 const row = (date: string, shop: string, amount: string, fee = '0') =>
@@ -91,5 +91,14 @@ describe('止める(C1〜C9)', () => {
     expect(parseStatementCsv(enc(`${aug}\n${row('2025/07/10', 'A', '1')}\n`), TODAY).ok).toBe(true) // 2025-08 = 15 か月前
     const jul = HEADER.replace('11月支払金額', '7月支払金額').replace('12月繰越残高', '8月繰越残高')
     expect(parseStatementCsv(enc(`${jul}\n${row('2025/06/10', 'A', '1')}\n`), TODAY)).toMatchObject({ ok: false, check: 'C9' }) // 16 か月前
+  })
+})
+
+describe('楽天カードの行の鍵(データと照合 §1.9 の row_key)', () => {
+  it('請求月・利用日・利用店名・利用者・利用金額のそろえた文字・同じ中身の何番目か の JSON の配列(固定の入力と鍵。作り方を変えると同じ明細データが 2 度入る)', () => {
+    expect(rowKeyOf('2026-11', { usedOn: '2026-10-11', merchant: 'ＡＢＣ "店"', cardUser: '本人', amountCell: '-1200', ordinal: 2 })).toBe(
+      '["2026-11","2026-10-11","ＡＢＣ \\"店\\"","本人","-1200",2]',
+    )
+    expect(rowKeyOf('2026-11', { usedOn: '2026-10-11', merchant: '', cardUser: '家族', amountCell: '-', ordinal: 1 })).toBe('["2026-11","2026-10-11","","家族","-",1]')
   })
 })

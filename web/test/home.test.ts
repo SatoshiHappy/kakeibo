@@ -4,7 +4,7 @@ import type { SavingsMonth } from '../shared/savings'
 import { dateIn } from '../worker/recurring'
 import { addMonths, jstDate } from '../worker/time'
 import { accessToken, atTime, request, serveTestCerts, statementCsv, uploadReceipt } from './helpers'
-import { addUser, clearTables } from './db'
+import { addUser, clearTables, seedNonExpense } from './db'
 
 let token: string
 let seq = 0
@@ -298,5 +298,27 @@ describe('推移の浮いた額(§4.1・表 I の元)', () => {
     const t = await trendOf(shift(-1), thisMonth)
     expect(t.savings.map((m) => [m.withdrawn, m.cumulative])).toEqual([[5000, -5000], [-2000, -3000]])
     expect(t.savingsTotal).toBe(-3000)
+  })
+})
+
+describe('収入・資金移動を入れても支出の数字は変わらない(基盤 §8.4 の E7)', () => {
+  it('収入と資金移動を 1 件ずつ入れても、ホームの合計・予算残・へそくり・支出の一覧・集計・推移・総計が同じ', async () => {
+    await budget(1, shift(-1), 10000)
+    await expense(`${shift(-1)}-03`, 1, 7000)
+    await expense(`${thisMonth}-01`, 1, 2000)
+    const paths = [
+      `/api/home?month=${thisMonth}`,
+      `/api/home?month=${shift(-1)}`,
+      `/api/expenses?month=${thisMonth}`,
+      `/api/summary?month=${thisMonth}`,
+      `/api/summary/totals`,
+      `/api/summary/trend?from=${shift(-1)}&to=${thisMonth}`,
+      `/api/review`,
+    ]
+    const read = async () => Promise.all(paths.map(async (p) => (await get(p)).json()))
+    const before = await read()
+    await seedNonExpense('income', `${thisMonth}-01`, 300000, 'e7-income')
+    await seedNonExpense('transfer', `${shift(-1)}-05`, 50000, 'e7-transfer')
+    expect(await read()).toEqual(before)
   })
 })

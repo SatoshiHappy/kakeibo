@@ -5,9 +5,9 @@ import { firstOn } from '../recurring'
 import { createRecurringBody as createBody, updateRecurringBody as updateBody } from '../../shared/contracts/inputs'
 import { jstDate, nowIso } from '../time'
 import type { AppEnv } from '../types'
-import { activeCategories, categoryState } from '../db/categories'
+import { activeCategories, categoryState } from '../db/item_categories'
 import { methodExists, methodLabels } from '../db/payment_methods'
-import { activeRecurring, endRecurring, insertRecurring, recurringIdByRequest, recurringState, updateRecurring } from '../db/recurring_expenses'
+import { activeRecurring, endRecurring, insertRecurring, isDuplicateRecurringRequest, recurringIdByRequest, recurringState, updateRecurring } from '../db/recurring_entries'
 import { first, run } from '../db/run'
 
 async function body<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
@@ -64,7 +64,7 @@ recurring.post('/', async (c) => {
   try {
     await run(db, insertRecurring(b, nextOn, c.get('user').id, now))
   } catch (e) {
-    if (e instanceof Error && e.message.includes('UNIQUE constraint failed: recurring_expenses.client_request_id')) {
+    if (isDuplicateRecurringRequest(e)) {
       const again = (await first(db, recurringIdByRequest(b.clientRequestId)))!
       return c.json({ id: again.id, reused: true }, 200)
     }

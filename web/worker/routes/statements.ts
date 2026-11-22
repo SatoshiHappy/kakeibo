@@ -2,13 +2,13 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { reconcileStatements } from '../domain/reconcile'
-import { parseStatementCsv, STATEMENT_PAYMENT_METHOD, type ParsedRow } from '../domain/statement-csv'
+import { parseStatementCsv, rowKeyOf, STATEMENT_PAYMENT_METHOD, STATEMENT_SOURCE, type ParsedRow } from '../domain/statement-csv'
 import { reviewItems } from './review'
 import { jstDate, nowIso } from '../time'
 import type { AppEnv } from '../types'
 import { expectedSchema } from '../../shared/contracts/inputs'
-import { chargesOfBillingMonth, insertCharge } from '../db/card_charges'
-import { insertExpense } from '../db/expenses'
+import { insertStatementRow, rowsOfBillingMonth } from '../db/statement_rows'
+import { insertExpense } from '../db/entries'
 import { insertItem } from '../db/items'
 import { importDestinations, importedMonths } from '../db/reads/statements'
 import { all, first, run, type Write } from '../db/run'
@@ -16,8 +16,6 @@ import { insertImport } from '../db/statement_imports'
 
 const MAX_FILE_BYTES = 1024 * 1024
 
-const keyOf = (billingMonth: string, r: Pick<ParsedRow, 'usedOn' | 'merchant' | 'cardUser' | 'amountCell' | 'ordinal'>) =>
-  JSON.stringify([billingMonth, r.usedOn, r.merchant, r.cardUser, r.amountCell, r.ordinal])
 
 /** フォームの期待値。両方とも無ければ null、片方だけ・整数でない・型に外れるなら 'invalid'(表 C の前の要求の形の検査)。 */
 function expectedOf(form: FormData): z.infer<typeof expectedSchema> | null | 'invalid' {
@@ -50,19 +48,16 @@ statements.post('/', async (c) => {
 
   const db = c.env.DB
   const user = c.get('user')
-  const existing = await all(db, chargesOfBillingMonth(billingMonth))
-  const existingByKey = new Map(
-    existing.map((e) => [
-      keyOf(billingMonth, { usedOn: e.used_on, merchant: e.merchant, cardUser: e.card_user, amountCell: e.amount_cell, ordinal: e.ordinal }),
-      e,
-    ]),
-  )
+  const existing = await all(db, rowsOfBillingMonth(STATEMENT_SOURCE, billingMonth))
+  const existingByKey = new Map(existing.map((e) => [e.row_key, e]))
 
-  const fileKeys = new Set(rows.map((r) => keyOf(billingMonth, r)))
+  /** 明細データの自然な鍵(取り込み先と、楽天カードの変換が作る行の鍵) */
+  const keyOf = (r: ParsedRow) => ({ source: STATEMENT_SOURCE, rowKey: rowKeyOf(billingMonth, r) })
+  const fileKeys = new Set(rows.map((r) => keyOf(r).rowKey))
   const newRows: ParsedRow[] = []
   let changed = 0
   for (const r of rows) {
-    const e = existingByKey.get(keyOf(billingMonth, r))
+    const e = existingByKey.get(keyOf(r).rowKey)
     if (!e) newRows.push(r) // C12〜C15
     else if (e.payment_type !== r.paymentType || e.fee !== r.fee) changed += 1 // C11
     // C10: 同じなら飛ばす
@@ -74,6 +69,7 @@ statements.post('/', async (c) => {
   const writes: Write[] = [
     insertImport({
       key: importKey,
+      source: STATEMENT_SOURCE,
       billingMonth,
       importedBy: user.id,
       at: now,
@@ -83,7 +79,23 @@ statements.post('/', async (c) => {
       rowsMissing: missing,
     }),
   ]
-  for (const r of newRows) writes.push(insertCharge(importKey, { ...r, billingMonth }))
+  for (const r of newRows) {
+    writes.push(
+      insertStatementRow(importKey, {
+        key: keyOf(r),
+        occurredOn: r.usedOn,
+        description: r.merchant,
+        direction: 'out',
+        amount: r.amount,
+        fee: r.fee,
+        billingMonth,
+        cardUser: r.cardUser,
+        paymentType: r.paymentType,
+        monthPaymentCell: r.monthPaymentCell,
+        billedCell: r.billedCell,
+      }),
+    )
+  }
 
   // 額が '-' の行は表 A-1 に掛けない(C12・C13)
   const priced = newRows.filter((r) => r.amount !== null)
@@ -96,15 +108,14 @@ statements.post('/', async (c) => {
         usedOn: r.usedOn,
         amount: r.amount!,
         statementExpenseId: null,
-        key: { ...r, billingMonth },
-        importedBy: user.id,
+        key: keyOf(r),
+        description: r.merchant,
       })),
     },
   )
   // 手数料の支出(C13・C15): 日付 = 請求月の 1 日、商品カテゴリ = 表 F。突き合わせ(表 A-1)が明細データを紐づけた後に決めるので、突き合わせの後に積む
   const fees: Write[] = []
   for (const r of newRows.filter((x) => x.fee !== 0)) {
-    const key = { ...r, billingMonth }
     const feeKey = `stmt-fee-${crypto.randomUUID()}`
     fees.push(
       insertExpense(
@@ -112,12 +123,13 @@ statements.post('/', async (c) => {
           origin: 'statement_fee',
           key: feeKey,
           receiptId: null,
-          feeCharge: key,
+          feeRow: keyOf(r),
           recurringId: null,
-          spentOn: `${billingMonth}-01`,
+          occurredOn: `${billingMonth}-01`,
           storeName: r.merchant,
           paymentMethod: STATEMENT_PAYMENT_METHOD,
-          registeredBy: user.id,
+          // 手数料の支出は登録者を持たない(未登録の支出と同じく明細データから作る)
+          registeredBy: null,
         },
         now,
       ),

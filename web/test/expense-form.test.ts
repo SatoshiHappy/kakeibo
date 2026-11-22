@@ -1,6 +1,6 @@
 // 確かめて保存の画面の口(データと照合 §4.7)
 import { beforeEach, describe, expect, it } from 'vitest'
-import { claimVersion, isRefusedEdit } from '../worker/db/expenses'
+import { claimVersion, isRefusedEdit } from '../worker/db/entries'
 import { deleteItems, insertItem } from '../worker/db/items'
 import { jstDate } from '../worker/time'
 import { accessToken, request, serveTestCerts, uploadReceipt, versionOf } from './helpers'
@@ -165,7 +165,7 @@ describe('保存の口の検査(§1.6)', () => {
     // 層の関数(claimVersion)が返す文を直接流して、版の守りを試す(口では書く前の割り込みを起こせない)。段 3・4 で層と一緒に動かす
     const write = runWrites(...claimVersion(id, { spentOn: '2026-10-02', storeName: '遅れた直し', paymentMethod: 'cash', baseUpdatedAt: opened }, '2026-11-17T00:00:00Z'), deleteItems(id))
     const err = await write.then(() => null, (e: unknown) => e)
-    expect(String(err)).toContain('NOT NULL constraint failed: expenses.updated_at')
+    expect(String(err)).toContain('NOT NULL constraint failed: entries.updated_at')
     expect(isRefusedEdit(err)).toBe(true)
     expect((await (await get(`/api/expenses/${id}`)).json<{ items: unknown[] }>()).items).toHaveLength(1)
     expect(await storeNameOf(id)).not.toBe('遅れた直し')
@@ -186,7 +186,7 @@ describe('保存の口の検査(§1.6)', () => {
       insertItem(b.clientRequestId, { position: 1, name: '品物', categoryId: 1, taxRate: null, baseAmount: 100, amount: 100, stockItemId: null, stockQuantity: null }),
     )
     const err = await write.then(() => null, (e: unknown) => e)
-    expect(String(err)).toContain('NOT NULL constraint failed: items.expense_id')
+    expect(String(err)).toContain('NOT NULL constraint failed: items.entry_id')
     expect(isRefusedEdit(err)).toBe(true) // 口はこれで changed を返す
     expect(await countRows('items')).toBe(before - 1)
   })

@@ -12,10 +12,10 @@ const modules = import.meta.glob('../worker/db/**/*.ts', { eager: true })
 
 describe('文の検査', () => {
   it('検査が効く: 表・列の名前の誤りと値の数の誤りを落とす', async () => {
-    expect(await explainError('SELECT nope FROM categories')).toContain('no such column')
+    expect(await explainError('SELECT nope FROM item_categories')).toContain('no such column')
     expect(await explainError('SELECT id FROM nope')).toContain('no such table')
-    expect(await explainError('UPDATE expenses SET updated_at = ? WHERE id = ?')).toBeNull()
-    expect(await explainError("SELECT id FROM categories WHERE name = '?'")).toContain('Wrong number of parameter bindings')
+    expect(await explainError('UPDATE entries SET updated_at = ? WHERE id = ?')).toBeNull()
+    expect(await explainError("SELECT id FROM item_categories WHERE name = '?'")).toContain('Wrong number of parameter bindings')
   })
 
   it('層の全部の文が移行を当てた D1 でコンパイルできる', async () => {

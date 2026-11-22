@@ -9,7 +9,7 @@ import { read } from '../run'
 export const categoryPrefs = read(
   `SELECT c.id, c.name, c.kind, c.retired_at IS NOT NULL AS retired, sc.role AS systemRole,
           ${BUDGET_SQL} AS budget
-   FROM categories c LEFT JOIN system_categories sc ON sc.category_id = c.id ORDER BY c.sort_order, c.id`,
+   FROM item_categories c LEFT JOIN system_categories sc ON sc.category_id = c.id ORDER BY c.sort_order, c.id`,
   z.strictObject({ id: int, name: text, kind: text, retired: flag, systemRole: textOrNull, budget: intOrNull }),
   (month: string) => [month],
 )
@@ -23,12 +23,12 @@ export const categoryAmountRows = read(
   `WITH spent AS (
      SELECT n.category_id, SUM(n.amount) AS total
      FROM ${COUNTED_SQL} n
-     WHERE n.spent_on >= ? AND n.spent_on < ?
+     WHERE n.occurred_on >= ? AND n.occurred_on < ?
      GROUP BY n.category_id
    )
    SELECT c.id AS categoryId, c.name, c.kind, c.retired_at IS NOT NULL AS retired, COALESCE(spent.total, 0) AS amount,
           ${BUDGET_SQL} AS budget
-   FROM categories c LEFT JOIN spent ON spent.category_id = c.id
+   FROM item_categories c LEFT JOIN spent ON spent.category_id = c.id
    ORDER BY c.sort_order, c.id`,
   z.strictObject({ categoryId: int, name: text, kind: text, retired: flag, amount: int, budget: intOrNull }),
   (range: { start: string; months: 1 | 12 } | null, budgetMonth: string | null) =>
@@ -37,9 +37,9 @@ export const categoryAmountRows = read(
 
 /** 月 [from, to] の、月・商品カテゴリごとの額の和 */
 export const trendPoints = read(
-  `SELECT substr(n.spent_on, 1, 7) AS month, n.category_id AS categoryId, n.kind, SUM(n.amount) AS amount
+  `SELECT substr(n.occurred_on, 1, 7) AS month, n.category_id AS categoryId, n.kind, SUM(n.amount) AS amount
    FROM ${COUNTED_SQL} n
-   WHERE n.spent_on >= ? AND n.spent_on < date(?, '+1 month')
+   WHERE n.occurred_on >= ? AND n.occurred_on < date(?, '+1 month')
    GROUP BY month, n.category_id ORDER BY month, n.category_id`,
   z.strictObject({ month: text, categoryId: int, kind: text, amount: int }),
   (from: string, to: string) => [`${from}-01`, `${to}-01`],

@@ -1,15 +1,16 @@
 // 支出の口。正本: docs/設計/データと照合.md §1.6・§2.2・§2.3・§5
 import { Hono, type Context } from 'hono'
+import { ORIGIN_RULES } from '../../shared/origins'
 import { z } from 'zod'
 import { distribute, NoDistributionTarget } from '../domain/distribute'
 import { reconcileStatements } from '../domain/reconcile'
 import { jstDate, nowIso } from '../time'
 import { createBody, expenseBody, itemCategoryBody, month, type ExpenseContent } from '../../shared/contracts/inputs'
 import type { AppEnv } from '../types'
-import { chargesOfExpense, countChargesOfExpense, usedOnOfExpenseCharges } from '../db/card_charges'
-import { categoryRetirements } from '../db/categories'
-import { adjustmentsOfExpense, deleteAdjustments, insertAdjustment } from '../db/expense_adjustments'
-import { bumpVersion, claimVersion, deleteExpense, expenseCreatedByRequest, expenseForEdit, insertExpense, isRefusedEdit } from '../db/expenses'
+import { chargesOfExpense, countChargesOfExpense, usedOnOfExpenseCharges } from '../db/statement_rows'
+import { categoryRetirements } from '../db/item_categories'
+import { adjustmentsOfExpense, deleteAdjustments, insertAdjustment } from '../db/entry_adjustments'
+import { bumpVersion, claimVersion, deleteExpense, expenseCreatedByRequest, expenseForEdit, insertExpense, isDuplicateEntryRequest, isReceiptAlreadySaved, isRefusedEdit } from '../db/entries'
 import { deleteItems, insertItem, itemCategory, itemRefsOfExpense, itemsOfExpense, setItemCategory } from '../db/items'
 import { cardCompatibleOf, methodsWithStatementExpected } from '../db/payment_methods'
 import { markFirstSaved } from '../db/receipts'
@@ -59,7 +60,7 @@ function presentRow(r: ExpenseRow) {
     id: r.id,
     origin: r.origin,
     receiptId: r.receipt_id,
-    spentOn: r.spent_on,
+    spentOn: r.occurred_on,
     storeName: r.store_name,
     paymentMethod: r.payment_method,
     registeredBy: r.registered_by_name,
@@ -85,9 +86,9 @@ expenses.get('/', async (c) => {
   const [rows, items, categories, methods] = await run(db, expensesInMonth(m.data), itemCategoriesInMonth(m.data), categoriesWithRole(), methodsWithStatementExpected())
   const catIds = new Map<number, number[]>()
   for (const i of items) {
-    const list = catIds.get(i.expense_id) ?? []
+    const list = catIds.get(i.entry_id) ?? []
     if (!list.includes(i.category_id)) list.push(i.category_id)
-    catIds.set(i.expense_id, list)
+    catIds.set(i.entry_id, list)
   }
   return c.json({
     expenses: rows.map((r) => ({ ...presentRow(r), categoryIds: catIds.get(r.id) ?? [] })),
@@ -117,8 +118,8 @@ export async function expenseDetail(db: D1Database, id: number) {
     charges: charges.map((ch) => ({
       id: ch.id,
       billingMonth: ch.billing_month,
-      usedOn: ch.used_on,
-      merchant: ch.merchant,
+      usedOn: ch.occurred_on,
+      merchant: ch.description,
       cardUser: ch.card_user,
       amount: ch.amount,
     })),
@@ -178,9 +179,9 @@ expenses.post('/', async (c) => {
           origin: 'person',
           key,
           receiptId: body.receiptId,
-          feeCharge: null,
+          feeRow: null,
           recurringId: null,
-          spentOn: body.spentOn,
+          occurredOn: body.spentOn,
           storeName: body.storeName,
           paymentMethod: body.paymentMethod,
           registeredBy: user.id,
@@ -193,8 +194,8 @@ expenses.post('/', async (c) => {
     )
   } catch (e) {
     const msg = e instanceof Error ? e.message : ''
-    if (msg.includes('UNIQUE constraint failed: expenses.receipt_id')) return c.json({ error: 'receipt_already_saved' }, 409)
-    if (msg.includes('UNIQUE constraint failed: expenses.client_request_id')) {
+    if (isReceiptAlreadySaved(e)) return c.json({ error: 'receipt_already_saved' }, 409)
+    if (isDuplicateEntryRequest(e)) {
       const again = await first(db, expenseCreatedByRequest(body.clientRequestId))
       return c.json({ id: again!.id, reused: true, updatedAt: again!.created_at }, 200)
     }
@@ -215,7 +216,7 @@ expenses.put('/:id{[0-9]+}', async (c) => {
   const id = Number(c.req.param('id'))
   const row = await first(db, expenseForEdit(id))
   if (!row) return c.json({ error: 'not_found' }, 404)
-  if (row.origin !== 'person') return c.json({ error: 'statement_expense_is_fixed' }, 409)
+  if (!ORIGIN_RULES[row.origin].byPerson) return c.json({ error: 'statement_expense_is_fixed' }, 409)
   // 開いた後にほかの人(端末)が直していたら断る(黙って前の直しを消さない。2026-11-17 ユーザー回答)。書く batch でももう一度確かめる
   if (row.updated_at !== body.baseUpdatedAt) return c.json({ error: 'changed' }, 409)
 
@@ -239,7 +240,7 @@ expenses.put('/:id{[0-9]+}', async (c) => {
   // 直す前と後の日付の周りを掛け直す(§3.0 の掛け直す範囲)。自由な支出なら直した後の値で評価に重ねる
   const matching = await reconcileStatements(
     c.env,
-    [row.spent_on, body.spentOn],
+    [row.occurred_on, body.spentOn],
     linked!.n === 0
       ? { expense: { id, spentOn: body.spentOn, amount: total(dist), cardCompatible: compatible, key } }
       : {},
@@ -277,10 +278,10 @@ expenses.delete('/:id{[0-9]+}', async (c) => {
   const id = Number(c.req.param('id'))
   const row = await first(db, expenseForEdit(id))
   if (!row) return c.json({ error: 'not_found' }, 404)
-  if (row.origin !== 'person') return c.json({ error: 'statement_expense_is_fixed' }, 409)
+  if (!ORIGIN_RULES[row.origin].byPerson) return c.json({ error: 'statement_expense_is_fixed' }, 409)
   const freed = await all(db, usedOnOfExpenseCharges(id))
   // 消した支出の日付と、外れた行の利用日の周りを掛け直す。同じ batch で、消した後のデータとして評価する
-  const matching = await reconcileStatements(c.env, [row.spent_on, ...freed.map((f) => f.used_on)], { removedExpenseId: id })
+  const matching = await reconcileStatements(c.env, [row.occurred_on, ...freed.map((f) => f.occurred_on)], { removedExpenseId: id })
   await run(db, deleteExpense(id), ...matching)
   return c.body(null, 204)
 })

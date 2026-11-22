@@ -4,7 +4,7 @@ import { Hono } from 'hono'
 import { readReceipt } from '../ai/reader'
 import { nowIso } from '../time'
 import type { AppEnv } from '../types'
-import { activeCategoriesExceptKinds } from '../db/categories'
+import { activeCategoriesExceptKinds } from '../db/item_categories'
 import { imagesOf, insertImage, markImageStored, storedImageKey } from '../db/receipt_images'
 import { deleteUnsavedReceipt, insertReceipt, receiptIdByRequest, restartRead, writeReadFailure, writeReadResult } from '../db/receipts'
 import { drafts, receiptRow, type ReceiptRow } from '../db/reads/receipts'
@@ -33,7 +33,7 @@ function present(row: ReceiptRow, images: { position: number; stored_at: string 
     errorKind: row.ai_error_kind,
     result: row.ai_result ? JSON.parse(row.ai_result) : null,
     model: row.ai_model,
-    expenseId: row.expense_id,
+    expenseId: row.entry_id,
     images: images.map((i) => ({ position: i.position, stored: i.stored_at !== null })),
   }
 }
@@ -169,7 +169,7 @@ receipts.delete('/:id{[0-9]+}', async (c) => {
   const id = Number(c.req.param('id'))
   const row = await first(db, receiptRow(id))
   if (!row) return c.json({ error: 'not_found' }, 404)
-  if (row.expense_id !== null) return c.json({ error: 'saved_receipt' }, 409)
+  if (row.entry_id !== null) return c.json({ error: 'saved_receipt' }, 409)
   const images = await all(db, imagesOf(id))
   const [res] = await run(db, deleteUnsavedReceipt(id))
   if (res.changes === 0) return c.json({ error: 'saved_receipt' }, 409)

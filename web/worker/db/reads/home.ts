@@ -4,4 +4,4 @@ import { int } from '../columns'
 import { read } from '../run'
 
 /** 下書き = どの支出からも指されないレシート(§1.0)の数 */
-export const draftCount = read('SELECT count(*) AS n FROM receipts r WHERE NOT EXISTS (SELECT 1 FROM expenses e WHERE e.receipt_id = r.id)', z.strictObject({ n: int }))
+export const draftCount = read('SELECT count(*) AS n FROM receipts r WHERE NOT EXISTS (SELECT 1 FROM entries e WHERE e.receipt_id = r.id)', z.strictObject({ n: int }))

@@ -1,55 +1,93 @@
-// 設計書 §1 の制約が D1 で期待どおり働くことを確かめる(§1.1 の最後の項・§1.9・§1.13 の【未確認】)。
+// 設計書 §1 の制約が D1 で期待どおり働くことを確かめる(§1.1 の最後の項・§1.6・§1.9・§1.13・表 AS)。
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { rowKeyOf } from '../worker/domain/statement-csv'
 import { addUser } from './db'
 
 const db = env.DB
 const now = '2026-11-15T00:00:00Z'
 let userId: number
 let seq = 0
+/** 表 AS の確かめに使う資産 2 つ(資産の口はまだ無いので表に直接入れる) */
+let assetA: number
+let assetB: number
 
 beforeAll(async () => {
   await addUser('schema@example.com')
   userId = (await db.prepare("SELECT id FROM users WHERE email = 'schema@example.com'").first<{ id: number }>())!.id
+  const asset = async (name: string) =>
+    (await db.prepare("INSERT INTO assets (name, kind, sort_order, created_at) VALUES (?, 'wallet', 1, ?)").bind(name, now).run()).meta.last_row_id
+  assetA = await asset('schema-wallet-a')
+  assetB = await asset('schema-wallet-b')
 })
 
-async function insertExpense(opts: { origin?: string; spentOn?: string; feeChargeId?: number | null } = {}) {
+type EntryOpts = {
+  kind?: string
+  origin?: string
+  occurredOn?: string
+  feeRowId?: number | null
+  from?: number | null
+  to?: number | null
+  amount?: number | null
+  storeName?: string | null
+  paymentMethod?: string | null
+  registeredBy?: number | null
+}
+
+/** 入出金を 1 件入れる(既定は人の支出)。id を返す */
+async function insertEntry(o: EntryOpts = {}) {
   seq += 1
+  const kind = o.kind ?? 'expense'
   const res = await db
     .prepare(
-      `INSERT INTO expenses (origin, client_request_id, fee_charge_id, spent_on, store_name, payment_method, registered_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, '', 'cash', ?, ?, ?)`,
+      `INSERT INTO entries (kind, origin, client_request_id, fee_row_id, occurred_on, from_asset_id, to_asset_id, amount, store_name, payment_method, registered_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .bind(opts.origin ?? 'person', `req-${seq}`, opts.feeChargeId ?? null, opts.spentOn ?? '2026-11-01', userId, now, now)
+    .bind(
+      kind,
+      o.origin ?? 'person',
+      `req-${seq}`,
+      o.feeRowId ?? null,
+      o.occurredOn ?? '2026-11-01',
+      o.from ?? null,
+      o.to ?? null,
+      o.amount === undefined ? (kind === 'expense' ? null : 1000) : o.amount,
+      o.storeName === undefined ? (kind === 'expense' ? '' : null) : o.storeName,
+      o.paymentMethod === undefined ? (kind === 'expense' ? 'cash' : null) : o.paymentMethod,
+      o.registeredBy === undefined ? userId : o.registeredBy,
+      now,
+      now,
+    )
     .run()
   return res.meta.last_row_id
 }
 
-async function insertImport() {
+async function insertImport(source = 'rakuten_card') {
   seq += 1
   const res = await db
     .prepare(
-      `INSERT INTO statement_imports (client_request_id, billing_month, imported_by, imported_at, rows_in_file, rows_new, rows_changed, rows_missing)
-       VALUES (?, '2026-11', ?, ?, 0, 0, 0, 0)`,
+      `INSERT INTO statement_imports (client_request_id, source, billing_month, imported_by, imported_at, rows_in_file, rows_new, rows_changed, rows_missing)
+       VALUES (?, ?, '2026-11', ?, ?, 0, 0, 0, 0)`,
     )
-    .bind(`imp-${seq}`, userId, now)
+    .bind(`imp-${seq}`, source, userId, now)
     .run()
   return res.meta.last_row_id
 }
 
-async function insertCharge(importId: number, opts: { amountCell?: string; amount?: number | null; expenseId?: number | null; expenseOrigin?: string | null; ordinal?: number } = {}) {
+async function insertRow(importId: number, opts: { amount?: number | null; entryId?: number | null; entryOrigin?: string | null; rowKey?: string; source?: string; direction?: string } = {}) {
   const res = await db
     .prepare(
-      `INSERT INTO card_charges (import_id, billing_month, used_on, merchant, card_user, payment_type, amount_cell, amount, fee, ordinal, expense_id, expense_origin)
-       VALUES (?, '2026-11', '2026-10-11', 'shop', '本人', '1回払い', ?, ?, 0, ?, ?, ?)`,
+      `INSERT INTO statement_rows (import_id, source, row_key, occurred_on, description, direction, amount, fee, billing_month, card_user, payment_type, entry_id, entry_origin)
+       VALUES (?, ?, ?, '2026-10-11', 'shop', ?, ?, 0, '2026-11', '本人', '1回払い', ?, ?)`,
     )
     .bind(
       importId,
-      opts.amountCell ?? '100',
+      opts.source ?? 'rakuten_card',
+      opts.rowKey ?? `key-${++seq}`,
+      opts.direction ?? 'out',
       opts.amount === undefined ? 100 : opts.amount,
-      opts.ordinal ?? ++seq,
-      opts.expenseId ?? null,
-      opts.expenseOrigin ?? null,
+      opts.entryId ?? null,
+      opts.entryOrigin ?? null,
     )
     .run()
   return res.meta.last_row_id
@@ -58,17 +96,17 @@ async function insertCharge(importId: number, opts: { amountCell?: string; amoun
 describe('STRICT の表', () => {
   it('INTEGER の列に文字は入らない', async () => {
     await expect(
-      db.prepare("INSERT INTO categories (name, sort_order, kind) VALUES ('x-strict', 'abc', 'variable')").run(),
+      db.prepare("INSERT INTO item_categories (name, sort_order, kind) VALUES ('x-strict', 'abc', 'variable')").run(),
     ).rejects.toThrow(/cannot store TEXT value in INTEGER column/)
   })
 })
 
 describe('日付・月の CHECK', () => {
   it('正しい日付は入る', async () => {
-    await expect(insertExpense({ spentOn: '2026-02-28' })).resolves.toBeGreaterThan(0)
+    await expect(insertEntry({ occurredOn: '2026-02-28' })).resolves.toBeGreaterThan(0)
   })
   it.each(['2026-02-30', '2026-13-01', '2026/11/01', 'abc', '2026-1-1'])('読めない日付 %s は入らない', async (d) => {
-    await expect(insertExpense({ spentOn: d })).rejects.toThrow(/CHECK constraint failed/)
+    await expect(insertEntry({ occurredOn: d })).rejects.toThrow(/CHECK constraint failed/)
   })
   it('読めない月は入らない', async () => {
     await expect(
@@ -85,84 +123,205 @@ describe('利用者のメール', () => {
 
 describe('参照の表の外部キー', () => {
   it('知らない支払い方法は入らない', async () => {
+    await expect(insertEntry({ paymentMethod: 'bitcoin' })).rejects.toThrow(/FOREIGN KEY constraint failed/)
+  })
+  it('知らない入出金の種類・資産の種類・取り込み先は入らない', async () => {
+    await expect(insertEntry({ kind: 'loan' })).rejects.toThrow(/FOREIGN KEY constraint failed/)
+    await expect(db.prepare("INSERT INTO assets (name, kind, sort_order, created_at) VALUES ('x-kind', 'crypto', 1, ?)").bind(now).run()).rejects.toThrow(/FOREIGN KEY constraint failed/)
+    await expect(insertImport('unknown_bank')).rejects.toThrow(/FOREIGN KEY constraint failed/)
+  })
+})
+
+describe('入出金の種類ごとの列(§1.6)', () => {
+  it('支出は額を持たない(額は商品の和)・収入と資金移動は額が要る', async () => {
+    await expect(insertEntry({ kind: 'expense', amount: 100 })).rejects.toThrow(/CHECK constraint failed/)
+    await expect(insertEntry({ kind: 'income', amount: null })).rejects.toThrow(/CHECK constraint failed/)
+    await expect(insertEntry({ kind: 'transfer', from: assetA, amount: null })).rejects.toThrow(/CHECK constraint failed/)
+  })
+  it('資金移動の額は正(0 と負は入らない。向きは資産の 2 列が持つ)・収入の額の符号は縛らない', async () => {
+    await expect(insertEntry({ kind: 'transfer', from: assetA, amount: 1 })).resolves.toBeGreaterThan(0)
+    await expect(insertEntry({ kind: 'transfer', from: assetA, amount: 0 })).rejects.toThrow(/CHECK constraint failed/)
+    await expect(insertEntry({ kind: 'transfer', from: assetA, amount: -1 })).rejects.toThrow(/CHECK constraint failed/)
+    await expect(insertEntry({ kind: 'income', amount: -1 })).resolves.toBeGreaterThan(0)
+  })
+  it('支出は店の名前(空文字は可)と決済方法が要る・収入はどちらも無くてよい', async () => {
+    await expect(insertEntry({ storeName: null })).rejects.toThrow(/CHECK constraint failed/)
+    await expect(insertEntry({ paymentMethod: null })).rejects.toThrow(/CHECK constraint failed/)
+    await expect(insertEntry({ kind: 'income' })).resolves.toBeGreaterThan(0)
+  })
+  it('人の支出は登録者が要り、未登録の支出・手数料の支出は登録者を持たない(用語集「未登録 = 登録者がいない」)', async () => {
+    await expect(insertEntry({ origin: 'statement_purchase', registeredBy: null })).resolves.toBeGreaterThan(0)
+    await expect(insertEntry({ origin: 'person', registeredBy: null })).rejects.toThrow(/CHECK constraint failed/)
+    await expect(insertEntry({ origin: 'statement_purchase', registeredBy: userId })).rejects.toThrow(/CHECK constraint failed/)
+  })
+  it('商品は支出だけが持つ(収入に商品を付けると複合の外部キーで断る)', async () => {
+    const income = await insertEntry({ kind: 'income' })
+    await expect(
+      db.prepare("INSERT INTO items (entry_id, position, name, category_id, base_amount, amount) VALUES (?, 1, 'x', 1, 100, 100)").bind(income).run(),
+    ).rejects.toThrow(/FOREIGN KEY constraint failed/)
+    await expect(
+      db.prepare("INSERT INTO items (entry_id, entry_kind, position, name, category_id, base_amount, amount) VALUES (?, 'income', 1, 'x', 1, 100, 100)").bind(income).run(),
+    ).rejects.toThrow(/CHECK constraint failed/)
+  })
+})
+
+describe('表 AS 入出金の種類と資産の空・有', () => {
+  it('AS の 1 行: 支出・出る資産 空・入る資産 空は書ける', async () => {
+    await expect(insertEntry({ kind: 'expense' })).resolves.toBeGreaterThan(0)
+  })
+  it('AS の 2 行: 支出・出る資産 有・入る資産 空は書ける', async () => {
+    await expect(insertEntry({ kind: 'expense', from: assetA })).resolves.toBeGreaterThan(0)
+  })
+  it('AS の 3 行: 支出・入る資産 有は断る(出る資産は空・有の両方)', async () => {
+    await expect(insertEntry({ kind: 'expense', to: assetA })).rejects.toThrow(/CHECK constraint failed/)
+    await expect(insertEntry({ kind: 'expense', from: assetA, to: assetB })).rejects.toThrow(/CHECK constraint failed/)
+  })
+  it('AS の 4 行: 収入・出る資産 空・入る資産 空は書ける', async () => {
+    await expect(insertEntry({ kind: 'income' })).resolves.toBeGreaterThan(0)
+  })
+  it('AS の 5 行: 収入・出る資産 空・入る資産 有は書ける', async () => {
+    await expect(insertEntry({ kind: 'income', to: assetA })).resolves.toBeGreaterThan(0)
+  })
+  it('AS の 6 行: 収入・出る資産 有は断る(入る資産は空・有の両方)', async () => {
+    await expect(insertEntry({ kind: 'income', from: assetA })).rejects.toThrow(/CHECK constraint failed/)
+    await expect(insertEntry({ kind: 'income', from: assetA, to: assetB })).rejects.toThrow(/CHECK constraint failed/)
+  })
+  it('AS の 7 行: 資金移動・出る資産 空・入る資産 空は断る', async () => {
+    await expect(insertEntry({ kind: 'transfer' })).rejects.toThrow(/CHECK constraint failed/)
+  })
+  it('AS の 8 行: 資金移動・出る資産 有・入る資産 空は書ける', async () => {
+    await expect(insertEntry({ kind: 'transfer', from: assetA })).resolves.toBeGreaterThan(0)
+  })
+  it('AS の 9 行: 資金移動・出る資産 空・入る資産 有は書ける', async () => {
+    await expect(insertEntry({ kind: 'transfer', to: assetA })).resolves.toBeGreaterThan(0)
+  })
+  it('AS の 10 行: 資金移動・違う資産どうしは書ける', async () => {
+    await expect(insertEntry({ kind: 'transfer', from: assetA, to: assetB })).resolves.toBeGreaterThan(0)
+  })
+  it('AS の 11 行: 資金移動・同じ資産どうしは断る', async () => {
+    await expect(insertEntry({ kind: 'transfer', from: assetA, to: assetA })).rejects.toThrow(/CHECK constraint failed/)
+  })
+  it('無い資産は指せない(外部キー)', async () => {
+    await expect(insertEntry({ kind: 'expense', from: 999999 })).rejects.toThrow(/FOREIGN KEY constraint failed/)
+  })
+})
+
+describe('手数料の支出と元の明細データ', () => {
+  it('statement_fee なのに元の明細データが無い支出は入らない', async () => {
+    await expect(insertEntry({ origin: 'statement_fee', registeredBy: null })).rejects.toThrow(/CHECK constraint failed/)
+  })
+  it('person なのに元の明細データがある支出は入らない', async () => {
+    const row = await insertRow(await insertImport())
+    await expect(insertEntry({ origin: 'person', feeRowId: row })).rejects.toThrow(/CHECK constraint failed/)
+  })
+})
+
+describe('明細の取り込み(statement_imports)', () => {
+  it('取り込んだ人の無い取り込みは入る(人でない取り込み)', async () => {
     await expect(
       db
         .prepare(
-          `INSERT INTO expenses (origin, client_request_id, spent_on, store_name, payment_method, registered_by, created_at, updated_at)
-           VALUES ('person', 'fk-test', '2026-11-01', '', 'bitcoin', ?, ?, ?)`,
+          `INSERT INTO statement_imports (client_request_id, source, billing_month, imported_by, imported_at, rows_in_file, rows_new, rows_changed, rows_missing)
+           VALUES (?, 'rakuten_card', NULL, NULL, ?, 0, 0, 0, 0)`,
         )
-        .bind(userId, now, now)
+        .bind(`imp-${++seq}`, now)
         .run(),
-    ).rejects.toThrow(/FOREIGN KEY constraint failed/)
+    ).resolves.toBeTruthy()
   })
 })
 
-describe('手数料の支出と元の行', () => {
-  it('statement_fee なのに元の行が無い支出は入らない', async () => {
-    await expect(insertExpense({ origin: 'statement_fee' })).rejects.toThrow(/CHECK constraint failed/)
+describe('明細データ(statement_rows)', () => {
+  it('額の無い行(楽天の -)は額が NULL で入る', async () => {
+    await expect(insertRow(await insertImport(), { amount: null })).resolves.toBeGreaterThan(0)
   })
-  it('person なのに元の行がある支出は入らない', async () => {
-    const charge = await insertCharge(await insertImport())
-    await expect(insertExpense({ origin: 'person', feeChargeId: charge })).rejects.toThrow(/CHECK constraint failed/)
+  it('額の無い行は紐づけられない', async () => {
+    const entry = await insertEntry()
+    await expect(insertRow(await insertImport(), { amount: null, entryId: entry, entryOrigin: 'person' })).rejects.toThrow(/CHECK constraint failed/)
+  })
+  it('同じ取り込み先の同じ行の鍵は 2 度入らない', async () => {
+    const imp = await insertImport()
+    await insertRow(imp, { rowKey: 'same-key' })
+    await expect(insertRow(imp, { rowKey: 'same-key' })).rejects.toThrow(/UNIQUE constraint failed/)
+  })
+  it('取り込み先の写しが取り込みと食い違うと入らない(複合の外部キー)', async () => {
+    await db.prepare("INSERT INTO statement_sources (code) VALUES ('schema_bank') ON CONFLICT DO NOTHING").run()
+    await expect(insertRow(await insertImport('rakuten_card'), { source: 'schema_bank' })).rejects.toThrow(/FOREIGN KEY constraint failed/)
+  })
+  it('出金か入金か以外は入らない', async () => {
+    await expect(insertRow(await insertImport(), { direction: 'refund' })).rejects.toThrow(/CHECK constraint failed/)
+  })
+  it('出所の写しが入出金と食い違うと入らない(複合の外部キー)', async () => {
+    const entry = await insertEntry({ origin: 'person' })
+    await expect(insertRow(await insertImport(), { entryId: entry, entryOrigin: 'statement_purchase' })).rejects.toThrow(/FOREIGN KEY constraint failed/)
+  })
+  it('人の支出には複数の明細データを紐づけられる', async () => {
+    const entry = await insertEntry({ origin: 'person' })
+    const imp = await insertImport()
+    await insertRow(imp, { entryId: entry, entryOrigin: 'person' })
+    await expect(insertRow(imp, { entryId: entry, entryOrigin: 'person' })).resolves.toBeGreaterThan(0)
+  })
+  it('未登録の支出を指す明細データは 1 つまで(部分の一意の索引)', async () => {
+    const entry = await insertEntry({ origin: 'statement_purchase', registeredBy: null })
+    const imp = await insertImport()
+    await insertRow(imp, { entryId: entry, entryOrigin: 'statement_purchase' })
+    await expect(insertRow(imp, { entryId: entry, entryOrigin: 'statement_purchase' })).rejects.toThrow(/UNIQUE constraint failed/)
+  })
+  it('入出金を消すと明細データは紐づいていない状態に戻る(ON DELETE SET NULL)', async () => {
+    const entry = await insertEntry({ origin: 'person' })
+    const row = await insertRow(await insertImport(), { entryId: entry, entryOrigin: 'person' })
+    await db.prepare('DELETE FROM entries WHERE id = ?').bind(entry).run()
+    expect(await db.prepare('SELECT entry_id, entry_origin FROM statement_rows WHERE id = ?').bind(row).first()).toEqual({ entry_id: null, entry_origin: null })
+  })
+  it('移行 0004 が作った楽天カードの行の鍵(SQLite の json_array)は、取り込みの変換の鍵(rowKeyOf)と同じ文字', async () => {
+    const r = { usedOn: '2026-10-11', merchant: 'ＡＢＣ "店" \\ /支店', cardUser: '本人', amountCell: '-1200', ordinal: 2 }
+    const sql = await db
+      .prepare('SELECT json_array(?, ?, ?, ?, ?, CAST(? AS INTEGER)) AS k') // 移行では ordinal は INTEGER の列(D1 は JS の数を REAL で束ねる)
+      .bind('2026-11', r.usedOn, r.merchant, r.cardUser, r.amountCell, r.ordinal)
+      .first<{ k: string }>()
+    expect(sql!.k).toBe(rowKeyOf('2026-11', r))
   })
 })
 
-describe('明細の行(card_charges)', () => {
-  it('利用金額 - の行は額が NULL で入る', async () => {
-    await expect(insertCharge(await insertImport(), { amountCell: '-', amount: null })).resolves.toBeGreaterThan(0)
+describe('繰り返し入力(recurring_entries)', () => {
+  const insertRecurring = (kind: string, categoryId: number | null, paymentMethod: string | null) =>
+    db
+      .prepare(
+        `INSERT INTO recurring_entries (client_request_id, kind, name, category_id, amount, payment_method, day_of_month, next_on, created_by, created_at, updated_at)
+         VALUES (?, ?, '家賃', ?, 100, ?, 1, '2026-12-01', ?, ?, ?)`,
+      )
+      .bind(`rec-${++seq}`, kind, categoryId, paymentMethod, userId, now, now)
+      .run()
+  it('支出・資金移動の登録の額は正・収入の登録の額の符号は縛らない', async () => {
+    const insertAmount = (kind: string, amount: number) =>
+      db
+        .prepare(
+          `INSERT INTO recurring_entries (client_request_id, kind, name, category_id, amount, payment_method, day_of_month, next_on, created_by, created_at, updated_at)
+           VALUES (?, ?, '家賃', 4, ?, 'bank_transfer', 1, '2026-12-01', ?, ?, ?)`,
+        )
+        .bind(`rec-${++seq}`, kind, amount, userId, now, now)
+        .run()
+    await expect(insertAmount('expense', 1)).resolves.toBeTruthy()
+    await expect(insertAmount('expense', 0)).rejects.toThrow(/CHECK constraint failed/)
+    await expect(insertAmount('transfer', 0)).rejects.toThrow(/CHECK constraint failed/)
+    await expect(insertAmount('income', -1)).resolves.toBeTruthy()
   })
-  it('利用金額 - の行は結べない', async () => {
-    const expense = await insertExpense()
-    await expect(
-      insertCharge(await insertImport(), { amountCell: '-', amount: null, expenseId: expense, expenseOrigin: 'person' }),
-    ).rejects.toThrow(/CHECK constraint failed/)
-  })
-  it('額の文字と数が合わない行は入らない', async () => {
-    await expect(insertCharge(await insertImport(), { amountCell: '100', amount: 200 })).rejects.toThrow(/CHECK constraint failed/)
-  })
-  it('同じ行の鍵は 2 度入らない', async () => {
-    const imp = await insertImport()
-    await insertCharge(imp, { ordinal: 1, amountCell: '777', amount: 777 })
-    await expect(insertCharge(imp, { ordinal: 1, amountCell: '777', amount: 777 })).rejects.toThrow(/UNIQUE constraint failed/)
-  })
-  it('出所の写しが支出と食い違うと入らない(複合の外部キー)', async () => {
-    const expense = await insertExpense({ origin: 'person' })
-    await expect(
-      insertCharge(await insertImport(), { expenseId: expense, expenseOrigin: 'statement_purchase' }),
-    ).rejects.toThrow(/FOREIGN KEY constraint failed/)
-  })
-  it('人の支出には複数の行を結べる', async () => {
-    const expense = await insertExpense({ origin: 'person' })
-    const imp = await insertImport()
-    await insertCharge(imp, { expenseId: expense, expenseOrigin: 'person' })
-    await expect(insertCharge(imp, { expenseId: expense, expenseOrigin: 'person' })).resolves.toBeGreaterThan(0)
-  })
-  it('明細の支出を指す行は 1 つまで(部分の一意の索引)', async () => {
-    const expense = await insertExpense({ origin: 'statement_purchase' })
-    const imp = await insertImport()
-    await insertCharge(imp, { expenseId: expense, expenseOrigin: 'statement_purchase' })
-    await expect(
-      insertCharge(imp, { expenseId: expense, expenseOrigin: 'statement_purchase' }),
-    ).rejects.toThrow(/UNIQUE constraint failed/)
-  })
-  it('支出を消すと行は結ばれていない状態に戻る(ON DELETE SET NULL)', async () => {
-    const expense = await insertExpense({ origin: 'person' })
-    const charge = await insertCharge(await insertImport(), { expenseId: expense, expenseOrigin: 'person' })
-    await db.prepare('DELETE FROM expenses WHERE id = ?').bind(expense).run()
-    const row = await db.prepare('SELECT expense_id, expense_origin FROM card_charges WHERE id = ?').bind(charge).first()
-    expect(row).toEqual({ expense_id: null, expense_origin: null })
+  it('支出の登録は商品カテゴリと決済方法が要る・収入の登録はどちらも無くてよい', async () => {
+    await expect(insertRecurring('expense', 4, 'bank_transfer')).resolves.toBeTruthy()
+    await expect(insertRecurring('expense', null, 'bank_transfer')).rejects.toThrow(/CHECK constraint failed/)
+    await expect(insertRecurring('expense', 4, null)).rejects.toThrow(/CHECK constraint failed/)
+    await expect(insertRecurring('income', null, null)).resolves.toBeTruthy()
   })
 })
 
 describe('規則が指す費目(トリガー)', () => {
   it('未分類はやめられない', async () => {
     await expect(
-      db.prepare(`UPDATE categories SET retired_at = ? WHERE id = (SELECT category_id FROM system_categories WHERE role = 'uncategorized')`).bind(now).run(),
+      db.prepare(`UPDATE item_categories SET retired_at = ? WHERE id = (SELECT category_id FROM system_categories WHERE role = 'uncategorized')`).bind(now).run(),
     ).rejects.toThrow(/system category cannot be retired/)
   })
   it('ふつうの費目はやめられる', async () => {
-    await expect(db.prepare('UPDATE categories SET retired_at = ? WHERE id = 1').bind(now).run()).resolves.toBeTruthy()
-    await db.prepare('UPDATE categories SET retired_at = NULL WHERE id = 1').run()
+    await expect(db.prepare('UPDATE item_categories SET retired_at = ? WHERE id = 1').bind(now).run()).resolves.toBeTruthy()
+    await db.prepare('UPDATE item_categories SET retired_at = NULL WHERE id = 1').run()
   })
   it('system_categories は書き換えられない・消せない', async () => {
     await expect(db.prepare("UPDATE system_categories SET category_id = 1 WHERE role = 'uncategorized'").run()).rejects.toThrow(/system_categories is fixed/)
@@ -175,7 +334,7 @@ describe('規則が指す費目(トリガー)', () => {
 
 describe('初期の費目(要求「費目」)', () => {
   it('20 個。種類は 毎月変わる・固定費(家賃・通信)・臨時(旅行〜臨時その他)・貯蓄から(2026-11-21 に足した)。手数料・臨時支出は無い', async () => {
-    const { results } = await db.prepare('SELECT name, kind FROM categories ORDER BY sort_order').all<{ name: string; kind: string }>()
+    const { results } = await db.prepare('SELECT name, kind FROM item_categories ORDER BY sort_order').all<{ name: string; kind: string }>()
     expect(results).toHaveLength(20)
     const by = (k: string) => results.filter((r) => r.kind === k).map((r) => r.name)
     expect(by('fixed')).toEqual(['家賃', '通信'])
@@ -186,7 +345,7 @@ describe('初期の費目(要求「費目」)', () => {
     expect(results.map((r) => r.name)).not.toContain('臨時支出')
   })
   it('種類は参照の表の値だけ(外部キー)', async () => {
-    await expect(db.prepare("UPDATE categories SET kind = 'monthly' WHERE id = 1").run()).rejects.toThrow(/FOREIGN KEY constraint failed/)
+    await expect(db.prepare("UPDATE item_categories SET kind = 'monthly' WHERE id = 1").run()).rejects.toThrow(/FOREIGN KEY constraint failed/)
   })
 })
 
@@ -215,10 +374,10 @@ describe('在庫の品物(stock_items)', () => {
 
 describe('品目の品物と個数', () => {
   const insertItem = async (stockItemId: number | null, quantity: number | null) => {
-    const expenseId = await insertExpense()
+    const expenseId = await insertEntry()
     return db
       .prepare(
-        `INSERT INTO items (expense_id, position, name, category_id, base_amount, amount, stock_item_id, stock_quantity)
+        `INSERT INTO items (entry_id, position, name, category_id, base_amount, amount, stock_item_id, stock_quantity)
          VALUES (?, 1, 'x', 1, 100, 100, ?, ?)`,
       )
       .bind(expenseId, stockItemId, quantity)
@@ -243,12 +402,12 @@ describe('品目の品物と個数', () => {
   })
   it('支出を消すと品目ごと消え、数に入らなくなる(CASCADE)', async () => {
     const s = await insertStockItem('item-cascade')
-    const expenseId = await insertExpense()
+    const expenseId = await insertEntry()
     await db
-      .prepare(`INSERT INTO items (expense_id, position, name, category_id, base_amount, amount, stock_item_id, stock_quantity) VALUES (?, 1, 'x', 1, 100, 100, ?, 2)`)
+      .prepare(`INSERT INTO items (entry_id, position, name, category_id, base_amount, amount, stock_item_id, stock_quantity) VALUES (?, 1, 'x', 1, 100, 100, ?, 2)`)
       .bind(expenseId, s)
       .run()
-    await db.prepare('DELETE FROM expenses WHERE id = ?').bind(expenseId).run()
+    await db.prepare('DELETE FROM entries WHERE id = ?').bind(expenseId).run()
     const left = await db.prepare('SELECT count(*) AS n FROM items WHERE stock_item_id = ?').bind(s).first<{ n: number }>()
     expect(left!.n).toBe(0)
   })

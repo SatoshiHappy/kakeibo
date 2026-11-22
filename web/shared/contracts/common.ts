@@ -2,6 +2,7 @@
 // 値の決まりかた: 決まった値は列挙にする(税率・調整の種類・読み取りの表示・支出の出どころ・読み取りの誤り)。
 // 文字にするのは、値が増えることを画面が受ける作りのもの = 商品カテゴリの種類(表 M の M0)と決済方法(画面は口の一覧の label を出す)
 import { z } from 'zod'
+import { ORIGIN_CODES } from '../origins'
 
 export const int = z.number().int()
 export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -11,8 +12,8 @@ export const isoTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/
 export const taxRate = z.union([z.literal(0), z.literal(8), z.literal(10)]).nullable()
 export const adjustmentKind = z.enum(['discount', 'tax'])
 export const systemRole = z.literal('uncategorized').nullable()
-/** 支出の出どころ(参照の表 expense_origins) */
-export const expenseOrigin = z.enum(['person', 'statement_purchase', 'statement_fee'])
+/** 支出の出どころ(参照の表 entry_origins。扱いは shared/origins.ts) */
+export const expenseOrigin = z.enum(ORIGIN_CODES)
 /** 読み取りの誤り(参照の表 ai_error_kinds) */
 export const aiErrorKind = z.enum(['invalid_output', 'quota', 'timeout', 'other'])
 

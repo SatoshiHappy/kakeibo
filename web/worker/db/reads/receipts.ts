@@ -14,14 +14,14 @@ const receiptRowSchema = z.strictObject({
   ai_result: textOrNull,
   ai_error_kind: textOrNull,
   ai_model: textOrNull,
-  expense_id: intOrNull,
+  entry_id: intOrNull,
 })
 export type ReceiptRow = z.output<typeof receiptRowSchema>
 
 /** レシート 1 枚と、それを指す支出 */
 export const receiptRow = read(
-  `SELECT r.id, r.uploaded_at, r.ai_status, r.ai_attempt, r.ai_requested_at, r.ai_result, r.ai_error_kind, r.ai_model, e.id AS expense_id
-   FROM receipts r LEFT JOIN expenses e ON e.receipt_id = r.id WHERE r.id = ?`,
+  `SELECT r.id, r.uploaded_at, r.ai_status, r.ai_attempt, r.ai_requested_at, r.ai_result, r.ai_error_kind, r.ai_model, e.id AS entry_id
+   FROM receipts r LEFT JOIN entries e ON e.receipt_id = r.id WHERE r.id = ?`,
   receiptRowSchema,
   (id: number) => [id],
 )
@@ -33,7 +33,7 @@ export const drafts = read(
           json_extract(r.ai_result, '$.printedTotal') AS printed_total,
           (SELECT COUNT(*) FROM receipt_images i WHERE i.receipt_id = r.id) AS image_count
    FROM receipts r
-   WHERE NOT EXISTS (SELECT 1 FROM expenses e WHERE e.receipt_id = r.id)
+   WHERE NOT EXISTS (SELECT 1 FROM entries e WHERE e.receipt_id = r.id)
    ORDER BY r.uploaded_at DESC, r.id DESC`,
   z.strictObject({
     id: int,

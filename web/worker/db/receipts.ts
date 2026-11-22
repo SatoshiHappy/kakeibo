@@ -40,4 +40,4 @@ export const writeReadFailure = write(
 )
 
 /** どの支出からも指されていないときだけ消す */
-export const deleteUnsavedReceipt = write('DELETE FROM receipts WHERE id = ? AND NOT EXISTS (SELECT 1 FROM expenses WHERE receipt_id = ?)', (id: number) => [id, id])
+export const deleteUnsavedReceipt = write('DELETE FROM receipts WHERE id = ? AND NOT EXISTS (SELECT 1 FROM entries WHERE receipt_id = ?)', (id: number) => [id, id])
