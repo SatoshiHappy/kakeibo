@@ -11,9 +11,6 @@ import { drafts, receiptRow, type ReceiptRow } from '../db/reads/receipts'
 import { all, first, run } from '../db/run'
 import { activeStockItems } from '../db/stock_items'
 
-const readReceiptRow = (db: D1Database, id: number) => first(db, receiptRow(id))
-const readImages = (db: D1Database, id: number) => all(db, imagesOf(id))
-
 export const READ_TIMEOUT_SECONDS = 5 * 60
 const MAX_IMAGES = 10
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024 // Claude API の 1 枚の上限(基盤 §4)
@@ -68,7 +65,7 @@ receipts.post('/', async (c) => {
   }
 
   const receipt = await first(db, receiptIdByRequest(clientRequestId))
-  const images = await readImages(db, receipt!.id)
+  const images = await all(db, imagesOf(receipt!.id))
   if (images.length !== files.length) return c.json({ error: 'image_count_mismatch' }, 409)
 
   // 送り直しのときは、まだ置けていない画像だけを置く
@@ -100,8 +97,8 @@ receipts.get('/', async (c) => {
 
 /** レシート 1 枚の詳しい形(`GET /api/receipts/:id` と確かめて保存の画面の口 §4.7)。無ければ null */
 export async function receiptDetail(db: D1Database, id: number) {
-  const row = await readReceiptRow(db, id)
-  return row ? present(row, await readImages(db, id), new Date()) : null
+  const row = await first(db, receiptRow(id))
+  return row ? present(row, await all(db, imagesOf(id)), new Date()) : null
 }
 
 receipts.get('/:id{[0-9]+}', async (c) => {
@@ -125,9 +122,9 @@ receipts.get('/:id{[0-9]+}/images/:position{[0-9]+}', async (c) => {
 receipts.post('/:id{[0-9]+}/read', async (c) => {
   const db = c.env.DB
   const id = Number(c.req.param('id'))
-  const row = await readReceiptRow(db, id)
+  const row = await first(db, receiptRow(id))
   if (!row) return c.json({ error: 'not_found' }, 404)
-  const images = await readImages(db, id)
+  const images = await all(db, imagesOf(id))
   if (images.some((i) => i.stored_at === null)) return c.json({ error: 'images_not_stored' }, 409)
 
   const display = readDisplay(row.ai_status, row.ai_requested_at, new Date())
@@ -161,7 +158,7 @@ receipts.post('/:id{[0-9]+}/read', async (c) => {
   } else {
     await run(db, writeReadFailure(id, attempt, outcome.kind, outcome.model))
   }
-  const after = await readReceiptRow(db, id)
+  const after = await first(db, receiptRow(id))
   return c.json(present(after!, images, new Date()))
 })
 
@@ -170,10 +167,10 @@ receipts.post('/:id{[0-9]+}/read', async (c) => {
 receipts.delete('/:id{[0-9]+}', async (c) => {
   const db = c.env.DB
   const id = Number(c.req.param('id'))
-  const row = await readReceiptRow(db, id)
+  const row = await first(db, receiptRow(id))
   if (!row) return c.json({ error: 'not_found' }, 404)
   if (row.expense_id !== null) return c.json({ error: 'saved_receipt' }, 409)
-  const images = await readImages(db, id)
+  const images = await all(db, imagesOf(id))
   const [res] = await run(db, deleteUnsavedReceipt(id))
   if (res.changes === 0) return c.json({ error: 'saved_receipt' }, 409)
   if (images.length > 0) await c.env.RECEIPTS.delete(images.map((i) => i.r2_key))

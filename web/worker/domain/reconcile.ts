@@ -87,14 +87,20 @@ export async function reconcileStatements(env: Env, dates: string[], overlay: Ov
   const targetIds = new Set(rows.filter(inRange).map((r) => r.id))
   const decisions = new Matcher(rows, expenses, rejections, w).evaluate(targetIds)
 
+  /** 評価に掛けた明細データ・支出は、どれも上で鍵を持たせた(無ければ組み立ての誤り) */
+  const keyOf = <K>(keys: Map<number, K>, id: number, what: string): K => {
+    const k = keys.get(id)
+    if (k === undefined) throw new Error(`reconcile: ${what} ${id} の自然な鍵が無い`)
+    return k
+  }
   const now = nowIso()
   const statements: Write[] = []
   const createdKeys: string[] = []
   for (const d of decisions) {
-    const r = chargeKeys.get(d.rowId)!
+    const r = keyOf(chargeKeys, d.rowId, '明細データ')
     if (d.kind === 'link') {
       // 読んだときの値を WHERE に入れる(書き込みの守り)。消える支出に紐づいていた明細データは、同じ batch の前の文で NULL になっている
-      statements.push(linkKeyToPerson(expenseKeys.get(d.expenseId)!, r, d.statementExpenseId))
+      statements.push(linkKeyToPerson(keyOf(expenseKeys, d.expenseId, '支出'), r, d.statementExpenseId))
       // まとめる(§2.4): 明細データが人の支出に移ったら未登録の支出を消す
       if (d.statementExpenseId !== null) statements.push(deleteOrphanStatementExpense(d.statementExpenseId))
     } else {

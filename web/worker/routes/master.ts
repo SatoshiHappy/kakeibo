@@ -15,8 +15,6 @@ import { categoriesWithRole } from '../db/reads/expenses'
 import { categoryAmountRows, categoryPrefs, trendPoints } from '../db/reads/master'
 import { all, first, run } from '../db/run'
 
-const hasKind = async (db: D1Database, code: string) => (await first(db, kindExists(code))) !== null
-
 export const master = new Hono<AppEnv>()
 
 master.get('/payment-methods', async (c) => {
@@ -32,7 +30,7 @@ master.post('/categories', async (c) => {
   const parsed = createCategoryBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   // 種類の値は参照の表 category_kinds が正本(§1.3)。書く前に確かめ、無ければ 400(結果の優先順は §1.3)
-  if (!(await hasKind(c.env.DB, parsed.data.kind))) return c.json({ error: 'invalid_kind' }, 400)
+  if (!(await first(c.env.DB, kindExists(parsed.data.kind)))) return c.json({ error: 'invalid_kind' }, 400)
   try {
     const [res] = await run(c.env.DB, insertCategory(parsed.data.name, parsed.data.kind))
     return c.json({ id: res.lastRowId }, 201)
@@ -62,7 +60,7 @@ master.patch('/categories/:id{[0-9]+}', async (c) => {
   const db = c.env.DB
   const id = Number(c.req.param('id'))
   const b = parsed.data
-  if (b.kind !== undefined && !(await hasKind(db, b.kind))) return c.json({ error: 'invalid_kind' }, 400)
+  if (b.kind !== undefined && !(await first(db, kindExists(b.kind)))) return c.json({ error: 'invalid_kind' }, 400)
   const before = await first(db, categoryState(id))
   if (!before) return c.json({ error: 'not_found' }, 404)
   // やめる・種類を変える = その月(日本時間)から予算なし(§1.4 の「この月から予算なし」の行を書く)。前の月は当時の予算のまま。戻しても予算は戻らない
@@ -114,8 +112,8 @@ export async function categoryAmounts(db: D1Database, range: { start: string; mo
   const results = await all(db, categoryAmountRows(range, budgetMonth))
   // やめた費目は、額が 0 でないか、その月に効く予算があるときだけ返す(やめる前の月の予算の計を変えない。§4.2)
   return results
-    .filter((r) => r.retired === 0 || r.amount !== 0 || (r.budget ?? null) !== null)
-    .map((r) => ({ categoryId: r.categoryId, name: r.name, kind: r.kind, amount: r.amount, ...(budgetMonth ? { budget: r.budget ?? null } : {}) }))
+    .filter((r) => r.retired === 0 || r.amount !== 0 || r.budget !== null)
+    .map((r) => ({ categoryId: r.categoryId, name: r.name, kind: r.kind, amount: r.amount, ...(budgetMonth ? { budget: r.budget } : {}) }))
 }
 
 // 月の費目別の合計と予算(円グラフ・予算との比較。§4.2)

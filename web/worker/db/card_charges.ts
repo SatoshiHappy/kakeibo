@@ -97,11 +97,14 @@ export const reconcileRows = read(
   (from: string, to: string, removedExpenseId: number, freedRowIds: number[]) => [from, to, removedExpenseId, JSON.stringify(freedRowIds)],
 )
 
-/** 突き合わせが決めた紐づけ: 明細データ r を人の支出(鍵 expenseKey)に紐づける(読んだ時の紐づけ先のときだけ = 書き込みの守り) */
+/**
+ * 突き合わせが決めた紐づけ: 明細データ r を人の支出(鍵 expenseKey)に紐づける。読んだ時の紐づけ先のときだけ(書き込みの守り)、
+ * かつ支出がまだあるときだけ(読んだ後にほかの端末が消していれば何もしない = 明細データは自由なまま残り、次の突き合わせか要確認に出る。データと照合 §1.1)
+ */
 export const linkKeyToPerson = write(
   `UPDATE card_charges SET expense_id = ${EXPENSE_BY_KEY}, expense_origin = 'person'
-   WHERE id = ${CHARGE_BY_KEY} AND expense_id IS ?`,
-  (expenseKey: string, r: ChargeKey, statementExpenseId: number | null) => [expenseKey, ...chargeKeyBinds(r), statementExpenseId],
+   WHERE id = ${CHARGE_BY_KEY} AND expense_id IS ? AND ${EXPENSE_BY_KEY} IS NOT NULL`,
+  (expenseKey: string, r: ChargeKey, statementExpenseId: number | null) => [expenseKey, ...chargeKeyBinds(r), statementExpenseId, expenseKey],
 )
 
 /** 明細データ r を、同じ batch で作った未登録の支出(鍵 expenseKey)に紐づける(r が紐づいていなくて支出があるときだけ) */

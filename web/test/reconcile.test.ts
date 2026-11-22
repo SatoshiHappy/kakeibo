@@ -1,5 +1,8 @@
 // 取り込み(表 C の C10〜C16)と照合(表 A-1・表 B・§2.2〜§2.4)を口から通す
+import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { run } from '../worker/db/run'
+import { reconcileStatements } from '../worker/domain/reconcile'
 import { accessToken, request, serveTestCerts, statementCsv, type StatementLine, versionOf } from './helpers'
 import { addUser, clearTables, deleteUncategorizedRole, expenseRows, integrityCounts, statementRows, withoutUncategorized } from './db'
 
@@ -370,5 +373,25 @@ describe('取り込みの画面の結果と取り込み済みの一覧(データ
     const body = await (await request('/api/statements', { headers: { 'cf-access-jwt-assertion': token } })).json<{ imports: { billingMonth: string; rows: number; lastImportedAt: string }[] }>()
     expect(body.imports).toHaveLength(1)
     expect(body.imports[0]).toMatchObject({ billingMonth: thisMonth, rows: 2 })
+  })
+})
+
+describe('読んでから書くまでの割り込み', () => {
+  it('突き合わせが紐づけると決めた人の支出が、書く前にほかの端末で消されたら、紐づけは何もせず batch は通る(明細データは自由なまま)', async () => {
+    await importCsv([{ date: day(10), amount: 1000 }])
+    const [row] = await charges()
+    expect(row!.expense_origin).toBe('statement_purchase')
+    const key = `e-${seq + 1}`
+    const id = await saveExpense(day(10), 999) // 額が違うので、保存の時点では紐づかない
+    // 直した後の値(額 1000)で突き合わせを読んで決める = 未登録の支出の明細データを、この支出にまとめる文
+    // oxlint-disable-next-line no-restricted-properties
+    const matching = await reconcileStatements(env, [day(10)], { expense: { id, spentOn: day(10), amount: 1000, cardCompatible: true, key } })
+    expect(matching.length).toBeGreaterThan(0)
+    expect((await request(`/api/expenses/${id}`, { method: 'DELETE', headers: auth() })).status).toBe(204)
+    // 口では書く前の割り込みを起こせないので、決めた文を消した後に直接流す
+    // oxlint-disable-next-line no-restricted-properties
+    await run(env.DB, ...matching)
+    const [after] = await charges()
+    expect(after).toMatchObject({ expense_id: row!.expense_id, expense_origin: 'statement_purchase' })
   })
 })
