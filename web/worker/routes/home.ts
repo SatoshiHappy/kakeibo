@@ -3,6 +3,7 @@ import { Hono } from 'hono'
 import { savings } from '../domain/savings'
 import { soonOrder } from '../domain/stock'
 import { month } from '../../shared/contracts/inputs'
+import { draftCount } from '../db/reads/home'
 import { jstDate } from '../time'
 import type { AppEnv } from '../types'
 import { categoryAmounts } from './master'
@@ -19,8 +20,7 @@ home.get('/', async (c) => {
   const thisMonth = jstDate().slice(0, 7)
   const [categories, drafts, review, stock, saved] = await Promise.all([
     categoryAmounts(db, { start: `${m.data}-01`, months: 1 }, m.data),
-    // 下書き = どの支出からも指されないレシート(§1.0)
-    db.prepare('SELECT count(*) AS n FROM receipts r WHERE NOT EXISTS (SELECT 1 FROM expenses e WHERE e.receipt_id = r.id)').first<{ n: number }>(),
+    draftCount(db),
     reviewItems(db, Number(c.env.MATCH_WINDOW_DAYS)),
     stockOverview(db, new Date()),
     // 浮いた額(§4.13): 今月を見ているときだけ読む(表 X の X5 は出さない)

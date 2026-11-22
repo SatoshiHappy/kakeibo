@@ -17,6 +17,23 @@
   "overrides": [
     {
       "files": [
+        "worker/**/*.ts"
+      ],
+      "excludeFiles": [
+        "worker/db/**"
+      ],
+      "rules": {
+        "no-restricted-properties": [
+          "error",
+          {
+            "property": "prepare",
+            "message": "SQL は worker/db/ の層の関数に置く(基盤 §8.1。置き場は web/CLAUDE.md の「Worker の SQL」)"
+          }
+        ]
+      }
+    },
+    {
+      "files": [
         "test/**/*.ts"
       ],
       "excludeFiles": [

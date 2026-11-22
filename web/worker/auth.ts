@@ -3,7 +3,8 @@
 import type { MiddlewareHandler } from 'hono'
 import { csrf } from 'hono/csrf'
 import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from 'jose'
-import type { AppEnv, User } from './types'
+import { userByEmail } from './db/users'
+import type { AppEnv } from './types'
 
 const jwksByTeamDomain = new Map<string, JWTVerifyGetKey>()
 
@@ -55,9 +56,7 @@ export const authenticate: MiddlewareHandler<AppEnv> = async (c, next) => {
   )
   if (!email) return c.json({ error: 'unauthenticated' }, 401)
 
-  const user = await c.env.DB.prepare('SELECT id, email, display_name FROM users WHERE email = ?')
-    .bind(email)
-    .first<User>()
+  const user = await userByEmail(c.env.DB, email)
   if (!user) return c.json({ error: 'forbidden' }, 403)
 
   c.set('user', user)

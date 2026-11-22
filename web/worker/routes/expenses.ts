@@ -6,36 +6,38 @@ import { reconcileStatements } from '../domain/reconcile'
 import { jstDate, nowIso } from '../time'
 import { createBody, expenseBody, itemCategoryBody, month, type ExpenseContent } from '../../shared/contracts/inputs'
 import type { AppEnv } from '../types'
-
-type ExpenseRow = {
-  id: number
-  origin: 'person' | 'statement_purchase' | 'statement_fee'
-  receipt_id: number | null
-  spent_on: string
-  store_name: string
-  payment_method: string
-  registered_by: number
-  registered_by_name: string
-  amount: number
-  charge_count: number
-  charge_total: number | null
-  updated_at: string
-  recurring_id: number | null
-  no_statement_acked: number
-  accepted_diff: number | null
-}
+import { chargesOfExpenseStmt, countChargesOfExpense, usedOnOfExpenseCharges } from '../db/card_charges'
+import { listCategoryRetirements } from '../db/categories'
+import { adjustmentsOfExpenseStmt, deleteAdjustmentsStmt, insertAdjustmentStmt } from '../db/expense_adjustments'
+import {
+  bumpVersionStmt,
+  claimVersionStmts,
+  deleteExpenseStmt,
+  expenseByRequestRef,
+  expenseCreatedByRequest,
+  expenseForDelete,
+  expenseForEdit,
+  expenseIdByRequest,
+  insertPersonExpenseStmt,
+} from '../db/expenses'
+import { deleteItemsStmt, insertItemStmt, itemCategoriesOfExpense, itemCategory, itemRefsOfExpense, itemsOfExpenseStmt, setItemCategoryStmt } from '../db/items'
+import { cardCompatibleOf, methodsWithStatementExpectedStmt } from '../db/payment_methods'
+import { markFirstSavedStmt } from '../db/receipts'
+import { categoriesWithRoleStmt, expenseRow, expensesInMonthStmt, itemCategoriesInMonthStmt, receiptForSave, type ExpenseRow } from '../db/reads/expenses'
+import { idRef, type Ref } from '../db/ref'
+import { listStockRetirements } from '../db/stock_items'
 
 // 新しく付ける品物はやめていないものだけ。直すときは、直す前に付いていた品物ならやめていても付けられる(費目と同じ。§1.6)
 async function validStockItemIds(db: D1Database, ids: (number | null)[], allowRetired: Set<number>) {
   const wanted = ids.filter((id): id is number => id !== null)
   if (wanted.length === 0) return true
-  const { results } = await db.prepare('SELECT id, retired_at FROM stock_items').all<{ id: number; retired_at: string | null }>()
+  const results = await listStockRetirements(db)
   const usable = new Set(results.filter((r) => r.retired_at === null || allowRetired.has(r.id)).map((r) => r.id))
   return wanted.every((id) => usable.has(id))
 }
 
 async function validCategoryIds(db: D1Database, ids: number[], allowRetired: Set<number>) {
-  const { results } = await db.prepare('SELECT id, retired_at FROM categories').all<{ id: number; retired_at: string | null }>()
+  const results = await listCategoryRetirements(db)
   const usable = new Set(results.filter((r) => r.retired_at === null || allowRetired.has(r.id)).map((r) => r.id))
   return ids.every((id) => usable.has(id))
 }
@@ -45,26 +47,15 @@ function amounts(body: ExpenseContent) {
   return distribute(positioned, body.adjustments)
 }
 
-function itemStatements(db: D1Database, expenseRef: { sql: string; bind: unknown }, body: ExpenseContent, dist: Map<number, number>) {
+function itemStatements(db: D1Database, expenseRef: Ref, body: ExpenseContent, dist: Map<number, number>) {
   return [
-    ...body.items.map((it, i) =>
-      db
-        .prepare(
-          `INSERT INTO items (expense_id, position, name, category_id, tax_rate, base_amount, amount, stock_item_id, stock_quantity)
-           VALUES (${expenseRef.sql}, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(expenseRef.bind, i + 1, it.name, it.categoryId, it.taxRate, it.baseAmount, dist.get(i + 1)!, it.stockItemId, it.stockQuantity),
-    ),
-    ...body.adjustments.map((a) =>
-      db
-        .prepare(`INSERT INTO expense_adjustments (expense_id, kind, amount, tax_rate) VALUES (${expenseRef.sql}, ?, ?, ?)`)
-        .bind(expenseRef.bind, a.kind, a.amount, a.taxRate),
-    ),
+    ...body.items.map((it, i) => insertItemStmt(db, expenseRef, i + 1, it, dist.get(i + 1)!)),
+    ...body.adjustments.map((a) => insertAdjustmentStmt(db, expenseRef, a)),
   ]
 }
 
 async function cardCompatible(db: D1Database, code: string) {
-  const pm = await db.prepare('SELECT card_compatible FROM payment_methods WHERE code = ?').bind(code).first<{ card_compatible: number }>()
+  const pm = await cardCompatibleOf(db, code)
   return pm ? pm.card_compatible === 1 : null
 }
 
@@ -74,16 +65,6 @@ async function parse<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
   const json = await c.req.json().catch(() => undefined)
   return schema.safeParse(json)
 }
-
-const EXPENSE_SELECT = `
-  SELECT e.id, e.origin, e.receipt_id, e.spent_on, e.store_name, e.payment_method, e.registered_by, e.updated_at, e.recurring_id,
-         u.display_name AS registered_by_name,
-         (SELECT SUM(amount) FROM items WHERE expense_id = e.id) AS amount,
-         (SELECT count(*) FROM card_charges WHERE expense_id = e.id) AS charge_count,
-         (SELECT SUM(amount) FROM card_charges WHERE expense_id = e.id) AS charge_total,
-         EXISTS (SELECT 1 FROM no_statement_acks WHERE expense_id = e.id) AS no_statement_acked,
-         (SELECT accepted_diff FROM diff_acks WHERE expense_id = e.id) AS accepted_diff
-  FROM expenses e JOIN users u ON u.id = e.registered_by`
 
 function presentRow(r: ExpenseRow) {
   return {
@@ -114,18 +95,10 @@ expenses.get('/', async (c) => {
   // 一覧の画面(データと照合 §4.8)が 1 回で出せるよう、品目の費目の並び・費目・支払い方法を添える
   const db = c.env.DB
   const [rows, items, categories, methods] = await db.batch<Record<string, unknown>>([
-    db.prepare(`${EXPENSE_SELECT} WHERE e.spent_on BETWEEN ? AND ? ORDER BY e.spent_on DESC, e.id DESC`).bind(`${m.data}-01`, `${m.data}-31`),
-    db
-      .prepare(
-        `SELECT i.expense_id, i.category_id FROM items i JOIN expenses e ON e.id = i.expense_id
-         WHERE e.spent_on BETWEEN ? AND ? ORDER BY i.expense_id, i.position`,
-      )
-      .bind(`${m.data}-01`, `${m.data}-31`),
-    db.prepare(
-      `SELECT c.id, c.name, c.kind, c.retired_at IS NOT NULL AS retired, sc.role AS systemRole
-       FROM categories c LEFT JOIN system_categories sc ON sc.category_id = c.id ORDER BY c.sort_order, c.id`,
-    ),
-    db.prepare('SELECT code, label, statement_expected FROM payment_methods ORDER BY sort_order'),
+    expensesInMonthStmt(db, m.data),
+    itemCategoriesInMonthStmt(db, m.data),
+    categoriesWithRoleStmt(db),
+    methodsWithStatementExpectedStmt(db),
   ])
   const catIds = new Map<number, number[]>()
   for (const i of items!.results) {
@@ -142,15 +115,9 @@ expenses.get('/', async (c) => {
 
 /** 支出 1 件の詳しい形(`GET /api/expenses/:id` と確かめて保存の画面の口 §4.7)。無ければ null */
 export async function expenseDetail(db: D1Database, id: number) {
-  const row = await db.prepare(`${EXPENSE_SELECT} WHERE e.id = ?`).bind(id).first<ExpenseRow>()
+  const row = await expenseRow(db, id)
   if (!row) return null
-  const [items, adjustments, charges] = await db.batch([
-    db
-      .prepare('SELECT position, name, category_id, tax_rate, base_amount, amount, stock_item_id, stock_quantity FROM items WHERE expense_id = ? ORDER BY position')
-      .bind(id),
-    db.prepare('SELECT kind, amount, tax_rate FROM expense_adjustments WHERE expense_id = ? ORDER BY id').bind(id),
-    db.prepare('SELECT id, billing_month, used_on, merchant, card_user, amount FROM card_charges WHERE expense_id = ? ORDER BY used_on, id').bind(id),
-  ])
+  const [items, adjustments, charges] = await db.batch([itemsOfExpenseStmt(db, id), adjustmentsOfExpenseStmt(db, id), chargesOfExpenseStmt(db, id)])
   return {
     ...presentRow(row),
     items: (items.results as Record<string, unknown>[]).map((i) => ({
@@ -189,7 +156,7 @@ expenses.post('/', async (c) => {
   const db = c.env.DB
   const user = c.get('user')
 
-  const existing = await db.prepare('SELECT id, created_at FROM expenses WHERE client_request_id = ?').bind(body.clientRequestId).first<{ id: number; created_at: string }>()
+  const existing = await expenseCreatedByRequest(db, body.clientRequestId)
   // 送り直し: 前の要求で保存済み。reused と、その要求が作った時の版(created_at = 作った時の updated_at)を付ける。
   // 画面はこの版で今の入力を直す(PUT)ので、作った後にほかの人が直していれば 409 changed で断られる(§4.7)
   if (existing) return c.json({ id: existing.id, reused: true, updatedAt: existing.created_at }, 200)
@@ -197,14 +164,7 @@ expenses.post('/', async (c) => {
   if (!(await validCategoryIds(db, body.items.map((i) => i.categoryId), new Set()))) return c.json({ error: 'invalid_category' }, 400)
   if (!(await validStockItemIds(db, body.items.map((i) => i.stockItemId), new Set()))) return c.json({ error: 'invalid_stock_item' }, 400)
   if (body.receiptId !== null) {
-    const r = await db
-      .prepare(
-        `SELECT r.id, (SELECT count(*) FROM receipt_images WHERE receipt_id = r.id AND stored_at IS NULL) AS unstored,
-                (SELECT count(*) FROM expenses WHERE receipt_id = r.id) AS saved
-         FROM receipts r WHERE r.id = ?`,
-      )
-      .bind(body.receiptId)
-      .first<{ id: number; unstored: number; saved: number }>()
+    const r = await receiptForSave(db, body.receiptId)
     if (!r) return c.json({ error: 'receipt_not_found' }, 404)
     if (r.unstored > 0) return c.json({ error: 'images_not_stored' }, 409)
     if (r.saved > 0) return c.json({ error: 'receipt_already_saved' }, 409)
@@ -222,7 +182,7 @@ expenses.post('/', async (c) => {
   if (compatible === null) return c.json({ error: 'invalid_payment_method' }, 400)
 
   const now = nowIso()
-  const ref = { sql: '(SELECT id FROM expenses WHERE client_request_id = ?)', bind: body.clientRequestId }
+  const ref = expenseByRequestRef(body.clientRequestId)
   // 照合の書き込みも同じ batch に入れる(§3.0)。新しい支出は自由なので評価に重ねる
   const matching = await reconcileStatements(c.env, [body.spentOn], {
     expense: {
@@ -230,52 +190,29 @@ expenses.post('/', async (c) => {
       spentOn: body.spentOn,
       amount: total(dist),
       cardCompatible: compatible,
-      ref: { sql: ref.sql, binds: [ref.bind] },
+      ref,
     },
   })
   try {
     await db.batch([
-      db
-        .prepare(
-          `INSERT INTO expenses (origin, client_request_id, receipt_id, spent_on, store_name, payment_method, registered_by, created_at, updated_at)
-           VALUES ('person', ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(body.clientRequestId, body.receiptId, body.spentOn, body.storeName, body.paymentMethod, user.id, now, now),
+      insertPersonExpenseStmt(db, body, user.id, now),
       ...itemStatements(db, ref, body, dist),
-      ...(body.receiptId !== null
-        ? [db.prepare('UPDATE receipts SET first_saved_at = COALESCE(first_saved_at, ?) WHERE id = ?').bind(now, body.receiptId)]
-        : []),
+      ...(body.receiptId !== null ? [markFirstSavedStmt(db, body.receiptId, now)] : []),
       ...matching,
     ])
   } catch (e) {
     const msg = e instanceof Error ? e.message : ''
     if (msg.includes('UNIQUE constraint failed: expenses.receipt_id')) return c.json({ error: 'receipt_already_saved' }, 409)
     if (msg.includes('UNIQUE constraint failed: expenses.client_request_id')) {
-      const again = await db.prepare('SELECT id, created_at FROM expenses WHERE client_request_id = ?').bind(body.clientRequestId).first<{ id: number; created_at: string }>()
+      const again = await expenseCreatedByRequest(db, body.clientRequestId)
       return c.json({ id: again!.id, reused: true, updatedAt: again!.created_at }, 200)
     }
     if (msg.includes('FOREIGN KEY constraint failed')) return c.json({ error: 'invalid_reference' }, 400)
     throw e
   }
-  const created = (await db.prepare('SELECT id FROM expenses WHERE client_request_id = ?').bind(body.clientRequestId).first<{ id: number }>())!
+  const created = (await expenseIdByRequest(db, body.clientRequestId))!
   return c.json({ id: created.id }, 201)
 })
-
-/** 版(updated_at)を必ず進める式(時刻は秒までなので、同じ秒の 2 回目の直しは 1 秒足す。同じ版のまま後の直しが通らないように)。? に今の時刻を 2 回 */
-const BUMP_VERSION = `CASE WHEN ? > updated_at THEN ? ELSE strftime('%Y-%m-%dT%H:%M:%SZ', updated_at, '+1 second') END`
-
-/**
- * 直す batch の先頭の 2 文: 読んだ版(baseUpdatedAt)のときだけ支出の行を書き換えて版を進め、進めなかったら(読んだ後にほかの直しが入った)
- * 2 文目が updated_at を NULL にして NOT NULL で batch ごと断る(後の品目の消し・入れ直しも何も残らない)。changes() は同じ batch の直前の文の数
- */
-export function claimVersion(db: D1Database, id: number, body: { spentOn: string; storeName: string; paymentMethod: string; baseUpdatedAt: string }, now: string) {
-  return [
-    db
-      .prepare(`UPDATE expenses SET spent_on = ?, store_name = ?, payment_method = ?, updated_at = ${BUMP_VERSION} WHERE id = ? AND updated_at = ?`)
-      .bind(body.spentOn, body.storeName, body.paymentMethod, now, now, id, body.baseUpdatedAt),
-    db.prepare('UPDATE expenses SET updated_at = CASE WHEN changes() = 1 THEN updated_at END WHERE id = ?').bind(id),
-  ]
-}
 
 // 人の支出を直す(日付・店・支払い方法・品目・調整)。結びは今のまま(§2.2)
 expenses.put('/:id{[0-9]+}', async (c) => {
@@ -285,19 +222,16 @@ expenses.put('/:id{[0-9]+}', async (c) => {
   if (body.spentOn > jstDate()) return c.json({ error: 'future_date' }, 400)
   const db = c.env.DB
   const id = Number(c.req.param('id'))
-  const row = await db.prepare('SELECT origin, spent_on, updated_at FROM expenses WHERE id = ?').bind(id).first<{ origin: string; spent_on: string; updated_at: string }>()
+  const row = await expenseForEdit(db, id)
   if (!row) return c.json({ error: 'not_found' }, 404)
   if (row.origin !== 'person') return c.json({ error: 'statement_expense_is_fixed' }, 409)
   // 開いた後にほかの人(端末)が直していたら断る(黙って前の直しを消さない。2026-11-17 ユーザー回答)。書く batch でももう一度確かめる
   if (row.updated_at !== body.baseUpdatedAt) return c.json({ error: 'changed' }, 409)
 
-  const current = await db
-    .prepare('SELECT category_id, stock_item_id FROM items WHERE expense_id = ?')
-    .bind(id)
-    .all<{ category_id: number; stock_item_id: number | null }>()
-  const keep = new Set(current.results.map((r) => r.category_id)) // やめた費目でも、すでに付いている品目はそのまま直せる
+  const current = await itemRefsOfExpense(db, id)
+  const keep = new Set(current.map((r) => r.category_id)) // やめた費目でも、すでに付いている品目はそのまま直せる
   if (!(await validCategoryIds(db, body.items.map((i) => i.categoryId), keep))) return c.json({ error: 'invalid_category' }, 400)
-  const keepStock = new Set(current.results.flatMap((r) => (r.stock_item_id === null ? [] : [r.stock_item_id]))) // 品物も費目と同じ
+  const keepStock = new Set(current.flatMap((r) => (r.stock_item_id === null ? [] : [r.stock_item_id]))) // 品物も費目と同じ
   if (!(await validStockItemIds(db, body.items.map((i) => i.stockItemId), keepStock))) return c.json({ error: 'invalid_stock_item' }, 400)
 
   let dist: Map<number, number>
@@ -309,21 +243,21 @@ expenses.put('/:id{[0-9]+}', async (c) => {
   }
   const compatible = await cardCompatible(db, body.paymentMethod)
   if (compatible === null) return c.json({ error: 'invalid_payment_method' }, 400)
-  const linked = await db.prepare('SELECT count(*) AS n FROM card_charges WHERE expense_id = ?').bind(id).first<{ n: number }>()
-  const ref = { sql: '?', bind: id }
+  const linked = await countChargesOfExpense(db, id)
+  const ref = idRef(id)
   // 直す前と後の日付の周りを掛け直す(§3.0 の掛け直す範囲)。自由な支出なら直した後の値で評価に重ねる
   const matching = await reconcileStatements(
     c.env,
     [row.spent_on, body.spentOn],
     linked!.n === 0
-      ? { expense: { id, spentOn: body.spentOn, amount: total(dist), cardCompatible: compatible, ref: { sql: '?', binds: [id] } } }
+      ? { expense: { id, spentOn: body.spentOn, amount: total(dist), cardCompatible: compatible, ref } }
       : {},
   )
   try {
     await db.batch([
-      ...claimVersion(db, id, body, nowIso()),
-      db.prepare('DELETE FROM items WHERE expense_id = ?').bind(id),
-      db.prepare('DELETE FROM expense_adjustments WHERE expense_id = ?').bind(id),
+      ...claimVersionStmts(db, id, body, nowIso()),
+      deleteItemsStmt(db, id),
+      deleteAdjustmentsStmt(db, id),
       ...itemStatements(db, ref, body, dist),
       ...matching,
     ])
@@ -342,15 +276,15 @@ expenses.patch('/:id{[0-9]+}/items/:position{[0-9]+}', async (c) => {
   const db = c.env.DB
   const id = Number(c.req.param('id'))
   const position = Number(c.req.param('position'))
-  const item = await db.prepare('SELECT category_id FROM items WHERE expense_id = ? AND position = ?').bind(id, position).first<{ category_id: number }>()
+  const item = await itemCategory(db, id, position)
   if (!item) return c.json({ error: 'not_found' }, 404)
   // やめた費目は、この支出の品目にすでに付いているものなら使える(PUT と同じ支出の単位。§1.6)
-  const onExpense = await db.prepare('SELECT category_id FROM items WHERE expense_id = ?').bind(id).all<{ category_id: number }>()
-  if (!(await validCategoryIds(db, [parsed.data.categoryId], new Set(onExpense.results.map((r) => r.category_id))))) return c.json({ error: 'invalid_category' }, 400)
+  const onExpense = await itemCategoriesOfExpense(db, id)
+  if (!(await validCategoryIds(db, [parsed.data.categoryId], new Set(onExpense.map((r) => r.category_id))))) return c.json({ error: 'invalid_category' }, 400)
   const now = nowIso() // 版の式は同じ時刻を 2 回受ける
   await db.batch([
-    db.prepare('UPDATE items SET category_id = ? WHERE expense_id = ? AND position = ?').bind(parsed.data.categoryId, id, position),
-    db.prepare(`UPDATE expenses SET updated_at = ${BUMP_VERSION} WHERE id = ?`).bind(now, now, id),
+    setItemCategoryStmt(db, id, position, parsed.data.categoryId),
+    bumpVersionStmt(db, id, now),
   ])
   return c.json({ id })
 })
@@ -359,12 +293,12 @@ expenses.patch('/:id{[0-9]+}/items/:position{[0-9]+}', async (c) => {
 expenses.delete('/:id{[0-9]+}', async (c) => {
   const db = c.env.DB
   const id = Number(c.req.param('id'))
-  const row = await db.prepare('SELECT origin, spent_on FROM expenses WHERE id = ?').bind(id).first<{ origin: string; spent_on: string }>()
+  const row = await expenseForDelete(db, id)
   if (!row) return c.json({ error: 'not_found' }, 404)
   if (row.origin !== 'person') return c.json({ error: 'statement_expense_is_fixed' }, 409)
-  const { results: freed } = await db.prepare('SELECT used_on FROM card_charges WHERE expense_id = ?').bind(id).all<{ used_on: string }>()
+  const freed = await usedOnOfExpenseCharges(db, id)
   // 消した支出の日付と、外れた行の利用日の周りを掛け直す。同じ batch で、消した後のデータとして評価する
   const matching = await reconcileStatements(c.env, [row.spent_on, ...freed.map((f) => f.used_on)], { removedExpenseId: id })
-  await db.batch([db.prepare('DELETE FROM expenses WHERE id = ?').bind(id), ...matching])
+  await db.batch([deleteExpenseStmt(db, id), ...matching])
   return c.body(null, 204)
 })

@@ -1,6 +1,8 @@
 // 在庫の通知の判定と送信。正本: docs/設計/データと照合.md 表 N・§1.16、基盤 §7
 // 毎日 1 回の Cron Trigger(scheduled)から呼ぶ。HTTP の口は持たない(Access と §3.1 の判定を外す経路を作らない)
 import { buildPushPayload, type VapidKeys } from '@block65/webcrypto-web-push'
+import { deleteSubscription, listSubscriptions } from './db/push_subscriptions'
+import { clearAlertedStmt, markAlertedStmt } from './db/stock_items'
 import { stockOverview, type StockOverviewItem } from './routes/stock'
 import { nowIso } from './time'
 import type { Bindings } from './types'
@@ -37,17 +39,15 @@ export async function runStockAlerts(env: Bindings, now: Date): Promise<AlertRun
 
   const at = nowIso(now)
   const results = await db.batch([
-    ...n1.map((i) => db.prepare('UPDATE stock_items SET alerted_at = ? WHERE id = ? AND alerted_at IS NULL').bind(at, i.id)),
-    ...n3.map((i) => db.prepare('UPDATE stock_items SET alerted_at = NULL WHERE id = ?').bind(i.id)),
+    ...n1.map((i) => markAlertedStmt(db, i.id, at)),
+    ...n3.map((i) => clearAlertedStmt(db, i.id)),
   ])
   const toSend = n1.filter((_, k) => results[k]!.meta.changes === 1)
   run.alerted = toSend.map((i) => i.id)
   if (toSend.length === 0) return run
 
   const data = { title: '在庫アラート', body: toSend.map(alertLine).join('・'), url: '/stock' }
-  const { results: subs } = await db
-    .prepare('SELECT id, endpoint, p256dh, auth FROM push_subscriptions ORDER BY id')
-    .all<{ id: number; endpoint: string; p256dh: string; auth: string }>()
+  const subs = await listSubscriptions(db)
   for (const sub of subs) {
     let status: number
     try {
@@ -67,7 +67,7 @@ export async function runStockAlerts(env: Bindings, now: Date): Promise<AlertRun
       run.sent += 1
     } else if (status === 404 || status === 410) {
       // 端末が購読をやめた
-      await db.prepare('DELETE FROM push_subscriptions WHERE id = ?').bind(sub.id).run()
+      await deleteSubscription(db, sub.id)
       run.removed += 1
     } else {
       console.error('push_failed', status)

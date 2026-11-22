@@ -1,24 +1,22 @@
 // 明細の取り込みの口。正本: docs/設計/データと照合.md 表 C・§1.8・§1.9・§2.3
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { reconcileStatements, type Ref } from '../domain/reconcile'
+import { reconcileStatements } from '../domain/reconcile'
 import { parseStatementCsv, type ParsedRow } from '../domain/statement-csv'
 import { reviewItems } from './review'
 import { jstDate, nowIso } from '../time'
 import type { AppEnv } from '../types'
 import { expectedSchema } from '../../shared/contracts/inputs'
+import { chargeRef, chargesOfBillingMonth, insertChargeStmt, soleSiblingRef } from '../db/card_charges'
+import { insertFeeExpenseStmt } from '../db/expenses'
+import { insertFeeItemStmt } from '../db/items'
+import { importDestinations, listImportedMonths } from '../db/reads/statements'
+import { insertImportStmt } from '../db/statement_imports'
 
 const MAX_FILE_BYTES = 1024 * 1024
 
 const keyOf = (billingMonth: string, r: Pick<ParsedRow, 'usedOn' | 'merchant' | 'cardUser' | 'amountCell' | 'ordinal'>) =>
   JSON.stringify([billingMonth, r.usedOn, r.merchant, r.cardUser, r.amountCell, r.ordinal])
-
-function rowRef(billingMonth: string, r: ParsedRow): Ref {
-  return {
-    sql: `(SELECT id FROM card_charges WHERE billing_month = ? AND used_on = ? AND merchant = ? AND card_user = ? AND amount_cell = ? AND ordinal = ?)`,
-    binds: [billingMonth, r.usedOn, r.merchant, r.cardUser, r.amountCell, r.ordinal],
-  }
-}
 
 /** フォームの期待値。両方とも無ければ null、片方だけ・整数でない・型に外れるなら 'invalid'(表 C の前の要求の形の検査)。 */
 function expectedOf(form: FormData): z.infer<typeof expectedSchema> | null | 'invalid' {
@@ -51,10 +49,7 @@ statements.post('/', async (c) => {
 
   const db = c.env.DB
   const user = c.get('user')
-  const { results: existing } = await db
-    .prepare('SELECT used_on, merchant, card_user, amount_cell, ordinal, payment_type, fee FROM card_charges WHERE billing_month = ?')
-    .bind(billingMonth)
-    .all<{ used_on: string; merchant: string; card_user: string; amount_cell: string; ordinal: number; payment_type: string; fee: number }>()
+  const existing = await chargesOfBillingMonth(db, billingMonth)
   const existingByKey = new Map(
     existing.map((e) => [
       keyOf(billingMonth, { usedOn: e.used_on, merchant: e.merchant, cardUser: e.card_user, amountCell: e.amount_cell, ordinal: e.ordinal }),
@@ -75,25 +70,19 @@ statements.post('/', async (c) => {
 
   const now = nowIso()
   const importKey = `import-${crypto.randomUUID()}`
-  const importRef = '(SELECT id FROM statement_imports WHERE client_request_id = ?)'
   const writes: D1PreparedStatement[] = [
-    db
-      .prepare(
-        `INSERT INTO statement_imports (client_request_id, billing_month, imported_by, imported_at, rows_in_file, rows_new, rows_changed, rows_missing)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(importKey, billingMonth, user.id, now, rows.length, newRows.length, changed, missing),
+    insertImportStmt(db, {
+      key: importKey,
+      billingMonth,
+      importedBy: user.id,
+      at: now,
+      rowsInFile: rows.length,
+      rowsNew: newRows.length,
+      rowsChanged: changed,
+      rowsMissing: missing,
+    }),
   ]
-  for (const r of newRows) {
-    writes.push(
-      db
-        .prepare(
-          `INSERT INTO card_charges (import_id, billing_month, used_on, merchant, card_user, payment_type, amount_cell, amount, fee, ordinal)
-           VALUES (${importRef}, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(importKey, billingMonth, r.usedOn, r.merchant, r.cardUser, r.paymentType, r.amountCell, r.amount, r.fee, r.ordinal),
-    )
-  }
+  for (const r of newRows) writes.push(insertChargeStmt(db, importKey, billingMonth, r))
 
   // 額が '-' の行は表 A-1 に掛けない(C12・C13)
   const priced = newRows.filter((r) => r.amount !== null)
@@ -106,46 +95,18 @@ statements.post('/', async (c) => {
         usedOn: r.usedOn,
         amount: r.amount!,
         statementExpenseId: null,
-        ref: rowRef(billingMonth, r),
+        ref: chargeRef(billingMonth, r),
       })),
     },
   )
   // 手数料の支出(C13・C15): 日付 = 請求月の 1 日、費目 = 表 F。照合(表 A-1)が行を結んだ後に費目を決めるので、照合の後に積む
   const fees: D1PreparedStatement[] = []
   for (const r of newRows.filter((x) => x.fee !== 0)) {
-    const ref = rowRef(billingMonth, r)
+    const ref = chargeRef(billingMonth, r)
     const feeKey = `stmt-fee-${crypto.randomUUID()}`
     // 元の行 O: 額があれば R 自身。'-' なら同じ利用日・店・利用者で額のある行がちょうど 1 つのときだけ(F4・F5 は NULL → 未分類)
-    const origin =
-      r.amount !== null
-        ? ref
-        : {
-            sql: `(SELECT CASE WHEN COUNT(*) = 1 THEN MAX(id) END FROM card_charges
-                   WHERE used_on = ? AND merchant = ? AND card_user = ? AND amount IS NOT NULL)`,
-            binds: [r.usedOn, r.merchant, r.cardUser],
-          }
-    fees.push(
-      db
-        .prepare(
-          `INSERT INTO expenses (origin, client_request_id, fee_charge_id, spent_on, store_name, payment_method, registered_by, created_at, updated_at)
-           VALUES ('statement_fee', ?, ${ref.sql}, ?, ?, 'rakuten_card', ?, ?, ?)`,
-        )
-        .bind(feeKey, ...ref.binds, `${billingMonth}-01`, r.merchant, user.id, now, now),
-      db
-        .prepare(
-          // 費目: O を結んだ支出の品目で、額の合計が最も大きい費目(同じ額なら並び順、次に ID。§6 の J8)。
-          // O が無い・結ばれていない・選んだ費目がやめた費目なら未分類(表 F)
-          `INSERT INTO items (expense_id, position, name, category_id, tax_rate, base_amount, amount)
-           VALUES ((SELECT id FROM expenses WHERE client_request_id = ?), 1, NULL,
-                   COALESCE(
-                     (SELECT CASE WHEN c.retired_at IS NULL THEN i.category_id END FROM items i JOIN categories c ON c.id = i.category_id
-                      WHERE i.expense_id = (SELECT expense_id FROM card_charges WHERE id = ${origin.sql})
-                      GROUP BY i.category_id ORDER BY SUM(i.amount) DESC, MIN(c.sort_order), i.category_id LIMIT 1),
-                     (SELECT category_id FROM system_categories WHERE role = 'uncategorized')),
-                   NULL, ?, ?)`,
-        )
-        .bind(feeKey, ...origin.binds, r.fee, r.fee),
-    )
+    const origin = r.amount !== null ? ref : soleSiblingRef(r)
+    fees.push(insertFeeExpenseStmt(db, feeKey, ref, `${billingMonth}-01`, r.merchant, user.id, now), insertFeeItemStmt(db, feeKey, origin, r.fee))
   }
   try {
     await db.batch([...writes, ...matching, ...fees])
@@ -156,13 +117,7 @@ statements.post('/', async (c) => {
   }
   // 画面の結果(データと照合 §4.10): 今回入れた行の行き先と、取り込んだ後の確かめることの数
   const [dest, items] = await Promise.all([
-    db
-      .prepare(
-        `SELECT SUM(expense_origin = 'person') AS person, SUM(expense_origin = 'statement_purchase') AS statement
-         FROM card_charges WHERE import_id = (SELECT id FROM statement_imports WHERE client_request_id = ?)`,
-      )
-      .bind(importKey)
-      .first<{ person: number | null; statement: number | null }>(),
+    importDestinations(db, importKey),
     reviewItems(db, Number(c.env.MATCH_WINDOW_DAYS)),
   ])
   return c.json(
@@ -183,9 +138,6 @@ statements.post('/', async (c) => {
 
 // 取り込み済みの請求月(データと照合 §4.10)
 statements.get('/', async (c) => {
-  const { results } = await c.env.DB.prepare(
-    `SELECT s.billing_month, MAX(s.imported_at) AS last, (SELECT COUNT(*) FROM card_charges ch WHERE ch.billing_month = s.billing_month) AS rows
-     FROM statement_imports s GROUP BY s.billing_month ORDER BY s.billing_month DESC`,
-  ).all<{ billing_month: string; last: string; rows: number }>()
+  const results = await listImportedMonths(c.env.DB)
   return c.json({ imports: results.map((r) => ({ billingMonth: r.billing_month, rows: r.rows, lastImportedAt: r.last })) })
 })

@@ -2,7 +2,7 @@
 // 口で作れない状態と読めない値だけをここの関数で作る・読む: 利用者の登録・テストの間の後始末・口では同時に起こせない割り込み・
 // 口が今日より前を断る過去の状態・読む口の無い値(通知済み・購読・読み取りの回など)・表のトリガーと制約の確かめ。
 // 表を作り変える段(段 6)では、ここの関数の中身を新しい表に合わせ、返す形は保つ(テストの本体を変えない)。
-// ほかに表を直接触るのは、移行を当てる準備(apply-migrations.ts)・制約のテスト(schema.test.ts)・層の関数を直接試す 1 か所(expense-form.test.ts の claimVersion)だけ
+// ほかに表を直接触るのは、移行を当てる準備(apply-migrations.ts)・制約のテスト(schema.test.ts)・層の関数を直接試す 1 か所(expense-form.test.ts の claimVersionStmts)だけ
 import { env } from 'cloudflare:workers'
 
 /** テストの間に消す表。消す順(外部キーで指す側 = 子が先)。clearTables はこの順に並べ直して消す */

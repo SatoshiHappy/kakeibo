@@ -1,13 +1,14 @@
 // 照合を掛ける(読む → 評価する → 書く)。正本: docs/設計/データと照合.md §3.0・§2.3・§2.4
 // 書く文は、元の操作(支出の保存・直し・削除、明細の取り込み)の文と同じ 1 つの batch に入れる。
 // そのため評価は「読んだデータに、今回の操作が書くものを重ねた写し」で行う(overlay)。
+import { linkRefToPersonStmt, linkToStatementExpenseStmt, reconcileRowsStmt } from '../db/card_charges'
+import { deleteOrphanStatementExpenseStmt, deleteUnlinkedCreatedStmt, expenseByRequestRef, insertStatementExpenseStmt } from '../db/expenses'
+import { insertStatementItemStmt } from '../db/items'
+import { freeExpensesInRangeStmt, rejectionsInRangeStmt } from '../db/reads/reconcile'
+import { idRef, type Ref } from '../db/ref'
 import { Matcher, type FreeExpense, type FreeRow } from './match'
 
 type Env = { DB: D1Database; MATCH_WINDOW_DAYS: string }
-
-/** batch の中で行・支出を指す SQL の式(既にある行は id、同じ batch で入る行は自然な鍵の副問い合わせ) */
-export type Ref = { sql: string; binds: unknown[] }
-export const idRef = (id: number): Ref => ({ sql: '?', binds: [id] })
 
 export type Overlay = {
   /** 同じ batch で入る新しい行(id は負の仮の番号) */
@@ -49,29 +50,9 @@ export async function reconcileStatements(env: Env, dates: string[], overlay: Ov
   const freed = overlay.freedRowIds ?? []
 
   const [rowsRes, expensesRes, rejectionsRes] = await db.batch([
-    db
-      .prepare(
-        `SELECT id, used_on, amount, CASE WHEN expense_origin = 'statement_purchase' THEN expense_id END AS statement_expense_id
-         FROM card_charges
-         WHERE amount IS NOT NULL AND used_on BETWEEN ? AND ?
-           AND (expense_id IS NULL OR expense_origin = 'statement_purchase' OR expense_id = ?
-                OR id IN (SELECT value FROM json_each(?)))`,
-      )
-      .bind(from, to, removed, JSON.stringify(freed)),
-    db
-      .prepare(
-        `SELECT e.id, e.spent_on, pm.card_compatible, (SELECT SUM(amount) FROM items WHERE expense_id = e.id) AS amount
-         FROM expenses e JOIN payment_methods pm ON pm.code = e.payment_method
-         WHERE e.origin = 'person' AND e.spent_on BETWEEN ? AND ?
-           AND NOT EXISTS (SELECT 1 FROM card_charges c WHERE c.expense_id = e.id)`,
-      )
-      .bind(from, to),
-    db
-      .prepare(
-        `SELECT mr.card_charge_id, mr.expense_id FROM match_rejections mr
-         JOIN card_charges c ON c.id = mr.card_charge_id WHERE c.used_on BETWEEN ? AND ?`,
-      )
-      .bind(from, to),
+    reconcileRowsStmt(db, from, to, removed, freed),
+    freeExpensesInRangeStmt(db, from, to),
+    rejectionsInRangeStmt(db, from, to),
   ])
 
   const refs = new Map<number, Ref>()
@@ -121,65 +102,19 @@ export async function reconcileStatements(env: Env, dates: string[], overlay: Ov
     if (d.kind === 'link') {
       const p = expRef(d.expenseId)
       // 読んだときの値を WHERE に入れる(書き込みの守り)。消える支出に結ばれていた行は、同じ batch の前の文で NULL になっている
-      statements.push(
-        db
-          .prepare(
-            `UPDATE card_charges SET expense_id = ${p.sql}, expense_origin = 'person'
-             WHERE id = ${r.sql} AND expense_id IS ?`,
-          )
-          .bind(...p.binds, ...r.binds, d.statementExpenseId),
-      )
-      if (d.statementExpenseId !== null) {
-        // まとめる(§2.4): 行が人の支出に移ったら明細の支出を消す
-        statements.push(
-          db
-            .prepare(
-              `DELETE FROM expenses WHERE id = ? AND origin = 'statement_purchase'
-               AND NOT EXISTS (SELECT 1 FROM card_charges WHERE expense_id = ?)`,
-            )
-            .bind(d.statementExpenseId, d.statementExpenseId),
-        )
-      }
+      statements.push(linkRefToPersonStmt(db, p, r, d.statementExpenseId))
+      // まとめる(§2.4): 行が人の支出に移ったら明細の支出を消す
+      if (d.statementExpenseId !== null) statements.push(deleteOrphanStatementExpenseStmt(db, d.statementExpenseId))
     } else {
       const key = `stmt-purchase-${crypto.randomUUID()}`
       createdKeys.push(key)
-      const e = '(SELECT id FROM expenses WHERE client_request_id = ?)'
-      statements.push(
-        db
-          .prepare(
-            `INSERT INTO expenses (origin, client_request_id, spent_on, store_name, payment_method, registered_by, created_at, updated_at)
-             SELECT 'statement_purchase', ?, c.used_on, c.merchant, 'rakuten_card', si.imported_by, ?, ?
-             FROM card_charges c JOIN statement_imports si ON si.id = c.import_id
-             WHERE c.id = ${r.sql} AND c.expense_id IS NULL`,
-          )
-          .bind(key, now, now, ...r.binds),
-        db
-          .prepare(
-            `INSERT INTO items (expense_id, position, name, category_id, tax_rate, base_amount, amount)
-             SELECT ${e}, 1, NULL, (SELECT category_id FROM system_categories WHERE role = 'uncategorized'), NULL, c.amount, c.amount
-             FROM card_charges c WHERE c.id = ${r.sql} AND ${e} IS NOT NULL`,
-          )
-          .bind(key, ...r.binds, key),
-        db
-          .prepare(
-            `UPDATE card_charges SET expense_id = ${e}, expense_origin = 'statement_purchase'
-             WHERE id = ${r.sql} AND expense_id IS NULL AND ${e} IS NOT NULL`,
-          )
-          .bind(key, ...r.binds, key),
-      )
+      const e = expenseByRequestRef(key)
+      statements.push(insertStatementExpenseStmt(db, key, r, now), insertStatementItemStmt(db, e, r), linkToStatementExpenseStmt(db, e, r))
     }
   }
   if (createdKeys.length > 0) {
-    // この batch で作った未登録の支出のうち、どの明細データからも指されないものを消す(他の人が先に同じ明細データを紐づけたとき)。
-    // 鍵は json_each で 1 つの値として渡す(D1 は 1 つの文に束ねる値が 100 まで。作る件数に上限が無く、明細の取り込みでは 100 件を超えうる)
-    statements.push(
-      db
-        .prepare(
-          `DELETE FROM expenses WHERE client_request_id IN (SELECT value FROM json_each(?))
-           AND NOT EXISTS (SELECT 1 FROM card_charges WHERE expense_id = expenses.id)`,
-        )
-        .bind(JSON.stringify(createdKeys)),
-    )
+    // この batch で作った未登録の支出のうち、どの明細データからも指されないものを消す(他の人が先に同じ明細データを紐づけたとき)
+    statements.push(deleteUnlinkedCreatedStmt(db, createdKeys))
   }
   return statements
 }

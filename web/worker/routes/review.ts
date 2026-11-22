@@ -1,33 +1,29 @@
 // 確かめる一覧と、一覧での人の操作。正本: docs/設計/データと照合.md 表 A-2・表 A-3・表 L・§2.2〜§2.4
 import { Hono } from 'hono'
 import { dayDiff, Matcher, type FreeExpense, type FreeRow } from '../domain/match'
-import { idRef, reconcileStatements } from '../domain/reconcile'
+import { reconcileStatements } from '../domain/reconcile'
 import { nowIso } from '../time'
 import type { AppEnv } from '../types'
 import { reviewAckDiffBody, reviewAckNoStatementBody, reviewNoneBody, reviewPairBody, reviewSearchQuery } from '../../shared/contracts/inputs'
-
-type ChargeRow = {
-  id: number
-  used_on: string
-  merchant: string
-  card_user: string
-  amount: number
-  expense_id: number | null
-  expense_origin: string | null
-}
-type ExpenseRow = {
-  id: number
-  spent_on: string
-  store_name: string
-  payment_method: string
-  card_compatible: number
-  statement_expected: number
-  amount: number
-  charge_count: number
-  charge_total: number | null
-  acked: number
-  accepted_diff: number | null
-}
+import { chargeForAction, linkToPersonStmt, pricedCharge, pricedChargesStmt, unlinkStmt } from '../db/card_charges'
+import { upsertDiffAck } from '../db/diff_acks'
+import { deleteOrphanStatementExpenseStmt, personExpense } from '../db/expenses'
+import { allRejectionsStmt, insertRejectionStmt, rejectedExpensesOf } from '../db/match_rejections'
+import { insertNoStatementAck } from '../db/no_statement_acks'
+import { listMethodLabels } from '../db/payment_methods'
+import {
+  expenseForRelease,
+  freePersonExpenses,
+  personExpenseAmount,
+  personExpenseDiff,
+  personExpensesForReviewStmt,
+  searchChargesForExpense,
+  searchExpensesForCharge,
+  type ChargeRow,
+  type ReviewExpenseRow as ExpenseRow,
+} from '../db/reads/review'
+import { idRef } from '../db/ref'
+import { billingMonthsStmt } from '../db/statement_imports'
 
 const presentCharge = (c: ChargeRow) => ({ id: c.id, usedOn: c.used_on, merchant: c.merchant, cardUser: c.card_user, amount: c.amount })
 const presentExpense = (e: ExpenseRow) => ({ id: e.id, spentOn: e.spent_on, storeName: e.store_name, paymentMethod: e.payment_method, amount: e.amount })
@@ -45,21 +41,10 @@ function coveredMonths(billingMonths: string[]) {
 /** 確かめる一覧の項目(表 L)。一覧の口と、ホームの件数(ホームの口)が使う */
 export async function reviewItems(db: D1Database, w: number) {
   const [chargesRes, expensesRes, rejectionsRes, monthsRes] = await db.batch([
-    db.prepare(
-      `SELECT id, used_on, merchant, card_user, amount, expense_id, expense_origin FROM card_charges WHERE amount IS NOT NULL`,
-    ),
-    db.prepare(
-      `SELECT e.id, e.spent_on, e.store_name, e.payment_method, pm.card_compatible, pm.statement_expected,
-              (SELECT SUM(amount) FROM items WHERE expense_id = e.id) AS amount,
-              (SELECT count(*) FROM card_charges WHERE expense_id = e.id) AS charge_count,
-              (SELECT SUM(amount) FROM card_charges WHERE expense_id = e.id) AS charge_total,
-              EXISTS (SELECT 1 FROM no_statement_acks WHERE expense_id = e.id) AS acked,
-              (SELECT accepted_diff FROM diff_acks WHERE expense_id = e.id) AS accepted_diff
-       FROM expenses e JOIN payment_methods pm ON pm.code = e.payment_method
-       WHERE e.origin = 'person'`,
-    ),
-    db.prepare('SELECT card_charge_id, expense_id FROM match_rejections'),
-    db.prepare('SELECT DISTINCT billing_month FROM statement_imports'),
+    pricedChargesStmt(db),
+    personExpensesForReviewStmt(db),
+    allRejectionsStmt(db),
+    billingMonthsStmt(db),
   ])
   const charges = chargesRes.results as ChargeRow[]
   const expenses = expensesRes.results as ExpenseRow[]
@@ -140,13 +125,10 @@ review.get('/', async (c) => {
   const db = c.env.DB
   const [items, methods] = await Promise.all([
     reviewItems(db, Number(c.env.MATCH_WINDOW_DAYS)),
-    db.prepare('SELECT code, label FROM payment_methods ORDER BY sort_order').all<{ code: string; label: string }>(),
+    listMethodLabels(db),
   ])
-  return c.json({ items, paymentMethods: methods.results })
+  return c.json({ items, paymentMethods: methods })
 })
-
-const SEARCH_DAYS = 31
-const SEARCH_LIMIT = 20
 
 // 探して足す(データと照合 §4.9): 相手の日付の前後 31 日から、額の差・日付の差の小さい順に 20 件
 review.get('/search', async (c) => {
@@ -154,51 +136,22 @@ review.get('/search', async (c) => {
   if (!q.success) return c.json({ error: 'invalid_query' }, 400)
   const db = c.env.DB
   if (q.data.charge !== undefined) {
-    const ch = await db.prepare('SELECT used_on, amount FROM card_charges WHERE id = ? AND amount IS NOT NULL').bind(q.data.charge).first<{ used_on: string; amount: number }>()
+    const ch = await pricedCharge(db, q.data.charge)
     if (!ch) return c.json({ error: 'not_found' }, 404)
-    const { results } = await db
-      .prepare(
-        `SELECT e.id, e.spent_on, e.store_name, e.payment_method, (SELECT SUM(amount) FROM items WHERE expense_id = e.id) AS amount
-         FROM expenses e
-         WHERE e.origin = 'person' AND e.spent_on BETWEEN date(?, '-${SEARCH_DAYS} days') AND date(?, '+${SEARCH_DAYS} days')
-           AND NOT EXISTS (SELECT 1 FROM match_rejections m WHERE m.card_charge_id = ? AND m.expense_id = e.id)
-         ORDER BY abs(amount - ?), abs(julianday(e.spent_on) - julianday(?)), e.id
-         LIMIT ${SEARCH_LIMIT}`,
-      )
-      .bind(ch.used_on, ch.used_on, q.data.charge, ch.amount, ch.used_on)
-      .all<{ id: number; spent_on: string; store_name: string; payment_method: string; amount: number }>()
+    const results = await searchExpensesForCharge(db, q.data.charge, ch.used_on, ch.amount)
     return c.json({
       expenses: results.map((e) => ({ id: e.id, spentOn: e.spent_on, storeName: e.store_name, paymentMethod: e.payment_method, amount: e.amount })),
     })
   }
-  const e = await db
-    .prepare(`SELECT e.spent_on, (SELECT SUM(amount) FROM items WHERE expense_id = e.id) AS amount FROM expenses e WHERE e.id = ? AND e.origin = 'person'`)
-    .bind(q.data.expense)
-    .first<{ spent_on: string; amount: number }>()
+  const e = await personExpenseAmount(db, q.data.expense)
   if (!e) return c.json({ error: 'not_found' }, 404)
-  const { results } = await db
-    .prepare(
-      `SELECT id, used_on, merchant, card_user, amount FROM card_charges ch
-       WHERE amount IS NOT NULL AND (expense_id IS NULL OR expense_origin = 'statement_purchase')
-         AND used_on BETWEEN date(?, '-${SEARCH_DAYS} days') AND date(?, '+${SEARCH_DAYS} days')
-         AND NOT EXISTS (SELECT 1 FROM match_rejections m WHERE m.card_charge_id = ch.id AND m.expense_id = ?)
-       ORDER BY abs(amount - ?), abs(julianday(used_on) - julianday(?)), id
-       LIMIT ${SEARCH_LIMIT}`,
-    )
-    .bind(e.spent_on, e.spent_on, q.data.expense, e.amount, e.spent_on)
-    .all<ChargeRow>()
+  const results = await searchChargesForExpense(db, q.data.expense, e.spent_on, e.amount)
   return c.json({ charges: results.map(presentCharge) })
 })
 
 async function load(db: D1Database, chargeId: number, expenseId?: number) {
-  const charge = await db
-    .prepare('SELECT id, used_on, amount, expense_id, expense_origin FROM card_charges WHERE id = ?')
-    .bind(chargeId)
-    .first<{ id: number; used_on: string; amount: number | null; expense_id: number | null; expense_origin: string | null }>()
-  const expense =
-    expenseId === undefined
-      ? null
-      : await db.prepare("SELECT id, spent_on FROM expenses WHERE id = ? AND origin = 'person'").bind(expenseId).first<{ id: number; spent_on: string }>()
+  const charge = await chargeForAction(db, chargeId)
+  const expense = expenseId === undefined ? null : await personExpense(db, expenseId)
   return { charge, expense }
 }
 
@@ -213,16 +166,8 @@ review.post('/link', async (c) => {
   if (charge.expense_origin === 'person') return c.json({ error: 'charge_already_linked' }, 409) // 付け替えは先に外す
   const statementExpenseId = charge.expense_origin === 'statement_purchase' ? charge.expense_id : null
   const writes = [
-    db
-      .prepare("UPDATE card_charges SET expense_id = ?, expense_origin = 'person' WHERE id = ? AND expense_id IS ?")
-      .bind(expense.id, charge.id, statementExpenseId),
-    ...(statementExpenseId !== null
-      ? [
-          db
-            .prepare("DELETE FROM expenses WHERE id = ? AND origin = 'statement_purchase' AND NOT EXISTS (SELECT 1 FROM card_charges WHERE expense_id = ?)")
-            .bind(statementExpenseId, statementExpenseId),
-        ]
-      : []),
+    linkToPersonStmt(db, charge.id, expense.id, statementExpenseId),
+    ...(statementExpenseId !== null ? [deleteOrphanStatementExpenseStmt(db, statementExpenseId)] : []),
   ]
   const matching = await reconcileStatements(c.env, [charge.used_on, expense.spent_on], {
     excludeRowIds: [charge.id],
@@ -241,26 +186,9 @@ review.post('/reject', async (c) => {
   const { charge, expense } = await load(db, parsed.data.chargeId, parsed.data.expenseId)
   if (!charge || !expense) return c.json({ error: 'not_found' }, 404)
   const linked = charge.expense_origin === 'person' && charge.expense_id === expense.id
-  const writes = [
-    db
-      .prepare(
-        `INSERT INTO match_rejections (card_charge_id, expense_id, rejected_by, rejected_at) VALUES (?, ?, ?, ?)
-         ON CONFLICT (card_charge_id, expense_id) DO NOTHING`,
-      )
-      .bind(charge.id, expense.id, user.id, nowIso()),
-    ...(linked ? [db.prepare('UPDATE card_charges SET expense_id = NULL, expense_origin = NULL WHERE id = ? AND expense_id = ?').bind(charge.id, expense.id)] : []),
-  ]
+  const writes = [insertRejectionStmt(db, charge.id, expense.id, user.id, nowIso()), ...(linked ? [unlinkStmt(db, charge.id, expense.id)] : [])]
   // 外したことで支出に行が 1 つも残らなければ、その支出も自由になる(評価に重ねる)
-  const freedExpense = linked
-    ? await db
-        .prepare(
-          `SELECT e.id, e.spent_on, pm.card_compatible, (SELECT SUM(amount) FROM items WHERE expense_id = e.id) AS amount,
-                  (SELECT count(*) FROM card_charges WHERE expense_id = e.id) AS n
-           FROM expenses e JOIN payment_methods pm ON pm.code = e.payment_method WHERE e.id = ?`,
-        )
-        .bind(expense.id)
-        .first<{ id: number; spent_on: string; card_compatible: number; amount: number; n: number }>()
-    : null
+  const freedExpense = linked ? await expenseForRelease(db, expense.id) : null
   const matching = await reconcileStatements(c.env, [charge.used_on, expense.spent_on], {
     freedRowIds: linked ? [charge.id] : [],
     extraRejections: [{ rowId: charge.id, expenseId: expense.id }],
@@ -290,14 +218,8 @@ review.post('/none', async (c) => {
   if (!charge) return c.json({ error: 'not_found' }, 404)
   if (charge.expense_id !== null || charge.amount === null) return c.json({ error: 'not_free' }, 409)
   const w = Number(c.env.MATCH_WINDOW_DAYS)
-  const { results } = await db
-    .prepare(
-      `SELECT e.id, e.spent_on, pm.card_compatible, (SELECT SUM(amount) FROM items WHERE expense_id = e.id) AS amount
-       FROM expenses e JOIN payment_methods pm ON pm.code = e.payment_method
-       WHERE e.origin = 'person' AND NOT EXISTS (SELECT 1 FROM card_charges c WHERE c.expense_id = e.id)`,
-    )
-    .all<{ id: number; spent_on: string; card_compatible: number; amount: number }>()
-  const { results: rej } = await db.prepare('SELECT expense_id FROM match_rejections WHERE card_charge_id = ?').bind(charge.id).all<{ expense_id: number }>()
+  const results = await freePersonExpenses(db)
+  const rej = await rejectedExpensesOf(db, charge.id)
   const matcher = new Matcher(
     [{ id: charge.id, usedOn: charge.used_on, amount: charge.amount, statementExpenseId: null }],
     results.map((e) => ({ id: e.id, spentOn: e.spent_on, amount: e.amount, cardCompatible: e.card_compatible === 1 })),
@@ -306,14 +228,7 @@ review.post('/none', async (c) => {
   )
   const cands = matcher.candidates({ id: charge.id, usedOn: charge.used_on, amount: charge.amount, statementExpenseId: null })
   const now = nowIso()
-  const writes = cands.map((p) =>
-    db
-      .prepare(
-        `INSERT INTO match_rejections (card_charge_id, expense_id, rejected_by, rejected_at) VALUES (?, ?, ?, ?)
-         ON CONFLICT (card_charge_id, expense_id) DO NOTHING`,
-      )
-      .bind(charge.id, p.id, user.id, now),
-  )
+  const writes = cands.map((p) => insertRejectionStmt(db, charge.id, p.id, user.id, now))
   const matching = await reconcileStatements(c.env, [charge.used_on], {
     extraRejections: cands.map((p) => ({ rowId: charge.id, expenseId: p.id })),
   })
@@ -326,11 +241,7 @@ review.post('/ack-no-statement', async (c) => {
   const parsed = reviewAckNoStatementBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   try {
-    await c.env.DB.prepare(
-      `INSERT INTO no_statement_acks (expense_id, acked_by, acked_at) VALUES (?, ?, ?) ON CONFLICT (expense_id) DO NOTHING`,
-    )
-      .bind(parsed.data.expenseId, c.get('user').id, nowIso())
-      .run()
+    await insertNoStatementAck(c.env.DB, parsed.data.expenseId, c.get('user').id, nowIso())
   } catch (e) {
     if (e instanceof Error && e.message.includes('FOREIGN KEY constraint failed')) return c.json({ error: 'not_found' }, 404)
     throw e
@@ -343,24 +254,13 @@ review.post('/ack-diff', async (c) => {
   const parsed = reviewAckDiffBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const db = c.env.DB
-  const diffSql = `(SELECT SUM(amount) FROM card_charges WHERE expense_id = e.id) - (SELECT SUM(amount) FROM items WHERE expense_id = e.id)`
-  const row = await db
-    .prepare(`SELECT ${diffSql} AS diff FROM expenses e WHERE e.id = ? AND e.origin = 'person'`)
-    .bind(parsed.data.expenseId)
-    .first<{ diff: number | null }>()
+  const row = await personExpenseDiff(db, parsed.data.expenseId)
   if (!row) return c.json({ error: 'not_found' }, 404)
   if (row.diff === null || row.diff === 0) return c.json({ error: 'no_diff' }, 409)
   const seen = parsed.data.diff ?? row.diff
   if (seen !== row.diff) return c.json({ error: 'changed' }, 409)
   // 読んだ後に差が変わっていたら書かない(書くときに差をもう一度確かめる)
-  const res = await db
-    .prepare(
-      `INSERT INTO diff_acks (expense_id, accepted_diff, acked_by, acked_at)
-       SELECT e.id, ${diffSql}, ?, ? FROM expenses e WHERE e.id = ? AND ${diffSql} = ?
-       ON CONFLICT (expense_id) DO UPDATE SET accepted_diff = excluded.accepted_diff, acked_by = excluded.acked_by, acked_at = excluded.acked_at`,
-    )
-    .bind(c.get('user').id, nowIso(), parsed.data.expenseId, seen)
-    .run()
-  if (res.meta.changes === 0) return c.json({ error: 'changed' }, 409)
+  const changes = await upsertDiffAck(db, parsed.data.expenseId, seen, c.get('user').id, nowIso())
+  if (changes === 0) return c.json({ error: 'changed' }, 409)
   return c.json({ ok: true })
 })

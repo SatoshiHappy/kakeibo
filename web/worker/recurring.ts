@@ -1,4 +1,8 @@
 // 毎月決まった支出を作る(Cron Trigger。正本: docs/設計/データと照合.md §1.17・表 Q)
+import { expenseByRequestRef, insertRecurringExpenseStmt } from './db/expenses'
+import { insertRecurringItemStmt } from './db/items'
+import { dueRecurring, type DueRecurringRow as Row } from './db/reads/recurring'
+import { claimNextStmt } from './db/recurring_expenses'
 import { reconcileStatements } from './domain/reconcile'
 import { addMonths, jstDate, nowIso } from './time'
 import type { Bindings } from './types'
@@ -21,19 +25,6 @@ export function firstOn(today: string, day: number): string {
   return here >= today ? here : nextAfter(today, day)
 }
 
-type Row = {
-  id: number
-  name: string
-  category_id: number
-  amount: number
-  payment_method: string
-  day_of_month: number
-  next_on: string
-  updated_at: string
-  created_by: number
-  card_compatible: number
-}
-
 /** 1 回の判定で作る支出の数の上限(全部の登録で合わせて)。1 つ作るのに D1 を 3 回呼ぶので、Worker の 1 回の呼び出しの上限(無料の 50 回)と在庫の通知の分を残す */
 export const MAX_TOTAL_PER_RUN = 10
 
@@ -44,14 +35,7 @@ export type RecurringRun = { created: number; skipped: number; failed: number }
 export async function runRecurring(env: Bindings, now: Date): Promise<RecurringRun> {
   const db = env.DB
   const today = jstDate(now)
-  const { results } = await db
-    .prepare(
-      `SELECT r.id, r.name, r.category_id, r.amount, r.payment_method, r.day_of_month, r.next_on, r.updated_at, r.created_by, p.card_compatible
-       FROM recurring_expenses r JOIN payment_methods p ON p.code = r.payment_method
-       WHERE r.ended_at IS NULL AND r.next_on <= ? ORDER BY r.next_on, r.id`,
-    )
-    .bind(today)
-    .all<Row>()
+  const results = await dueRecurring(db, today)
   const run: RecurringRun = { created: 0, skipped: 0, failed: 0 }
   // 日付の古い順に 1 つずつ作る(上限に当たっても、1 つの登録だけが進み続けない)。上限は試した回数で数える(D1 の呼び出しの上限のため)
   const queue = results.map((r) => ({ r, on: r.next_on, updatedAt: r.updated_at }))
@@ -92,10 +76,8 @@ export async function createOne(env: Bindings, r: Row, cur: { on: string; update
   const next = nextAfter(on, r.day_of_month)
   const key = `recurring-${r.id}-${on}`
   const at = nowIso(now)
-  const claim = db
-    .prepare('UPDATE recurring_expenses SET next_on = ?, updated_at = ? WHERE id = ? AND next_on = ? AND updated_at = ? AND ended_at IS NULL')
-    .bind(next, at, r.id, on, cur.updatedAt)
-  const ref = { sql: '(SELECT id FROM expenses WHERE client_request_id = ?)', binds: [key] }
+  const claim = claimNextStmt(db, r.id, cur, next, at)
+  const ref = expenseByRequestRef(key)
   // 人の支出と同じに照合を掛ける(§1.17: 特別扱いしない)。書き込みは同じ batch に入れる(§3.0)
   const matching = await reconcileStatements(env, [on], {
     expense: { id: -1, spentOn: on, amount: r.amount, cardCompatible: r.card_compatible === 1, ref },
@@ -103,19 +85,9 @@ export async function createOne(env: Bindings, r: Row, cur: { on: string; update
   try {
     await db.batch([
       claim,
-      db
-        .prepare(
-          `INSERT INTO expenses (origin, client_request_id, receipt_id, spent_on, store_name, payment_method, registered_by, created_at, updated_at, recurring_id)
-           SELECT 'person', CASE WHEN changes() = 1 THEN ? END, NULL, ?, ?, ?, ?, ?, ?, ?`,
-        )
-        // changes() = 直前の claim が進めた行の数(同じ batch = 同じ接続の続き)。同じ時刻の判定が 2 回走っても、進めた方だけが作る
-        .bind(key, on, r.name, r.payment_method, r.created_by, at, at, r.id),
-      db
-        .prepare(
-          `INSERT INTO items (expense_id, position, name, category_id, tax_rate, base_amount, amount, stock_item_id, stock_quantity)
-           VALUES (${ref.sql}, 1, ?, ?, NULL, ?, ?, NULL, NULL)`,
-        )
-        .bind(key, r.name, r.category_id, r.amount, r.amount),
+      // changes() = 直前の claim が進めた行の数(同じ batch = 同じ接続の続き)。同じ時刻の判定が 2 回走っても、進めた方だけが作る
+      insertRecurringExpenseStmt(db, key, { spentOn: on, name: r.name, paymentMethod: r.payment_method, createdBy: r.created_by, recurringId: r.id }, at),
+      insertRecurringItemStmt(db, ref, r.name, r.category_id, r.amount),
       ...matching,
     ])
     return { kind: 'created', updatedAt: at }

@@ -4,6 +4,9 @@ import type { AppEnv } from '../types'
 import { expenseDetail } from './expenses'
 import { receiptDetail } from './receipts'
 import { expenseFormQuery } from '../../shared/contracts/inputs'
+import { methodsWithCardCompatibleStmt } from '../db/payment_methods'
+import { categoriesWithRoleStmt } from '../db/reads/expenseForm'
+import { stockChoicesStmt } from '../db/stock_items'
 
 export const expenseForm = new Hono<AppEnv>()
 
@@ -22,12 +25,9 @@ expenseForm.get('/', async (c) => {
   const usedCategories = new Set(expense?.items.map((i) => i.categoryId as number) ?? [])
   const usedStock = new Set(expense?.items.map((i) => i.stockItemId as number | null).filter((v) => v !== null) ?? [])
   const [categories, methods, stockItems] = await db.batch<Record<string, unknown>>([
-    db.prepare(
-      `SELECT c.id, c.name, c.kind, c.retired_at IS NOT NULL AS retired, sc.role AS systemRole
-       FROM categories c LEFT JOIN system_categories sc ON sc.category_id = c.id ORDER BY c.sort_order, c.id`,
-    ),
-    db.prepare('SELECT code, label, card_compatible FROM payment_methods ORDER BY sort_order'),
-    db.prepare('SELECT id, name, retired_at IS NOT NULL AS retired FROM stock_items ORDER BY name, id'),
+    categoriesWithRoleStmt(db),
+    methodsWithCardCompatibleStmt(db),
+    stockChoicesStmt(db),
   ])
   return c.json({
     categories: categories!.results

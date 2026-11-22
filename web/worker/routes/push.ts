@@ -4,6 +4,7 @@ import { Hono } from 'hono'
 import { nowIso } from '../time'
 import type { AppEnv } from '../types'
 import { subscriptionBody, unsubscribeBody } from '../../shared/contracts/inputs'
+import { deleteSubscriptionByEndpoint, upsertSubscription } from '../db/push_subscriptions'
 
 export const push = new Hono<AppEnv>()
 
@@ -15,13 +16,7 @@ push.put('/subscriptions', async (c) => {
   const parsed = subscriptionBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const s = parsed.data
-  const now = nowIso()
-  await c.env.DB.prepare(
-    `INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT (endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, updated_at = excluded.updated_at`,
-  )
-    .bind(c.get('user').id, s.endpoint, s.keys.p256dh, s.keys.auth, now, now)
-    .run()
+  await upsertSubscription(c.env.DB, c.get('user').id, { endpoint: s.endpoint, p256dh: s.keys.p256dh, auth: s.keys.auth }, nowIso())
   return c.json({ ok: true })
 })
 
@@ -29,6 +24,6 @@ push.put('/subscriptions', async (c) => {
 push.delete('/subscriptions', async (c) => {
   const parsed = unsubscribeBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
-  await c.env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(parsed.data.endpoint).run()
+  await deleteSubscriptionByEndpoint(c.env.DB, parsed.data.endpoint)
   return c.body(null, 204)
 })

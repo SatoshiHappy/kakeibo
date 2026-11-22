@@ -52,6 +52,9 @@
 - `shared/` は画面と口の両方が読む。置くのは依存を持たない計算と、`shared/contracts/` の口の契約(zod の schema)だけ(基盤 §8.1)。
 
 ## Worker の SQL
+- SQL(文と、batch の中で行を指す副問い合わせの式 `Ref`)を書くのは `worker/db/` だけ。口・突き合わせ・Cron は層の関数を呼ぶ(lint の `no-restricted-properties` が `worker/db/` の外の `.prepare` を落とす。基盤 §8.1)。
+- 置き場: 書く文(INSERT・UPDATE・DELETE)は書く表のファイル `worker/db/<表>.ts`。読む文は、文の中(副問い合わせを含む)に出る表が 1 つならその表のファイル、2 つ以上なら `worker/db/reads/<使う口・処理のファイル名>.ts`。ファイルをまたいで埋める部品は `worker/db/parts.ts`。同じファイルに入る同じ文(空白の違いだけ)は 1 つの関数にする。
+- 層の関数の形(段 4 で `{ sql, binds, schema }` に変えるまで): 1 つで流す文は層の中で実行して結果(行・変えた行の数)を返す。batch に入れる文は `D1PreparedStatement` を返し(名前の終わりを `Stmt` にする)、batch は呼び手が流す。結果の行の型は層の関数が持つ。
 - 長さの変わる配列は `json_each(?)` で 1 つの値として渡す(`IN (?,?,…)` を組み立てない。D1 は 1 つの文に束ねる値が 100 まで = https://developers.cloudflare.com/d1/platform/limits/ )。
 
 ## テスト
