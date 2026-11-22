@@ -2,7 +2,7 @@
 import { insertExpense } from './db/expenses'
 import { insertItem } from './db/items'
 import { dueRecurring, type DueRecurringRow as Row } from './db/reads/recurring'
-import { claimNext, refuseUnclaimedNext } from './db/recurring_expenses'
+import { claimNext, isRefusedNext, refuseUnclaimedNext } from './db/recurring_expenses'
 import { all, run } from './db/run'
 import { reconcileStatements } from './domain/reconcile'
 import { addMonths, jstDate, nowIso } from './time'
@@ -86,7 +86,7 @@ export async function createOne(env: Bindings, r: Row, cur: { on: string; update
     await run(
       db,
       claim,
-      // changes() = 直前の claim が進めた行の数(同じ batch = 同じ接続の続き)。同じ時刻の判定が 2 回走っても、進めた方だけが作る
+      // claim の直後に置く(changes() = 直前の claim が進めた行の数。同じ batch = 同じ接続の続き)。同じ時刻の判定が 2 回走っても、進めた方だけが作る
       refuseUnclaimedNext(r.id),
       insertExpense(
         {
@@ -117,7 +117,7 @@ export async function createOne(env: Bindings, r: Row, cur: { on: string; update
     return { kind: 'created', updatedAt: at }
   } catch (e) {
     const msg = e instanceof Error ? e.message : ''
-    if (msg.includes('NOT NULL constraint failed: recurring_expenses.updated_at')) return { kind: 'changed' }
+    if (isRefusedNext(e)) return { kind: 'changed' }
     if (msg.includes('UNIQUE constraint failed: expenses.client_request_id')) {
       // その日の支出がもうある(次に作る日を作った日に戻した・同時に走った)。作り直さず進める(止まらない)
       const [res] = await run(db, claim)

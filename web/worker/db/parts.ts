@@ -6,11 +6,17 @@ export const QUANTITY_SQL = `(COALESCE((SELECT SUM(i.stock_quantity) FROM items 
 
 // 額の部品(基盤 §8.4 の E3: 商品の額を足すのはこの部品だけ。文の検査のテストが部品の外の足し算を落とす)
 
-/** 支出の額 = 支出 e の商品の額の和(データと照合 §0。列に持たず導く)。`e` は expenses の別名 */
-export const AMOUNT_SQL = '(SELECT SUM(amount) FROM items WHERE expense_id = e.id)'
+/** 商品の額の和(cond で商品を絞る)。支出の額とその内訳は、この 1 つの式から作る(足し方を変えるときはここだけ) */
+const itemAmount = (cond: string) => `(SELECT SUM(amount) FROM items WHERE ${cond})`
 
-/** 支出の額の商品カテゴリごとの内訳(支出・商品カテゴリごとの商品の額の和)。FROM に別名を付けて置き、外の WHERE で支出を絞る(索引が効く) */
-export const AMOUNT_BY_CATEGORY_SQL = '(SELECT expense_id, category_id, SUM(amount) AS amount FROM items GROUP BY expense_id, category_id)'
+/** 支出の額 = 支出 e の商品の額の和(データと照合 §0。列に持たず導く)。`e` は expenses の別名 */
+export const AMOUNT_SQL = itemAmount('expense_id = e.id')
+
+/**
+ * 支出の額の内訳 = 支出 n.expense_id の、商品カテゴリ n.category_id の商品の額の和。`n` は expense_id・category_id を持つ行の別名。
+ * `+category_id` は商品カテゴリの索引でなく支出の索引で引かせる(支出 1 件の商品は少ない)
+ */
+export const AMOUNT_BY_CATEGORY_SQL = itemAmount('expense_id = n.expense_id AND +category_id = n.category_id')
 
 /**
  * 数える額の行: 月の合計・予算残・へそくり・推移・総計が足す商品の行(商品 1 つごとの支出・日付・商品カテゴリ・種類・額)。

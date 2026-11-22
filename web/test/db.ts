@@ -252,3 +252,12 @@ export async function explainError(sql: string): Promise<string | null> {
 export async function runWrites(...writes: Write[]) {
   await run(env.DB, ...writes)
 }
+
+/** 文の問い合わせの計画(EXPLAIN QUERY PLAN の detail の並び)。`?` の数だけ NULL を渡す */
+export async function queryPlan(sql: string): Promise<string[]> {
+  const params = sql.split('?').length - 1
+  const { results } = await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`)
+    .bind(...Array<null>(params).fill(null))
+    .all<{ detail: string }>()
+  return results.map((r) => r.detail)
+}

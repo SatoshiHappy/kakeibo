@@ -4,7 +4,8 @@
 import { describe, expect, it } from 'vitest'
 import { AMOUNT_BY_CATEGORY_SQL, AMOUNT_SQL, COUNTED_SQL } from '../worker/db/parts'
 import { allStatements } from '../worker/db/run'
-import { explainError } from './db'
+import { insertItem } from '../worker/db/items'
+import { explainError, queryPlan } from './db'
 
 // 層のファイルを全部読み込む(文はモジュールを読み込んだ時に登録される)
 const modules = import.meta.glob('../worker/db/**/*.ts', { eager: true })
@@ -30,7 +31,8 @@ describe('文の検査', () => {
   })
 
   // 基盤 §8.4 の E3: 商品の額を足すのは額の部品(AMOUNT_SQL・AMOUNT_BY_CATEGORY_SQL・COUNTED_SQL)だけ。
-  // 部品を除いた文に、商品の表の名前と、引数に amount を含む SUM( か TOTAL( が両方残れば落とす(明細データの額の足し算も含めて広めに落とし、当たれば部品に寄せる)
+  // 部品を除いた文に、商品の表の名前と、引数に amount を含む SUM( か TOTAL( が両方残れば落とす(明細データの額の足し算も含めて広めに落とし、当たれば部品に寄せる)。
+  // 列の名前を変えて足す・集計を使わず足すなどの形は拾わない(規約とレビューで守る)
   /** SUM( か TOTAL( の引数(括弧の対応を数えて切り出す) */
   const aggregateArgs = (sql: string) =>
     [...sql.matchAll(/\b(?:SUM|TOTAL)\s*\(/gi)].map((m) => {
@@ -56,11 +58,18 @@ describe('文の検査', () => {
     ])
       expect(sumsItemAmount(bad), bad).toBe(true)
     expect(sumsItemAmount(`SELECT ${AMOUNT_SQL} FROM expenses e`)).toBe(false)
-    expect(sumsItemAmount(`SELECT n.amount FROM ${AMOUNT_BY_CATEGORY_SQL} n`)).toBe(false)
+    expect(sumsItemAmount(`SELECT ${AMOUNT_BY_CATEGORY_SQL} FROM (SELECT DISTINCT expense_id, category_id FROM items) n`)).toBe(false)
     expect(sumsItemAmount(`SELECT SUM(n.amount) FROM ${COUNTED_SQL} n`)).toBe(false)
   })
 
-  it('E3: 層の文が商品の額を足すのは「支出の額」と「数える額」の部品だけ', () => {
+  it('E3: 層の文が商品の額を足すのは額の部品(支出の額とその内訳・数える額)だけ', () => {
     expect(allStatements().filter(sumsItemAmount)).toEqual([])
+  })
+
+  it('商品を入れる文(手数料の商品カテゴリの推定を含む)は商品の表を全部読まない(支出の索引で引く)', async () => {
+    const { sql } = insertItem('k', { position: 1, name: null, categoryId: null, taxRate: null, baseAmount: 1, amount: 1, stockItemId: null, stockQuantity: null })
+    const plan = await queryPlan(sql)
+    expect(plan.some((d) => d.includes('SEARCH items'))).toBe(true)
+    expect(plan.filter((d) => /^SCAN items\b/.test(d))).toEqual([])
   })
 })

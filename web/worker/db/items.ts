@@ -28,13 +28,14 @@ export type NewItem = Omit<ItemInput, 'categoryId'> & {
  * O が無い・紐づいていない・選んだ商品カテゴリがやめたもの・手数料の支出でない(fee_charge_id が NULL)なら未分類
  */
 const ESTIMATED_CATEGORY = `COALESCE(
-  (SELECT CASE WHEN c.retired_at IS NULL THEN n.category_id END FROM ${AMOUNT_BY_CATEGORY_SQL} n JOIN categories c ON c.id = n.category_id
-   WHERE n.expense_id = (SELECT expense_id FROM card_charges WHERE id = (
+  (SELECT CASE WHEN c.retired_at IS NULL THEN n.category_id END
+   FROM (SELECT DISTINCT expense_id, category_id FROM items WHERE expense_id = (SELECT expense_id FROM card_charges WHERE id = (
      SELECT CASE WHEN r.amount IS NOT NULL THEN r.id ELSE
        (SELECT CASE WHEN COUNT(*) = 1 THEN MAX(o.id) END FROM card_charges o
         WHERE o.used_on = r.used_on AND o.merchant = r.merchant AND o.card_user = r.card_user AND o.amount IS NOT NULL)
-     END FROM card_charges r WHERE r.id = (SELECT fee_charge_id FROM expenses WHERE client_request_id = ?)))
-   ORDER BY n.amount DESC, c.sort_order, n.category_id LIMIT 1),
+     END FROM card_charges r WHERE r.id = (SELECT fee_charge_id FROM expenses WHERE id = ${EXPENSE_BY_KEY})))) n
+   JOIN categories c ON c.id = n.category_id
+   ORDER BY ${AMOUNT_BY_CATEGORY_SQL} DESC, c.sort_order, n.category_id LIMIT 1),
   (SELECT category_id FROM system_categories WHERE role = 'uncategorized'))`
 
 /**
