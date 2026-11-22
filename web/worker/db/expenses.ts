@@ -1,7 +1,7 @@
 // 支出(expenses)。正本: docs/設計/データと照合.md §1.6・§2.2〜§2.4
 import { z } from 'zod'
 import { int, text, textOrNull } from './columns'
-import { CHARGE_BY_KEY, chargeKeyBindsOrNull, type ChargeKey } from './parts'
+import { CHARGE_BY_KEY, chargeKeyBinds, type ChargeKey } from './parts'
 import { read, write } from './run'
 
 /** 送り直しの確かめ: その要求が作った支出と、作った時の版 */
@@ -10,12 +10,6 @@ export const expenseCreatedByRequest = read(
   z.strictObject({ id: int, created_at: text }),
   (clientRequestId: string) => [clientRequestId],
 )
-
-/** 支出を作るときの守り */
-export type CreateGuard =
-  | { kind: 'none' }
-  /** 直前の文(同じ batch)が 1 行を変えたときだけ作る。変えていなければ client_request_id を NULL にして batch ごと断る(繰り返し入力の claimNext の後) */
-  | { kind: 'afterClaim' }
 
 export type NewExpense = {
   origin: 'person' | 'statement_purchase' | 'statement_fee'
@@ -34,13 +28,12 @@ export type NewExpense = {
 /** 支出を作る。人の保存・未登録の支出・手数料・繰り返し入力の 4 つの出所が使う 1 つの文(列を足すときはここだけ。基盤 §8.3 の段 5) */
 export const insertExpense = write(
   `INSERT INTO expenses (origin, client_request_id, receipt_id, fee_charge_id, recurring_id, spent_on, store_name, payment_method, registered_by, created_at, updated_at)
-   VALUES (?, CASE WHEN ? = 0 OR changes() = 1 THEN ? END, ?, ${CHARGE_BY_KEY}, ?, ?, ?, ?, ?, ?, ?)`,
-  (e: NewExpense, guard: CreateGuard, now: string) => [
+   VALUES (?, ?, ?, ${CHARGE_BY_KEY}, ?, ?, ?, ?, ?, ?, ?)`,
+  (e: NewExpense, now: string) => [
     e.origin,
-    guard.kind === 'afterClaim' ? 1 : 0,
     e.key,
     e.receiptId,
-    ...chargeKeyBindsOrNull(e.feeCharge),
+    ...chargeKeyBinds(e.feeCharge),
     e.recurringId,
     e.spentOn,
     e.storeName,
@@ -75,6 +68,12 @@ const refuseUnclaimed = write('UPDATE expenses SET updated_at = CASE WHEN change
 export function claimVersion(id: number, body: { spentOn: string; storeName: string; paymentMethod: string; baseUpdatedAt: string }, now: string) {
   return [claimRow(id, body, now), refuseUnclaimed(id)] as const
 }
+
+/**
+ * 直す batch が断られた誤りか: 読んだ版でない(claimVersion が updated_at を NULL にした)か、読んだ後にほかの端末が支出を消した
+ * (商品を入れ直す insertItem の expense_id が NULL)。どちらも口は changed で返し、開き直させる
+ */
+export const isRefusedEdit = (e: unknown) => e instanceof Error && /NOT NULL constraint failed: (expenses\.updated_at|items\.expense_id)/.test(e.message)
 
 /** 版だけを進める */
 export const bumpVersion = write(`UPDATE expenses SET updated_at = ${BUMP_VERSION} WHERE id = ?`, (id: number, now: string) => [now, now, id])

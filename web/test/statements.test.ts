@@ -2,7 +2,7 @@
 // 文の検査(基盤 §8.1): 層(worker/db/)に置いた全部の定数の文を、移行を当てた D1 にコンパイルさせ、表・列の名前と値の数の誤りを落とす。
 // 手元の D1(miniflare)で測るので、本番の D1 との版の違いは拾わない(基盤 §8.1 の代償)
 import { describe, expect, it } from 'vitest'
-import { AMOUNT_SQL, COUNTED_SQL } from '../worker/db/parts'
+import { AMOUNT_BY_CATEGORY_SQL, AMOUNT_SQL, COUNTED_SQL } from '../worker/db/parts'
 import { allStatements } from '../worker/db/run'
 import { explainError } from './db'
 
@@ -29,15 +29,34 @@ describe('文の検査', () => {
     expect(failures).toEqual([])
   })
 
-  // 基盤 §8.4 の E3: 商品の額を足すのは「支出の額」(AMOUNT_SQL)と「数える額」(COUNTED_SQL)の部品だけ。部品を除いた文に、商品の表を読む FROM・JOIN と額の SUM( が残れば落とす
+  // 基盤 §8.4 の E3: 商品の額を足すのは額の部品(AMOUNT_SQL・AMOUNT_BY_CATEGORY_SQL・COUNTED_SQL)だけ。
+  // 部品を除いた文に、商品の表の名前と、引数に amount を含む SUM( か TOTAL( が両方残れば落とす(明細データの額の足し算も含めて広めに落とし、当たれば部品に寄せる)
+  /** SUM( か TOTAL( の引数(括弧の対応を数えて切り出す) */
+  const aggregateArgs = (sql: string) =>
+    [...sql.matchAll(/\b(?:SUM|TOTAL)\s*\(/gi)].map((m) => {
+      let depth = 1
+      let i = m.index + m[0].length
+      for (; i < sql.length && depth > 0; i++) depth += sql[i] === '(' ? 1 : sql[i] === ')' ? -1 : 0
+      return sql.slice(m.index + m[0].length, i - 1)
+    })
   const sumsItemAmount = (sql: string) => {
-    const rest = sql.replaceAll(AMOUNT_SQL, '').replaceAll(COUNTED_SQL, '')
-    return /\b(FROM|JOIN)\s+items\b/i.test(rest) && /SUM\(\s*(\w+\.)?amount\s*\)/i.test(rest)
+    const rest = [AMOUNT_SQL, AMOUNT_BY_CATEGORY_SQL, COUNTED_SQL].reduce((t, part) => t.replaceAll(part, ''), sql)
+    return /\bitems\b/i.test(rest) && aggregateArgs(rest).some((arg) => /\bamount\b/i.test(arg))
   }
 
   it('E3 の検査が効く: 部品の外で商品の額を足す文を見つけ、部品を使う文は通す', () => {
-    expect(sumsItemAmount('SELECT SUM(i.amount) FROM items i JOIN expenses e ON e.id = i.expense_id')).toBe(true)
+    for (const bad of [
+      'SELECT SUM(i.amount) FROM items i JOIN expenses e ON e.id = i.expense_id',
+      'SELECT SUM(i.amount) FROM expenses e, items i WHERE i.expense_id = e.id',
+      'SELECT TOTAL(i.amount) FROM items i',
+      'SELECT SUM(i.amount * 1) FROM items i',
+      'SELECT SUM(COALESCE(i.amount, 0)) FROM items i',
+      'SELECT SUM(CASE WHEN i.amount > 0 THEN i.amount END) FROM items i',
+      'SELECT SUM(x.amount) FROM (SELECT * FROM items) x',
+    ])
+      expect(sumsItemAmount(bad), bad).toBe(true)
     expect(sumsItemAmount(`SELECT ${AMOUNT_SQL} FROM expenses e`)).toBe(false)
+    expect(sumsItemAmount(`SELECT n.amount FROM ${AMOUNT_BY_CATEGORY_SQL} n`)).toBe(false)
     expect(sumsItemAmount(`SELECT SUM(n.amount) FROM ${COUNTED_SQL} n`)).toBe(false)
   })
 

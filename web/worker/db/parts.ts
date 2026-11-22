@@ -4,10 +4,13 @@
 export const QUANTITY_SQL = `(COALESCE((SELECT SUM(i.stock_quantity) FROM items i WHERE i.stock_item_id = s.id), 0)
   + COALESCE((SELECT SUM(m.delta) FROM stock_moves m WHERE m.stock_item_id = s.id), 0))`
 
-// 額の部品(基盤 §8.4 の E3: 商品の額を足すのはこの 2 つだけ。文の検査のテストが部品の外の足し算を落とす)
+// 額の部品(基盤 §8.4 の E3: 商品の額を足すのはこの部品だけ。文の検査のテストが部品の外の足し算を落とす)
 
 /** 支出の額 = 支出 e の商品の額の和(データと照合 §0。列に持たず導く)。`e` は expenses の別名 */
 export const AMOUNT_SQL = '(SELECT SUM(amount) FROM items WHERE expense_id = e.id)'
+
+/** 支出の額の商品カテゴリごとの内訳(支出・商品カテゴリごとの商品の額の和)。FROM に別名を付けて置き、外の WHERE で支出を絞る(索引が効く) */
+export const AMOUNT_BY_CATEGORY_SQL = '(SELECT expense_id, category_id, SUM(amount) AS amount FROM items GROUP BY expense_id, category_id)'
 
 /**
  * 数える額の行: 月の合計・予算残・へそくり・推移・総計が足す商品の行(商品 1 つごとの支出・日付・商品カテゴリ・種類・額)。
@@ -36,6 +39,12 @@ export const CHARGE_BY_KEY =
 
 /** 明細データの自然な鍵 */
 export type ChargeKey = { billingMonth: string; usedOn: string; merchant: string; cardUser: string; amountCell: string; ordinal: number }
-export const chargeKeyBinds = (k: ChargeKey) => [k.billingMonth, k.usedOn, k.merchant, k.cardUser, k.amountCell, k.ordinal]
-/** 明細データを指さないとき(null)は 6 つの NULL(CHARGE_BY_KEY が NULL になる) */
-export const chargeKeyBindsOrNull = (k: ChargeKey | null): unknown[] => (k ? chargeKeyBinds(k) : [null, null, null, null, null, null])
+/** CHARGE_BY_KEY の 6 つの値。明細データを指さないとき(null)は全部 NULL(CHARGE_BY_KEY が NULL になる) */
+export const chargeKeyBinds = (k: ChargeKey | null) => [
+  k?.billingMonth ?? null,
+  k?.usedOn ?? null,
+  k?.merchant ?? null,
+  k?.cardUser ?? null,
+  k?.amountCell ?? null,
+  k?.ordinal ?? null,
+]

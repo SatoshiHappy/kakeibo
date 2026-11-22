@@ -119,11 +119,10 @@ statements.post('/', async (c) => {
           paymentMethod: STATEMENT_PAYMENT_METHOD,
           registeredBy: user.id,
         },
-        { kind: 'none' },
         now,
       ),
       // 商品カテゴリは渡さず、表 F で推定させる(元の明細データの支出は同じ batch の突き合わせが紐づけた後に決まる)
-      insertItem(feeKey, { position: 1, name: null, categoryId: null, feeCharge: key, taxRate: null, baseAmount: r.fee, amount: r.fee, stockItemId: null, stockQuantity: null }),
+      insertItem(feeKey, { position: 1, name: null, categoryId: null, taxRate: null, baseAmount: r.fee, amount: r.fee, stockItemId: null, stockQuantity: null }),
     )
   }
   try {

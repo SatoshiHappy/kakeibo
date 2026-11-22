@@ -126,10 +126,9 @@ export async function reconcileStatements(env: Env, dates: string[], overlay: Ov
             paymentMethod: STATEMENT_PAYMENT_METHOD,
             registeredBy: charge.importedBy,
           },
-          { kind: 'none' },
           now,
         ),
-        insertItem(key, { position: 1, name: null, categoryId: null, feeCharge: null, taxRate: null, baseAmount: charge.amount, amount: charge.amount, stockItemId: null, stockQuantity: null }),
+        insertItem(key, { position: 1, name: null, categoryId: null, taxRate: null, baseAmount: charge.amount, amount: charge.amount, stockItemId: null, stockQuantity: null }),
         linkToStatementExpense(key, r),
       )
     }

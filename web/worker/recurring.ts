@@ -2,7 +2,7 @@
 import { insertExpense } from './db/expenses'
 import { insertItem } from './db/items'
 import { dueRecurring, type DueRecurringRow as Row } from './db/reads/recurring'
-import { claimNext } from './db/recurring_expenses'
+import { claimNext, refuseUnclaimedNext } from './db/recurring_expenses'
 import { all, run } from './db/run'
 import { reconcileStatements } from './domain/reconcile'
 import { addMonths, jstDate, nowIso } from './time'
@@ -69,7 +69,7 @@ export async function runRecurring(env: Bindings, now: Date): Promise<RecurringR
 type CreateResult = { kind: 'created' | 'exists'; updatedAt: string } | { kind: 'changed' }
 
 /** 1 つ作る。1 つの batch で、先に next_on を進め(読んだ時の next_on・updated_at・止めていないときだけ)、
- * この batch が進めたときだけ支出を作る(進めていなければ支出の client_request_id を NULL にして batch ごと失敗させる = 何も書かない)。
+ * この batch が進めたときだけ支出を作る(進めていなければ refuseUnclaimedNext が updated_at を NULL にして batch ごと失敗させる = 何も書かない)。
  * その日の支出がもうある(UNIQUE)ときは作り直さず、next_on だけを進める */
 export async function createOne(env: Bindings, r: Row, cur: { on: string; updatedAt: string }, now: Date): Promise<CreateResult> {
   const db = env.DB
@@ -87,6 +87,7 @@ export async function createOne(env: Bindings, r: Row, cur: { on: string; update
       db,
       claim,
       // changes() = 直前の claim が進めた行の数(同じ batch = 同じ接続の続き)。同じ時刻の判定が 2 回走っても、進めた方だけが作る
+      refuseUnclaimedNext(r.id),
       insertExpense(
         {
           origin: 'person',
@@ -99,14 +100,12 @@ export async function createOne(env: Bindings, r: Row, cur: { on: string; update
           paymentMethod: r.payment_method,
           registeredBy: r.created_by,
         },
-        { kind: 'afterClaim' },
         at,
       ),
       insertItem(key, {
         position: 1,
         name: r.name,
         categoryId: r.category_id,
-        feeCharge: null,
         taxRate: null,
         baseAmount: r.amount,
         amount: r.amount,
@@ -118,7 +117,7 @@ export async function createOne(env: Bindings, r: Row, cur: { on: string; update
     return { kind: 'created', updatedAt: at }
   } catch (e) {
     const msg = e instanceof Error ? e.message : ''
-    if (msg.includes('NOT NULL constraint failed: expenses.client_request_id')) return { kind: 'changed' }
+    if (msg.includes('NOT NULL constraint failed: recurring_expenses.updated_at')) return { kind: 'changed' }
     if (msg.includes('UNIQUE constraint failed: expenses.client_request_id')) {
       // その日の支出がもうある(次に作る日を作った日に戻した・同時に走った)。作り直さず進める(止まらない)
       const [res] = await run(db, claim)

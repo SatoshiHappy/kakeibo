@@ -9,7 +9,7 @@ import type { AppEnv } from '../types'
 import { chargesOfExpense, countChargesOfExpense, usedOnOfExpenseCharges } from '../db/card_charges'
 import { categoryRetirements } from '../db/categories'
 import { adjustmentsOfExpense, deleteAdjustments, insertAdjustment } from '../db/expense_adjustments'
-import { bumpVersion, claimVersion, deleteExpense, expenseCreatedByRequest, expenseForEdit, insertExpense } from '../db/expenses'
+import { bumpVersion, claimVersion, deleteExpense, expenseCreatedByRequest, expenseForEdit, insertExpense, isRefusedEdit } from '../db/expenses'
 import { deleteItems, insertItem, itemCategory, itemRefsOfExpense, itemsOfExpense, setItemCategory } from '../db/items'
 import { cardCompatibleOf, methodsWithStatementExpected } from '../db/payment_methods'
 import { markFirstSaved } from '../db/receipts'
@@ -39,7 +39,7 @@ function amounts(body: ExpenseContent) {
 
 /** 支出(鍵 expenseKey)の商品と調整を入れる文 */
 function itemWrites(expenseKey: string, body: ExpenseContent, dist: Map<number, number>) {
-  return [...body.items.map((it, i) => insertItem(expenseKey, { ...it, position: i + 1, amount: dist.get(i + 1)!, feeCharge: null })), ...body.adjustments.map((a) => insertAdjustment(expenseKey, a))]
+  return [...body.items.map((it, i) => insertItem(expenseKey, { ...it, position: i + 1, amount: dist.get(i + 1)! })), ...body.adjustments.map((a) => insertAdjustment(expenseKey, a))]
 }
 
 async function cardCompatible(db: D1Database, code: string) {
@@ -185,7 +185,6 @@ expenses.post('/', async (c) => {
           paymentMethod: body.paymentMethod,
           registeredBy: user.id,
         },
-        { kind: 'none' },
         now,
       ),
       ...itemWrites(key, body, dist),
@@ -248,8 +247,7 @@ expenses.put('/:id{[0-9]+}', async (c) => {
   try {
     await run(db, ...claimVersion(id, body, nowIso()), deleteItems(id), deleteAdjustments(id), ...itemWrites(key, body, dist), ...matching)
   } catch (e) {
-    // 読んだ版でない(ほかの直しが入った)・読んだ後にほかの端末が消した(商品の expense_id が NULL)は、どちらも開き直させる
-    if (e instanceof Error && /NOT NULL constraint failed: (expenses\.updated_at|items\.expense_id)/.test(e.message)) return c.json({ error: 'changed' }, 409)
+    if (isRefusedEdit(e)) return c.json({ error: 'changed' }, 409)
     if (e instanceof Error && e.message.includes('FOREIGN KEY constraint failed')) return c.json({ error: 'invalid_reference' }, 400)
     throw e
   }

@@ -54,6 +54,9 @@ export const endRecurring = write('UPDATE recurring_expenses SET ended_at = ?, u
   id,
 ])
 
+/** claimNext の直後に置き、進めていなければ(読んだ後に直された・止められた・ほかの判定が進めた)updated_at を NULL にして batch ごと断る */
+export const refuseUnclaimedNext = write('UPDATE recurring_expenses SET updated_at = CASE WHEN changes() = 1 THEN updated_at END WHERE id = ?', (id: number) => [id])
+
 /** 読んだ時の next_on・updated_at で止めていないときだけ next_on を進める */
 export const claimNext = write(
   'UPDATE recurring_expenses SET next_on = ?, updated_at = ? WHERE id = ? AND next_on = ? AND updated_at = ? AND ended_at IS NULL',
