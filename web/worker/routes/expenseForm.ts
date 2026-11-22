@@ -5,7 +5,7 @@ import { expenseDetail } from './expenses'
 import { receiptDetail } from './receipts'
 import { expenseFormQuery } from '../../shared/contracts/inputs'
 import { methodsWithCardCompatibleStmt } from '../db/payment_methods'
-import { categoriesWithRoleStmt } from '../db/reads/expenseForm'
+import { categoriesWithRoleStmt } from '../db/reads/expenses'
 import { stockChoicesStmt } from '../db/stock_items'
 
 export const expenseForm = new Hono<AppEnv>()

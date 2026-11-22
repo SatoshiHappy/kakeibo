@@ -2,10 +2,10 @@
 // 書く文は、元の操作(支出の保存・直し・削除、明細の取り込み)の文と同じ 1 つの batch に入れる。
 // そのため評価は「読んだデータに、今回の操作が書くものを重ねた写し」で行う(overlay)。
 import { linkRefToPersonStmt, linkToStatementExpenseStmt, reconcileRowsStmt } from '../db/card_charges'
-import { deleteOrphanStatementExpenseStmt, deleteUnlinkedCreatedStmt, expenseByRequestRef, insertStatementExpenseStmt } from '../db/expenses'
+import { deleteOrphanStatementExpenseStmt, deleteUnlinkedCreatedStmt, insertStatementExpenseStmt } from '../db/expenses'
 import { insertStatementItemStmt } from '../db/items'
 import { freeExpensesInRangeStmt, rejectionsInRangeStmt } from '../db/reads/reconcile'
-import { idRef, type Ref } from '../db/ref'
+import { expenseByRequestRef, idRef, type Ref } from '../db/ref'
 import { Matcher, type FreeExpense, type FreeRow } from './match'
 
 type Env = { DB: D1Database; MATCH_WINDOW_DAYS: string }

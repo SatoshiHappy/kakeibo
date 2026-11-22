@@ -1,13 +1,15 @@
-// 金融機関の明細の取り込みの口の読み(いくつもの表を結ぶもの)。正本: docs/設計/データと照合.md §4.10
+// 金融機関の明細の取り込みの口の読み(2 つ以上の表に触れるもの)。正本: docs/設計/データと照合.md §4.10
+import { importByRequestRef } from '../ref'
 
 /** 取り込み(鍵 importKey)で入れた明細データの行き先の数 */
 export async function importDestinations(db: D1Database, importKey: string) {
+  const imp = importByRequestRef(importKey)
   return db
     .prepare(
       `SELECT SUM(expense_origin = 'person') AS person, SUM(expense_origin = 'statement_purchase') AS statement
-       FROM card_charges WHERE import_id = (SELECT id FROM statement_imports WHERE client_request_id = ?)`,
+       FROM card_charges WHERE import_id = ${imp.sql}`,
     )
-    .bind(importKey)
+    .bind(...imp.binds)
     .first<{ person: number | null; statement: number | null }>()
 }
 

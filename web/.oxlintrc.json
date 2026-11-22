@@ -28,6 +28,10 @@
           {
             "property": "prepare",
             "message": "SQL は worker/db/ の層の関数に置く(基盤 §8.1。置き場は web/CLAUDE.md の「Worker の SQL」)"
+          },
+          {
+            "property": "exec",
+            "message": "SQL は worker/db/ の層の関数に置く(基盤 §8.1)。正規表現は String.prototype.match を使う"
           }
         ]
       }

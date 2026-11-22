@@ -68,14 +68,14 @@ export function insertStatementItemStmt(db: D1Database, e: Ref, r: Ref) {
 }
 
 /**
- * 手数料の支出(鍵 feeKey)の商品。商品カテゴリ = 元の明細データ origin を紐づけた支出の商品で、額の合計が最も大きい商品カテゴリ(同じ額なら並び順、次に ID。§6 の J8)。
+ * 同じ batch で入る手数料の支出 fee の商品。商品カテゴリ = 元の明細データ origin を紐づけた支出の商品で、額の合計が最も大きい商品カテゴリ(同じ額なら並び順、次に ID。§6 の J8)。
  * origin が無い・紐づいていない・選んだ商品カテゴリがやめたものなら未分類(表 F)。batch に入れる
  */
-export function insertFeeItemStmt(db: D1Database, feeKey: string, origin: Ref, fee: number) {
+export function insertFeeItemStmt(db: D1Database, feeExpense: Ref, origin: Ref, fee: number) {
   return db
     .prepare(
       `INSERT INTO items (expense_id, position, name, category_id, tax_rate, base_amount, amount)
-       VALUES ((SELECT id FROM expenses WHERE client_request_id = ?), 1, NULL,
+       VALUES (${feeExpense.sql}, 1, NULL,
                COALESCE(
                  (SELECT CASE WHEN c.retired_at IS NULL THEN i.category_id END FROM items i JOIN categories c ON c.id = i.category_id
                   WHERE i.expense_id = (SELECT expense_id FROM card_charges WHERE id = ${origin.sql})
@@ -83,7 +83,7 @@ export function insertFeeItemStmt(db: D1Database, feeKey: string, origin: Ref, f
                  (SELECT category_id FROM system_categories WHERE role = 'uncategorized')),
                NULL, ?, ?)`,
     )
-    .bind(feeKey, ...origin.binds, fee, fee)
+    .bind(...feeExpense.binds, ...origin.binds, fee, fee)
 }
 
 /** 繰り返し入力の支出(同じ batch で作る支出 expense)の商品を 1 つ入れる。batch に入れる */

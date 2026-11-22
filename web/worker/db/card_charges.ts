@@ -1,25 +1,5 @@
 // 明細データ(card_charges)。正本: docs/設計/データと照合.md §1.9・§2.2〜§2.4・§3.0
-import type { Ref } from './ref'
-
-/** 明細データの自然な鍵 */
-export type ChargeKey = { usedOn: string; merchant: string; cardUser: string; amountCell: string; ordinal: number }
-
-/** batch の中で、同じ batch で入る明細データを自然な鍵で指す式 */
-export function chargeRef(billingMonth: string, r: ChargeKey): Ref {
-  return {
-    sql: `(SELECT id FROM card_charges WHERE billing_month = ? AND used_on = ? AND merchant = ? AND card_user = ? AND amount_cell = ? AND ordinal = ?)`,
-    binds: [billingMonth, r.usedOn, r.merchant, r.cardUser, r.amountCell, r.ordinal],
-  }
-}
-
-/** 同じ利用日・店・利用者で額のある明細データがちょうど 1 つならそれ、無いか 2 つ以上なら NULL を指す式(手数料の元の明細データ。表 F) */
-export function soleSiblingRef(r: { usedOn: string; merchant: string; cardUser: string }): Ref {
-  return {
-    sql: `(SELECT CASE WHEN COUNT(*) = 1 THEN MAX(id) END FROM card_charges
-           WHERE used_on = ? AND merchant = ? AND card_user = ? AND amount IS NOT NULL)`,
-    binds: [r.usedOn, r.merchant, r.cardUser],
-  }
-}
+import { importByRequestRef, type ChargeKey, type Ref } from './ref'
 
 /** 支出に紐づいた明細データ(支出 1 件の詳しい形)。batch に入れる */
 export function chargesOfExpenseStmt(db: D1Database, expenseId: number) {
@@ -79,12 +59,13 @@ export function insertChargeStmt(
   billingMonth: string,
   r: ChargeKey & { paymentType: string; amount: number | null; fee: number },
 ) {
+  const imp = importByRequestRef(importKey)
   return db
     .prepare(
       `INSERT INTO card_charges (import_id, billing_month, used_on, merchant, card_user, payment_type, amount_cell, amount, fee, ordinal)
-       VALUES ((SELECT id FROM statement_imports WHERE client_request_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (${imp.sql}, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .bind(importKey, billingMonth, r.usedOn, r.merchant, r.cardUser, r.paymentType, r.amountCell, r.amount, r.fee, r.ordinal)
+    .bind(...imp.binds, billingMonth, r.usedOn, r.merchant, r.cardUser, r.paymentType, r.amountCell, r.amount, r.fee, r.ordinal)
 }
 
 /** 突き合わせに掛ける明細データ: 利用日が [from, to] の額のある明細データのうち、自由なもの(紐づいていない・未登録の支出)と、同じ batch で自由になるもの。batch に入れる */

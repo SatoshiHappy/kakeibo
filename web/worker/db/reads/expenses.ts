@@ -1,4 +1,4 @@
-// 支出の口の読み(いくつもの表を結ぶもの)。正本: docs/設計/データと照合.md §1.6・§4.8
+// 支出の口の読み(2 つ以上の表に触れるもの)。正本: docs/設計/データと照合.md §1.6・§4.8
 
 export type ExpenseRow = {
   id: number
@@ -43,7 +43,7 @@ export function itemCategoriesInMonthStmt(db: D1Database, month: string) {
     .bind(`${month}-01`, `${month}-31`)
 }
 
-/** 商品カテゴリと、決まった役目(未分類など)。batch に入れる */
+/** 商品カテゴリと、決まった役目(未分類など)。一覧と確かめて保存の画面の口が使う。batch に入れる */
 export function categoriesWithRoleStmt(db: D1Database) {
   return db.prepare(
     `SELECT c.id, c.name, c.kind, c.retired_at IS NOT NULL AS retired, sc.role AS systemRole

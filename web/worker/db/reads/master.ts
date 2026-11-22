@@ -1,4 +1,4 @@
-// 商品カテゴリ・予算・集計の口の読み(いくつもの表を結ぶもの)。正本: docs/設計/データと照合.md §1.3・§4.1・§4.2・§4.4・§4.11
+// 商品カテゴリ・予算・集計の口の読み(2 つ以上の表に触れるもの)。正本: docs/設計/データと照合.md §1.3・§4.1・§4.2・§4.4・§4.11
 
 export async function listCategoriesWithRole(db: D1Database) {
   const { results } = await db

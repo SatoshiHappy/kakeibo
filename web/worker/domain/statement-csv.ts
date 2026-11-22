@@ -26,7 +26,7 @@ function toInteger(cell: string): number | null {
 }
 
 function toDate(cell: string): string | null {
-  const m = /^(\d{4})\/(\d{2})\/(\d{2})$/.exec(cell)
+  const m = cell.match(/^(\d{4})\/(\d{2})\/(\d{2})$/)
   if (!m) return null
   const iso = `${m[1]}-${m[2]}-${m[3]}`
   const d = new Date(`${iso}T00:00:00Z`)
@@ -37,8 +37,8 @@ function toDate(cell: string): string | null {
 function headerMonth(header: string[]): number | null {
   if (header.length !== 11) return null
   if (FIXED_HEADER.some((h, i) => header[i] !== h)) return null
-  const pay = /^(\d{1,2})月支払金額$/.exec(header[7])
-  const carry = /^(\d{1,2})月繰越残高$/.exec(header[9])
+  const pay = header[7].match(/^(\d{1,2})月支払金額$/)
+  const carry = header[9].match(/^(\d{1,2})月繰越残高$/)
   if (!pay || !carry || header[8] !== '当月請求額' || header[10] !== '新規サイン') return null
   const m = Number(pay[1])
   const n = Number(carry[1])

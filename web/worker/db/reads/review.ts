@@ -1,4 +1,4 @@
-// 要確認の口の読み(いくつもの表を結ぶもの)。正本: docs/設計/データと照合.md 表 A-2・表 A-3・表 L・§4.9
+// 要確認の口の読み(2 つ以上の表に触れるもの)。正本: docs/設計/データと照合.md 表 A-2・表 A-3・表 L・§4.9
 import { DIFF_SQL } from '../parts'
 
 export type ChargeRow = {

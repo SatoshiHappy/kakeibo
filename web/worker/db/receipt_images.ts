@@ -1,5 +1,5 @@
 // レシートの写真(receipt_images)。正本: docs/設計/データと照合.md §1.7
-import { RECEIPT_BY_REQUEST_SQL } from './receipts'
+import { receiptByRequestRef } from './ref'
 
 export async function listImages(db: D1Database, receiptId: number) {
   const { results } = await db
@@ -11,12 +11,13 @@ export async function listImages(db: D1Database, receiptId: number) {
 
 /** 同じ batch で入るレシート(client_request_id で引く)の写真を入れる。batch に入れる */
 export function insertImageStmt(db: D1Database, clientRequestId: string, position: number, r2Key: string, byteSize: number, at: string) {
+  const receipt = receiptByRequestRef(clientRequestId)
   return db
     .prepare(
       `INSERT INTO receipt_images (receipt_id, position, r2_key, byte_size, created_at)
-       VALUES (${RECEIPT_BY_REQUEST_SQL}, ?, ?, ?, ?)`,
+       VALUES (${receipt.sql}, ?, ?, ?, ?)`,
     )
-    .bind(clientRequestId, position, r2Key, byteSize, at)
+    .bind(...receipt.binds, position, r2Key, byteSize, at)
 }
 
 /** R2 に置けた写真の時刻を入れる */

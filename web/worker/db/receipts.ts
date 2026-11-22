@@ -1,8 +1,5 @@
 // レシート(receipts)。正本: docs/設計/データと照合.md §1.7・§2.1
 
-/** batch の中で同じ batch で入るレシートを指す式(? に client_request_id) */
-export const RECEIPT_BY_REQUEST_SQL = '(SELECT id FROM receipts WHERE client_request_id = ?)'
-
 export async function receiptIdByRequest(db: D1Database, clientRequestId: string) {
   return db.prepare('SELECT id FROM receipts WHERE client_request_id = ?').bind(clientRequestId).first<{ id: number }>()
 }

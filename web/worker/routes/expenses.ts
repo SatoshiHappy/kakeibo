@@ -13,7 +13,6 @@ import {
   bumpVersionStmt,
   claimVersionStmts,
   deleteExpenseStmt,
-  expenseByRequestRef,
   expenseCreatedByRequest,
   expenseForDelete,
   expenseForEdit,
@@ -24,7 +23,7 @@ import { deleteItemsStmt, insertItemStmt, itemCategoriesOfExpense, itemCategory,
 import { cardCompatibleOf, methodsWithStatementExpectedStmt } from '../db/payment_methods'
 import { markFirstSavedStmt } from '../db/receipts'
 import { categoriesWithRoleStmt, expenseRow, expensesInMonthStmt, itemCategoriesInMonthStmt, receiptForSave, type ExpenseRow } from '../db/reads/expenses'
-import { idRef, type Ref } from '../db/ref'
+import { expenseByRequestRef, idRef, type Ref } from '../db/ref'
 import { listStockRetirements } from '../db/stock_items'
 
 // 新しく付ける品物はやめていないものだけ。直すときは、直す前に付いていた品物ならやめていても付けられる(費目と同じ。§1.6)
@@ -229,9 +228,9 @@ expenses.put('/:id{[0-9]+}', async (c) => {
   if (row.updated_at !== body.baseUpdatedAt) return c.json({ error: 'changed' }, 409)
 
   const current = await itemRefsOfExpense(db, id)
-  const keep = new Set(current.map((r) => r.category_id)) // やめた費目でも、すでに付いている品目はそのまま直せる
+  const keep = new Set(current.map((r) => r.category_id)) // やめた商品カテゴリでも、すでに付いている商品はそのまま直せる
   if (!(await validCategoryIds(db, body.items.map((i) => i.categoryId), keep))) return c.json({ error: 'invalid_category' }, 400)
-  const keepStock = new Set(current.flatMap((r) => (r.stock_item_id === null ? [] : [r.stock_item_id]))) // 品物も費目と同じ
+  const keepStock = new Set(current.flatMap((r) => (r.stock_item_id === null ? [] : [r.stock_item_id]))) // 品物も商品カテゴリと同じ
   if (!(await validStockItemIds(db, body.items.map((i) => i.stockItemId), keepStock))) return c.json({ error: 'invalid_stock_item' }, 400)
 
   let dist: Map<number, number>

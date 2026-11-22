@@ -7,7 +7,8 @@ import { reviewItems } from './review'
 import { jstDate, nowIso } from '../time'
 import type { AppEnv } from '../types'
 import { expectedSchema } from '../../shared/contracts/inputs'
-import { chargeRef, chargesOfBillingMonth, insertChargeStmt, soleSiblingRef } from '../db/card_charges'
+import { chargesOfBillingMonth, insertChargeStmt } from '../db/card_charges'
+import { chargeRef, expenseByRequestRef, soleSiblingRef } from '../db/ref'
 import { insertFeeExpenseStmt } from '../db/expenses'
 import { insertFeeItemStmt } from '../db/items'
 import { importDestinations, listImportedMonths } from '../db/reads/statements'
@@ -106,7 +107,7 @@ statements.post('/', async (c) => {
     const feeKey = `stmt-fee-${crypto.randomUUID()}`
     // 元の行 O: 額があれば R 自身。'-' なら同じ利用日・店・利用者で額のある行がちょうど 1 つのときだけ(F4・F5 は NULL → 未分類)
     const origin = r.amount !== null ? ref : soleSiblingRef(r)
-    fees.push(insertFeeExpenseStmt(db, feeKey, ref, `${billingMonth}-01`, r.merchant, user.id, now), insertFeeItemStmt(db, feeKey, origin, r.fee))
+    fees.push(insertFeeExpenseStmt(db, feeKey, ref, `${billingMonth}-01`, r.merchant, user.id, now), insertFeeItemStmt(db, expenseByRequestRef(feeKey), origin, r.fee))
   }
   try {
     await db.batch([...writes, ...matching, ...fees])

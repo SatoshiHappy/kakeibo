@@ -1,5 +1,6 @@
 // 毎月決まった支出を作る(Cron Trigger。正本: docs/設計/データと照合.md §1.17・表 Q)
-import { expenseByRequestRef, insertRecurringExpenseStmt } from './db/expenses'
+import { insertRecurringExpenseStmt } from './db/expenses'
+import { expenseByRequestRef } from './db/ref'
 import { insertRecurringItemStmt } from './db/items'
 import { dueRecurring, type DueRecurringRow as Row } from './db/reads/recurring'
 import { claimNextStmt } from './db/recurring_expenses'

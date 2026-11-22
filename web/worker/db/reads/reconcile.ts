@@ -1,4 +1,4 @@
-// 突き合わせの読み(いくつもの表を結ぶもの)。正本: docs/設計/データと照合.md §3.0
+// 突き合わせの読み(2 つ以上の表に触れるもの)。正本: docs/設計/データと照合.md §3.0
 
 /** 日付が [from, to] の紐づいていない人の支出と額。batch に入れる */
 export function freeExpensesInRangeStmt(db: D1Database, from: string, to: string) {

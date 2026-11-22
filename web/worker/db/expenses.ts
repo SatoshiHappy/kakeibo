@@ -1,9 +1,6 @@
 // 支出(expenses)。正本: docs/設計/データと照合.md §1.6・§2.2〜§2.4
 import type { Ref } from './ref'
 
-/** batch の中で、同じ batch で入る支出を client_request_id で指す式 */
-export const expenseByRequestRef = (clientRequestId: string): Ref => ({ sql: '(SELECT id FROM expenses WHERE client_request_id = ?)', binds: [clientRequestId] })
-
 /** 送り直しの確かめ: その要求が作った支出と、作った時の版 */
 export async function expenseCreatedByRequest(db: D1Database, clientRequestId: string) {
   return db.prepare('SELECT id, created_at FROM expenses WHERE client_request_id = ?').bind(clientRequestId).first<{ id: number; created_at: string }>()
