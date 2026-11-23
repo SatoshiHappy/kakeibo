@@ -9,14 +9,14 @@ export type NamedItemCategory = { id: number; name: string; kind: string }
 /** 今月で終わる n か月 */
 export const periodMonths = (to: string, n: number) => Array.from({ length: n }, (_, i) => shiftMonth(to, i - n + 1))
 
-/** 月ごとの毎月変わる支出の計・前の月との差・臨時の計 */
+/** 月ごとの変動費の計・前の月との差・特別費の計 */
 export function monthRows(months: string[], points: TrendPoint[]) {
   const variable = months.map((m) => points.filter((p) => p.month === m && kindRule(p.kind).monthly).reduce((a, p) => a + p.amount, 0))
   const extra = months.map((m) => points.filter((p) => p.month === m && kindRule(p.kind).extraColumn).reduce((a, p) => a + p.amount, 0))
   return months.map((month, i) => ({ month, variable: variable[i]!, diff: i === 0 ? null : variable[i]! - variable[i - 1]!, extra: extra[i]! }))
 }
 
-/** ある月の毎月変わる商品カテゴリの内訳(商品カテゴリの並び順。0 の商品カテゴリは出さない) */
+/** ある月の変動費の商品カテゴリの内訳(商品カテゴリの並び順。0 の商品カテゴリは出さない) */
 export function monthBreakdown(month: string, points: TrendPoint[], itemCategories: NamedItemCategory[]) {
   const amount = new Map(points.filter((p) => p.month === month && kindRule(p.kind).monthly).map((p) => [p.itemCategoryId, p.amount]))
   return itemCategories.filter((c) => (amount.get(c.id) ?? 0) !== 0).map((c) => ({ id: c.id, name: c.name, amount: amount.get(c.id)! }))
@@ -66,7 +66,7 @@ export function savingsLine(months: string[], savings: SavingsMonth[]) {
     }
   })
   const values = savings.filter((s) => months.includes(s.month)).map((s) => s.cumulative)
-  // 今月の見込みの点(凡例の「今月の分を足すと」と白い点)
+  // 今月の見込みの点(凡例の「見込み」と白い点)
   const estimate = estIndex >= 0 && at.has(months[estIndex]!) ? { index: estIndex, value: at.get(months[estIndex]!)!.cumulative } : null
   return { data, estimate, ticks: signedTicks(Math.min(0, ...values), Math.max(0, ...values)) }
 }

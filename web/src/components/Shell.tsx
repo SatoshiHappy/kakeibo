@@ -31,7 +31,7 @@ export function TabBar() {
   const badge: Record<string, { n: number; label: string }> = {
     '/capture': { n: counts.draft, label: '下書き' },
     '/stock': { n: counts.stock, label: '在庫アラート' },
-    '/settings': { n: counts.review, label: '要確認レシート' },
+    '/settings': { n: counts.review, label: '要確認' },
   }
   const tray = useTray()
   // 「撮る」の数の印の代わりに、送っている間は回る印、撮る画面を見ないと分からない止まり(表 D の D2・D3・D4)は「!」(データと照合 §2.1)

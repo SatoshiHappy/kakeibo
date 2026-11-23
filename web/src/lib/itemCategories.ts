@@ -1,5 +1,5 @@
 // 画面が集計の応答から作る規則。正本: docs/設計/データと照合.md 表 G(グラフ)・表 H(ホームの行)・§6 の J9・J10
-// 商品カテゴリの色は基盤 §2.2(予算のある毎月変わる商品カテゴリに並び順で --c1〜--c6、「ほか」は --c7)
+// 商品カテゴリの色は基盤 §2.2(予算のある変動費の商品カテゴリに並び順で --c1〜--c6、「ほか」は --c7)
 // 種類による分け方は表 M の印(shared/kinds.ts)で決める
 import { kindRule } from '../../shared/kinds'
 
@@ -14,7 +14,7 @@ export type ItemCategoryAmount = {
 const BUDGET_COLORS = ['--c1', '--c2', '--c3', '--c4', '--c5', '--c6']
 export const OTHER_COLOR = '--c7'
 
-/** 予算のある毎月変わる商品カテゴリ(G1・H3)に、並び順で色を振る(7 個目からは初めに戻る) */
+/** 予算のある変動費の商品カテゴリ(G1・H3)に、並び順で色を振る(7 個目からは初めに戻る) */
 function budgetColors(cats: ItemCategoryAmount[]) {
   const colors = new Map<number, string>()
   cats
@@ -30,7 +30,7 @@ export type HomeRows = {
   other: { amount: number; items: { name: string; amount: number }[] } | null
   /** H1: 「固定費」の 1 行(固定費の商品カテゴリが 1 つ以上あれば額が 0 でも出す = J9) */
   fixed: { amount: number; names: string[] } | null
-  /** ホームの合計 = H3 と H4 の額の和(毎月変わる支出) */
+  /** ホームの合計 = H3 と H4 の額の和(変動費) */
   variableTotal: number
   /** H3 の予算の和(「予算 ¥… · 残り ¥…」の元。残り = 予算の和 − ホームの合計) */
   budgetTotal: number
@@ -47,7 +47,7 @@ export function homeRows(cats: ItemCategoryAmount[]): HomeRows {
     if (rule.fixedLine) fixed.push(c) // H1
     else if (rule.monthly && c.budget !== null) budgetRows.push({ ...c, budget: c.budget, color: colors.get(c.itemCategoryId)! }) // H3
     else if (rule.monthly && c.amount !== 0) otherItems.push({ name: c.name, amount: c.amount }) // H4
-    // H2(固定費の 1 行でも毎月変わる支出でもない種類)・H5(予算なしで 0)は出さない
+    // H2(固定費の 1 行でも変動費でもない種類)・H5(予算なしで 0)は出さない
   }
   const otherAmount = otherItems.reduce((a, x) => a + x.amount, 0)
   return {

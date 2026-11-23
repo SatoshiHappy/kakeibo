@@ -63,7 +63,7 @@ const storeKey = (m: Mode) => `kakeibo-form:${m.kind === 'receipt' ? `receipt-${
 const backOf = (m: Mode, from: string | null) =>
   m.kind === 'expense'
     ? from === 'review'
-      ? ({ to: '/review', label: '要確認レシートに戻る' } as const)
+      ? ({ to: '/review', label: '要確認に戻る' } as const)
       : ({ to: '/list', label: '一覧に戻る' } as const)
     : ({ to: '/capture', label: '撮るに戻る' } as const)
 
@@ -393,7 +393,7 @@ function Editor(props: {
         <h2 id="items-title">
           <span>商品({draft.items.length})</span>
           <button className="textbtn" type="button" disabled={draft.items.length >= MAX_ITEMS} onClick={addItem}>
-            + 商品を足す
+            + 足す
           </button>
         </h2>
         {draft.items.map((it, n) =>
@@ -469,7 +469,7 @@ function Editor(props: {
           <span className="big num">{yen(t.total)}</span>
         </div>
         <button className="pbtn" type="button" disabled={busy} onClick={() => save.mutate()}>
-          {save.isPending ? '保存しています…' : mode.kind === 'expense' ? '変更を保存' : '保存する'}
+          {save.isPending ? '保存中…' : '保存'}
         </button>
       </div>
 
@@ -673,7 +673,7 @@ function Adjustments(props: {
       <div className="adjhead">
         <span>レシート全体の値引き・外税</span>
         <InfoTip label="値引き・外税の入れ方">
-          <p>レシート全体にかかる値引きと外税を入れます。内税と、ポイントで払った分は入れません。</p>
+          <p>内税と、ポイントで払った分は入れません。</p>
           <p>値引きは「−」のボタンでマイナスにします(返品のレシートでは逆)。</p>
         </InfoTip>
       </div>
@@ -734,7 +734,7 @@ function Photos({ receiptId, count, text, children }: { receiptId: number; count
   )
 }
 
-/** 紐づけた明細データと「この明細とは別の買い物」(差の無い自動の紐づけも人が外せる = 要求「突き合わせ」。2026-11-17 ユーザー回答)。
+/** 紐づけた明細データと「別の買い物」(差の無い自動の紐づけも人が外せる = 要求「突き合わせ」。2026-11-17 ユーザー回答)。
  * 外すのは確かめるの「別の買い物」と同じ口(POST /api/review/reject)。送るのは呼ぶ側(Editor)の unlink */
 function LinkedStatementRows({ statementRows, busy, pending, onUnlink }: { statementRows: ExpenseDetail['statementRows']; busy: boolean; pending: boolean; onUnlink: (statementRowId: number) => void }) {
   const [target, setTarget] = useState<number | null>(null)
@@ -753,7 +753,7 @@ function LinkedStatementRows({ statementRows, busy, pending, onUnlink }: { state
             </span>
             <b className="num">{yen(c.amount)}</b>
             <button className="textbtn" type="button" disabled={busy} onClick={() => setTarget(c.id)}>
-              この明細とは別の買い物
+              別の買い物
             </button>
           </li>
         ))}

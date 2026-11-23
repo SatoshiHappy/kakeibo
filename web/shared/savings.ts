@@ -2,9 +2,9 @@
 
 export type SavingsMonth = {
   month: string
-  /** 毎月変わる商品カテゴリの予算の計 */
+  /** 変動費の商品カテゴリの予算の計 */
   budget: number
-  /** 毎月変わる支出 */
+  /** 変動費 */
   spent: number
   /** へそくり = budget − spent。予算の計が 0 の月は null(表 P の P2・P4) */
   saved: number | null

@@ -14,7 +14,7 @@ describe('表 X ホームのへそくりの出し方', () => {
   it('X4: 足した月なし・見込みなし・累計 0 → 出さない', () => {
     expect(savingsLine({ total: 0, months: 0, current: null })).toBeNull()
   })
-  it('X6: 足した月なし・見込みなし・累計が 0 でない(貯蓄から使った)→ 累計だけ', () => {
+  it('X6: 足した月なし・見込みなし・累計が 0 でない(へそくりから使った)→ 累計だけ', () => {
     expect(savingsLine({ total: -4000, months: 0, current: null })).toEqual({ total: -4000, withCurrent: null })
   })
   it('X5: 応答にへそくりが無い(今月でない月)→ 出さない', () => {

@@ -20,14 +20,14 @@ test('保存の応答が届かなかった後に額を直して押し直すと�
     savedId = ((await res.json()) as { id: number }).id
     await route.abort('failed')
   })
-  await page.getByRole('button', { name: '保存する' }).click()
+  await page.getByRole('button', { name: '保存', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText('通信できませんでした')
   await page.unroute('**/api/expenses')
   expect(savedId).not.toBeNull()
   try {
     // 直して押し直す(同じ送信の ID)
     await item.getByLabel('額(値引のあと)').fill('280')
-    await page.getByRole('button', { name: '保存する' }).click()
+    await page.getByRole('button', { name: '保存', exact: true }).click()
     await expect(page).toHaveURL(/\/capture$/)
     const e = (await (await page.request.get(`/api/expenses/${savedId}`)).json()) as { amount: number }
     expect(e.amount).toBe(280)
@@ -55,7 +55,7 @@ test('支出を直す画面は、ほかの端末で直された後の保存を�
     const { updatedAt } = (await (await page.request.get(`/api/expenses/${id}`)).json()) as { updatedAt: string }
     expect((await page.request.put(`/api/expenses/${id}`, { headers: { origin }, data: { ...body(200), baseUpdatedAt: updatedAt } })).status()).toBe(200)
     // 開いたままの画面で保存すると、前の直しを消さずに断って知らせる(同時の直し)
-    await page.getByRole('button', { name: '変更を保存' }).click()
+    await page.getByRole('button', { name: '保存', exact: true }).click()
     await expect(page.getByRole('alert')).toContainText('ほかの人(ほかの端末)がこの支出を先に直しました')
     await expect(page).toHaveURL(new RegExp(`/expenses/${id}$`))
     // 開き直す(端末には ¥100 の応答が残っている)

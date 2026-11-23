@@ -19,7 +19,7 @@ test('繰り返し入力を足して直し、止めると一覧から消える',
 
   const row = page.getByRole('button', { name: new RegExp(name) })
   await expect(row).toContainText('¥101,500')
-  await expect(row).toContainText('毎月 27 日')
+  await expect(row).toContainText('27 日 · ')
 
   await row.click()
   const edit = page.getByRole('dialog', { name: '繰り返し入力を直す' })

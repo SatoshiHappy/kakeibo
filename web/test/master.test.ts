@@ -195,7 +195,7 @@ describe('集計と予算', () => {
   })
 })
 
-describe('予算は毎月変わる商品カテゴリだけ(§4.11)', () => {
+describe('予算は変動費の商品カテゴリだけ(§4.11)', () => {
   it('固定費・臨時の商品カテゴリへの予算は 409 budget_not_variable(額を消す null も)。無い商品カテゴリは 400 invalid_item_category が先', async () => {
     const put = async (itemCategoryId: number, amount: number | null) => {
       const res = await request('/api/budgets', json('PUT', { itemCategoryId, fromMonth: '2026-11', amount }))
@@ -215,7 +215,7 @@ describe('予算は毎月変わる商品カテゴリだけ(§4.11)', () => {
 })
 
 describe('種類を変えると、その月から予算なし(§1.4・§4.11)', () => {
-  it('毎月変わる → 固定費 → 毎月変わると戻しても、前の予算は出てこない', async () => {
+  it('変動費 → 固定費 → 変動費と戻しても、前の予算は出てこない', async () => {
     const month = jstDate().slice(0, 7)
     const { id } = await (await request('/api/item-categories', json('POST', { name: '習い事', kind: 'variable' }))).json<{ id: number }>()
     await request('/api/budgets', json('PUT', { itemCategoryId: id, fromMonth: '2026-01', amount: 8000 }))

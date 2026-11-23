@@ -67,7 +67,7 @@ export function Capture() {
   const unsent = groups.filter((g) => !g[0]!.queued)
 
   return (
-    <Screen label="撮る" tabs top={<TopBar title="レシートを撮る" right={<CaptureInfo />} />}>
+    <Screen label="撮る" tabs top={<TopBar title="撮る" right={<CaptureInfo />} />}>
       <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={onPick} />
       <input ref={library} type="file" accept="image/*" multiple hidden onChange={onPick} />
       <button className="cta" type="button" disabled={busy !== null} onClick={() => camera.current?.click()}>
@@ -137,7 +137,7 @@ function SendingPanel({ groups, stalled, failure }: { groups: TrayPhoto[][]; sta
       <h2 id="sending-title">
         {/* 止まった・送っているの移り変わりを読み上げで知らせる */}
         <span role="status">{stalled ? '送れていません' : '送っています'}</span>
-        <span className="faint">残りのレシート {groups.length} 枚</span>
+        <span className="faint">残り {groups.length} 枚</span>
       </h2>
       <div className="sendrow">
         {stalled ? (
@@ -204,7 +204,7 @@ function TrayPanel({ photos, groups, disabled, onSend }: { photos: TrayPhoto[]; 
       </ul>
       {groups.some((g) => g.length >= MAX_PHOTOS_PER_RECEIPT) && <p className="note">1 枚のレシートの写真は {MAX_PHOTOS_PER_RECEIPT} 枚までです。</p>}
       <button className="pbtn" type="button" disabled={disabled} onClick={onSend}>
-        送る(レシート {groups.length} 枚)
+        送る({groups.length} 枚)
       </button>
     </section>
   )
@@ -223,7 +223,7 @@ function Drafts() {
   return (
     <section aria-labelledby="drafts-title">
       <h2 className="sect" id="drafts-title">
-        <span>まだ支出にしていない下書き({drafts.length})</span>
+        <span>下書き({drafts.length})</span>
       </h2>
       <ul className="plain drafts">
         {drafts.map((d) => (

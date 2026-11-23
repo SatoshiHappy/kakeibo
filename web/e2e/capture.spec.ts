@@ -35,7 +35,7 @@ test('並べた写真は読み込み直しても残り、「前の続き」で 1
   await expect(tray.getByText('レシート 1 の続き')).toBeVisible()
 
   const posted = page.waitForResponse((r) => r.url().endsWith('/api/receipts') && r.request().method() === 'POST')
-  await tray.getByRole('button', { name: '送る(レシート 1 枚)' }).click()
+  await tray.getByRole('button', { name: '送る(1 枚)' }).click()
   const { id } = (await (await posted).json()) as { id: number }
   try {
     await expect(tray).toBeHidden()
@@ -119,11 +119,11 @@ test('通信できない間は送信待ちのまま止め、「今送る」で�
   await page.route('**/api/receipts', offline)
   await tray.getByRole('button', { name: /送る/ }).click()
   const waiting = page.getByRole('region', { name: '送れていません' })
-  await expect(waiting).toContainText('残りのレシート 1 枚')
+  await expect(waiting).toContainText('残り 1 枚')
 
   // 読み込み直しても送信待ちは端末に残る(通信はまだ無い)
   await page.reload()
-  await expect(waiting).toContainText('残りのレシート 1 枚')
+  await expect(waiting).toContainText('残り 1 枚')
 
   await page.unroute('**/api/receipts', offline)
   const posted = page.waitForResponse((r) => r.url().endsWith('/api/receipts') && r.request().method() === 'POST')

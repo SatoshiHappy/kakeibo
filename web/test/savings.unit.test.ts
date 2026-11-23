@@ -41,7 +41,7 @@ describe('月ごとのへそくり(表 P)', () => {
     expect(savings(months)).toEqual({ total: 1000, months: 1, current: null })
   })
 
-  it('予算の計の無い月は 0(予算の行のいちばん古い月より前の、貯蓄から使った月など)', () => {
+  it('予算の計の無い月は 0(予算の行のいちばん古い月より前の、へそくりから使った月など)', () => {
     const months = savingsMonths('2026-10', totals(['2026-10', 1000], [THIS, 1000]), none, new Map([['2026-09', 200]]), THIS)
     expect(months.map((m) => [m.month, m.budget])).toEqual([
       ['2026-09', 0],

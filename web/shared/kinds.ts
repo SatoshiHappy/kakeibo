@@ -7,7 +7,7 @@ export type KindCode = 'variable' | 'fixed' | 'extra' | 'savings'
 export type KindRule = {
   /** 画面に出す名前 */
   label: string
-  /** 毎月変わる支出に数える: ホームの合計・予算を持つ・円グラフ・推移の帯・へそくり(表 G・表 H・表 P) */
+  /** 変動費に数える: ホームの合計・予算を持つ・円グラフ・推移の帯・へそくり(表 G・表 H・表 P) */
   monthly: boolean
   /** ホームの「固定費」の 1 行と、一覧の絞り込み「固定費」に入れる(表 H の H1・§4.8) */
   fixedLine: boolean
@@ -23,10 +23,10 @@ export type KindRule = {
 
 /** 並びは商品カテゴリの画面で種類を選ぶ順(最初が新しい商品カテゴリの既定) */
 export const KIND_RULES: Record<KindCode, KindRule> = {
-  variable: { label: '毎月変わる', monthly: true, fixedLine: false, extraColumn: false, withdraw: false, totalsOrder: 2, help: 'ホームの合計と円グラフに出し、予算と比べます。' },
+  variable: { label: '変動費', monthly: true, fixedLine: false, extraColumn: false, withdraw: false, totalsOrder: 2, help: 'ホームの合計と円グラフに出し、予算と比べます。' },
   fixed: { label: '固定費', monthly: false, fixedLine: true, extraColumn: false, withdraw: false, totalsOrder: 3, help: 'ホームの合計の下の 1 行に出します。' },
-  extra: { label: '臨時', monthly: false, fixedLine: false, extraColumn: true, withdraw: false, totalsOrder: 1, help: '推移の表の臨時の列と、商品カテゴリごとの合計の画面に出します。' },
-  savings: { label: '貯蓄から', monthly: false, fixedLine: false, extraColumn: false, withdraw: true, totalsOrder: 4, help: 'へそくりの累計から引きます。' },
+  extra: { label: '特別費', monthly: false, fixedLine: false, extraColumn: true, withdraw: false, totalsOrder: 1, help: '推移の表の特別費の列と、商品カテゴリごとの合計の画面に出します。' },
+  savings: { label: 'へそくりから', monthly: false, fixedLine: false, extraColumn: false, withdraw: true, totalsOrder: 4, help: 'へそくりの累計から引きます。' },
 }
 
 export const KIND_CODES = Object.keys(KIND_RULES) as KindCode[]

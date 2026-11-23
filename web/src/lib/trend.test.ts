@@ -7,14 +7,14 @@ describe('推移の表と内訳', () => {
   it('期間は今月で終わる n か月(年をまたぐ)', () => {
     expect(periodMonths('2026-02', 4)).toEqual(['2025-11', '2025-12', '2026-01', '2026-02'])
   })
-  it('月ごとに毎月変わる支出の計・前の月との差・臨時の計。固定費は数えず、負はそのまま', () => {
+  it('月ごとに変動費の計・前の月との差・特別費の計。固定費は数えず、負はそのまま', () => {
     const rows = monthRows(['2026-10', '2026-11'], [p('2026-10', 1, 'variable', 1000), p('2026-10', 4, 'fixed', 9000), p('2026-11', 1, 'variable', -200), p('2026-11', 14, 'extra', 5000)])
     expect(rows).toEqual([
       { month: '2026-10', variable: 1000, diff: null, extra: 0 },
       { month: '2026-11', variable: -200, diff: -1200, extra: 5000 },
     ])
   })
-  it('内訳は毎月変わる商品カテゴリだけを商品カテゴリの並び順に、0 の商品カテゴリは出さない', () => {
+  it('内訳は変動費の商品カテゴリだけを商品カテゴリの並び順に、0 の商品カテゴリは出さない', () => {
     const cats = [
       { id: 1, name: '食費', kind: 'variable' },
       { id: 3, name: '日用品', kind: 'variable' },
@@ -29,7 +29,7 @@ describe('推移の表と内訳', () => {
 })
 
 describe('商品カテゴリごとの総計', () => {
-  it('種類ごとに臨時・毎月変わる・固定費・貯蓄からの順(表 M の totalsOrder)でまとめ、小計を出す(0 の商品カテゴリも並べる)', () => {
+  it('種類ごとに特別費・変動費・固定費・へそくりからの順(表 M の totalsOrder)でまとめ、小計を出す(0 の商品カテゴリも並べる)', () => {
     const g = totalsByKind([
       { itemCategoryId: 1, name: '食費', kind: 'variable', amount: 100 },
       { itemCategoryId: 4, name: '家賃', kind: 'fixed', amount: 9000 },
@@ -37,10 +37,10 @@ describe('商品カテゴリごとの総計', () => {
       { itemCategoryId: 8, name: '医療', kind: 'variable', amount: 50 },
     ])
     expect(g.map((x) => [x.label, x.total, x.rows.map((r) => r.name)])).toEqual([
-      ['臨時', 0, ['旅行']],
-      ['毎月変わる', 150, ['食費', '医療']],
+      ['特別費', 0, ['旅行']],
+      ['変動費', 150, ['食費', '医療']],
       ['固定費', 9000, ['家賃']],
-      ['貯蓄から', 0, []],
+      ['へそくりから', 0, []],
     ])
   })
   it('M0: 表 M に無い種類の商品カテゴリは、その code の名前のまとまりで最後に出す(総計からは消さない)', () => {
@@ -106,10 +106,10 @@ describe('表 I 推移のへそくり', () => {
       withdrawn: null,
     })
   })
-  it('I6: へそくりがあり貯蓄から使った → 両方', () => {
+  it('I6: へそくりがありへそくりから使った → 両方', () => {
     expect(savingsBreakdown(sm('2026-09', 0, { saved: -3400, withdrawn: 15000 }))).toMatchObject({ saved: { saved: -3400 }, withdrawn: 15000 })
   })
-  it('I7: 予算の計が 0 で貯蓄から使った → 貯蓄からだけ', () => {
+  it('I7: 予算の計が 0 でへそくりから使った → 貯蓄からだけ', () => {
     expect(savingsBreakdown(sm('2026-09', 0, { budget: 0, saved: null, withdrawn: 15000 }))).toEqual({ saved: null, withdrawn: 15000 })
   })
   it('I7: 返品が上回った月は withdrawn が負のまま渡る(画面は + で出す)', () => {

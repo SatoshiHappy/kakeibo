@@ -121,7 +121,7 @@ export function Prefs() {
       {q.data ? (
         <section className="panel" aria-label="月の予算">
           <h2>
-            <span>毎月変わる商品カテゴリの計</span>
+            <span>予算の計</span>
             <span className="num">{yen(total)}</span>
           </h2>
           <ul className="plain sgrid">
@@ -132,7 +132,7 @@ export function Prefs() {
                   <span className="sub">予算なし</span>
                 </li>
               ) : !kindRule(c.kind).monthly ? (
-                // 予算は毎月変わる支出の種類だけが持つ(表 M・§4.11)
+                // 予算は変動費の種類だけが持つ(表 M・§4.11)
                 <li key={c.id} className="scard fixed">
                   <span className="slabel">
                     {c.name}

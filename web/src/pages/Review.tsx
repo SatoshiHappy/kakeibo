@@ -85,7 +85,7 @@ export function Review() {
   const cards = q.data ? q.data.items.map((i) => cardOf(i, q.data.paymentMethods)) : []
   const right = (
     <>
-      <InfoTip label="要確認レシートの説明">
+      <InfoTip label="要確認の説明">
         <p>楽天カードの明細とレシートを自動で紐づけられなかったもの。色の付いた所が食い違いです。</p>
       </InfoTip>
       <Link className="textbtn" to="/import">
@@ -94,7 +94,7 @@ export function Review() {
     </>
   )
   return (
-    <Screen label="要確認レシート" tabs={false} top={<TopBar title={q.data ? `要確認レシート(${cards.length})` : '要確認レシート'} left={{ to: '/settings', label: '設定に戻る' }} right={right} />}>
+    <Screen label="要確認" tabs={false} top={<TopBar title={q.data ? `要確認(${cards.length})` : '要確認'} left={{ to: '/settings', label: '設定に戻る' }} right={right} />}>
       {error && (
         <div className="errline" role="alert">
           <span>{error}</span>
@@ -105,7 +105,7 @@ export function Review() {
       )}
       {q.data ? (
         cards.length === 0 ? (
-          <p className="note">要確認レシートはありません。</p>
+          <p className="note">要確認はありません。</p>
         ) : (
           cards.map((c) => <ReviewCard key={c.key} card={c} onAction={(a) => onAction(c, a)} />)
         )

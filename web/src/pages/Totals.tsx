@@ -11,8 +11,8 @@ export function Totals() {
   const today = jstToday()
   const thisYear = Number(today.slice(0, 4))
   const choices = [
-    { key: String(thisYear), label: `${thisYear}年`, note: `${thisYear}年 1/1〜${shortDate(today)}` },
-    { key: String(thisYear - 1), label: `${thisYear - 1}年`, note: `${thisYear - 1}年 1/1〜12/31` },
+    { key: String(thisYear), label: `${thisYear}年`, note: `1/1〜${shortDate(today)}` },
+    { key: String(thisYear - 1), label: `${thisYear - 1}年`, note: '1/1〜12/31' },
     { key: 'all', label: '通算', note: '記録のすべて' },
   ]
   const [picked, setPicked] = useState(choices[0]!.key)
@@ -23,7 +23,7 @@ export function Totals() {
   // 去年より前の記録があれば、その年も選べる(医療費控除の目安を前の年でも見る)
   const first = q.data?.firstYear ?? null
   const olderYears = first === null || first >= thisYear - 1 ? [] : Array.from({ length: thisYear - 1 - first }, (_, i) => thisYear - 2 - i)
-  const choice = choices.find((c) => c.key === picked) ?? { key: picked, label: `${picked}年`, note: `${picked}年 1/1〜12/31` }
+  const choice = choices.find((c) => c.key === picked) ?? { key: picked, label: `${picked}年`, note: '1/1〜12/31' }
 
   return (
     <Screen label="商品カテゴリごとの合計" tabs={false} top={<TopBar title="商品カテゴリごとの合計" left={{ to: '/settings', label: '設定に戻る' }} />}>

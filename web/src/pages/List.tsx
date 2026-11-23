@@ -49,7 +49,7 @@ export function List() {
         total !== null && (
           <span className="hsum">
             <b className="num">{yen(total)}</b>
-            <span className="faint">固定費・臨時込み</span>
+            <span className="faint">固定費・特別費込み</span>
           </span>
         )
       }

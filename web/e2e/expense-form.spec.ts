@@ -31,7 +31,7 @@ test('下書き(読めなかった)を手で入れて保存 → 支出を直す 
     await expect(page.getByRole('button', { name: '読み直す' })).toBeVisible()
 
     // 誤りは並べて知らせる
-    await page.getByRole('button', { name: '保存する' }).click()
+    await page.getByRole('button', { name: '保存', exact: true }).click()
     await expect(page.getByRole('alert')).toContainText('決済方法を選んでください。')
     await expect(page.getByRole('alert')).toContainText('商品 1: 額を数字で入れてください。')
 
@@ -53,7 +53,7 @@ test('下書き(読めなかった)を手で入れて保存 → 支出を直す 
     await item.getByLabel('商品カテゴリ').selectOption({ label: '食費' })
     await item.getByRole('button', { name: '閉じる' }).click()
     await expect(page.locator('.savebar .big')).toHaveText('¥1,200')
-    await page.getByRole('button', { name: '保存する' }).click()
+    await page.getByRole('button', { name: '保存', exact: true }).click()
     await expect(page).toHaveURL(/\/capture$/)
 
     // 保存した下書きを開くと支出を直す画面へ(V4 → V6)
@@ -63,7 +63,7 @@ test('下書き(読めなかった)を手で入れて保存 → 支出を直す 
     await expect(page.getByLabel('店')).toHaveValue(store)
     await page.getByRole('button', { name: /^牛乳/ }).click()
     await page.getByRole('group', { name: '商品 1' }).getByLabel('額(値引のあと)').fill('1500')
-    await page.getByRole('button', { name: '変更を保存' }).click()
+    await page.getByRole('button', { name: '保存', exact: true }).click()
     await expect(page).toHaveURL(/\/list$/)
 
     const r = (await (await page.request.get(`/api/receipts/${receiptId}`)).json()) as { expenseId: number }
@@ -92,7 +92,7 @@ test('手で入力して保存すると撮るに戻る', async ({ page }) => {
   await page.getByLabel('決済方法').selectOption('cash')
   await item.getByLabel('額(値引のあと)').fill('300')
   const posted = page.waitForResponse((r) => r.url().endsWith('/api/expenses') && r.request().method() === 'POST')
-  await page.getByRole('button', { name: '保存する' }).click()
+  await page.getByRole('button', { name: '保存', exact: true }).click()
   const { id } = (await (await posted).json()) as { id: number }
   await expect(page).toHaveURL(/\/capture$/)
   expect((await page.request.delete(`/api/expenses/${id}`, { headers: { origin: new URL(page.url()).origin } })).status()).toBe(204)

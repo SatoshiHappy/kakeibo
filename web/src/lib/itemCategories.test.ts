@@ -27,7 +27,7 @@ describe('表 H ホームの商品カテゴリの行', () => {
     expect(r).toMatchObject({ budgetRows: [], other: null, fixed: null, variableTotal: 0, budgetTotal: 0 })
     expect(pieSlices([cat(20, 'savings', 30000, null)])).toEqual([{ key: 'other', name: 'ほか', value: 0, color: '--c7' }])
   })
-  it('H3: 予算のある毎月変わる商品カテゴリは自分の行(予算 0 を含む)。色は並び順', () => {
+  it('H3: 予算のある変動費の商品カテゴリは自分の行(予算 0 を含む)。色は並び順', () => {
     const r = homeRows([cat(1, 'variable', 48800, 65000, '食費'), cat(2, 'variable', 500, 0, '外食')])
     expect(r.budgetRows.map((b) => [b.name, b.amount, b.budget, b.color])).toEqual([
       ['食費', 48800, 65000, '--c1'],
@@ -35,14 +35,14 @@ describe('表 H ホームの商品カテゴリの行', () => {
     ])
     expect(r.budgetTotal).toBe(65000)
   })
-  it('H4: 予算の無い毎月変わる商品カテゴリで額が 0 でないものは「ほか」にまとめ、名前と額を並べる', () => {
+  it('H4: 予算の無い変動費の商品カテゴリで額が 0 でないものは「ほか」にまとめ、名前と額を並べる', () => {
     const r = homeRows([cat(8, 'variable', 800, null, '医療'), cat(19, 'variable', 3980, null, '未分類')])
     expect(r.other).toEqual({ amount: 4780, items: [{ name: '医療', amount: 800 }, { name: '未分類', amount: 3980 }] })
   })
   it('H4: 返品で負の額も「ほか」に入れる(0 でないため)', () => {
     expect(homeRows([cat(8, 'variable', -300, null)]).other).toEqual({ amount: -300, items: [{ name: '商品カテゴリ8', amount: -300 }] })
   })
-  it('H5: 予算の無い毎月変わる商品カテゴリで額が 0 は出さない(「ほか」の行も無い)', () => {
+  it('H5: 予算の無い変動費の商品カテゴリで額が 0 は出さない(「ほか」の行も無い)', () => {
     expect(homeRows([cat(8, 'variable', 0, null)]).other).toBeNull()
   })
   it('ホームの合計 = H3 と H4 の和(固定費・臨時は入れない)', () => {
@@ -52,7 +52,7 @@ describe('表 H ホームの商品カテゴリの行', () => {
 })
 
 describe('表 G 円グラフ(その月)', () => {
-  it('G1: 予算のある毎月変わる商品カテゴリは自分の塊(予算 0 を含む)。G2: 予算なしは「ほか」に足して最後に', () => {
+  it('G1: 予算のある変動費の商品カテゴリは自分の塊(予算 0 を含む)。G2: 予算なしは「ほか」に足して最後に', () => {
     const s = pieSlices([cat(1, 'variable', 100, 50), cat(8, 'variable', 30, null), cat(2, 'variable', 20, 0), cat(19, 'variable', 5, null)])
     expect(s.map((x) => [x.key, x.value, x.color])).toEqual([
       ['c1', 100, '--c1'],

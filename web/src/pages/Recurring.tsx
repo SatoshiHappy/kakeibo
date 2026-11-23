@@ -80,7 +80,7 @@ export function RecurringPage() {
                   {r.name}
                   <br />
                   <span className="sub">
-                    毎月 {r.dayOfMonth} 日 · {data.itemCategories.find((c) => c.id === r.itemCategoryId)?.name ?? ''} · 次は {md(r.nextOn)}
+                    {r.dayOfMonth} 日 · {data.itemCategories.find((c) => c.id === r.itemCategoryId)?.name ?? ''} · 次は {md(r.nextOn)}
                   </span>
                 </span>
               </span>

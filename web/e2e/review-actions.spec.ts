@@ -50,7 +50,7 @@ test('L1・L2・L4 のカード: 押したボタンどおりの要求を送り�
   await confirm.getByRole('button', { name: 'B と紐づける' }).click()
   await expect(l1).toHaveCount(0)
 
-  const l2 = page.getByRole('region', { name: '明細データから作った支出に、レシートが来ました' })
+  const l2 = page.getByRole('region', { name: '未登録の支出に、レシートが来ました' })
   await l2.getByRole('button', { name: '別の買い物' }).click()
   await page.getByRole('dialog', { name: '別の買い物にしますか?' }).getByRole('button', { name: '別の買い物' }).click()
   await expect(l2).toHaveCount(0)

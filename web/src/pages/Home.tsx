@@ -37,14 +37,14 @@ function HomeBody({ data, month, isCurrent }: { data: HomeResponse; month: strin
   const saved = savingsLine(data.savings)
   return (
     <>
-      <section className="panel" aria-label="毎月変わる支出">
+      <section className="panel" aria-label="変動費">
         <div className="summary">
           <div className="lines">
             {isCurrent && <span className="sub">{shortDate(jstToday())} 時点</span>}
             <span className="big num">{yen(rows.variableTotal)}</span>
             {rows.budgetTotal > 0 && (
               <span className="sub num">
-                予算 {yen(rows.budgetTotal)} · {rest >= 0 ? <>予算残 <span className="good">{yen(rest)}</span></> : <>超過 <span className="bad">{yen(-rest)}</span></>}
+                予算 {yen(rows.budgetTotal)} · {rest >= 0 ? <>残り <span className="good">{yen(rest)}</span></> : <>超過 <span className="bad">{yen(-rest)}</span></>}
               </span>
             )}
             <Link className="trendlink" to="/trend">
@@ -60,10 +60,10 @@ function HomeBody({ data, month, isCurrent }: { data: HomeResponse; month: strin
         <section className="panel savings" aria-label="へそくりの累計">
           <span className="savings-label">へそくりの累計</span>
           <b className={`savings-total num${saved.total < 0 ? ' bad' : ''}`}>{yen(saved.total)}</b>
-          {saved.withCurrent !== null && <span className="sub num">今月の分を足すと {yen(saved.withCurrent)}</span>}
+          {saved.withCurrent !== null && <span className="sub num">見込み {yen(saved.withCurrent)}</span>}
         </section>
       )}
-      <nav className="panel" aria-label="在庫アラート・要確認レシート">
+      <nav className="panel" aria-label="在庫アラート・要確認">
         <Link className="lrow" to="/stock">
           <span>在庫アラート</span>
           <span>
@@ -73,7 +73,7 @@ function HomeBody({ data, month, isCurrent }: { data: HomeResponse; month: strin
         {data.stockSoon.slice(0, 5).map((s) => (
           <Link key={s.id} className="lsub" to="/stock">
             <span className="lname">{s.name}</span>
-            <span className="num soon">{s.forecast === null ? '残り 0' : s.forecast.daysLeft < 0 ? 'なくなる日を過ぎた' : `あと${s.forecast.daysLeft}日`}</span>
+            <span className="num soon">{s.forecast === null ? '買い置きなし' : s.forecast.daysLeft < 0 ? 'なくなる日を過ぎた' : `あと${s.forecast.daysLeft}日`}</span>
           </Link>
         ))}
         {data.stockSoon.length > 5 && (
@@ -82,7 +82,7 @@ function HomeBody({ data, month, isCurrent }: { data: HomeResponse; month: strin
           </Link>
         )}
         <Link className="lrow" to="/review">
-          <span>要確認レシート</span>
+          <span>要確認</span>
           <span>
             <b className="cnt num">{data.reviewCount}<span className="visually-hidden"> 件</span></b> <span className="faint">›</span>
           </span>
@@ -114,7 +114,7 @@ function ItemCategoryRows({ rows, month }: { rows: HomeRows; month: string }) {
               </span>
               <span className="cunder">
                 <span className="num">{ratio === null ? '' : `${ratio}%`}</span>
-                <span className="num">{over ? `超過 ${yen(c.amount - c.budget)}` : `予算残 ${yen(c.budget - c.amount)}`}</span>
+                <span className="num">{over ? `超過 ${yen(c.amount - c.budget)}` : `残り ${yen(c.budget - c.amount)}`}</span>
               </span>
             </li>
           )
@@ -153,7 +153,7 @@ function Donut({ slices }: { slices: Slice[] }) {
   const total = slices.reduce((a, s) => a + s.value, 0)
   const top = slices.reduce<Slice | null>((a, s) => (a === null || s.value > a.value ? s : a), null)
   const label =
-    total > 0 && top ? `毎月変わる支出の商品カテゴリの割合。${top.name}が ${Math.round((top.value / total) * 100)}%` : '毎月変わる支出はまだありません'
+    total > 0 && top ? `変動費の商品カテゴリの割合。${top.name}が ${Math.round((top.value / total) * 100)}%` : '変動費はまだありません'
   // Recharts は shape を関数として呼び、props に key を入れて渡す。key は JSX の広げに混ぜられないので外す
   const Shape = ({ key: _key, ...props }: PieSectorShapeProps & { key?: unknown }) => (
     <Sector {...props} fill={undefined} stroke={undefined} style={{ fill: `var(${slices[props.index]!.color})`, stroke: 'var(--bg)', strokeWidth: 2 }} />
@@ -161,8 +161,9 @@ function Donut({ slices }: { slices: Slice[] }) {
   return (
     <div className="donut" role="img" aria-label={label}>
       {total > 0 && (
-        <PieChart width={84} height={84}>
-          <Pie data={slices} dataKey="value" nameKey="name" innerRadius={24} outerRadius={40} startAngle={90} endAngle={-270} isAnimationActive={false} shape={Shape} />
+        // 飾りの絵(説明は外の role="img" の 1 つ)。Recharts の既定の押せる所(svg と円の塊の tabindex="0")を外す。押すと枠が出るため
+        <PieChart width={84} height={84} accessibilityLayer={false}>
+          <Pie data={slices} dataKey="value" nameKey="name" innerRadius={24} outerRadius={40} startAngle={90} endAngle={-270} isAnimationActive={false} shape={Shape} rootTabIndex={-1} />
         </PieChart>
       )}
     </div>

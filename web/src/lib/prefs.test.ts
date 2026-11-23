@@ -4,7 +4,7 @@ import { budgetTotal, kindOptions, moveId, parseBudget, type PrefItemCategory } 
 const c = (id: number, kind: string, budget: number | null, retired = false): PrefItemCategory => ({ id, name: `c${id}`, kind, retired, systemRole: null, budget })
 
 describe('予算の計', () => {
-  it('やめていない毎月変わる商品カテゴリの予算だけを足す(固定費・臨時・やめた商品カテゴリに残った予算は数えない)', () => {
+  it('やめていない変動費の商品カテゴリの予算だけを足す(固定費・臨時・やめた商品カテゴリに残った予算は数えない)', () => {
     expect(budgetTotal([c(1, 'variable', 65000), c(2, 'variable', null), c(4, 'fixed', 101500), c(14, 'extra', 3000), c(9, 'variable', 999, true)])).toBe(65000)
   })
 })
@@ -32,7 +32,7 @@ describe('商品カテゴリの並びを動かす', () => {
 
 describe('商品カテゴリの小窓の種類の選択肢(表 M)', () => {
   it('足すとき・表 M の種類の商品カテゴリを直すときは表 M の並び', () => {
-    const all = [['variable', '毎月変わる'], ['fixed', '固定費'], ['extra', '臨時'], ['savings', '貯蓄から']]
+    const all = [['variable', '変動費'], ['fixed', '固定費'], ['extra', '特別費'], ['savings', 'へそくりから']]
     expect(kindOptions(null).map((k) => [k.code, k.label])).toEqual(all)
     expect(kindOptions('savings').map((k) => [k.code, k.label])).toEqual(all)
   })

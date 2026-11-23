@@ -339,7 +339,7 @@ describe('規則が指す商品カテゴリ(トリガー)', () => {
 })
 
 describe('初期の商品カテゴリ(要求「商品カテゴリ」)', () => {
-  it('20 個。種類は 毎月変わる・固定費(家賃・通信)・臨時(旅行〜臨時その他)・貯蓄から(2026-11-21 に足した)。手数料・臨時支出は無い', async () => {
+  it('20 個。種類は 変動費・固定費(家賃・通信)・特別費(旅行〜臨時その他)・へそくりから(2026-11-21 に足した)。手数料・臨時支出は無い', async () => {
     const { results } = await db.prepare('SELECT name, kind FROM item_categories ORDER BY sort_order').all<{ name: string; kind: string }>()
     expect(results).toHaveLength(20)
     const by = (k: string) => results.filter((r) => r.kind === k).map((r) => r.name)

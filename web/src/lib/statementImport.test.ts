@@ -26,7 +26,7 @@ describe('取り込みの画面の文', () => {
     expect(resultLines(r({})).map((l) => [l.label, l.value])).toEqual([
       ['新しい行', '24 行'],
       ['レシートと自動で紐づけた', '18'],
-      ['明細のまま支出にした', '4'],
+      ['未登録の支出にした', '4'],
       ['取り込み済みで飛ばした行', '0'],
     ])
     const again = resultLines(r({ rowsNew: 0, linkedToPerson: 0, unregisteredExpenses: 0, rowsChanged: 1, rowsMissing: 2 }))

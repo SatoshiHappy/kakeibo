@@ -6,7 +6,7 @@ import { parseYen } from './expenseForm'
 export type PrefsResponse = Res<'GET /api/prefs'>
 export type PrefItemCategory = PrefsResponse['itemCategories'][number]
 
-/** 予算の計: やめていない毎月変わる商品カテゴリの予算の合計(ホームの「予算」と同じ範囲。予算は表 M の monthly の種類だけが持つ = §4.11) */
+/** 予算の計: やめていない変動費の商品カテゴリの予算の合計(ホームの「予算」と同じ範囲。予算は表 M の monthly の種類だけが持つ = §4.11) */
 export function budgetTotal(cats: PrefItemCategory[]) {
   return cats.filter((c) => !c.retired && kindRule(c.kind).monthly).reduce((a, c) => a + (c.budget ?? 0), 0)
 }

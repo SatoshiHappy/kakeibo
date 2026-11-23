@@ -8,10 +8,10 @@ test('推移: 期間を選ぶと表の月の数が変わり、月を押すとそ
   const table = page.getByRole('region', { name: '月ごとの表' })
   await expect(table.getByRole('row')).toHaveCount(1 + 6)
   // 表 G の G4: 臨時はグラフに出さず(印・額・凡例なし)、額は月の表の臨時の列で見る
-  const chart = page.getByRole('region', { name: '毎月変わる支出の推移' })
+  const chart = page.getByRole('region', { name: '変動費の推移' })
   await expect(chart.getByText(/臨時/)).toHaveCount(0)
   await expect(chart.locator('.recharts-reference-dot')).toHaveCount(0)
-  await expect(table.getByRole('columnheader', { name: '臨時' })).toBeVisible()
+  await expect(table.getByRole('columnheader', { name: '特別費' })).toBeVisible()
   await page.getByRole('button', { name: '12か月' }).click()
   await expect(table.getByRole('row')).toHaveCount(1 + 12)
   await expect(page.getByRole('region', { name: `${monthLabel(currentMonth())}の内訳` })).toBeVisible()
@@ -36,17 +36,17 @@ test('推移のへそくり(表 I): 累計の線の枠と題の額が応答に�
   await page.goto('/trend')
   const panel = page.getByRole('region', { name: 'へそくりの累計' })
   await expect(panel.getByRole('heading')).toContainText(yen(-5000))
-  await expect(panel).toContainText(`今月の分を足すと ${yen(1000)}`)
+  await expect(panel).toContainText(`見込み ${yen(1000)}`)
   // I1・I2: 実線と面、今月の見込みの点線と白い点を描く
   await expect(panel.locator('.saved .recharts-area-curve')).toHaveCount(1)
   await expect(panel.locator('.savedest .recharts-line-curve')).toHaveCount(1)
   await expect(panel.locator('.estdot')).toHaveCount(1)
-  // I6: 前の月の内訳にへそくりと貯蓄から使った額
+  // I6: 前の月の内訳にへそくりとへそくりから使った額
   const table = page.getByRole('region', { name: '月ごとの表' })
   await table.getByRole('row').nth(2).getByRole('button').click()
   const prev = page.getByRole('region', { name: `${monthLabel(savings[0]!.month)}の内訳` })
   await expect(prev).toContainText(yen(-2000))
-  await expect(prev).toContainText(`貯蓄から使った${yen(-3000)}`)
+  await expect(prev).toContainText(`へそくりから使った${yen(-3000)}`)
   // I4: 点が無ければ枠を出さない
   await page.unroute('**/api/summary/trend?*')
   await page.route('**/api/summary/trend?*', async (route) => {
@@ -60,7 +60,7 @@ test('推移のへそくり(表 I): 累計の線の枠と題の額が応答に�
 
 test('総計: 種類ごとにまとめ、今年・去年・通算を選べる', async ({ page }) => {
   await page.goto('/totals')
-  for (const name of ['臨時', '毎月変わる', '固定費']) await expect(page.getByRole('region', { name })).toBeVisible()
+  for (const name of ['特別費', '変動費', '固定費']) await expect(page.getByRole('region', { name })).toBeVisible()
   // 医療費控除の目安は i の中にしまい、押すと出る
   await expect(page.getByText(/医療費控除の目安:/)).toBeHidden()
   await page.getByRole('button', { name: '医療費控除の目安' }).click()

@@ -57,11 +57,11 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
 
   return (
     <>
-      <section className="panel" aria-label="毎月変わる支出の推移">
+      <section className="panel" aria-label="変動費の推移">
         <h2>
-          <span>毎月変わる支出 · {monthLabel(months[0]!)}〜{short(months.at(-1)!)}</span>
+          <span>変動費 · {monthLabel(months[0]!)}〜{short(months.at(-1)!)}</span>
         </h2>
-        <div className="trendchart" role="img" aria-label={`${top}の毎月変わる支出の積み上げ。値は下の表`}>
+        <div className="trendchart" role="img" aria-label={`${top}の変動費の積み上げ。値は下の表`}>
           <ResponsiveContainer width="100%" height={180}>
             <ComposedChart data={chartData} margin={{ top: 12, right: 8, bottom: 0, left: 0 }}>
               <CartesianGrid vertical={false} style={{ stroke: 'var(--border)' }} />
@@ -95,9 +95,9 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
           <thead>
             <tr>
               <th scope="col">月</th>
-              <th scope="col" className="r">変わる支出</th>
+              <th scope="col" className="r">変動費</th>
               <th scope="col" className="r">前月比</th>
-              <th scope="col" className="r">臨時</th>
+              <th scope="col" className="r">特別費</th>
             </tr>
           </thead>
           <tbody>
@@ -150,7 +150,7 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
             )}
             {pickedSaved.withdrawn !== null && (
               <li>
-                <span>貯蓄から使った</span>
+                <span>へそくりから使った</span>
                 {/* 使った分は累計から引くので負で出す(返品が上回った月は累計が増えるので正) */}
                 <b className={`num ${pickedSaved.withdrawn > 0 ? 'bad' : 'good'}`}>{signedYen(-pickedSaved.withdrawn)}</b>
               </li>
@@ -158,7 +158,7 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
           </ul>
         )}
         {breakdown.length === 0 ? (
-          <p className="note pad">この月の毎月変わる支出はありません。</p>
+          <p className="note pad">この月の変動費はありません。</p>
         ) : (
           <ul className="plain bdown">
             {breakdown.map((b) => (
@@ -187,7 +187,7 @@ function SavingsPanel({ line, total }: { line: NonNullable<ReturnType<typeof sav
         <span>へそくりの累計</span>
         <span className={`num${total < 0 ? ' bad' : ''}`}>{yen(total)}</span>
       </h2>
-      <div className="trendchart savingschart" role="img" aria-label={`へそくりの累計の線。今の累計は ${yen(total)}${estimate ? `、今月の分を足すと ${yen(estimate.value)}` : ''}。月ごとの額は内訳`}>
+      <div className="trendchart savingschart" role="img" aria-label={`へそくりの累計の線。今の累計は ${yen(total)}${estimate ? `、今月の見込みは ${yen(estimate.value)}` : ''}。月ごとの額は内訳`}>
         <ResponsiveContainer width="100%" height={160}>
           <ComposedChart data={data} margin={{ top: 12, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} style={{ stroke: 'var(--border)' }} />
@@ -203,7 +203,7 @@ function SavingsPanel({ line, total }: { line: NonNullable<ReturnType<typeof sav
         <ul className="plain legend">
           <li>
             <span className="line dashed" />
-            今月の分を足すと {yen(estimate.value)}
+            見込み {yen(estimate.value)}
           </li>
         </ul>
       )}

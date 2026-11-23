@@ -4,17 +4,17 @@ import { describe, expect, it } from 'vitest'
 import { KIND_CODES, KIND_RULES, kindRule, kindsWith } from '../shared/kinds'
 
 describe('表 M 商品カテゴリの種類ごとの扱い', () => {
-  it('M1: variable は毎月変わる支出に数える', () => {
-    expect(KIND_RULES.variable).toEqual({ label: '毎月変わる', monthly: true, fixedLine: false, extraColumn: false, withdraw: false, totalsOrder: 2, help: 'ホームの合計と円グラフに出し、予算と比べます。' })
+  it('M1: variable は変動費に数える', () => {
+    expect(KIND_RULES.variable).toEqual({ label: '変動費', monthly: true, fixedLine: false, extraColumn: false, withdraw: false, totalsOrder: 2, help: 'ホームの合計と円グラフに出し、予算と比べます。' })
   })
   it('M2: fixed は固定費の 1 行に入れる', () => {
     expect(KIND_RULES.fixed).toEqual({ label: '固定費', monthly: false, fixedLine: true, extraColumn: false, withdraw: false, totalsOrder: 3, help: 'ホームの合計の下の 1 行に出します。' })
   })
   it('M3: extra は臨時の列に足す', () => {
-    expect(KIND_RULES.extra).toEqual({ label: '臨時', monthly: false, fixedLine: false, extraColumn: true, withdraw: false, totalsOrder: 1, help: '推移の表の臨時の列と、商品カテゴリごとの合計の画面に出します。' })
+    expect(KIND_RULES.extra).toEqual({ label: '特別費', monthly: false, fixedLine: false, extraColumn: true, withdraw: false, totalsOrder: 1, help: '推移の表の特別費の列と、商品カテゴリごとの合計の画面に出します。' })
   })
-  it('M4: savings はへそくりの累計から引く(毎月変わる支出・固定費の 1 行・臨時の列のどれにも入れない)', () => {
-    expect(KIND_RULES.savings).toEqual({ label: '貯蓄から', monthly: false, fixedLine: false, extraColumn: false, withdraw: true, totalsOrder: 4, help: 'へそくりの累計から引きます。' })
+  it('M4: savings はへそくりの累計から引く(変動費・固定費の 1 行・臨時の列のどれにも入れない)', () => {
+    expect(KIND_RULES.savings).toEqual({ label: 'へそくりから', monthly: false, fixedLine: false, extraColumn: false, withdraw: true, totalsOrder: 4, help: 'へそくりの累計から引きます。' })
   })
   it('1 つの種類で monthly・fixedLine・extraColumn・withdraw のうち立つのは多くて 1 つ', () => {
     for (const k of KIND_CODES) {

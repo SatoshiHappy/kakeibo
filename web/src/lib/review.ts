@@ -55,12 +55,12 @@ export function cardOf(item: ReviewItem, methods: { code: string; label: string 
       return {
         key: `merge:${expense.id}`,
         row: 'L2',
-        question: '明細データから作った支出に、レシートが来ました',
+        question: '未登録の支出に、レシートが来ました',
         records: [
           ...statementRows.map((c) => statementRowRecord('未登録', c, { diffDate: c.occurredOn !== expense.occurredOn })),
           expenseRecord('支出', expense, { diffDate: statementRows.some((c) => c.occurredOn !== expense.occurredOn) }),
         ],
-        why: '同じ額の明細データから作った支出があります。1 つにまとめると、商品と商品カテゴリが付きます。',
+        why: '1 つにまとめると、商品と商品カテゴリが付きます。',
         actions: [
           ...statementRows.map(
             (c): Action => ({ kind: 'link', statementRowId: c.id, expenseId: expense.id, label: statementRows.length > 1 ? `${shortDate(c.occurredOn)} の明細とまとめる` : '1 つにまとめる' }),
@@ -88,7 +88,7 @@ export function cardOf(item: ReviewItem, methods: { code: string; label: string 
           { kind: 'ackNoStatement', expenseId: expense.id, label: 'カードで合っている(確認済み)' },
           { kind: 'search', by: { expense: expense.id }, label: '明細データを探して足す' },
           { kind: 'edit', expenseId: expense.id, label: '決済方法を直す' },
-          ...duplicateSuspects.map((c): Action => ({ kind: 'reject', pairs: [{ statementRowId: c.id, expenseId: expense.id }], label: `${shortDate(c.occurredOn)} の似た明細とは別の買い物` })),
+          ...duplicateSuspects.map((c): Action => ({ kind: 'reject', pairs: [{ statementRowId: c.id, expenseId: expense.id }], label: `${shortDate(c.occurredOn)} の明細は別の買い物` })),
         ],
       }
     }
