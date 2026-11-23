@@ -11,10 +11,10 @@ describe('表 M 商品カテゴリの種類ごとの扱い', () => {
     expect(KIND_RULES.fixed).toEqual({ label: '固定費', monthly: false, fixedLine: true, extraColumn: false, withdraw: false, totalsOrder: 3, help: 'ホームの合計の下の 1 行に出します。' })
   })
   it('M3: extra は臨時の列に足す', () => {
-    expect(KIND_RULES.extra).toEqual({ label: '臨時', monthly: false, fixedLine: false, extraColumn: true, withdraw: false, totalsOrder: 1, help: '推移の表の臨時の列と、費目ごとの合計の画面に出します。' })
+    expect(KIND_RULES.extra).toEqual({ label: '臨時', monthly: false, fixedLine: false, extraColumn: true, withdraw: false, totalsOrder: 1, help: '推移の表の臨時の列と、商品カテゴリごとの合計の画面に出します。' })
   })
   it('M4: savings はへそくりの累計から引く(毎月変わる支出・固定費の 1 行・臨時の列のどれにも入れない)', () => {
-    expect(KIND_RULES.savings).toEqual({ label: '貯蓄から', monthly: false, fixedLine: false, extraColumn: false, withdraw: true, totalsOrder: 4, help: '浮いた額の累計から引きます。' })
+    expect(KIND_RULES.savings).toEqual({ label: '貯蓄から', monthly: false, fixedLine: false, extraColumn: false, withdraw: true, totalsOrder: 4, help: 'へそくりの累計から引きます。' })
   })
   it('1 つの種類で monthly・fixedLine・extraColumn・withdraw のうち立つのは多くて 1 つ', () => {
     for (const k of KIND_CODES) {

@@ -77,7 +77,7 @@ test('送るときに通信が 1 回失敗しても、自動で送り直して�
   }
 })
 
-test('送るとほかの画面に移っても裏で送り続け、送っている間は回る印を出す(データと突き合わせ §2.1)', async ({ page }) => {
+test('送るとほかの画面に移っても裏で送り続け、送っている間は回る印を出す(データと照合 §2.1)', async ({ page }) => {
   await page.goto('/capture')
   await page.locator('input[type=file][multiple]').setInputFiles([{ name: 'a.jpg', mimeType: 'image/jpeg', buffer: await jpeg(page, '#c3c') }])
   const tray = page.getByRole('region', { name: /送る前の写真/ })

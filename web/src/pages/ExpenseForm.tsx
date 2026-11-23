@@ -376,7 +376,7 @@ function Editor(props: {
             <input type="date" required value={draft.occurredOn} onChange={(e) => setDraft({ ...draft, occurredOn: e.currentTarget.value })} />
           </label>
           <label className="frow">
-            <span>支払い</span>
+            <span>決済方法</span>
             <select required value={draft.paymentMethod} onChange={(e) => setDraft({ ...draft, paymentMethod: e.currentTarget.value })}>
               <option value="">選ぶ</option>
               {data.paymentMethods.map((p) => (
@@ -761,7 +761,7 @@ function LinkedCharges({ statementRows, busy, pending, onUnlink }: { statementRo
       <Confirm
         open={target !== null}
         title="この明細とは別の買い物にしますか?"
-        body="この明細データとこの支出の紐づけを外し、また候補に出しません。明細データは「明細から」の支出になります。"
+        body="この明細データとこの支出の紐づけを外し、また候補に出しません。明細データは「未登録」の支出になります。"
         action="別の買い物"
         busy={pending}
         onClose={() => setTarget(null)}

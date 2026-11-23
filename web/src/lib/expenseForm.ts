@@ -263,7 +263,7 @@ export function toBody(d: ExpenseDraft, today = jstToday(new Date())): { ok: tru
   const errors: string[] = []
   if (!isRealDate(d.occurredOn)) errors.push('日付を入れてください。')
   else if (d.occurredOn > today) errors.push('日付が今日より後です。買った日を入れてください。')
-  if (d.paymentMethod === '') errors.push('支払いを選んでください。')
+  if (d.paymentMethod === '') errors.push('決済方法を選んでください。')
   if (d.items.length === 0) errors.push('商品を 1 つ以上入れてください。')
   const items = d.items.map((i, n) => {
     const no = `商品 ${n + 1}`

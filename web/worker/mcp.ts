@@ -94,7 +94,7 @@ function buildServer(call: ReturnType<typeof caller>) {
   server.registerTool(
     'set_item_category',
     {
-      description: '商品 1 つの商品カテゴリを直す。どの支出(明細から作った未分類の支出を含む)にも使える。',
+      description: '商品 1 つの商品カテゴリを直す。どの支出(明細データから作った未分類の支出を含む)にも使える。',
       inputSchema: { id: z.number().int().describe('支出の id'), position: z.number().int().describe('商品の位置(1 から)'), ...itemCategoryBody.shape },
       annotations: { idempotentHint: true },
     },
@@ -102,7 +102,7 @@ function buildServer(call: ReturnType<typeof caller>) {
   )
   server.registerTool(
     'delete_expense',
-    { description: '人が入れた支出を取り消す。紐づけていた明細データは結ばれていない状態に戻る。', inputSchema: { id: z.number().int() }, annotations: { destructiveHint: true } },
+    { description: '人が入れた支出を取り消す。紐づけていた明細データは紐づけていない状態に戻る。', inputSchema: { id: z.number().int() }, annotations: { destructiveHint: true } },
     ({ id }) => call(`/expenses/${id}`, { method: 'DELETE' }),
   )
   server.registerTool(

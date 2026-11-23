@@ -122,7 +122,7 @@ function Legend({ names }: { names: string[] }) {
           {n}
         </span>
       ))}
-      <span className="st-wait"><Icon name="doc" size={13} />明細から</span>
+      <span className="st-wait"><Icon name="doc" size={13} />未登録</span>
       <span className="st-wait"><Icon name="clock" size={13} />明細待ち</span>
       <span className="st-ok"><Icon name="ok" size={13} />明細と一致</span>
       <span className="st-warn"><Icon name="alert" size={13} />差あり</span>

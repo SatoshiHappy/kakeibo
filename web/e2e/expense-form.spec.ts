@@ -32,13 +32,13 @@ test('下書き(読めなかった)を手で入れて保存 → 支出を直す 
 
     // 誤りは並べて知らせる
     await page.getByRole('button', { name: '保存する' }).click()
-    await expect(page.getByRole('alert')).toContainText('支払いを選んでください。')
+    await expect(page.getByRole('alert')).toContainText('決済方法を選んでください。')
     await expect(page.getByRole('alert')).toContainText('商品 1: 額を数字で入れてください。')
 
     await page.getByLabel('店').fill(store)
     // ホームの E2E(今月の合計)とぶつからないよう昔の月にする
     await page.getByLabel('日付').fill('2020-02-10')
-    await page.getByLabel('支払い').selectOption('cash')
+    await page.getByLabel('決済方法').selectOption('cash')
     const item = page.getByRole('group', { name: '商品 1' })
     await item.getByLabel('品名').fill('牛乳')
     await item.getByLabel('額(値引のあと)').fill('1,200')
@@ -89,7 +89,7 @@ test('手で入力して保存すると撮るに戻る', async ({ page }) => {
   const item = page.getByRole('group', { name: '商品 1' })
   await expect(item.getByLabel('商品カテゴリ')).toHaveValue(/\d+/) // 未分類
   await page.getByLabel('日付').fill('2020-02-10')
-  await page.getByLabel('支払い').selectOption('cash')
+  await page.getByLabel('決済方法').selectOption('cash')
   await item.getByLabel('額(値引のあと)').fill('300')
   const posted = page.waitForResponse((r) => r.url().endsWith('/api/expenses') && r.request().method() === 'POST')
   await page.getByRole('button', { name: '保存する' }).click()

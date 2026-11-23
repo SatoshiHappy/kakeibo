@@ -25,8 +25,8 @@ export type KindRule = {
 export const KIND_RULES: Record<KindCode, KindRule> = {
   variable: { label: '毎月変わる', monthly: true, fixedLine: false, extraColumn: false, withdraw: false, totalsOrder: 2, help: 'ホームの合計と円グラフに出し、予算と比べます。' },
   fixed: { label: '固定費', monthly: false, fixedLine: true, extraColumn: false, withdraw: false, totalsOrder: 3, help: 'ホームの合計の下の 1 行に出します。' },
-  extra: { label: '臨時', monthly: false, fixedLine: false, extraColumn: true, withdraw: false, totalsOrder: 1, help: '推移の表の臨時の列と、費目ごとの合計の画面に出します。' },
-  savings: { label: '貯蓄から', monthly: false, fixedLine: false, extraColumn: false, withdraw: true, totalsOrder: 4, help: '浮いた額の累計から引きます。' },
+  extra: { label: '臨時', monthly: false, fixedLine: false, extraColumn: true, withdraw: false, totalsOrder: 1, help: '推移の表の臨時の列と、商品カテゴリごとの合計の画面に出します。' },
+  savings: { label: '貯蓄から', monthly: false, fixedLine: false, extraColumn: false, withdraw: true, totalsOrder: 4, help: 'へそくりの累計から引きます。' },
 }
 
 export const KIND_CODES = Object.keys(KIND_RULES) as KindCode[]

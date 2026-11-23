@@ -27,7 +27,7 @@ const stockItemIdOf = (create: boolean) => {
     .describe(
       create
         ? '在庫の品物の id(在庫の品物に当たる商品だけ。やめた品物は使えない。額が正の商品だけ)。無ければ null'
-        : '在庫の品物の id(額が正の商品だけ)。無ければ null。省けない: get_expense の値をそのまま写す(null にすると在庫の紐づけ付きが外れる)',
+        : '在庫の品物の id(額が正の商品だけ)。無ければ null。省けない: get_expense の値をそのまま写す(null にすると在庫の品物への付け先が外れる)',
     )
   return create ? t.default(null) : t
 }
