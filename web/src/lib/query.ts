@@ -3,6 +3,7 @@
 import { defaultShouldDehydrateQuery, QueryClient, useQuery, type DefaultOptions, type Query, type QueryFilters, type UseQueryOptions } from '@tanstack/react-query'
 import type { PersistedClient, Persister } from '@tanstack/react-query-persist-client'
 import { del, get, set } from 'idb-keyval'
+import { CONTRACT_VERSION } from '../../shared/contract-version'
 import type { Params, Res } from '../../shared/contracts'
 import { ApiError, createApi, pathOf, type GetKey } from './api'
 import { currentMonth } from './format'
@@ -12,8 +13,8 @@ import { withTimeout } from './timeout'
 /** 端末に残した応答を使う期間。gcTime はこれ以上にする(公式の注意: gcTime < maxAge だと早く捨てられる)。応答ごとの期間は persistable */
 export const PERSIST_MAX_AGE = 30 * 24 * 60 * 60 * 1000
 
-/** 応答の形を変えたら上げる(端末に残った古い形の応答を捨てる) */
-export const CACHE_VERSION = '8'
+/** 端末に残した応答の版。契約の版と同じ値(契約の応答の形を変えたら上げる = 端末に残った古い形の応答を捨てる。shared/contract-version.ts) */
+export const CACHE_VERSION = CONTRACT_VERSION
 
 export const api = createApi({
   fetch: (input, init) => fetch(input, init),

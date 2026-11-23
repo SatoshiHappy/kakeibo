@@ -1,13 +1,15 @@
 // 画面の API 呼び出しは全部ここを通す。正本: docs/設計/基盤.md §3.2・表 K
 // 依存(fetch・sessionStorage・再読み込み)は差し替えられる形にして、表 K の各行を単体テストで通す
+import { CONTRACT_VERSION, CONTRACT_VERSION_HEADER } from '../../shared/contract-version'
 import type { Body, ContractKey, Params, Res } from '../../shared/contracts'
 import { withTimeout } from './timeout'
 
 /** 下書きの保存を待つ上限(表 K の K2)。端末の置き場(IndexedDB)が答えなくても、ログインには進む */
 export const DRAFT_SAVE_TIMEOUT_MS = 5000
 
-/** 表 K の「印」(この理由で再読み込みした印)。タブごとの sessionStorage に置く */
+/** 表 K の「ログインの印」「版の印」(その理由で再読み込みした印)。タブごとの sessionStorage に置く */
 export const RELOAD_FLAG = 'kakeibo:reloaded-for-login'
+export const UPDATE_FLAG = 'kakeibo:reloaded-for-update'
 
 export class ApiError extends Error {
   /** 通信の失敗(K6)なら null */
@@ -26,8 +28,8 @@ export class ApiError extends Error {
   }
 }
 
-/** login_failed = K3(ログインを確かめられない)・not_registered = K4(利用者の表に無い) */
-export type AuthState = 'ok' | 'login_failed' | 'not_registered'
+/** login_failed = K3(ログインを確かめられない)・not_registered = K4(利用者の表に無い)・update_failed = K8(新しい版を読み込めない) */
+export type AuthState = 'ok' | 'login_failed' | 'not_registered' | 'update_failed'
 
 export type ApiDeps = {
   fetch: (input: string, init: RequestInit) => Promise<Response>
@@ -80,9 +82,9 @@ export function createApi(deps: ApiDeps) {
     for (const l of listeners) l(s)
   }
 
-  /** 登録された下書きの保存を全部終えてから再読み込みする(K2 と K3 の「ログインし直す」の共通の道) */
-  async function saveDraftsAndReload(flag: boolean) {
-    if (reloading) return // 同時に複数の 401 が来ても、再読み込みは 1 回だけ
+  /** 登録された下書きの保存を全部終えてから再読み込みする(K2・K7 と、K3・K8 の押す所の共通の道)。flag = 付ける印(null = 付けない) */
+  async function saveDraftsAndReload(flag: typeof RELOAD_FLAG | typeof UPDATE_FLAG | null) {
+    if (reloading) return // 同時に複数の 401・409 が来ても、再読み込みは 1 回だけ
     reloading = true
     const results = await withTimeout(Promise.allSettled([...draftSavers].map((save) => save())), DRAFT_SAVE_TIMEOUT_MS, null)
     if (results === null) console.error('draft_save_timeout')
@@ -90,14 +92,12 @@ export function createApi(deps: ApiDeps) {
       // 下書きを残せなくてもログインには進む(残せなかったことは記録する)
       if (r.status === 'rejected') console.error('draft_save_failed', r.reason instanceof Error ? r.reason.name : 'unknown')
     }
-    if (flag) deps.storage.setItem(RELOAD_FLAG, '1')
-    else deps.storage.removeItem(RELOAD_FLAG)
+    if (flag !== null) deps.storage.setItem(flag, '1')
     deps.reload()
   }
-  const goToLogin = () => saveDraftsAndReload(true)
 
   async function send(path: string, opts: RequestOptions): Promise<unknown> {
-    const headers: Record<string, string> = { 'X-Requested-With': 'XMLHttpRequest' }
+    const headers: Record<string, string> = { 'X-Requested-With': 'XMLHttpRequest', [CONTRACT_VERSION_HEADER]: CONTRACT_VERSION }
     if (opts.json !== undefined) headers['Content-Type'] = 'application/json'
     let res: Response
     try {
@@ -113,12 +113,13 @@ export function createApi(deps: ApiDeps) {
     if (res.ok) {
       // K1
       deps.storage.removeItem(RELOAD_FLAG)
+      deps.storage.removeItem(UPDATE_FLAG)
       setState('ok')
       return res.status === 204 ? undefined : await res.json()
     }
     if (res.status === 401) {
       if (deps.storage.getItem(RELOAD_FLAG) !== null) setState('login_failed') // K3
-      else await goToLogin() // K2
+      else await saveDraftsAndReload(RELOAD_FLAG) // K2
       throw new ApiError(401, 'unauthenticated')
     }
     if (res.status === 403) {
@@ -127,8 +128,13 @@ export function createApi(deps: ApiDeps) {
       if (body?.error === 'forbidden') setState('not_registered')
       throw new ApiError(403, 'forbidden')
     }
-    // K5
     const body = (await res.json().catch(() => null)) as Record<string, unknown> | null
+    if (res.status === 409 && body?.error === 'contract_mismatch') {
+      if (deps.storage.getItem(UPDATE_FLAG) !== null) setState('update_failed') // K8
+      else await saveDraftsAndReload(UPDATE_FLAG) // K7
+      throw new ApiError(409, 'contract_mismatch', body)
+    }
+    // K5
     throw new ApiError(res.status, typeof body?.error === 'string' ? body.error : `http_${res.status}`, body)
   }
 
@@ -158,8 +164,16 @@ export function createApi(deps: ApiDeps) {
       return () => listeners.delete(listener)
     },
     authState: () => state,
-    /** K3 の「ログインし直す」: 印を消し、K2 と同じく下書きを残してから再読み込みする */
-    relogin: () => saveDraftsAndReload(false),
+    /** K3 の「ログインし直す」: ログインの印を消し、K2 と同じく下書きを残してから再読み込みする */
+    relogin: () => {
+      deps.storage.removeItem(RELOAD_FLAG)
+      return saveDraftsAndReload(null)
+    },
+    /** K8 の「読み込み直す」: 版の印を消し、K7 と同じく下書きを残してから再読み込みする */
+    reloadForUpdate: () => {
+      deps.storage.removeItem(UPDATE_FLAG)
+      return saveDraftsAndReload(null)
+    },
   }
 }
 

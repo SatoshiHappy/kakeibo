@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { secureHeaders } from 'hono/secure-headers'
+import { CONTRACT_VERSION, CONTRACT_VERSION_HEADER } from '../shared/contract-version'
 import { authenticate } from './auth'
 import { mcpHandler } from './mcp'
 import { expenses } from './routes/expenses'
@@ -23,6 +24,12 @@ app.use('*', secureHeaders())
 app.use('*', authenticate)
 // 本番の表を移す間(基盤 §8.3 の段 6 の切り替え)は書き込みを断る。`wrangler deploy --var WRITES_FROZEN:1` で出した版だけ当たる。
 // 読む口(GET)は通す。外の AI の口(POST /api/mcp)は読みの道具も断る(止める間だけなので分けない)
+// 表 KV: 画面が送った契約の版が口と違えば、書き込みの停止と入力の検査より先に断る(画面は下書きを残して読み込み直す = 表 K の K7)
+app.use('*', async (c, next) => {
+  const version = c.req.header(CONTRACT_VERSION_HEADER)
+  if (version !== undefined && version !== CONTRACT_VERSION) return c.json({ error: 'contract_mismatch' }, 409)
+  await next()
+})
 app.use('*', async (c, next) => {
   if (writesFrozen(c.env) && c.req.method !== 'GET' && c.req.method !== 'HEAD') return c.json({ error: 'writes_frozen' }, 503)
   await next()

@@ -1,9 +1,10 @@
 // 表 K の各行(基盤 §3.2)
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, createApi, DRAFT_SAVE_TIMEOUT_MS, pathOf, RELOAD_FLAG, type ApiDeps } from './api'
+import { CONTRACT_VERSION, CONTRACT_VERSION_HEADER } from '../../shared/contract-version'
+import { ApiError, createApi, DRAFT_SAVE_TIMEOUT_MS, pathOf, RELOAD_FLAG, UPDATE_FLAG, type ApiDeps } from './api'
 
-function setup(responses: (Response | Error)[], flag = false) {
-  const store = new Map<string, string>(flag ? [[RELOAD_FLAG, '1']] : [])
+function setup(responses: (Response | Error)[], flag = false, updateFlag = false) {
+  const store = new Map<string, string>([...(flag ? [[RELOAD_FLAG, '1'] as const] : []), ...(updateFlag ? [[UPDATE_FLAG, '1'] as const] : [])])
   const calls: { path: string; init: RequestInit }[] = []
   const deps: ApiDeps = {
     fetch: vi.fn(async (path: string, init: RequestInit) => {
@@ -29,6 +30,48 @@ afterEach(() => {
 })
 
 describe('表 K', () => {
+  it('K1: 2xx は両方の印(ログイン・版)を消す。呼び出しごとに契約の版を見出しで送る', async () => {
+    const { api, store, calls } = setup([json(200, {})], true, true)
+    await api.request('GET /api/me')
+    expect(store.has(RELOAD_FLAG)).toBe(false)
+    expect(store.has(UPDATE_FLAG)).toBe(false)
+    expect((calls[0]!.init.headers as Record<string, string>)[CONTRACT_VERSION_HEADER]).toBe(CONTRACT_VERSION)
+  })
+  it('K7: 版の印が無い 409 contract_mismatch は、下書きを残し終えてから版の印を付けて再読み込み(ログインの印があっても)', async () => {
+    for (const flag of [false, true]) {
+      const { api, deps, store } = setup([json(409, { error: 'contract_mismatch' })], flag)
+      const order: string[] = []
+      api.registerDraftSaver(async () => void order.push('saved'))
+      vi.mocked(deps.reload).mockImplementation(() => void order.push('reload'))
+      await expect(api.request('GET /api/me')).rejects.toMatchObject({ status: 409, code: 'contract_mismatch' })
+      expect(order).toEqual(['saved', 'reload'])
+      expect(store.get(UPDATE_FLAG)).toBe('1')
+    }
+  })
+  it('K7: 同時に 401 と 409 contract_mismatch が来ても再読み込みは 1 回', async () => {
+    const { api, deps } = setup([json(401, {}), json(409, { error: 'contract_mismatch' })])
+    await Promise.allSettled([api.request('GET /api/me'), api.request('GET /api/stock')])
+    expect(deps.reload).toHaveBeenCalledTimes(1)
+  })
+  it('K8: 版の印がある 409 contract_mismatch は再読み込みせず update_failed。読み込み直すで版の印を消し、下書きを残し終えてから再読み込み', async () => {
+    const { api, deps, store } = setup([json(409, { error: 'contract_mismatch' })], false, true)
+    const seen: string[] = []
+    api.onAuthState((s) => seen.push(s))
+    await expect(api.request('GET /api/me')).rejects.toMatchObject({ status: 409 })
+    expect(deps.reload).not.toHaveBeenCalled()
+    expect(seen).toEqual(['update_failed'])
+    const order: string[] = []
+    api.registerDraftSaver(async () => void order.push('saved'))
+    vi.mocked(deps.reload).mockImplementation(() => void order.push('reload'))
+    await api.reloadForUpdate()
+    expect(store.has(UPDATE_FLAG)).toBe(false)
+    expect(order).toEqual(['saved', 'reload'])
+  })
+  it('K5: contract_mismatch でない 409(changed など)は誤りとして返し、再読み込みしない', async () => {
+    const { api, deps } = setup([json(409, { error: 'changed' })])
+    await expect(api.request('GET /api/me')).rejects.toMatchObject({ status: 409, code: 'changed' })
+    expect(deps.reload).not.toHaveBeenCalled()
+  })
   it('K1: 2xx は応答を返し、印を消す。X-Requested-With を付ける', async () => {
     const { api, store, calls } = setup([json(200, { a: 1 })], true)
     expect(await api.request('GET /api/me')).toEqual({ a: 1 })

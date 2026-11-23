@@ -114,13 +114,22 @@ const subscribeAuth = (cb: () => void) => {
   return () => void off()
 }
 
-/** 表 K の K3: 前の内容のまま「ログインを確かめられない」と「ログインし直す」 */
+/** 表 K の K3・K4・K8: 前の内容のまま、理由と押す所を出す */
 function AuthBar() {
   const state = useSyncExternalStore(subscribeAuth, api.authState)
   if (state === 'not_registered')
     return (
       <div className="authbar" role="alert">
         <span>このメールはまだ家計簿の利用者に登録されていません。登録した家族に、利用者を足してもらってください。</span>
+      </div>
+    )
+  if (state === 'update_failed')
+    return (
+      <div className="authbar" role="alert">
+        <span>新しい版を読み込めません。表示は前の内容です。</span>
+        <button className="textbtn" type="button" onClick={() => void api.reloadForUpdate()}>
+          読み込み直す
+        </button>
       </div>
     )
   if (state !== 'login_failed') return null
