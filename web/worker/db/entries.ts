@@ -106,7 +106,7 @@ export const personExpense = read(
 )
 
 /** まとめる(§2.4): どの明細データからも指されなくなった未登録の支出を消す */
-export const deleteOrphanStatementExpense = write(
+export const deleteOrphanUnregisteredExpense = write(
   `DELETE FROM entries WHERE id = ? AND origin IN ${STANDS_FOR_ROW_ORIGINS} AND NOT EXISTS (SELECT 1 FROM statement_rows WHERE entry_id = ?)`,
   (id: number) => [id, id],
 )
@@ -122,4 +122,4 @@ export const deleteUnlinkedCreated = write(
 )
 
 /** いちばん古い支出の日(無ければ d = null) */
-export const firstSpentOn = read("SELECT MIN(occurred_on) AS d FROM entries WHERE kind = 'expense'", z.strictObject({ d: textOrNull }))
+export const firstOccurredOn = read("SELECT MIN(occurred_on) AS d FROM entries WHERE kind = 'expense'", z.strictObject({ d: textOrNull }))

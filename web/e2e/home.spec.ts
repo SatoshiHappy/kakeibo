@@ -1,6 +1,6 @@
 // ホーム(基盤 §6 の主な流れ「ホームの合計」)。開発の D1 のデータによらず、画面の表示が同じ時点の API の応答と表 H に合うことを確かめる
 import { expect, test } from '@playwright/test'
-import { homeRows } from '../src/lib/categories'
+import { homeRows } from '../src/lib/itemCategories'
 import { currentMonth, monthLabel, yen } from '../src/lib/format'
 import type { HomeResponse } from '../src/lib/home'
 import { savingsLine } from '../src/lib/savings'
@@ -19,7 +19,7 @@ test('合計・予算の行・ほか・固定費・そろそろ買う・へそ�
     if (rows.fixed) await expect(summary.locator('.fixedline')).toContainText(yen(rows.fixed.amount), quick)
     const soon = page.getByRole('navigation', { name: '在庫アラート・要確認レシート' })
     await expect(soon.locator('.lsub .lname')).toHaveText(data.stockSoon.slice(0, 5).map((s) => s.name), quick)
-    // 浮いた額(表 X)
+    // へそくり(表 X)
     const saved = savingsLine(data.savings)
     const card = page.getByRole('region', { name: 'へそくりの累計' })
     if (saved === null) await expect(card).toHaveCount(0, quick)
@@ -42,7 +42,7 @@ test('前の月へ移ると月が URL に入り、次の月へ戻ると今月(UR
   await expect(next).toBeDisabled()
   await page.getByRole('button', { name: '前の月' }).click()
   await expect(page).toHaveURL(/\?month=\d{4}-\d{2}$/)
-  // 前の月では浮いた額を出さない(表 X の X5)
+  // 前の月ではへそくりを出さない(表 X の X5)
   await expect(page.getByRole('region', { name: '毎月変わる支出' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'へそくりの累計' })).toHaveCount(0)
   await next.click()

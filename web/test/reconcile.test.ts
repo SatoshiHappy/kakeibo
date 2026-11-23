@@ -1,4 +1,4 @@
-// 取り込み(表 C の C10〜C16)と照合(表 A-1・表 B・§2.2〜§2.4)を口から通す
+// 取り込み(表 C の C10〜C16)と突き合わせ(表 A-1・表 B・§2.2〜§2.4)を口から通す
 import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { reconcileStatements } from '../worker/domain/reconcile'
@@ -59,11 +59,11 @@ const saveExpense = async (occurredOn: string, amount: number, paymentMethod = '
 const statementRows = statementRowsInDb
 const uncategorizedId = async () =>
   (await (await request('/api/item-categories', { headers: auth() })).json<{ itemCategories: { id: number; systemRole: string | null }[] }>()).itemCategories.find((c) => c.systemRole === 'uncategorized')!.id
-const patchCategory = async (id: number, body: object) =>
+const patchItemCategory = async (id: number, body: object) =>
   expect((await request(`/api/item-categories/${id}`, { method: 'PATCH', headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify(body) })).status).toBe(200)
 
 describe('取り込み(表 C)', () => {
-  it('C14: 候補の無い新しい行は明細の支出(未分類)になる', async () => {
+  it('C14: 候補の無い新しい行は未登録の支出(未分類)になる', async () => {
     const r = await importCsv([{ date: day(10), amount: 1200 }])
     expect(r.status).toBe(201)
     expect(r.body).toMatchObject({ billingMonth: thisMonth, rowsNew: 1 })
@@ -72,7 +72,7 @@ describe('取り込み(表 C)', () => {
     const detail = await (await request(`/api/expenses/${ch!.expense_id}`, { headers: auth() })).json<{ items: { itemCategoryId: number }[] }>()
     expect(detail.items.map((i) => i.itemCategoryId)).toEqual([await uncategorizedId()])
   })
-  it('「未分類」の行(system_categories)が無ければ、品目の費目が NOT NULL で断られ batch ごと何も書かない(§1.3)', async () => {
+  it('「未分類」の行(system_categories)が無ければ、商品の商品カテゴリが NOT NULL で断られ batch ごと何も書かない(§1.3)', async () => {
     await withoutUncategorized(async () => {
       const r = await importCsv([{ date: day(10), amount: 1200 }])
       expect(r.status).toBe(500)
@@ -103,7 +103,7 @@ describe('取り込み(表 C)', () => {
     expect(r.body).toMatchObject({ rowsNew: 0, rowsChanged: 1 })
     expect((await statementRows())[0].fee).toBe(0)
   })
-  it('C12: 利用金額 - ・手数料 0 は行だけ入れる(照合しない)', async () => {
+  it('C12: 利用金額 - ・手数料 0 は行だけ入れる(突き合わせない)', async () => {
     await importCsv([{ date: day(1), amount: '-' }, { date: day(10), amount: 100 }])
     const dash = (await statementRows()).find((c) => c.amount === null)!
     expect(dash.expense_id).toBeNull()
@@ -135,30 +135,30 @@ describe('取り込み(表 C)', () => {
   })
 })
 
-describe('照合: レシートが先、明細が後', () => {
-  it('同じ日・同じ額は自動で結ぶ(表 A-1 の 2 行)。明細の支出は作らない', async () => {
+describe('突き合わせ: レシートが先、明細が後', () => {
+  it('同じ日・同じ額は自動で紐づける(表 A-1 の 2 行)。未登録の支出は作らない', async () => {
     const p = await saveExpense(day(10), 1200)
     await importCsv([{ date: day(10), amount: 1200 }])
     const [ch] = await statementRows()
     expect(ch).toMatchObject({ expense_id: p, expense_origin: 'person' })
     expect(await expenseRows()).toHaveLength(1)
   })
-  it('日付がずれた候補は結ばず、明細の支出も作らない(6 行)', async () => {
+  it('日付がずれた候補は紐づけず、未登録の支出も作らない(6 行)', async () => {
     await saveExpense(day(10), 1200)
     await importCsv([{ date: day(12), amount: 1200 }])
     const [ch] = await statementRows()
     expect(ch.expense_id).toBeNull()
     expect(await expenseRows()).toHaveLength(1)
   })
-  it('現金の支出は同じ日でも自動では結ばない(3 行)', async () => {
+  it('現金の支出は同じ日でも自動では紐づけない(3 行)', async () => {
     await saveExpense(day(10), 1200, 'cash')
     await importCsv([{ date: day(10), amount: 1200 }])
     expect((await statementRows())[0].expense_id).toBeNull()
   })
 })
 
-describe('照合: 明細が先、レシートが後(表 B)', () => {
-  it('B7: 同じ日・同じ額のレシートは明細の支出と自動でまとまる', async () => {
+describe('突き合わせ: 明細が先、レシートが後(表 B)', () => {
+  it('B7: 同じ日・同じ額のレシートは未登録の支出と自動でまとまる', async () => {
     await importCsv([{ date: day(10), amount: 1200 }])
     const [before] = await statementRows()
     expect(before.expense_origin).toBe('statement_purchase')
@@ -169,7 +169,7 @@ describe('照合: 明細が先、レシートが後(表 B)', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0].origin).toBe('person')
   })
-  it('B6: 日付がずれたレシートはまとめない(明細の支出は残る)', async () => {
+  it('B6: 日付がずれたレシートはまとめない(未登録の支出は残る)', async () => {
     await importCsv([{ date: day(10), amount: 1200 }])
     await saveExpense(day(12), 1200)
     expect((await statementRows())[0].expense_origin).toBe('statement_purchase')
@@ -183,7 +183,7 @@ describe('照合: 明細が先、レシートが後(表 B)', () => {
 })
 
 describe('人の支出を消す・直す(§2.2)', () => {
-  it('結ばれた支出を消すと、行は明細の支出に戻る(候補が無くなる → 7 行)', async () => {
+  it('紐づけられた支出を消すと、行は未登録の支出に戻る(候補が無くなる → 7 行)', async () => {
     const p = await saveExpense(day(10), 1200)
     await importCsv([{ date: day(10), amount: 1200 }])
     const res = await request(`/api/expenses/${p}`, { method: 'DELETE', headers: auth() })
@@ -192,7 +192,7 @@ describe('人の支出を消す・直す(§2.2)', () => {
     expect(ch.expense_origin).toBe('statement_purchase')
     expect((await expenseRows()).map((e) => e.origin)).toEqual(['statement_purchase'])
   })
-  it('候補だった支出の日付を直して候補でなくなると、行は明細の支出になる', async () => {
+  it('候補だった支出の日付を直して候補でなくなると、行は未登録の支出になる', async () => {
     const p = await saveExpense(day(10), 1200)
     await importCsv([{ date: day(12), amount: 1200 }]) // 6 行: 何もしない
     expect((await statementRows())[0].expense_id).toBeNull()
@@ -211,15 +211,15 @@ describe('人の支出を消す・直す(§2.2)', () => {
     expect(res.status).toBe(200)
     expect((await statementRows())[0].expense_origin).toBe('statement_purchase')
   })
-  it('明細の支出は消せない', async () => {
+  it('未登録の支出は消せない', async () => {
     await importCsv([{ date: day(10), amount: 1200 }])
     const [e] = await expenseRows()
     expect((await request(`/api/expenses/${e.id}`, { method: 'DELETE', headers: auth() })).status).toBe(409)
   })
 })
 
-describe('手数料の支出の費目(表 F)', () => {
-  // 楽天カードで払った人の支出を、品目ごとの [費目, 額] で作る
+describe('手数料の支出の商品カテゴリ(表 F)', () => {
+  // 楽天カードで払った人の支出を、商品ごとの [商品カテゴリ, 額] で作る
   async function saveItems(occurredOn: string, items: [number, number][]) {
     const res = await request('/api/expenses', {
       method: 'POST',
@@ -238,33 +238,33 @@ describe('手数料の支出の費目(表 F)', () => {
     return (await res.json<{ id: number }>()).id
   }
   const uncategorized = uncategorizedId
-  // 手数料の支出の費目を、元にした行の店の名前ごとに返す
+  // 手数料の支出の商品カテゴリを、元にした行の店の名前ごとに返す
   // 手数料の支出の日付は請求月の 1 日(routes/statements.ts)なので、請求月(今月)の一覧から引く
-  const feeCategories = async () => {
+  const feeItemCategories = async () => {
     type L = { expenses: { origin: string; storeName: string; itemCategoryIds: number[] }[] }
     const { expenses } = await (await request(`/api/expenses?month=${thisMonth}`, { headers: auth() })).json<L>()
     return Object.fromEntries(expenses.filter((e) => e.origin === 'statement_fee').map((e) => [e.storeName, e.itemCategoryIds[0]]))
   }
 
-  it('F1: 額のある行が結ばれていない(候補が 2 つ)なら未分類', async () => {
+  it('F1: 額のある行が紐づけられていない(候補が 2 つ)なら未分類', async () => {
     await saveItems(day(5), [[1, 500]])
     await saveItems(day(5), [[3, 500]])
     await importCsv([{ date: day(5), amount: 500, fee: 30, shop: 'A' }])
     expect((await statementRows())[0].expense_id).toBeNull()
-    expect(await feeCategories()).toEqual({ A: await uncategorized() })
+    expect(await feeItemCategories()).toEqual({ A: await uncategorized() })
   })
-  it('F2: 結んだ支出の費目が 1 種類ならその費目(人の支出・明細の支出)', async () => {
+  it('F2: 紐づけた支出の商品カテゴリが 1 種類ならその商品カテゴリ(人の支出・未登録の支出)', async () => {
     await saveItems(day(5), [[3, 500], [3, 200]])
     await importCsv([
       { date: day(5), amount: 700, fee: 30, shop: 'A' },
       { date: day(6), amount: 900, fee: 40, shop: 'B' },
     ])
-    expect(await feeCategories()).toEqual({ A: 3, B: await uncategorized() })
+    expect(await feeItemCategories()).toEqual({ A: 3, B: await uncategorized() })
   })
-  it('F3: 費目が 2 種類以上なら額の合計が最も大きい費目。同じ額なら並び順が先(J8)', async () => {
+  it('F3: 商品カテゴリが 2 種類以上なら額の合計が最も大きい商品カテゴリ。同じ額なら並び順が先(J8)', async () => {
     // 並び順と ID が逆になるように、日用品(3)を食費(1)より前に並べる
-    await patchCategory(1, { sortOrder: 3 })
-    await patchCategory(3, { sortOrder: 1 })
+    await patchItemCategory(1, { sortOrder: 3 })
+    await patchItemCategory(3, { sortOrder: 1 })
     try {
       await saveItems(day(5), [[1, 200], [3, 250], [1, 100]]) // 食費 300 > 日用品 250: 並び順が後でも額で食費
       await saveItems(day(6), [[1, 250], [3, 250]]) // 同じ額: 並び順が先の日用品
@@ -272,31 +272,31 @@ describe('手数料の支出の費目(表 F)', () => {
         { date: day(5), amount: 550, fee: 30, shop: 'A' },
         { date: day(6), amount: 500, fee: 40, shop: 'B' },
       ])
-      expect(await feeCategories()).toEqual({ A: 1, B: 3 })
+      expect(await feeItemCategories()).toEqual({ A: 1, B: 3 })
     } finally {
-      await patchCategory(1, { sortOrder: 1 })
-      await patchCategory(3, { sortOrder: 3 })
+      await patchItemCategory(1, { sortOrder: 1 })
+      await patchItemCategory(3, { sortOrder: 3 })
     }
   })
-  it('F3: 同じ額で並び順も同じなら、費目の ID が小さい方(J8)', async () => {
-    await patchCategory(3, { sortOrder: 1 })
+  it('F3: 同じ額で並び順も同じなら、商品カテゴリの ID が小さい方(J8)', async () => {
+    await patchItemCategory(3, { sortOrder: 1 })
     try {
       await saveItems(day(6), [[3, 250], [1, 250]])
       await importCsv([{ date: day(6), amount: 500, fee: 40, shop: 'B' }])
-      expect(await feeCategories()).toEqual({ B: 1 })
+      expect(await feeItemCategories()).toEqual({ B: 1 })
     } finally {
-      await patchCategory(3, { sortOrder: 3 })
+      await patchItemCategory(3, { sortOrder: 3 })
     }
   })
-  it('F9: 選んだ費目がやめた費目なら未分類', async () => {
+  it('F9: 選んだ商品カテゴリがやめた商品カテゴリなら未分類', async () => {
     await saveItems(day(5), [[12, 700]])
     await importCsv([{ date: day(5), amount: 700, shop: 'A' }, { date: day(20), amount: 100, shop: 'Z' }])
-    await patchCategory(12, { retired: true })
+    await patchItemCategory(12, { retired: true })
     try {
       await importCsv([{ date: day(5), amount: '-', fee: 30, shop: 'A' }, { date: day(21), amount: 100, shop: 'Y' }])
-      expect(await feeCategories()).toEqual({ A: await uncategorized() })
+      expect(await feeItemCategories()).toEqual({ A: await uncategorized() })
     } finally {
-      await patchCategory(12, { retired: false })
+      await patchItemCategory(12, { retired: false })
     }
   })
   it('F4・F5: 額が - で、同じ利用日・店・利用者の額のある行が 0 か 2 以上なら未分類', async () => {
@@ -307,12 +307,12 @@ describe('手数料の支出の費目(表 F)', () => {
       { date: day(4), amount: '-', fee: 20, shop: 'ふたつ' },
     ])
     const u = await uncategorized()
-    expect(await feeCategories()).toEqual({ ない: u, ふたつ: u })
+    expect(await feeItemCategories()).toEqual({ ない: u, ふたつ: u })
   })
-  it('F6・F7・F8: 額が - で、元の行がちょうど 1 つなら、その結びに従う', async () => {
+  it('F6・F7・F8: 額が - で、元の行がちょうど 1 つなら、その紐づけに従う', async () => {
     await saveItems(day(5), [[1, 500], [3, 100]]) // B の元(F8: 食費 500 > 日用品 100)
     await saveItems(day(7), [[5, 800]]) // C の元(F7)
-    await saveItems(day(9), [[1, 600]]) // A の元を結ばせない候補(F6: 2 つ)
+    await saveItems(day(9), [[1, 600]]) // A の元を紐づけさせない候補(F6: 2 つ)
     await saveItems(day(9), [[3, 600]])
     // 1 か月目の行を先の取り込みで入れ、2 か月目の行(-)は後の取り込みで入れる(請求月を決めるため、後の取り込みにも額のある行 Z を 1 つ入れる。C7)
     await importCsv([
@@ -327,9 +327,9 @@ describe('手数料の支出の費目(表 F)', () => {
       { date: day(20), amount: 100, shop: 'Z' },
     ])
     expect(second).toMatchObject({ status: 201 })
-    expect(await feeCategories()).toEqual({ A: await uncategorized(), B: 1, C: 5 })
+    expect(await feeItemCategories()).toEqual({ A: await uncategorized(), B: 1, C: 5 })
   })
-  it('後で元の支出の費目を直しても、手数料の支出の費目はついていかない(J7)', async () => {
+  it('後で元の支出の商品カテゴリを直しても、手数料の支出の商品カテゴリはついていかない(J7)', async () => {
     await saveItems(day(5), [[3, 700]])
     await importCsv([{ date: day(5), amount: 700, fee: 30, shop: 'A' }])
     const p = (await statementRows())[0].expense_id!
@@ -338,7 +338,7 @@ describe('手数料の支出の費目(表 F)', () => {
       headers: { ...auth(), 'content-type': 'application/json' },
       body: JSON.stringify({ itemCategoryId: 1 }),
     })).status).toBe(200)
-    expect(await feeCategories()).toEqual({ A: 3 })
+    expect(await feeItemCategories()).toEqual({ A: 3 })
   })
 })
 
@@ -368,7 +368,7 @@ describe('明細データに残す楽天カードの列(データと照合 §1.9
 })
 
 describe('取り込みの画面の結果と取り込み済みの一覧(データと照合 §4.10)', () => {
-  it('新しい行の行き先(人の支出に結んだ・明細の支出にした)と、取り込んだ後の確かめることの数を返す', async () => {
+  it('新しい行の行き先(人の支出に紐づけた・未登録の支出にした)と、取り込んだ後の確かめることの数を返す', async () => {
     await saveExpense(day(10), 1200)
     await saveExpense(day(20), 999) // 明細に無い → L3
     const r = await importCsv([

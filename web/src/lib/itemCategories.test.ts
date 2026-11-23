@@ -1,8 +1,8 @@
-// 表 H(ホームの費目の行)・表 G(円グラフと推移)の各行。設計書 §4・§6 の J9・J10
+// 表 H(ホームの商品カテゴリの行)・表 G(円グラフと推移)の各行。設計書 §4・§6 の J9・J10
 import { describe, expect, it } from 'vitest'
-import { homeRows, pieSlices, trend, type CategoryAmount } from './categories'
+import { homeRows, pieSlices, trend, type ItemCategoryAmount } from './itemCategories'
 
-const cat = (itemCategoryId: number, kind: string, amount: number, budget: number | null, name = `商品カテゴリ${itemCategoryId}`): CategoryAmount => ({
+const cat = (itemCategoryId: number, kind: string, amount: number, budget: number | null, name = `商品カテゴリ${itemCategoryId}`): ItemCategoryAmount => ({
   itemCategoryId,
   name,
   kind,

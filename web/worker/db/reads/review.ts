@@ -33,7 +33,7 @@ const SEARCH_DAYS = 31
 const SEARCH_LIMIT = 20
 
 /** 探して足す(§4.9): 明細データの利用日の前後 31 日の人の支出(拒否した組を除く)を、額の差・日付の差の小さい順に 20 件 */
-export const searchExpensesForCharge = read(
+export const searchExpensesForStatementRow = read(
   `SELECT e.id, e.occurred_on, e.store_name, e.payment_method, ${AMOUNT_SQL} AS amount
    FROM entries e
    WHERE e.kind = 'expense' AND e.origin IN ${BY_PERSON_ORIGINS} AND e.occurred_on BETWEEN date(?, '-${SEARCH_DAYS} days') AND date(?, '+${SEARCH_DAYS} days')
@@ -52,7 +52,7 @@ export const personExpenseAmount = read(
 )
 
 /** 探して足す(§4.9): 支出の日付の前後 31 日の自由な明細データ(拒否した組を除く)を、額の差・日付の差の小さい順に 20 件 */
-export const searchChargesForExpense = read(
+export const searchStatementRowsForExpense = read(
   `SELECT id, occurred_on, description, card_user, amount FROM statement_rows ch
    WHERE amount IS NOT NULL AND (entry_id IS NULL OR entry_origin IN ${STANDS_FOR_ROW_ORIGINS})
      AND occurred_on BETWEEN date(?, '-${SEARCH_DAYS} days') AND date(?, '+${SEARCH_DAYS} days')

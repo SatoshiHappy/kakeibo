@@ -58,8 +58,8 @@ const monthIndex = (ym: string) => Number(ym.slice(0, 4)) * 12 + Number(ym.slice
 const fromIndex = (i: number) => `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`
 
 /** 請求月: 月の番号が M で、利用金額が '-' でない行の最も新しい利用月 U より後の月のうち最も早い月 */
-function billingMonthOf(m: number, latestUsedOn: string) {
-  const u = monthIndex(latestUsedOn.slice(0, 7))
+function billingMonthOf(m: number, latestOccurredOn: string) {
+  const u = monthIndex(latestOccurredOn.slice(0, 7))
   for (let i = u + 1; i <= u + 12; i++) if ((i % 12) + 1 === m) return fromIndex(i)
   throw new Error('unreachable')
 }

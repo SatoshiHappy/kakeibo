@@ -1,5 +1,5 @@
 // Claude Code からの入力の口(MCP)。正本: docs/設計/基盤.md §5
-// 道具は画面の API を Worker の中から呼ぶ薄い口にする。規則(検査・照合・按分)は API の 1 か所に置いたまま、ここに書き写さない。
+// 道具は画面の API を Worker の中から呼ぶ薄い口にする。規則(検査・突き合わせ・按分)は API の 1 か所に置いたまま、ここに書き写さない。
 // ログインの判定は /api/* の入口(auth.ts)がこの要求にも掛かり、中から呼ぶ API にも同じ JWT を渡して同じ判定を通す。
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'

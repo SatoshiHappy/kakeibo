@@ -49,7 +49,7 @@ export const itemCategoriesInMonth = read(
 )
 
 /** 商品カテゴリと、決まった役目(未分類など)。一覧・確かめて保存・商品カテゴリの画面の口が使う */
-export const categoriesWithRole = read(
+export const itemCategoriesWithRole = read(
   `SELECT c.id, c.name, c.sort_order AS sortOrder, c.kind, c.retired_at IS NOT NULL AS retired, sc.role AS systemRole
    FROM item_categories c LEFT JOIN system_categories sc ON sc.category_id = c.id ORDER BY c.sort_order, c.id`,
   z.strictObject({ id: int, name: text, sortOrder: int, kind: text, retired: flag, systemRole: textOrNull }),

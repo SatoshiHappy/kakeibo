@@ -137,7 +137,7 @@ export async function seedNonExpense(kind: 'income' | 'transfer', occurredOn: st
 }
 
 /** やめた商品カテゴリを全部戻す(テストの間の後始末。全部を戻す口は無い) */
-export async function unretireCategories() {
+export async function unretireItemCategories() {
   await env.DB.prepare('UPDATE item_categories SET retired_at = NULL').run()
 }
 
@@ -152,7 +152,7 @@ export async function createdAtOf(expenseId: number) {
 }
 
 /** 毎月決まった支出の登録を直接入れる(次に作る日を過去にするため。口は今日より前を断る)。登録者は email の利用者(先に addUser する)。id を返す */
-export async function seedRecurring(o: { day: number; nextOn: string; ended?: boolean; amount?: number; payment?: string; category?: number; key: string; email?: string }) {
+export async function seedRecurring(o: { day: number; nextOn: string; ended?: boolean; amount?: number; payment?: string; itemCategory?: number; key: string; email?: string }) {
   const email = o.email ?? 'alice@example.com'
   const user = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first<{ id: number }>()
   if (!user) throw new Error(`seedRecurring: 利用者 ${email} がいない(先に addUser する)`)
@@ -160,12 +160,12 @@ export async function seedRecurring(o: { day: number; nextOn: string; ended?: bo
     `INSERT INTO recurring_entries (client_request_id, kind, name, category_id, amount, payment_method, day_of_month, next_on, ended_at, created_by, created_at, updated_at)
      VALUES (?, 'expense', '家賃', ?, ?, ?, ?, ?, ?, ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
   )
-    .bind(o.key, o.category ?? 4, o.amount ?? 101500, o.payment ?? 'bank_transfer', o.day, o.nextOn, o.ended ? '2026-01-02T00:00:00Z' : null, user.id)
+    .bind(o.key, o.itemCategory ?? 4, o.amount ?? 101500, o.payment ?? 'bank_transfer', o.day, o.nextOn, o.ended ? '2026-01-02T00:00:00Z' : null, user.id)
     .run()
   return (await env.DB.prepare('SELECT id FROM recurring_entries WHERE client_request_id = ?').bind(o.key).first<{ id: number }>())!.id
 }
 
-/** 登録から作った支出と品目(日付の順)。形は今の列の名前(statementRowsInDb と同じ考え) */
+/** 登録から作った支出と商品(日付の順)。形は今の列の名前(statementRowsInDb と同じ考え) */
 export async function recurringMade(recurringId: number) {
   const { results } = await env.DB.prepare(
     `SELECT e.occurred_on AS spent_on, e.store_name, e.payment_method, e.origin, i.category_id, i.amount FROM entries e JOIN items i ON i.entry_id = e.id
@@ -176,7 +176,7 @@ export async function recurringMade(recurringId: number) {
   return results
 }
 
-/** 登録から作った支出の数(品目の有無によらない) */
+/** 登録から作った支出の数(商品の有無によらない) */
 export async function recurringExpenseCount(recurringId: number) {
   return (await env.DB.prepare('SELECT COUNT(*) AS n FROM entries WHERE recurring_id = ?').bind(recurringId).first<{ n: number }>())!.n
 }
@@ -202,11 +202,11 @@ export async function renameRecurring(recurringId: number, name: string) {
 }
 
 /** 登録の商品カテゴリを書き換える(口を通さずに、表のトリガーが断るかを確かめる) */
-export async function setRecurringCategory(recurringId: number, itemCategoryId: number) {
+export async function setRecurringItemCategory(recurringId: number, itemCategoryId: number) {
   await env.DB.prepare('UPDATE recurring_entries SET category_id = ? WHERE id = ?').bind(itemCategoryId, recurringId).run()
 }
 
-/** 名前が FAILING_ITEM_NAME の品目を書くと失敗するトリガーを、fn の間だけ置く(途中の書き込みの失敗を起こす) */
+/** 名前が FAILING_ITEM_NAME の商品を書くと失敗するトリガーを、fn の間だけ置く(途中の書き込みの失敗を起こす) */
 export const FAILING_ITEM_NAME = 'こわれる'
 export async function withFailingItems<T>(fn: () => Promise<T>) {
   await env.DB.prepare(`CREATE TRIGGER test_items_fail BEFORE INSERT ON items WHEN NEW.name = '${FAILING_ITEM_NAME}' BEGIN SELECT RAISE(ABORT, 'boom'); END`).run()
@@ -217,7 +217,7 @@ export async function withFailingItems<T>(fn: () => Promise<T>) {
   }
 }
 
-/** 明細の取り込みが作った支出を消し、明細データの行を自由に戻す(口は明細の支出を消させない) */
+/** 明細の取り込みが作った支出を消し、明細データの行を自由に戻す(口は未登録の支出を消させない) */
 export async function deleteStatementPurchases() {
   await env.DB.prepare("DELETE FROM entries WHERE origin = 'statement_purchase'").run()
 }
@@ -247,7 +247,7 @@ export async function deleteUncategorizedRole() {
   await env.DB.prepare("DELETE FROM system_categories WHERE role = 'uncategorized'").run()
 }
 
-/** 整合の確かめ: どの明細データからも指されない明細の支出の数と、品目の無い支出の数(どちらも 0 のはず) */
+/** 整合の確かめ: どの明細データからも指されない未登録の支出の数と、商品の無い支出の数(どちらも 0 のはず) */
 export async function integrityCounts() {
   const orphan = await env.DB.prepare(
     "SELECT count(*) AS n FROM entries e WHERE e.origin = 'statement_purchase' AND NOT EXISTS (SELECT 1 FROM statement_rows c WHERE c.entry_id = e.id)",

@@ -41,7 +41,7 @@ test('推移のへそくり(表 I): 累計の線の枠と題の額が応答に�
   await expect(panel.locator('.saved .recharts-area-curve')).toHaveCount(1)
   await expect(panel.locator('.savedest .recharts-line-curve')).toHaveCount(1)
   await expect(panel.locator('.estdot')).toHaveCount(1)
-  // I6: 前の月の内訳に浮いた額と貯蓄から使った額
+  // I6: 前の月の内訳にへそくりと貯蓄から使った額
   const table = page.getByRole('region', { name: '月ごとの表' })
   await table.getByRole('row').nth(2).getByRole('button').click()
   const prev = page.getByRole('region', { name: `${monthLabel(savings[0]!.month)}の内訳` })

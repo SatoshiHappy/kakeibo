@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { cardOf, type Charge, type Expense, confirmOf, type Action } from './review'
+import { cardOf, type StatementRow, type Expense, confirmOf, type Action } from './review'
 
 const methods = [{ code: 'rakuten_card', label: '楽天カード' }]
-const ch = (id: number, occurredOn = '2026-10-10', amount = 2640): Charge => ({ id, occurredOn, description: '楽天ブックス', cardUser: '本人', amount })
+const ch = (id: number, occurredOn = '2026-10-10', amount = 2640): StatementRow => ({ id, occurredOn, description: '楽天ブックス', cardUser: '本人', amount })
 const ex = (id: number, occurredOn = '2026-10-10', amount = 2640): Expense => ({ id, occurredOn, storeName: '本屋', paymentMethod: 'rakuten_card', amount })
 
 describe('確かめるカード(表 L の項目ごと)', () => {
@@ -31,7 +31,7 @@ describe('確かめるカード(表 L の項目ごと)', () => {
     ])
     const two = cardOf({ type: 'merge_candidates', expense: ex(5), statementRows: [ch(2), ch(3, '2026-10-11')] }, methods)
     expect(two.actions.map((a) => a.label)).toEqual(['10/10 の明細とまとめる', '10/11 の明細とまとめる', '別の買い物'])
-    // 日付の違う明細の行と支出の行に印
+    // 日付の違う明細データと支出の行に印
     expect(two.records.map((r) => r.diffDate ?? false)).toEqual([false, true, true])
   })
   it('L3: 決済方法の名前を出し、確認済み・探す・直す。重複の疑いがあれば行ごとに「別の買い物」', () => {

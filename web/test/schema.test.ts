@@ -122,7 +122,7 @@ describe('利用者のメール', () => {
 })
 
 describe('参照の表の外部キー', () => {
-  it('知らない支払い方法は入らない', async () => {
+  it('知らない決済方法は入らない', async () => {
     await expect(insertEntry({ paymentMethod: 'bitcoin' })).rejects.toThrow(/FOREIGN KEY constraint failed/)
   })
   it('知らない入出金の種類・資産の種類・取り込み先は入らない', async () => {
@@ -319,13 +319,13 @@ describe('繰り返し入力(recurring_entries)', () => {
   })
 })
 
-describe('規則が指す費目(トリガー)', () => {
+describe('規則が指す商品カテゴリ(トリガー)', () => {
   it('未分類はやめられない', async () => {
     await expect(
       db.prepare(`UPDATE item_categories SET retired_at = ? WHERE id = (SELECT category_id FROM system_categories WHERE role = 'uncategorized')`).bind(now).run(),
     ).rejects.toThrow(/system category cannot be retired/)
   })
-  it('ふつうの費目はやめられる', async () => {
+  it('ふつうの商品カテゴリはやめられる', async () => {
     await expect(db.prepare('UPDATE item_categories SET retired_at = ? WHERE id = 1').bind(now).run()).resolves.toBeTruthy()
     await db.prepare('UPDATE item_categories SET retired_at = NULL WHERE id = 1').run()
   })
@@ -333,12 +333,12 @@ describe('規則が指す費目(トリガー)', () => {
     await expect(db.prepare("UPDATE system_categories SET category_id = 1 WHERE role = 'uncategorized'").run()).rejects.toThrow(/system_categories is fixed/)
     await expect(db.prepare("DELETE FROM system_categories WHERE role = 'uncategorized'").run()).rejects.toThrow(/system_categories is fixed/)
   })
-  it('規則が指す費目は未分類だけ(手数料は置かない)', async () => {
+  it('規則が指す商品カテゴリは未分類だけ(手数料は置かない)', async () => {
     await expect(db.prepare("INSERT INTO system_categories (role, category_id) VALUES ('fee', 1)").run()).rejects.toThrow(/CHECK constraint failed/)
   })
 })
 
-describe('初期の費目(要求「費目」)', () => {
+describe('初期の商品カテゴリ(要求「商品カテゴリ」)', () => {
   it('20 個。種類は 毎月変わる・固定費(家賃・通信)・臨時(旅行〜臨時その他)・貯蓄から(2026-11-21 に足した)。手数料・臨時支出は無い', async () => {
     const { results } = await db.prepare('SELECT name, kind FROM item_categories ORDER BY sort_order').all<{ name: string; kind: string }>()
     expect(results).toHaveLength(20)
@@ -378,7 +378,7 @@ describe('在庫の品物(stock_items)', () => {
   })
 })
 
-describe('品目の品物と個数', () => {
+describe('商品の品物と個数', () => {
   const insertItem = async (stockItemId: number | null, quantity: number | null) => {
     const expenseId = await insertEntry()
     return db
@@ -406,7 +406,7 @@ describe('品目の品物と個数', () => {
   it('無い品物は指せない', async () => {
     await expect(insertItem(999999, 1)).rejects.toThrow(/FOREIGN KEY constraint failed/)
   })
-  it('支出を消すと品目ごと消え、数に入らなくなる(CASCADE)', async () => {
+  it('支出を消すと商品ごと消え、数に入らなくなる(CASCADE)', async () => {
     const s = await insertStockItem('item-cascade')
     const expenseId = await insertEntry()
     await db
@@ -438,7 +438,7 @@ describe('在庫の動き(stock_moves)', () => {
     await expect(insertMove('count', 0, null)).rejects.toThrow(/CHECK constraint failed/)
     await expect(insertMove('count', -1, -1)).rejects.toThrow(/CHECK constraint failed/)
   })
-  it('種類は使った・入れ直しだけ(買った分は品目が持つ)', async () => {
+  it('種類は使った・入れ直しだけ(買った分は商品が持つ)', async () => {
     await expect(insertMove('buy', 1, null)).rejects.toThrow(/CHECK constraint failed/)
   })
 })

@@ -17,7 +17,7 @@ export const monthQuery = z.strictObject({ month })
 
 const date = realDate.describe('YYYY-MM-DD(買った日。通販は注文日。本当にある日で、今日(日本時間)より後は不可)')
 
-// 在庫の品物の欄: 作るときは省ける(null)。直す(PUT・update_expense)ときは品目を全部置き換えるので省けない
+// 在庫の品物の欄: 作るときは省ける(null)。直す(PUT・update_expense)ときは商品を全部置き換えるので省けない
 // (省くと黙って在庫の結び付きが外れ、在庫の数が減るため)
 const stockItemIdOf = (create: boolean) => {
   const t = z
@@ -71,7 +71,7 @@ const expenseContentOf = (create: boolean) =>
 export const expenseBody = expenseContentOf(false).extend({
   baseUpdatedAt: z.string().min(1).describe('直し始めた時に読んだ支出の updatedAt(ほかの人が後から直していたら保存を断る)'),
 })
-/** 作る・直すの両方にある中身(品目と値引き・外税) */
+/** 作る・直すの両方にある中身(商品と値引き・外税) */
 export type ExpenseContent = z.infer<ReturnType<typeof expenseContentOf>>
 /** 作る(POST・MCP の add_expense) */
 export const createBody = expenseContentOf(true).extend({
@@ -93,9 +93,9 @@ export const expenseFormQuery = z.union([
 
 // 種類の値は参照の表 category_kinds が正本(§1.3)。Worker が書く前に表で確かめる
 export const kind = z.string().min(1).max(20).describe(`商品カテゴリの種類: ${KIND_CODES.map((k) => `${k}(${KIND_RULES[k].label})`).join('・')}`)
-export const createCategoryBody = z.strictObject({ name: z.string().trim().min(1).max(30), kind })
-export const categoryOrderBody = z.strictObject({ ids: z.array(z.number().int()).min(1).max(500) }).refine((b) => new Set(b.ids).size === b.ids.length)
-export const updateCategoryBody = z.strictObject({
+export const createItemCategoryBody = z.strictObject({ name: z.string().trim().min(1).max(30), kind })
+export const itemCategoryOrderBody = z.strictObject({ ids: z.array(z.number().int()).min(1).max(500) }).refine((b) => new Set(b.ids).size === b.ids.length)
+export const updateItemCategoryBody = z.strictObject({
   name: z.string().trim().min(1).max(30).optional(),
   sortOrder: z.number().int().optional(),
   kind: kind.optional(),

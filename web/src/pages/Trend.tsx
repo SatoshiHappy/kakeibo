@@ -3,13 +3,13 @@ import { useState, type CSSProperties } from 'react'
 import { useSearchParams } from 'react-router'
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps, type TooltipValueType } from 'recharts'
 import { Screen, TopBar } from '../components/Shell'
-import { trend, type CategoryAmount, type TrendPoint } from '../lib/categories'
+import { trend, type ItemCategoryAmount, type TrendPoint } from '../lib/itemCategories'
 import { currentMonth, monthLabel, yen } from '../lib/format'
 import { useApiQuery } from '../lib/query'
-import { axisTicks, manYen, monthBreakdown, monthRows, periodMonths, savingsBreakdown, savingsLine, type NamedCategory, type SavingsMonth } from '../lib/trend'
+import { axisTicks, manYen, monthBreakdown, monthRows, periodMonths, savingsBreakdown, savingsLine, type NamedItemCategory, type SavingsMonth } from '../lib/trend'
 
 const PERIODS = [6, 12, 24] as const
-type TrendResponse = { points: TrendPoint[]; lastMonth: CategoryAmount[]; itemCategories: NamedCategory[]; savings: SavingsMonth[]; savingsTotal: number }
+type TrendResponse = { points: TrendPoint[]; lastMonth: ItemCategoryAmount[]; itemCategories: NamedItemCategory[]; savings: SavingsMonth[]; savingsTotal: number }
 const short = (m: string) => `${Number(m.slice(5, 7))}月`
 
 export function Trend() {
@@ -176,7 +176,7 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
 
 const signedYen = (n: number) => (n < 0 ? yen(n) : `+${yen(n)}`)
 
-/** 浮いた額の累計の線(表 I。見本はモックの案 A)。終わった月は実線と面、今月の見込みは点線 */
+/** へそくりの累計の線(表 I。見本はモックの案 A)。終わった月は実線と面、今月の見込みは点線 */
 function SavingsPanel({ line, total }: { line: NonNullable<ReturnType<typeof savingsLine>>; total: number }) {
   const { data, ticks, estimate } = line
   const yWidth = Math.max(34, Math.max(...ticks.map((v) => manYen(v).length)) * 8 + 8)

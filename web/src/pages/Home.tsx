@@ -3,7 +3,7 @@ import { Pie, PieChart, Sector, type PieSectorShapeProps } from 'recharts'
 import { Link } from 'react-router'
 import { Icon } from '../components/Icon'
 import { MonthBar, Screen, useMonthParam } from '../components/Shell'
-import { homeRows, pieSlices, type HomeRows, type Slice } from '../lib/categories'
+import { homeRows, pieSlices, type HomeRows, type Slice } from '../lib/itemCategories'
 import { jstToday, monthLabel, shortDate, yen } from '../lib/format'
 import type { HomeResponse } from '../lib/home'
 import { useApiQuery } from '../lib/query'
@@ -54,7 +54,7 @@ function HomeBody({ data, month, isCurrent }: { data: HomeResponse; month: strin
           </div>
           <Donut slices={pieSlices(data.itemCategories)} />
         </div>
-        <CategoryRows rows={rows} month={month} />
+        <ItemCategoryRows rows={rows} month={month} />
       </section>
       {saved && (
         <section className="panel savings" aria-label="へそくりの累計">
@@ -92,7 +92,7 @@ function HomeBody({ data, month, isCurrent }: { data: HomeResponse; month: strin
   )
 }
 
-function CategoryRows({ rows, month }: { rows: HomeRows; month: string }) {
+function ItemCategoryRows({ rows, month }: { rows: HomeRows; month: string }) {
   return (
     <>
       <ul className="plain cgrid">
@@ -148,7 +148,7 @@ function CategoryRows({ rows, month }: { rows: HomeRows; month: string }) {
   )
 }
 
-/** 円グラフ(表 G)。費目の決まった順、塊の間に地の色の 2px の隙間(基盤 §2.2) */
+/** 円グラフ(表 G)。商品カテゴリの決まった順、塊の間に地の色の 2px の隙間(基盤 §2.2) */
 function Donut({ slices }: { slices: Slice[] }) {
   const total = slices.reduce((a, s) => a + s.value, 0)
   const top = slices.reduce<Slice | null>((a, s) => (a === null || s.value > a.value ? s : a), null)

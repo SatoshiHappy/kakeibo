@@ -194,7 +194,7 @@ function ReviewCard({ card, onAction }: { card: Card; onAction: (a: Action) => v
   )
 }
 
-/** 探して足す(§4.9): 明細の行からは人の支出を、人の支出からは明細の行を選ぶ */
+/** 探して足す(§4.9): 明細データからは人の支出を、人の支出からは明細データを選ぶ */
 function SearchDialog({ target, onClose, onPick }: { target: { card: Card; by: Search } | null; onClose: () => void; onPick: (statementRowId: number, expenseId: number) => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
@@ -217,16 +217,16 @@ function SearchDialog({ target, onClose, onPick }: { target: { card: Card; by: S
 }
 
 function SearchBody({ by, titleId, onPick }: { by: Search; titleId: string; onPick: (statementRowId: number, expenseId: number) => void }) {
-  const isCharge = 'statementRow' in by
-  const q = useApiQuery('GET /api/review/search', isCharge ? { statementRow: by.statementRow, expense: undefined } : { statementRow: undefined, expense: by.expense })
+  const isStatementRow = 'statementRow' in by
+  const q = useApiQuery('GET /api/review/search', isStatementRow ? { statementRow: by.statementRow, expense: undefined } : { statementRow: undefined, expense: by.expense })
   // 応答は問い合わせに合わせて支出の候補か明細データの候補のどちらか一方
   const found = q.data
-  const rows = isCharge
+  const rows = isStatementRow
     ? (found && 'expenses' in found ? found.expenses : []).map((e) => ({ key: e.id, date: e.occurredOn, name: e.storeName || '店名なし', amount: e.amount, pick: () => onPick(by.statementRow, e.id) }))
     : (found && 'statementRows' in found ? found.statementRows : []).map((c) => ({ key: c.id, date: c.occurredOn, name: c.description, amount: c.amount, pick: () => onPick(c.id, (by as { expense: number }).expense) }))
   return (
     <>
-      <h2 id={titleId}>{isCharge ? 'この明細に紐づける支出を選ぶ' : 'この支出に足す明細データを選ぶ'}</h2>
+      <h2 id={titleId}>{isStatementRow ? 'この明細に紐づける支出を選ぶ' : 'この支出に足す明細データを選ぶ'}</h2>
       {!q.data ? (
         <p className="note">{q.isError ? '読み込めませんでした。' : '読み込み中…'}</p>
       ) : rows.length === 0 ? (

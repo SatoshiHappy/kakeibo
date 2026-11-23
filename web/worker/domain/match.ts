@@ -5,8 +5,8 @@ export type FreeRow = {
   id: number
   occurredOn: string
   amount: number
-  /** 明細の支出に結ばれていれば、その支出の id。結ばれていなければ null */
-  statementExpenseId: number | null
+  /** 未登録の支出に紐づけられていれば、その支出の id。紐づけられていなければ null */
+  unregisteredExpenseId: number | null
 }
 
 export type FreeExpense = {
@@ -17,7 +17,7 @@ export type FreeExpense = {
 }
 
 export type Decision =
-  | { kind: 'link'; rowId: number; expenseId: number; statementExpenseId: number | null }
+  | { kind: 'link'; rowId: number; expenseId: number; unregisteredExpenseId: number | null }
   | { kind: 'create_statement_expense'; rowId: number }
 
 const DAY = 24 * 60 * 60 * 1000
@@ -76,8 +76,8 @@ export class Matcher {
 
   /**
    * targets の行を 2 段で評価する(順によらず結果が同じ):
-   * (1) 表 A-1 の 2 行(自動で結ぶ)を今のデータで決める
-   * (2) (1) を当てた後のデータで、残りの結ばれていない行に 7 行(明細の支出を作る)を決める
+   * (1) 表 A-1 の 2 行(自動で紐づける)を今のデータで決める
+   * (2) (1) を当てた後のデータで、残りの紐づけられていない行に 7 行(未登録の支出を作る)を決める
    */
   evaluate(targetIds: Set<number>): Decision[] {
     const targets = this.rows.filter((r) => targetIds.has(r.id))
@@ -90,12 +90,12 @@ export class Matcher {
       const p = d[0]
       if (this.sameDayRows(p).length !== 1) continue // 4 行
       if (!p.cardCompatible) continue // 3 行
-      links.push({ kind: 'link', rowId: r.id, expenseId: p.id, statementExpenseId: r.statementExpenseId })
+      links.push({ kind: 'link', rowId: r.id, expenseId: p.id, unregisteredExpenseId: r.unregisteredExpenseId })
       linkedRows.add(r.id)
       linkedExpenses.add(p.id)
     }
     const creates: Decision[] = targets
-      .filter((r) => !linkedRows.has(r.id) && r.statementExpenseId === null)
+      .filter((r) => !linkedRows.has(r.id) && r.unregisteredExpenseId === null)
       .filter((r) => this.candidates(r).filter((p) => !linkedExpenses.has(p.id)).length === 0) // 7 行
       .map((r) => ({ kind: 'create_statement_expense', rowId: r.id }))
     return [...links, ...creates]

@@ -1,4 +1,4 @@
-// 費目ごとの総計(見本はモック 14 版の totals)。正本: 要求「費目ごとの総計」・データと照合 §4.4
+// 商品カテゴリごとの総計(見本はモック 14 版の totals)。正本: 要求「商品カテゴリごとの総計」・データと照合 §4.4
 import { keepPreviousData } from '@tanstack/react-query'
 import { useState } from 'react'
 import { InfoTip } from '../components/InfoTip'

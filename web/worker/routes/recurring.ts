@@ -5,7 +5,7 @@ import { firstOn } from '../recurring'
 import { createRecurringBody as createBody, updateRecurringBody as updateBody } from '../../shared/contracts/inputs'
 import { jstDate, nowIso } from '../time'
 import type { AppEnv } from '../types'
-import { activeCategories, categoryState } from '../db/item_categories'
+import { activeItemCategories, itemCategoryState } from '../db/item_categories'
 import { methodExists, methodLabels } from '../db/payment_methods'
 import { activeRecurring, endRecurring, insertRecurring, isDuplicateRecurringRequest, recurringIdByRequest, recurringState, updateRecurring } from '../db/recurring_entries'
 import { first, run } from '../db/run'
@@ -15,25 +15,25 @@ async function body<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
   return schema.safeParse(json)
 }
 
-/** 結果の優先順(§4.12)の 3 つ目以降: やめた費目 → 知らない支払い方法 → 今日より前の日(直すときは次に作る日を変えたときだけ) */
+/** 結果の優先順(§4.12)の 3 つ目以降: やめた商品カテゴリ → 知らない決済方法 → 今日より前の日(直すときは次に作る日を変えたときだけ) */
 async function refusal(db: D1Database, b: { itemCategoryId: number; paymentMethod: string; nextOn: string }, currentNextOn: string | null) {
-  const [cat, pm] = await run(db, categoryState(b.itemCategoryId), methodExists(b.paymentMethod))
-  const category = cat[0]
-  if (!category || category.retired_at !== null) return 'invalid_item_category'
+  const [cat, pm] = await run(db, itemCategoryState(b.itemCategoryId), methodExists(b.paymentMethod))
+  const itemCategory = cat[0]
+  if (!itemCategory || itemCategory.retired_at !== null) return 'invalid_item_category'
   if (pm.length === 0) return 'invalid_payment_method'
   if (b.nextOn !== currentNextOn && b.nextOn < jstDate()) return 'past_date'
   return null
 }
 
-/** 読んでから書くまでの間に費目がやめられた(トリガー recurring_category_active_on_*) */
+/** 読んでから書くまでの間に商品カテゴリがやめられた(トリガー recurring_category_active_on_*) */
 const retiredMeanwhile = (e: unknown) => e instanceof Error && e.message.includes('recurring expense category retired')
 
 export const recurring = new Hono<AppEnv>()
 
-// 止めていない登録の一覧と、選べる費目・支払い方法(画面は API 1 回。基盤 §2.3)
+// 止めていない登録の一覧と、選べる商品カテゴリ・決済方法(画面は API 1 回。基盤 §2.3)
 recurring.get('/', async (c) => {
   const db = c.env.DB
-  const [items, itemCategories, methods] = await run(db, activeRecurring(), activeCategories(), methodLabels())
+  const [items, itemCategories, methods] = await run(db, activeRecurring(), activeItemCategories(), methodLabels())
   return c.json({
     items: items.map((r) => ({
       id: r.id,

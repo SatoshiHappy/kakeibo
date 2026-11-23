@@ -7,18 +7,18 @@ import { reconcileStatements } from '../domain/reconcile'
 import { jstDate, nowIso } from '../time'
 import { createBody, expenseBody, itemCategoryBody, month, type ExpenseContent } from '../../shared/contracts/inputs'
 import type { AppEnv } from '../types'
-import { chargesOfExpense, countChargesOfExpense, usedOnOfExpenseCharges } from '../db/statement_rows'
-import { categoryRetirements } from '../db/item_categories'
+import { statementRowsOfExpense, countStatementRowsOfExpense, occurredOnOfExpenseStatementRows } from '../db/statement_rows'
+import { itemCategoryRetirements } from '../db/item_categories'
 import { adjustmentsOfExpense, deleteAdjustments, insertAdjustment } from '../db/entry_adjustments'
 import { bumpVersion, claimVersion, deleteExpense, expenseCreatedByRequest, expenseForEdit, insertExpense, isDuplicateEntryRequest, isReceiptAlreadySaved, isRefusedEdit } from '../db/entries'
 import { deleteItems, insertItem, itemCategory, itemRefsOfExpense, itemsOfExpense, setItemCategory } from '../db/items'
 import { cardCompatibleOf, methodsWithStatementExpected } from '../db/payment_methods'
 import { markFirstSaved } from '../db/receipts'
-import { categoriesWithRole, expenseRow, expensesInMonth, itemCategoriesInMonth, receiptForSave, type ExpenseRow } from '../db/reads/expenses'
+import { itemCategoriesWithRole, expenseRow, expensesInMonth, itemCategoriesInMonth, receiptForSave, type ExpenseRow } from '../db/reads/expenses'
 import { all, first, run } from '../db/run'
 import { stockRetirements } from '../db/stock_items'
 
-// 新しく付ける品物はやめていないものだけ。直すときは、直す前に付いていた品物ならやめていても付けられる(費目と同じ。§1.6)
+// 新しく付ける品物はやめていないものだけ。直すときは、直す前に付いていた品物ならやめていても付けられる(商品カテゴリと同じ。§1.6)
 async function validStockItemIds(db: D1Database, ids: (number | null)[], allowRetired: Set<number>) {
   const wanted = ids.filter((id): id is number => id !== null)
   if (wanted.length === 0) return true
@@ -27,8 +27,8 @@ async function validStockItemIds(db: D1Database, ids: (number | null)[], allowRe
   return wanted.every((id) => usable.has(id))
 }
 
-async function validCategoryIds(db: D1Database, ids: number[], allowRetired: Set<number>) {
-  const results = await all(db, categoryRetirements())
+async function validItemCategoryIds(db: D1Database, ids: number[], allowRetired: Set<number>) {
+  const results = await all(db, itemCategoryRetirements())
   const usable = new Set(results.filter((r) => r.retired_at === null || allowRetired.has(r.id)).map((r) => r.id))
   return ids.every((id) => usable.has(id))
 }
@@ -81,9 +81,9 @@ export const expenses = new Hono<AppEnv>()
 expenses.get('/', async (c) => {
   const m = month.safeParse(c.req.query('month'))
   if (!m.success) return c.json({ error: 'invalid_month' }, 400)
-  // 一覧の画面(データと照合 §4.8)が 1 回で出せるよう、品目の費目の並び・費目・支払い方法を添える
+  // 一覧の画面(データと照合 §4.8)が 1 回で出せるよう、商品の商品カテゴリの並び・商品カテゴリ・決済方法を添える
   const db = c.env.DB
-  const [rows, items, itemCategories, methods] = await run(db, expensesInMonth(m.data), itemCategoriesInMonth(m.data), categoriesWithRole(), methodsWithStatementExpected())
+  const [rows, items, itemCategories, methods] = await run(db, expensesInMonth(m.data), itemCategoriesInMonth(m.data), itemCategoriesWithRole(), methodsWithStatementExpected())
   const catIds = new Map<number, number[]>()
   for (const i of items) {
     const list = catIds.get(i.entry_id) ?? []
@@ -101,7 +101,7 @@ expenses.get('/', async (c) => {
 export async function expenseDetail(db: D1Database, id: number) {
   const row = await first(db, expenseRow(id))
   if (!row) return null
-  const [items, adjustments, statementRows] = await run(db, itemsOfExpense(id), adjustmentsOfExpense(id), chargesOfExpense(id))
+  const [items, adjustments, statementRows] = await run(db, itemsOfExpense(id), adjustmentsOfExpense(id), statementRowsOfExpense(id))
   return {
     ...presentRow(row),
     items: items.map((i) => ({
@@ -145,7 +145,7 @@ expenses.post('/', async (c) => {
   // 画面はこの版で今の入力を直す(PUT)ので、作った後にほかの人が直していれば 409 changed で断られる(§4.7)
   if (existing) return c.json({ id: existing.id, reused: true, updatedAt: existing.created_at }, 200)
 
-  if (!(await validCategoryIds(db, body.items.map((i) => i.itemCategoryId), new Set()))) return c.json({ error: 'invalid_item_category' }, 400)
+  if (!(await validItemCategoryIds(db, body.items.map((i) => i.itemCategoryId), new Set()))) return c.json({ error: 'invalid_item_category' }, 400)
   if (!(await validStockItemIds(db, body.items.map((i) => i.stockItemId), new Set()))) return c.json({ error: 'invalid_stock_item' }, 400)
   if (body.receiptId !== null) {
     const r = await first(db, receiptForSave(body.receiptId))
@@ -206,7 +206,7 @@ expenses.post('/', async (c) => {
   return c.json({ id: created.id }, 201)
 })
 
-// 人の支出を直す(日付・店・支払い方法・品目・調整)。結びは今のまま(§2.2)
+// 人の支出を直す(日付・店・決済方法・商品・調整)。紐づけは今のまま(§2.2)
 expenses.put('/:id{[0-9]+}', async (c) => {
   const parsed = await parse(c, expenseBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
@@ -222,7 +222,7 @@ expenses.put('/:id{[0-9]+}', async (c) => {
 
   const current = await all(db, itemRefsOfExpense(id))
   const keep = new Set(current.map((r) => r.category_id)) // やめた商品カテゴリでも、すでに付いている商品はそのまま直せる
-  if (!(await validCategoryIds(db, body.items.map((i) => i.itemCategoryId), keep))) return c.json({ error: 'invalid_item_category' }, 400)
+  if (!(await validItemCategoryIds(db, body.items.map((i) => i.itemCategoryId), keep))) return c.json({ error: 'invalid_item_category' }, 400)
   const keepStock = new Set(current.flatMap((r) => (r.stock_item_id === null ? [] : [r.stock_item_id]))) // 品物も商品カテゴリと同じ
   if (!(await validStockItemIds(db, body.items.map((i) => i.stockItemId), keepStock))) return c.json({ error: 'invalid_stock_item' }, 400)
 
@@ -235,7 +235,7 @@ expenses.put('/:id{[0-9]+}', async (c) => {
   }
   const compatible = await cardCompatible(db, body.paymentMethod)
   if (compatible === null) return c.json({ error: 'invalid_payment_method' }, 400)
-  const linked = await first(db, countChargesOfExpense(id))
+  const linked = await first(db, countStatementRowsOfExpense(id))
   const key = row.client_request_id
   // 直す前と後の日付の周りを掛け直す(§3.0 の掛け直す範囲)。自由な支出なら直した後の値で評価に重ねる
   const matching = await reconcileStatements(
@@ -255,7 +255,7 @@ expenses.put('/:id{[0-9]+}', async (c) => {
   return c.json({ id })
 })
 
-// 費目だけを直す(明細の支出・手数料の支出で直せるのはここだけ。§6 の J6)
+// 商品カテゴリだけを直す(未登録の支出・手数料の支出で直せるのはここだけ。§6 の J6)
 expenses.patch('/:id{[0-9]+}/items/:position{[0-9]+}', async (c) => {
   const parsed = await parse(c, itemCategoryBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
@@ -266,20 +266,20 @@ expenses.patch('/:id{[0-9]+}/items/:position{[0-9]+}', async (c) => {
   if (!item) return c.json({ error: 'not_found' }, 404)
   // やめた商品カテゴリは、この支出の商品にすでに付いているものなら使える(PUT と同じ支出の単位。§1.6)
   const onExpense = await all(db, itemRefsOfExpense(id))
-  if (!(await validCategoryIds(db, [parsed.data.itemCategoryId], new Set(onExpense.map((r) => r.category_id))))) return c.json({ error: 'invalid_item_category' }, 400)
+  if (!(await validItemCategoryIds(db, [parsed.data.itemCategoryId], new Set(onExpense.map((r) => r.category_id))))) return c.json({ error: 'invalid_item_category' }, 400)
   const now = nowIso() // 版の式は同じ時刻を 2 回受ける
   await run(db, setItemCategory(id, position, parsed.data.itemCategoryId), bumpVersion(id, now))
   return c.json({ id })
 })
 
-// 人の支出を消す。結ばれていた行は結ばれていない状態に戻り、レシートは下書きに戻る(§2.2)
+// 人の支出を消す。紐づけられていた行は紐づけられていない状態に戻り、レシートは下書きに戻る(§2.2)
 expenses.delete('/:id{[0-9]+}', async (c) => {
   const db = c.env.DB
   const id = Number(c.req.param('id'))
   const row = await first(db, expenseForEdit(id))
   if (!row) return c.json({ error: 'not_found' }, 404)
   if (!ORIGIN_RULES[row.origin].byPerson) return c.json({ error: 'expense_from_statement_is_fixed' }, 409)
-  const freed = await all(db, usedOnOfExpenseCharges(id))
+  const freed = await all(db, occurredOnOfExpenseStatementRows(id))
   // 消した支出の日付と、外れた行の利用日の周りを掛け直す。同じ batch で、消した後のデータとして評価する
   const matching = await reconcileStatements(c.env, [row.occurred_on, ...freed.map((f) => f.occurred_on)], { removedExpenseId: id })
   await run(db, deleteExpense(id), ...matching)

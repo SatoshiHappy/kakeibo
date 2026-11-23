@@ -47,7 +47,7 @@
 - 入力欄の字は 16px、押す所は 44px 四方以上(`--target-size`)。アイコンだけの押す所には `aria-label`。
 - 画面は `src/components/Shell.tsx` の `Screen`・`TopBar`(月を送る帯は `MonthBar`)で組む。下のタブはホーム・撮る・一覧・在庫・設定の 5 つ、たまに使うものは設定の画面(基盤 §2.2)。
 
-## 費目の種類・入出金の出所
+## 商品カテゴリの種類・入出金の出所
 - 種類で扱いが分かれる規則(ホームの合計・予算・グラフ・推移の臨時の列・固定費の 1 行・総計の並び)は、`shared/kinds.ts` の印(表 M)で分ける。`kind === 'variable'` のように種類の名前で分けない。SQL も `kindsWith(...)` を `json_each(?)` で渡す。
 - 出所で扱いが分かれる規則(人の支出か・未登録の支出か)は、`shared/origins.ts` の印で分ける(`origin === 'person'` と書かない)。SQL は `parts.ts` の `BY_PERSON_ORIGINS`・`STANDS_FOR_ROW_ORIGINS` を `origin IN ${...}` で埋める(印の表から作る定数)。その出所で作る・紐づける文は出所の値を書いてよい。
 - `shared/` は画面と口の両方が読む。置くのは依存を持たない計算と、`shared/contracts/` の口の契約(zod の schema)と、契約の版の定数 `shared/contract-version.ts`(zod を持たない = 画面が値で読む)だけ(基盤 §8.1)。

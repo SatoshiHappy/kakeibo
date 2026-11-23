@@ -109,7 +109,7 @@ statements.post('/', async (c) => {
         id: -(i + 1),
         occurredOn: r.occurredOn,
         amount: r.amount!,
-        statementExpenseId: null,
+        unregisteredExpenseId: null,
         key: r.key,
         description: r.description,
       })),

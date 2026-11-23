@@ -1,22 +1,22 @@
-// 浮いた額の積み上げ。正本: docs/設計/データと照合.md §4.13・表 P・表 Z
-// 月の浮いた額 = 毎月変わる費目の予算の計 − 毎月変わる支出(ホームの「残り」と同じ。表 H)
-// 累計 = 終わった月の浮いた額の和 − 貯蓄から引く種類の支出の和(表 Z)
+// へそくりの積み上げ。正本: docs/設計/データと照合.md §4.13・表 P・表 Z
+// 月のへそくり = 毎月変わる商品カテゴリの予算の計 − 毎月変わる支出(ホームの「残り」と同じ。表 H)
+// 累計 = 終わった月のへそくりの和 − 貯蓄から引く種類の支出の和(表 Z)
 import type { SavingsMonth } from '../../shared/savings'
 import { addMonths } from '../time'
 
 export type { SavingsMonth }
 
 export type Savings = {
-  /** 表 P で累計に足す月(P1)の浮いた額の和から、表 Z で引く支出を引いた額。負を含む */
+  /** 表 P で累計に足す月(P1)のへそくりの和から、表 Z で引く支出を引いた額。負を含む */
   total: number
   /** 足した月の数 */
   months: number
-  /** 今月の浮いた額の見込み(P3)。今月の予算の計が 0 なら null(P4) */
+  /** 今月のへそくりの見込み(P3)。今月の予算の計が 0 なら null(P4) */
   current: number | null
 }
 
 /**
- * 月ごとの浮いた額。数え始め = 予算を入れた最初の月(firstBudget)と、貯蓄から使った最初の月の早い方。今月で止める(P5・Z3)。
+ * 月ごとのへそくり。数え始め = 予算を入れた最初の月(firstBudget)と、貯蓄から使った最初の月の早い方。今月で止める(P5・Z3)。
  * budgets = 月 → 毎月変わる商品カテゴリの効く予算の計(SQL の BUDGET_SQL と同じ部品で口が読む。無い月は 0)、
  * spent = 月ごとの毎月変わる支出、withdrawn = 月ごとの貯蓄から引く支出、thisMonth = 日本時間の今月
  */
@@ -38,7 +38,7 @@ export function savingsMonths(firstBudget: string | null, budgets: Map<string, n
   return out
 }
 
-/** ホームの浮いた額(§4.13)。累計は月ごとの点の累計から作る(今月の点の累計 − 今月の見込み = 終わった月の和 − 引いた額の和) */
+/** ホームのへそくり(§4.13)。累計は月ごとの点の累計から作る(今月の点の累計 − 今月の見込み = 終わった月の和 − 引いた額の和) */
 export function savings(months: SavingsMonth[]): Savings {
   const cur = months.at(-1) // 点は今月で終わる
   if (!cur) return { total: 0, months: 0, current: null }

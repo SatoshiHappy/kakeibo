@@ -1,10 +1,10 @@
 // 推移の画面の表と内訳(データと照合 §4.1・表 G)。表は負の額のまま出す(§6 の J10)
 import { KIND_CODES, kindRule } from '../../shared/kinds'
 import type { SavingsMonth } from '../../shared/savings'
-import type { TrendPoint } from './categories'
+import type { TrendPoint } from './itemCategories'
 import { shiftMonth } from './format'
 
-export type NamedCategory = { id: number; name: string; kind: string }
+export type NamedItemCategory = { id: number; name: string; kind: string }
 
 /** 今月で終わる n か月 */
 export const periodMonths = (to: string, n: number) => Array.from({ length: n }, (_, i) => shiftMonth(to, i - n + 1))
@@ -16,17 +16,17 @@ export function monthRows(months: string[], points: TrendPoint[]) {
   return months.map((month, i) => ({ month, variable: variable[i]!, diff: i === 0 ? null : variable[i]! - variable[i - 1]!, extra: extra[i]! }))
 }
 
-/** ある月の毎月変わる費目の内訳(費目の並び順。0 の費目は出さない) */
-export function monthBreakdown(month: string, points: TrendPoint[], itemCategories: NamedCategory[]) {
+/** ある月の毎月変わる商品カテゴリの内訳(商品カテゴリの並び順。0 の商品カテゴリは出さない) */
+export function monthBreakdown(month: string, points: TrendPoint[], itemCategories: NamedItemCategory[]) {
   const amount = new Map(points.filter((p) => p.month === month && kindRule(p.kind).monthly).map((p) => [p.itemCategoryId, p.amount]))
   return itemCategories.filter((c) => (amount.get(c.id) ?? 0) !== 0).map((c) => ({ id: c.id, name: c.name, amount: amount.get(c.id)! }))
 }
 
-export type TotalCategory = { itemCategoryId: number; name: string; kind: string; amount: number }
+export type TotalItemCategory = { itemCategoryId: number; name: string; kind: string; amount: number }
 
-/** 費目ごとの総計を種類でまとめる(並びは表 M の totalsOrder。要求「費目ごとの総計」・データと照合 §4.4) */
-export function totalsByKind(cats: TotalCategory[]) {
-  // 表 M の種類はいつも出す。表 M に無い種類(M0)は費目があるときだけ、最後に出す
+/** 商品カテゴリごとの総計を種類でまとめる(並びは表 M の totalsOrder。要求「商品カテゴリごとの総計」・データと照合 §4.4) */
+export function totalsByKind(cats: TotalItemCategory[]) {
+  // 表 M の種類はいつも出す。表 M に無い種類(M0)は商品カテゴリがあるときだけ、最後に出す
   const codes = [...new Set<string>([...KIND_CODES, ...cats.map((c) => c.kind)])]
   const groups = codes.sort((a, b) => kindRule(a).totalsOrder - kindRule(b).totalsOrder).map((kind) => ({ kind, label: kindRule(kind).label }))
   return groups.map((g) => {
@@ -79,7 +79,7 @@ export function signedTicks(min: number, max: number): number[] {
   return Array.from({ length: hi - lo + 1 }, (_, i) => (lo + i) * step)
 }
 
-/** 表 I の I5〜I9: 内訳の浮いた額の行(出さないものは null)。withdrawn は貯蓄から使った額(返品が上回れば負) */
+/** 表 I の I5〜I9: 内訳のへそくりの行(出さないものは null)。withdrawn は貯蓄から使った額(返品が上回れば負) */
 export function savingsBreakdown(s: SavingsMonth | undefined) {
   if (!s) return null // I9
   const saved = s.saved !== null ? { budget: s.budget, spent: s.spent, saved: s.saved, estimated: s.estimated } : null // I5・I6

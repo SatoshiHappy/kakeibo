@@ -1,4 +1,4 @@
-// ホームの浮いた額の出し方。正本: docs/設計/データと照合.md §4.13・表 X
+// ホームのへそくりの出し方。正本: docs/設計/データと照合.md §4.13・表 X
 
 export type Savings = { total: number; months: number; current: number | null }
 

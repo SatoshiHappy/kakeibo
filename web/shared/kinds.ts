@@ -1,4 +1,4 @@
-// 費目の種類ごとの扱い。正本: docs/設計/データと照合.md 表 M
+// 商品カテゴリの種類ごとの扱い。正本: docs/設計/データと照合.md 表 M
 // 種類で扱いが分かれる規則は、種類の名前(code)で分けずに、ここの扱いの印で分ける(種類を足すときはここに 1 行足す)。
 // 画面(src/)と口(worker/)の両方が読む。依存を持たない。
 
@@ -7,21 +7,21 @@ export type KindCode = 'variable' | 'fixed' | 'extra' | 'savings'
 export type KindRule = {
   /** 画面に出す名前 */
   label: string
-  /** 毎月変わる支出に数える: ホームの合計・予算を持つ・円グラフ・推移の帯・浮いた額(表 G・表 H・表 P) */
+  /** 毎月変わる支出に数える: ホームの合計・予算を持つ・円グラフ・推移の帯・へそくり(表 G・表 H・表 P) */
   monthly: boolean
   /** ホームの「固定費」の 1 行と、一覧の絞り込み「固定費」に入れる(表 H の H1・§4.8) */
   fixedLine: boolean
   /** 推移の月の表の「臨時」の列に足す(表 G の G4) */
   extraColumn: boolean
-  /** 浮いた額の累計から引く(表 Z) */
+  /** へそくりの累計から引く(表 Z) */
   withdraw: boolean
-  /** 費目ごとの総計の画面の並び(小さいほど上。§4.4) */
+  /** 商品カテゴリごとの総計の画面の並び(小さいほど上。§4.4) */
   totalsOrder: number
-  /** 費目の画面の種類の説明(i ボタンの中) */
+  /** 商品カテゴリの画面の種類の説明(i ボタンの中) */
   help: string
 }
 
-/** 並びは費目の画面で種類を選ぶ順(最初が新しい費目の既定) */
+/** 並びは商品カテゴリの画面で種類を選ぶ順(最初が新しい商品カテゴリの既定) */
 export const KIND_RULES: Record<KindCode, KindRule> = {
   variable: { label: '毎月変わる', monthly: true, fixedLine: false, extraColumn: false, withdraw: false, totalsOrder: 2, help: 'ホームの合計と円グラフに出し、予算と比べます。' },
   fixed: { label: '固定費', monthly: false, fixedLine: true, extraColumn: false, withdraw: false, totalsOrder: 3, help: 'ホームの合計の下の 1 行に出します。' },
@@ -34,8 +34,8 @@ export const KIND_CODES = Object.keys(KIND_RULES) as KindCode[]
 /**
  * 表 M に無い code の扱い(M0): 印をどれも立てず、名前は code のまま。
  * 口では起きない(itemCategories.kind は外部キーで category_kinds に限られ、category_kinds と KIND_CODES の一致をテストで確かめる)。
- * 起きうるのは、新しい種類が出た後に端末に残った古い画面だけで、そのときは費目の行・グラフに出さない(画面を止めない)。
- * 総計の画面には code の名前のまとまりで最後に出す(totalsOrder)。費目の小窓はその code も選択肢に残し、種類を変えたときだけ種類を送るので、
+ * 起きうるのは、新しい種類が出た後に端末に残った古い画面だけで、そのときは商品カテゴリの行・グラフに出さない(画面を止めない)。
+ * 総計の画面には code の名前のまとまりで最後に出す(totalsOrder)。商品カテゴリの小窓はその code も選択肢に残し、種類を変えたときだけ種類を送るので、
  * 名前だけ直しても種類は変わらない(この形より前の画面は、選べない種類を最初の種類で送ってしまう)
  */
 const unknownKind = (code: string): KindRule => ({ label: code, monthly: false, fixedLine: false, extraColumn: false, withdraw: false, totalsOrder: Number.MAX_SAFE_INTEGER, help: '' })

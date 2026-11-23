@@ -1,4 +1,4 @@
-// 費目・予算・集計の口
+// 商品カテゴリ・予算・集計の口
 import { jstDate } from '../worker/time'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { accessToken, request, serveTestCerts } from './helpers'
@@ -36,7 +36,7 @@ async function expense(occurredOn: string, items: [number, number][]) {
   expect(res.status).toBe(201)
 }
 
-describe('費目', () => {
+describe('商品カテゴリ', () => {
   it('足す・名前と種類を変える・やめる', async () => {
     const res = await request('/api/item-categories', json('POST', { name: 'ペット', kind: 'variable' }))
     expect(res.status).toBe(201)
@@ -58,7 +58,7 @@ describe('費目', () => {
   it('未分類はやめられない(409)', async () => {
     expect((await request('/api/item-categories/19', json('PATCH', { retired: true }))).status).toBe(409)
   })
-  it('結果の優先順: 体 400 → 種類 400 → 費目が無い 404 → 未分類をやめる 409 → 名前が重なる 409(§1.3)', async () => {
+  it('結果の優先順: 体 400 → 種類 400 → 商品カテゴリが無い 404 → 未分類をやめる 409 → 名前が重なる 409(§1.3)', async () => {
     const err = async (path: string, method: string, body: unknown) => {
       const res = await request(path, json(method, body))
       return [res.status, (await res.json<{ error: string }>()).error]
@@ -70,7 +70,7 @@ describe('費目', () => {
     expect(await err('/api/item-categories/19', 'PATCH', { name: '食費', retired: true })).toEqual([409, 'system_category'])
     expect(await err('/api/item-categories/2', 'PATCH', { name: '食費' })).toEqual([409, 'duplicate_name'])
   })
-  it('並びを入れ直す: すべての費目を 1 回ずつ渡すと、その順で返る。足りない・知らない id は 409、重なりは 400', async () => {
+  it('並びを入れ直す: すべての商品カテゴリを 1 回ずつ渡すと、その順で返る。足りない・知らない id は 409、重なりは 400', async () => {
     const list = async () => (await (await get('/api/item-categories')).json<{ itemCategories: { id: number }[] }>()).itemCategories.map((c) => c.id)
     const before = await list()
     const reversed = [...before].reverse()
@@ -88,7 +88,7 @@ describe('費目', () => {
     expect((await request('/api/item-categories/order', json('PUT', { ids: before }))).status).toBe(200)
     expect(await list()).toEqual(before)
   })
-  it('やめた費目は新しい支出に使えない', async () => {
+  it('やめた商品カテゴリは新しい支出に使えない', async () => {
     await request('/api/item-categories/12', json('PATCH', { retired: true }))
     try {
       const res = await request(
@@ -105,13 +105,13 @@ describe('費目', () => {
       )
       expect(res.status).toBe(400)
     } finally {
-      await request('/api/item-categories/12', json('PATCH', { retired: false })) // 落ちても後のテストにやめた費目を残さない
+      await request('/api/item-categories/12', json('PATCH', { retired: false })) // 落ちても後のテストにやめた商品カテゴリを残さない
     }
   })
 })
 
 describe('集計と予算', () => {
-  it('月の費目別の合計と、その月に効く予算', async () => {
+  it('月の商品カテゴリ別の合計と、その月に効く予算', async () => {
     await expense('2026-09-30', [[1, 500]])
     await expense('2026-10-01', [[1, 1000], [3, 300]])
     await expense('2026-10-31', [[1, 200]])
@@ -136,7 +136,7 @@ describe('集計と予算', () => {
       { month: '2026-10', itemCategoryId: 1, kind: 'variable', amount: 200 },
     ])
   })
-  it('推移の応答に、最後の月の費目ごとの額と予算(表 G を分ける)と費目の名前を添える', async () => {
+  it('推移の応答に、最後の月の商品カテゴリごとの額と予算(表 G を分ける)と商品カテゴリの名前を添える', async () => {
     await expense('2026-10-10', [[1, 200]])
     await request('/api/budgets', json('PUT', { itemCategoryId: 1, fromMonth: '2026-10', amount: 30000 }))
     const body = await (await get('/api/summary/trend?from=2026-09&to=2026-10')).json<{
@@ -159,7 +159,7 @@ describe('集計と予算', () => {
   it('読めない月は 400', async () => {
     expect((await get('/api/summary?month=2024-13')).status).toBe(400)
   })
-  it('費目ごとの総計: 年はその年の 1/1〜12/31(境の前後)、渡さなければ通算', async () => {
+  it('商品カテゴリごとの総計: 年はその年の 1/1〜12/31(境の前後)、渡さなければ通算', async () => {
     await expense('2023-12-31', [[14, 100]])
     await expense('2024-01-01', [[14, 1000], [1, 50]])
     await expense('2024-12-31', [[14, 2000]])
@@ -176,7 +176,7 @@ describe('集計と予算', () => {
     expect((await (await get('/api/summary/totals?year=2024')).json<{ firstYear: number }>()).firstYear).toBe(2023)
     expect((await get('/api/summary/totals?year=26')).status).toBe(400)
   })
-  it('やめた費目は額が 0 でないときだけ出る(総計・月の集計)', async () => {
+  it('やめた商品カテゴリは額が 0 でないときだけ出る(総計・月の集計)', async () => {
     await expense('2026-03-01', [[12, 300]])
     await request('/api/item-categories/12', json('PATCH', { retired: true }))
     await request('/api/item-categories/11', json('PATCH', { retired: true }))
@@ -195,8 +195,8 @@ describe('集計と予算', () => {
   })
 })
 
-describe('予算は毎月変わる費目だけ(§4.11)', () => {
-  it('固定費・臨時の費目への予算は 409 budget_not_variable(額を消す null も)。無い費目は 400 invalid_item_category が先', async () => {
+describe('予算は毎月変わる商品カテゴリだけ(§4.11)', () => {
+  it('固定費・臨時の商品カテゴリへの予算は 409 budget_not_variable(額を消す null も)。無い商品カテゴリは 400 invalid_item_category が先', async () => {
     const put = async (itemCategoryId: number, amount: number | null) => {
       const res = await request('/api/budgets', json('PUT', { itemCategoryId, fromMonth: '2026-11', amount }))
       return [res.status, (await res.json<{ error?: string; ok?: boolean }>()).error ?? 'ok']
@@ -230,9 +230,9 @@ describe('種類を変えると、その月から予算なし(§1.4・§4.11)', 
   })
 })
 
-describe('費目と予算の画面の口(データと照合 §4.11)', () => {
+describe('商品カテゴリと予算の画面の口(データと照合 §4.11)', () => {
   type Prefs = { month: string; itemCategories: { id: number; name: string; kind: string; retired: boolean; systemRole: string | null; budget: number | null }[] }
-  it('やめた費目も返し、その月に効く予算を添える(やめると、やめた月から予算なし。前の月は当時の予算のまま)', async () => {
+  it('やめた商品カテゴリも返し、その月に効く予算を添える(やめると、やめた月から予算なし。前の月は当時の予算のまま)', async () => {
     const thisMonth = jstDate().slice(0, 7)
     const prev = new Date(Date.parse(`${thisMonth}-01T00:00:00Z`) - 86_400_000).toISOString().slice(0, 7)
     await request('/api/budgets', json('PUT', { itemCategoryId: 1, fromMonth: '2026-08', amount: 30000 }))
@@ -245,7 +245,7 @@ describe('費目と予算の画面の口(データと照合 §4.11)', () => {
       expect(p.itemCategories.find((c) => c.id === 1)).toMatchObject({ name: '食費', kind: 'variable', retired: false, budget: 30000 })
       expect(p.itemCategories.find((c) => c.id === 12)).toMatchObject({ retired: true, budget: null })
       expect(p.itemCategories.find((c) => c.systemRole === 'uncategorized')).toMatchObject({ name: '未分類', budget: null })
-      // 前の月: やめた費目の予算は当時のまま。その月に使っていなくても、月の集計に予算つきで残る(予算の計が後から変わらない)
+      // 前の月: やめた商品カテゴリの予算は当時のまま。その月に使っていなくても、月の集計に予算つきで残る(予算の計が後から変わらない)
       expect((await (await get(`/api/prefs?month=${prev}`)).json<Prefs>()).itemCategories.find((c) => c.id === 12)).toMatchObject({ budget: 5000 })
       type S = { itemCategories: { itemCategoryId: number; amount: number; budget: number | null }[] }
       const past = await (await get(`/api/summary?month=${prev}`)).json<S>()

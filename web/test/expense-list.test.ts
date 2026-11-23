@@ -39,7 +39,7 @@ async function expense(occurredOn: string, itemCategoryIds: number[]) {
 }
 
 describe('一覧の口', () => {
-  it('その月の支出に、品目の順で重なりを除いた費目の id を添える。費目と支払い方法の一覧も返す', async () => {
+  it('その月の支出に、商品の順で重なりを除いた商品カテゴリの id を添える。商品カテゴリと決済方法の一覧も返す', async () => {
     const a = await expense('2026-11-03', [3, 1, 3, 19])
     await expense('2026-10-31', [1])
     const list = await (await request('/api/expenses?month=2026-11', { headers: headers() })).json<List>()

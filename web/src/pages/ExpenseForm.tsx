@@ -282,7 +282,7 @@ function Editor(props: {
       setErrors([errorText(e)])
     },
   })
-  // 結んだ明細を外す(J5)。保存と同時に走らないよう busy に入れる(口が結びの数を読んでから書くまでの間に外れないように)。
+  // 紐づけた明細を外す(J5)。保存と同時に走らないよう busy に入れる(口が紐づけの数を読んでから書くまでの間に外れないように)。
   // 押した時点で段から行を消し、失敗したら戻して知らせる(基盤 §2.3)。支出の版は進まないので、直している入力はそのまま保存できる
   const qc = useQueryClient()
   const unlink = useMutation({
@@ -455,7 +455,7 @@ function Editor(props: {
         </ul>
       )}
       {mode.kind === 'expense' && data.expense && data.expense.statementRows.length > 0 && (
-        <LinkedCharges statementRows={data.expense.statementRows} busy={busy} pending={unlink.isPending} onUnlink={(statementRowId) => unlink.mutate(statementRowId)} />
+        <LinkedStatementRows statementRows={data.expense.statementRows} busy={busy} pending={unlink.isPending} onUnlink={(statementRowId) => unlink.mutate(statementRowId)} />
       )}
       {mode.kind === 'expense' && (
         <button className="sbtn dangerbtn" type="button" disabled={busy} onClick={() => setConfirm('delete')}>
@@ -493,7 +493,7 @@ function Editor(props: {
   )
 }
 
-/** 表 V の V7: 明細の支出は費目だけ。選んだ時点で画面を変えて保存し、失敗したら戻して知らせる(基盤 §2.3) */
+/** 表 V の V7: 未登録の支出は商品カテゴリだけ。選んだ時点で画面を変えて保存し、失敗したら戻して知らせる(基盤 §2.3) */
 function StatementEditor({ mode, data }: { mode: Mode; data: FormResponse }) {
   const e = data.expense!
   const [cats, setCats] = useState(() => e.items.map((i) => i.itemCategoryId))
@@ -734,9 +734,9 @@ function Photos({ receiptId, count, text, children }: { receiptId: number; count
   )
 }
 
-/** 紐づけた明細データと「この明細とは別の買い物」(差の無い自動の紐づけも人が外せる = 要求「照合」。2026-11-17 ユーザー回答)。
+/** 紐づけた明細データと「この明細とは別の買い物」(差の無い自動の紐づけも人が外せる = 要求「突き合わせ」。2026-11-17 ユーザー回答)。
  * 外すのは確かめるの「別の買い物」と同じ口(POST /api/review/reject)。送るのは呼ぶ側(Editor)の unlink */
-function LinkedCharges({ statementRows, busy, pending, onUnlink }: { statementRows: ExpenseDetail['statementRows']; busy: boolean; pending: boolean; onUnlink: (statementRowId: number) => void }) {
+function LinkedStatementRows({ statementRows, busy, pending, onUnlink }: { statementRows: ExpenseDetail['statementRows']; busy: boolean; pending: boolean; onUnlink: (statementRowId: number) => void }) {
   const [target, setTarget] = useState<number | null>(null)
   return (
     <section className="panel" aria-label="紐づけた明細データ">

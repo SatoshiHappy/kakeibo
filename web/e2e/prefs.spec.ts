@@ -1,11 +1,11 @@
-// 費目と予算(データと照合 §4.11)。予算は入力欄を離れると保存し、費目の名前は小窓で直す。終わったら元に戻す
+// 商品カテゴリと予算(データと照合 §4.11)。予算は入力欄を離れると保存し、商品カテゴリの名前は小窓で直す。終わったら元に戻す
 import { expect, test } from '@playwright/test'
 import { currentMonth } from '../src/lib/format'
 
 type Prefs = { itemCategories: { id: number; name: string; budget: number | null }[] }
 
 test('予算を入れて離れると保存し、空にすると予算なし。商品カテゴリの名前を直せ、重なる名前は断られる', async ({ page }, info) => {
-  // 390px と 402px が並んで走るので、端末の幅ごとに別の費目を使う
+  // 390px と 402px が並んで走るので、端末の幅ごとに別の商品カテゴリを使う
   const [id, name] = info.project.name.endsWith('390') ? [11, '教育'] : [12, '交際']
   const prefs = async () => ((await (await page.request.get(`/api/prefs?month=${currentMonth()}`)).json()) as Prefs).itemCategories.find((c) => c.id === id)!
   await page.goto('/prefs')

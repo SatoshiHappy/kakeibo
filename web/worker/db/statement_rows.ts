@@ -6,40 +6,40 @@ import { ROW_BY_KEY, ENTRY_BY_KEY, IMPORT_BY_KEY, rowKeyBinds, type RowKey } fro
 import { read, write } from './run'
 
 /** 支出に紐づいた明細データ(支出 1 件の詳しい形) */
-export const chargesOfExpense = read(
+export const statementRowsOfExpense = read(
   'SELECT id, billing_month, occurred_on, description, card_user, amount FROM statement_rows WHERE entry_id = ? ORDER BY occurred_on, id',
   z.strictObject({ id: int, billing_month: text, occurred_on: text, description: text, card_user: text, amount: intOrNull }),
   (expenseId: number) => [expenseId],
 )
 
-export const countChargesOfExpense = read('SELECT count(*) AS n FROM statement_rows WHERE entry_id = ?', z.strictObject({ n: int }), (expenseId: number) => [expenseId])
+export const countStatementRowsOfExpense = read('SELECT count(*) AS n FROM statement_rows WHERE entry_id = ?', z.strictObject({ n: int }), (expenseId: number) => [expenseId])
 
-export const usedOnOfExpenseCharges = read('SELECT occurred_on FROM statement_rows WHERE entry_id = ?', z.strictObject({ occurred_on: text }), (expenseId: number) => [expenseId])
+export const occurredOnOfExpenseStatementRows = read('SELECT occurred_on FROM statement_rows WHERE entry_id = ?', z.strictObject({ occurred_on: text }), (expenseId: number) => [expenseId])
 
 /** 額のある全部の明細データ(要確認) */
-export const pricedCharges = read(
+export const pricedStatementRows = read(
   `SELECT id, occurred_on, description, card_user, amount, entry_id, entry_origin FROM statement_rows WHERE amount IS NOT NULL`,
   z.strictObject({ id: int, occurred_on: text, description: text, card_user: text, amount: int, entry_id: intOrNull, entry_origin: originOrNull }),
 )
 
 /** 額のある明細データ 1 つの利用日と額 */
-export const pricedCharge = read(
+export const pricedStatementRow = read(
   'SELECT occurred_on, amount FROM statement_rows WHERE id = ? AND amount IS NOT NULL',
   z.strictObject({ occurred_on: text, amount: int }),
   (id: number) => [id],
 )
 
 /** 明細データ 1 つ(人の操作の前の確かめ) */
-export const chargeForAction = read(
+export const statementRowForAction = read(
   'SELECT id, occurred_on, amount, entry_id, entry_origin FROM statement_rows WHERE id = ?',
   z.strictObject({ id: int, occurred_on: text, amount: intOrNull, entry_id: intOrNull, entry_origin: originOrNull }),
   (id: number) => [id],
 )
 
-/** 明細データを人の支出に紐づける(読んだ時の紐づけ先 statementExpenseId のときだけ) */
+/** 明細データを人の支出に紐づける(読んだ時の紐づけ先 unregisteredExpenseId のときだけ) */
 export const linkToPerson = write(
   "UPDATE statement_rows SET entry_id = ?, entry_origin = 'person' WHERE id = ? AND entry_id IS ?",
-  (statementRowId: number, expenseId: number, statementExpenseId: number | null) => [expenseId, statementRowId, statementExpenseId],
+  (statementRowId: number, expenseId: number, unregisteredExpenseId: number | null) => [expenseId, statementRowId, unregisteredExpenseId],
 )
 
 /** 明細データを人の支出 expenseId から外す(紐づいているときだけ) */
@@ -100,14 +100,14 @@ export const insertStatementRow = write(
 export const linkKeyToPerson = write(
   `UPDATE statement_rows SET entry_id = COALESCE(${ENTRY_BY_KEY}, 0), entry_origin = 'person'
    WHERE id = ${ROW_BY_KEY} AND entry_id IS ?`,
-  (expenseKey: string, r: RowKey, statementExpenseId: number | null) => [expenseKey, ...rowKeyBinds(r), statementExpenseId],
+  (expenseKey: string, r: RowKey, unregisteredExpenseId: number | null) => [expenseKey, ...rowKeyBinds(r), unregisteredExpenseId],
 )
 
 /**
  * 明細データ r を、同じ batch で作った未登録の支出(鍵 expenseKey)に紐づける(r が紐づいていないときだけ)。
  * 読んだ後にほかの端末が r を紐づけていたら何もせず、作った支出は同じ batch の deleteUnlinkedCreated が消す
  */
-export const linkToStatementExpense = write(
+export const linkToUnregisteredExpense = write(
   `UPDATE statement_rows SET entry_id = ${ENTRY_BY_KEY}, entry_origin = 'statement_purchase'
    WHERE id = ${ROW_BY_KEY} AND entry_id IS NULL`,
   (expenseKey: string, r: RowKey) => [expenseKey, ...rowKeyBinds(r)],

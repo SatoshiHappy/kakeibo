@@ -1,4 +1,4 @@
-// 費目と月の予算(見本はモック 14 版の prefs)。正本: データと照合 §1.3・§1.4・§4.11
+// 商品カテゴリと月の予算(見本はモック 14 版の prefs)。正本: データと照合 §1.3・§1.4・§4.11
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { InfoTip } from '../components/InfoTip'
@@ -9,10 +9,10 @@ import { EditWaiting } from '../components/EditWaiting'
 import { fetchedOf, useEditTarget, type Fetched } from '../lib/editView'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import { KIND_CODES, KIND_RULES, kindRule } from '../../shared/kinds'
-import { budgetTotal, kindOptions, moveId, parseBudget, type PrefCategory, type PrefsResponse } from '../lib/prefs'
+import { budgetTotal, kindOptions, moveId, parseBudget, type PrefItemCategory, type PrefsResponse } from '../lib/prefs'
 import type { Body } from '../../shared/contracts'
 
-/** 予算・費目が変わると古くなる画面(ホーム・推移・総計・一覧・確かめて保存) */
+/** 予算・商品カテゴリが変わると古くなる画面(ホーム・推移・総計・一覧・確かめて保存) */
 const refetchAll = () =>
   refetchAfterSave({
     predicate: (q) => {
@@ -86,7 +86,7 @@ export function Prefs() {
     if (next !== ids) order.mutate(next)
   }
 
-  const onBlur = (c: PrefCategory, value: string) => {
+  const onBlur = (c: PrefItemCategory, value: string) => {
     const amount = parseBudget(value)
     if (amount === undefined) return setError(`${c.name}: 予算は 0 以上の数で入れてください(空なら予算なし)。`)
     if (amount !== c.budget) save.mutate({ id: c.id, amount })
@@ -173,13 +173,13 @@ export function Prefs() {
       ) : (
         <p className="note">{q.isError ? '読み込めませんでした。通信のある所で開き直してください。' : '読み込み中…'}</p>
       )}
-      <CategoryDialog mode={dialog} fetched={fetchedOf(q)} itemCategories={q.data?.itemCategories ?? []} onClose={() => setDialog(null)} onMove={move} error={dialog === 'edit' ? error : null} />
+      <ItemCategoryDialog mode={dialog} fetched={fetchedOf(q)} itemCategories={q.data?.itemCategories ?? []} onClose={() => setDialog(null)} onMove={move} error={dialog === 'edit' ? error : null} />
     </Screen>
   )
 }
 
-/** 費目を足す・直す小窓。口が断る誤り(名前の重なり・やめられない費目)を中に出すので、応答を待って閉じる */
-function CategoryDialog({
+/** 商品カテゴリを足す・直す小窓。口が断る誤り(名前の重なり・やめられない商品カテゴリ)を中に出すので、応答を待って閉じる */
+function ItemCategoryDialog({
   mode,
   fetched,
   itemCategories,
@@ -188,9 +188,9 @@ function CategoryDialog({
   error: moveError,
 }: {
   mode: 'add' | 'edit' | null
-  /** 選んだ費目を直す入力は、開いた後に取った応答から作る(表 E) */
+  /** 選んだ商品カテゴリを直す入力は、開いた後に取った応答から作る(表 E) */
   fetched: Fetched
-  itemCategories: PrefCategory[]
+  itemCategories: PrefItemCategory[]
   onClose: () => void
   onMove: (id: number, dir: -1 | 1) => void
   error: string | null
@@ -202,7 +202,7 @@ function CategoryDialog({
   const [moved, setMoved] = useState<{ id: number; dir: -1 | 1 } | null>(null)
   const [status, setStatus] = useState('')
   const listRef = useRef<HTMLUListElement>(null)
-  // 選んだ費目(表 E)。選ぶ一覧は今の応答のまま出し、並べ替えは口が今の組と比べて断る(order_mismatch)
+  // 選んだ商品カテゴリ(表 E)。選ぶ一覧は今の応答のまま出し、並べ替えは口が今の組と比べて断る(order_mismatch)
   const edit = useEditTarget(itemCategories, fetched)
   const nameRef = useRef<HTMLInputElement>(null)
   // 並べ替えで行が動いても、押したボタンにフォーカスを残す(端に着いて押せなくなったら逆向きのボタンへ)
@@ -232,7 +232,7 @@ function CategoryDialog({
     onError: (e) => setError(errorText(e)),
     onSettled: refetchAll,
   })
-  // 入力を作った時の費目(表 E の E6)
+  // 入力を作った時の商品カテゴリ(表 E の E6)
   const target = edit.view.kind === 'edit' ? edit.view.item : null
   // 直す入力が出た時(選んだ時か、開いた後の応答が届いた時)に名前の欄へ
   useEffect(() => {
@@ -242,7 +242,7 @@ function CategoryDialog({
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
-    // 直すときは、種類を変えたときだけ送る(選べない種類の費目の名前だけを直しても種類を変えない。表 M の M0)
+    // 直すときは、種類を変えたときだけ送る(選べない種類の商品カテゴリの名前だけを直しても種類を変えない。表 M の M0)
     const kind = String(f.get('kind'))
     const name = String(f.get('name')).trim()
     if (target === null) send.mutate({ id: null, body: { name, kind } })

@@ -5,7 +5,7 @@ import { Hono } from 'hono'
 import { readReceipt } from '../ai/reader'
 import { nowIso } from '../time'
 import type { AppEnv } from '../types'
-import { activeCategoriesExceptKinds } from '../db/item_categories'
+import { activeItemCategoriesExceptKinds } from '../db/item_categories'
 import { imagesOf, insertImage, markImageStored, storedImageKey } from '../db/receipt_images'
 import { deleteUnsavedReceipt, insertReceipt, receiptIdByRequest, restartRead, writeReadFailure, writeReadResult } from '../db/receipts'
 import { drafts, receiptRow, type ReceiptRow } from '../db/reads/receipts'
@@ -148,7 +148,7 @@ receipts.post('/:id{[0-9]+}/read', async (c) => {
   const [itemCategories, stockItems] = await run(
     db,
     // へそくりから引く種類は渡さない(へそくりから出すかは人が決める。表 Z)
-    activeCategoriesExceptKinds(kindsWith('withdraw')),
+    activeItemCategoriesExceptKinds(kindsWith('withdraw')),
     // やめた品物は渡さない(データと照合 §1.14)
     activeStockItems(),
   )

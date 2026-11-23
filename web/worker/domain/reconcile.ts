@@ -3,8 +3,8 @@
 // そのため評価は「読んだデータに、今回の操作が書くものを重ねた写し」で行う(overlay)。
 // 書く文は明細データ・支出を自然な鍵で指す(同じ batch で入るものも既にあるものも同じ文。基盤 §8.1)
 import { SERVER_KEY } from '../../shared/server-keys'
-import { linkKeyToPerson, linkToStatementExpense } from '../db/statement_rows'
-import { deleteOrphanStatementExpense, deleteUnlinkedCreated, insertExpense } from '../db/entries'
+import { linkKeyToPerson, linkToUnregisteredExpense } from '../db/statement_rows'
+import { deleteOrphanUnregisteredExpense, deleteUnlinkedCreated, insertExpense } from '../db/entries'
 import { insertItem } from '../db/items'
 import type { RowKey } from '../db/parts'
 import { freeExpensesInRange, reconcileRows, rejectionsInRange } from '../db/reads/reconcile'
@@ -39,7 +39,7 @@ function nowIso() {
 }
 
 /**
- * dates の各日の前後(照合の日の幅)に入る自由な行に表 A-1 を掛ける文を返す。
+ * dates の各日の前後(突き合わせの日の幅)に入る自由な行に表 A-1 を掛ける文を返す。
  * 呼ぶ側は、操作の前と後の支出の日付と、操作で人の支出から外れた行の利用日を dates に入れる(§3.0 の掛け直す範囲)。
  */
 export async function reconcileStatements(env: Env, dates: string[], overlay: Overlay = {}): Promise<Write[]> {
@@ -56,17 +56,17 @@ export async function reconcileStatements(env: Env, dates: string[], overlay: Ov
   const [rowsRes, expensesRes, rejectionsRes] = await run(db, reconcileRows(from, to, removed, freed), freeExpensesInRange(from, to), rejectionsInRange(from, to))
 
   /** 明細データの自然な鍵と、未登録の支出を作るときの日・相手の名前・額 */
-  const chargeKeys = new Map<number, { key: RowKey; occurredOn: string; description: string; amount: number }>()
+  const statementRowKeys = new Map<number, { key: RowKey; occurredOn: string; description: string; amount: number }>()
   const excludedRows = new Set(overlay.excludeRowIds ?? [])
   const rows: FreeRow[] = []
   for (const r of rowsRes) {
     if (excludedRows.has(r.id)) continue
-    rows.push({ id: r.id, occurredOn: r.occurred_on, amount: r.amount, statementExpenseId: r.statement_expense_id })
-    chargeKeys.set(r.id, { key: { source: r.source, rowKey: r.row_key }, occurredOn: r.occurred_on, description: r.description, amount: r.amount })
+    rows.push({ id: r.id, occurredOn: r.occurred_on, amount: r.amount, unregisteredExpenseId: r.statement_expense_id })
+    statementRowKeys.set(r.id, { key: { source: r.source, rowKey: r.row_key }, occurredOn: r.occurred_on, description: r.description, amount: r.amount })
   }
   for (const nr of overlay.newRows ?? []) {
-    rows.push({ id: nr.id, occurredOn: nr.occurredOn, amount: nr.amount, statementExpenseId: null })
-    chargeKeys.set(nr.id, { key: nr.key, occurredOn: nr.occurredOn, description: nr.description, amount: nr.amount })
+    rows.push({ id: nr.id, occurredOn: nr.occurredOn, amount: nr.amount, unregisteredExpenseId: null })
+    statementRowKeys.set(nr.id, { key: nr.key, occurredOn: nr.occurredOn, description: nr.description, amount: nr.amount })
   }
   const excludedExpenses = new Set(overlay.excludeExpenseIds ?? [])
   const expenseKeys = new Map<number, string>()
@@ -100,13 +100,13 @@ export async function reconcileStatements(env: Env, dates: string[], overlay: Ov
   const statements: Write[] = []
   const createdKeys: string[] = []
   for (const d of decisions) {
-    const statementRow = keyOf(chargeKeys, d.rowId, '明細データ')
+    const statementRow = keyOf(statementRowKeys, d.rowId, '明細データ')
     const r = statementRow.key
     if (d.kind === 'link') {
       // 読んだときの値を WHERE に入れる(書き込みの守り)。消える支出に紐づいていた明細データは、同じ batch の前の文で NULL になっている
-      statements.push(linkKeyToPerson(keyOf(expenseKeys, d.expenseId, '支出'), r, d.statementExpenseId))
+      statements.push(linkKeyToPerson(keyOf(expenseKeys, d.expenseId, '支出'), r, d.unregisteredExpenseId))
       // まとめる(§2.4): 明細データが人の支出に移ったら未登録の支出を消す
-      if (d.statementExpenseId !== null) statements.push(deleteOrphanStatementExpense(d.statementExpenseId))
+      if (d.unregisteredExpenseId !== null) statements.push(deleteOrphanUnregisteredExpense(d.unregisteredExpenseId))
     } else {
       const key = `${SERVER_KEY.statementPurchase}${crypto.randomUUID()}`
       createdKeys.push(key)
@@ -127,7 +127,7 @@ export async function reconcileStatements(env: Env, dates: string[], overlay: Ov
           now,
         ),
         insertItem(key, { position: 1, name: null, itemCategoryId: null, taxRate: null, baseAmount: statementRow.amount, amount: statementRow.amount, stockItemId: null, stockQuantity: null }),
-        linkToStatementExpense(key, r),
+        linkToUnregisteredExpense(key, r),
       )
     }
   }

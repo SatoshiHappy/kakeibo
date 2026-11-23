@@ -1,10 +1,10 @@
-// 自動で結ばれた明細を、支出を直す画面で外す(要求「照合」の「人は外せる」・データと照合 §4.7。2026-11-17 ユーザー回答)
+// 自動で紐づけられた明細を、支出を直す画面で外す(要求「照合」の「人は外せる」・データと照合 §4.7。2026-11-17 ユーザー回答)
 import { expect, test } from '@playwright/test'
 
-test('同じ日・同じ額で自動で結ばれた明細を、直す画面の「この明細とは別の買い物」で外せる(確かめの小窓つき)', async ({ page }) => {
+test('同じ日・同じ額で自動で紐づけられた明細を、直す画面の「この明細とは別の買い物」で外せる(確かめの小窓つき)', async ({ page }) => {
   await page.goto('/list')
   const origin = new URL(page.url()).origin
-  // 5 か月前の 7 日の 1 行の明細。額は走るたびに変える(明細の行は消せず手元の D1 に残るので、前の走りの行と結ばないように)
+  // 5 か月前の 7 日の 1 行の明細。額は走るたびに変える(明細データは消せず手元の D1 に残るので、前の走りの行と紐づけないように)
   const d = new Date()
   const used = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 5, 7))
   const m = ((used.getUTCMonth() + 1) % 12) + 1
@@ -14,7 +14,7 @@ test('同じ日・同じ額で自動で結ばれた明細を、直す画面の�
     `${used.toISOString().slice(0, 10).replaceAll('-', '/')},紐づけ外し E2E,本人,1回払い,${amount},0,${amount},${amount},0,0,`,
   ].join('\n')
   expect((await page.request.post('/api/statements', { headers: { origin }, multipart: { file: { name: 'enavi.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) } } })).status()).toBeLessThan(300)
-  // 同じ日・同じ額の楽天カードの支出は自動で結ばれる(表 A-1)
+  // 同じ日・同じ額の楽天カードの支出は自動で紐づけられる(表 A-1)
   const res = await page.request.post('/api/expenses', {
     headers: { origin },
     data: {

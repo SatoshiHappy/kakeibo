@@ -160,13 +160,13 @@ describe('読み取り', () => {
     const body = await (await post(`/api/receipts/${id}/read`)).json<{ read: string; errorKind: string }>()
     expect(body).toMatchObject({ read: 'failed', errorKind: 'invalid_output' })
   })
-  it('一覧に無い費目を選んだ応答は読めなかった(invalid_output)', async () => {
+  it('一覧に無い商品カテゴリを選んだ応答は読めなかった(invalid_output)', async () => {
     ai.doGenerate = textResult(JSON.stringify({ ...goodRead, items: [{ ...goodRead.items[0], itemCategoryId: 999 }] }))
     const { id } = await (await upload()).json<{ id: number }>()
     const body = await (await post(`/api/receipts/${id}/read`)).json<{ errorKind: string }>()
     expect(body.errorKind).toBe('invalid_output')
   })
-  it('在庫の品物: 渡した一覧(やめていない品物)に当たれば残す。無い品物・返品の品目は外し、個数が無ければ 1', async () => {
+  it('在庫の品物: 渡した一覧(やめていない品物)に当たれば残す。無い品物・返品の商品は外し、個数が無ければ 1', async () => {
     const at = '2026-11-01T00:00:00Z'
     const stockItem = async (name: string) => {
       const res = await atTime(at, () => request('/api/stock', { method: 'POST', headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify({ name, notifyDays: 7, count: 0 }) }))
@@ -195,7 +195,7 @@ describe('読み取り', () => {
     expect(prompt).toContain(`${live}: 洗剤-`)
     expect(prompt).not.toContain(`${retired}: 古い-`)
   })
-  it('貯蓄からの費目は AI に渡さず、選んだ応答は読めなかった(invalid_output。表 Z)', async () => {
+  it('貯蓄からの商品カテゴリは AI に渡さず、選んだ応答は読めなかった(invalid_output。表 Z)', async () => {
     const { itemCategories } = await (await get('/api/item-categories')).json<{ itemCategories: { id: number; kind: string }[] }>()
     const sid = Math.min(...itemCategories.filter((c) => c.kind === 'savings').map((c) => c.id))
     let prompt = ''

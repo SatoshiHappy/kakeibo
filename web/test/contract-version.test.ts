@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CONTRACT_VERSION, CONTRACT_VERSION_HEADER, SCREEN_MARK, SCREEN_MARK_HEADER } from '../shared/contract-version'
 import type { Bindings } from '../worker/types'
 import { accessToken, request, serveTestCerts } from './helpers'
-import { addUser, clearTables, countRows, unretireCategories } from './db'
+import { addUser, clearTables, countRows, unretireItemCategories } from './db'
 
 let token: string
 const OLD = `${CONTRACT_VERSION}-old`
@@ -26,7 +26,7 @@ beforeEach(async () => {
   await addUser('alice@example.com')
   token = await accessToken()
   await clearTables('entries')
-  await unretireCategories()
+  await unretireItemCategories()
 })
 
 describe('表 KV 口の版の照合', () => {

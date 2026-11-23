@@ -1,10 +1,10 @@
-// 浮いた額を読む(ホーム §4.13・推移 §4.1 の両方の口が使う)。計算は domain/savings.ts
+// へそくりを読む(ホーム §4.13・推移 §4.1 の両方の口が使う)。計算は domain/savings.ts
 import { kindsWith } from '../../shared/kinds'
 import { monthlyBudgetTotals, monthlySumsOfKinds } from '../db/reads/savings'
 import { run } from '../db/run'
 import { savingsMonths } from '../domain/savings'
 
-/** 毎月変わる費目の予算の行と、今月の終わりまでの月ごとの毎月変わる支出・貯蓄から引く支出を並べて読む */
+/** 毎月変わる商品カテゴリの予算の行と、今月の終わりまでの月ごとの毎月変わる支出・貯蓄から引く支出を並べて読む */
 export async function readSavingsMonths(db: D1Database, thisMonth: string) {
   // 毎月変わる支出の種類・貯蓄から引く種類(表 M)
   const monthly = kindsWith('monthly')

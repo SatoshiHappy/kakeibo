@@ -1,5 +1,5 @@
-// レシート全体の値引き・外税を品目へ配る。正本: docs/設計/データと照合.md §5
-// 品目の amount の合計 = 支出の額 になるように、比で割った額との差が 1 円未満になるよう配る。
+// レシート全体の値引き・外税を商品へ配る。正本: docs/設計/データと照合.md §5
+// 商品の amount の合計 = 支出の額 になるように、比で割った額との差が 1 円未満になるよう配る。
 
 export type TaxRate = 0 | 8 | 10
 
@@ -24,7 +24,7 @@ export class NoDistributionTarget extends Error {
 
 function targetsOf(items: ItemInput[], adj: Adjustment): ItemInput[] {
   const inRate = adj.taxRate === null ? items : items.filter((i) => i.taxRate === adj.taxRate)
-  // 外税は a と同じ符号の品目、値引きは a と逆の符号の品目に配る
+  // 外税は a と同じ符号の商品、値引きは a と逆の符号の商品に配る
   const wantSign = adj.kind === 'tax' ? Math.sign(adj.amount) : -Math.sign(adj.amount)
   return inRate.filter((i) => Math.sign(i.baseAmount) === wantSign)
 }
@@ -51,7 +51,7 @@ function share(items: ItemInput[], adj: Adjustment): Map<number, number> {
   return new Map(parts.map((p) => [p.position, sign * p.floor]))
 }
 
-/** 品目ごとの配った後の額を position → amount で返す。 */
+/** 商品ごとの配った後の額を position → amount で返す。 */
 export function distribute(items: ItemInput[], adjustments: Adjustment[]): Map<number, number> {
   const result = new Map(items.map((i) => [i.position, i.baseAmount]))
   for (const adj of adjustments) {

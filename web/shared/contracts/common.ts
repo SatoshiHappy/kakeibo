@@ -44,9 +44,9 @@ export const savingsMonth = z.strictObject({
 export const savings = z.strictObject({ total: int, months: int, current: int.nullable() })
 
 /** 商品カテゴリごとの額。予算を返す口(ホーム・月の集計・推移の先月)の形 */
-export const categoryAmount = z.strictObject({ itemCategoryId: int, name: z.string(), kind: z.string(), amount: int, budget: int.nullable() })
+export const itemCategoryAmount = z.strictObject({ itemCategoryId: int, name: z.string(), kind: z.string(), amount: int, budget: int.nullable() })
 /** 予算を返さない口(総計)の形 */
-export const categoryTotal = z.strictObject({ itemCategoryId: int, name: z.string(), kind: z.string(), amount: int })
+export const itemCategoryTotal = z.strictObject({ itemCategoryId: int, name: z.string(), kind: z.string(), amount: int })
 
 /** 支出の一覧の 1 行(routes/expenses.ts の presentRow) */
 export const expenseRowShape = {
@@ -119,6 +119,6 @@ export const receiptDetail = z.strictObject({
   images: z.array(z.strictObject({ position: int, stored: z.boolean() })),
 })
 
-/** 要確認の明細データと支出(routes/review.ts の presentCharge・presentExpense) */
-export const reviewCharge = z.strictObject({ id: int, occurredOn: isoDate, description: z.string(), cardUser: z.string(), amount: int })
+/** 要確認の明細データと支出(routes/review.ts の presentStatementRow・presentExpense) */
+export const reviewStatementRow = z.strictObject({ id: int, occurredOn: isoDate, description: z.string(), cardUser: z.string(), amount: int })
 export const reviewExpense = z.strictObject({ id: int, occurredOn: isoDate, storeName: z.string(), paymentMethod: z.string(), amount: int })

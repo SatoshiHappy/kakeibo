@@ -32,19 +32,19 @@ describe('表 W 一覧の行の印', () => {
     expect(rowMark(e({ paymentMethod: 'cash' }), methods)).toEqual({ row: 'W2', label: null })
     expect(rowMark(e({ paymentMethod: 'unknown' }), methods).row).toBe('W2')
   })
-  it('W3: 明細と結ばれ差が 0 なら明細と一致(支払いによらない)', () => {
+  it('W3: 明細と紐づけられ差が 0 なら明細と一致(支払いによらない)', () => {
     expect(rowMark(e({ statementRowCount: 1, diff: 0, paymentMethod: 'rakuten_card' }), methods)).toEqual({ row: 'W3', label: '明細と一致' })
     expect(rowMark(e({ statementRowCount: 2, diff: 0, paymentMethod: 'unknown' }), methods).row).toBe('W3')
   })
-  it('W4: 明細と結ばれ差があれば差あり(支払いによらない)', () => {
+  it('W4: 明細と紐づけられ差があれば差あり(支払いによらない)', () => {
     expect(rowMark(e({ statementRowCount: 1, diff: -20, paymentMethod: 'rakuten_card' }), methods)).toEqual({ row: 'W4', label: '差あり' })
     expect(rowMark(e({ statementRowCount: 1, diff: 5, paymentMethod: 'unknown' }), methods).row).toBe('W4')
   })
-  it('W5: 明細の支出(購入・手数料)は明細から', () => {
+  it('W5: 未登録の支出(購入・手数料)は「未登録」', () => {
     expect(rowMark(e({ origin: 'statement_purchase', statementRowCount: 1, diff: 0, paymentMethod: 'rakuten_card' }), methods)).toEqual({ row: 'W5', label: '未登録' })
     expect(rowMark(e({ origin: 'statement_fee', statementRowCount: 1, diff: 0 }), methods).row).toBe('W5')
   })
-  it('W6: 明細に載るはずで結ばれていないが、「明細に無い」を確認済みなら確認済み(明細待ちに数えない)', () => {
+  it('W6: 明細に載るはずで紐づけられていないが、「明細に無い」を確認済みなら確認済み(明細待ちに数えない)', () => {
     const acked = e({ paymentMethod: 'rakuten_card', noStatementAcked: true })
     expect(rowMark(acked, methods)).toEqual({ row: 'W6', label: '確認済み(明細なし)' })
     // 明細に載らない支払いは確認の有無によらず印なし(W2)

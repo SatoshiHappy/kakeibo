@@ -6,7 +6,7 @@ import { BUDGET_SQL, COUNTED_SQL } from '../parts'
 import { read } from '../run'
 
 /** 商品カテゴリと、month に効く予算 */
-export const categoryPrefs = read(
+export const itemCategoryPrefs = read(
   `SELECT c.id, c.name, c.kind, c.retired_at IS NOT NULL AS retired, sc.role AS systemRole,
           ${BUDGET_SQL} AS budget
    FROM item_categories c LEFT JOIN system_categories sc ON sc.category_id = c.id ORDER BY c.sort_order, c.id`,
@@ -19,7 +19,7 @@ export const categoryPrefs = read(
  * (budgetMonth が null なら budget は null)。期間・予算の月の有無は束ねる値で分ける(文は 1 つ)。
  * 通算も期間で渡す(0000-01-01 から、どの日付より後の '9999-12-32' の前まで)。条件を `? IS NULL OR …` にすると日付の索引を使えないため
  */
-export const categoryAmountRows = read(
+export const itemCategoryAmountRows = read(
   `WITH spent AS (
      SELECT n.category_id, SUM(n.amount) AS total
      FROM ${COUNTED_SQL} n

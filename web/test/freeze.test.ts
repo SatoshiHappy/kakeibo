@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import worker from '../worker/index'
 import type { Bindings } from '../worker/types'
 import { accessToken, request, serveTestCerts } from './helpers'
-import { addUser, clearTables, recurringExpenseCount, seedRecurring, unretireCategories } from './db'
+import { addUser, clearTables, recurringExpenseCount, seedRecurring, unretireItemCategories } from './db'
 
 let token: string
 const frozen = { WRITES_FROZEN: '1' }
@@ -19,7 +19,7 @@ beforeEach(async () => {
   await addUser('alice@example.com')
   token = await accessToken()
   await clearTables('entries', 'recurring_entries')
-  await unretireCategories()
+  await unretireItemCategories()
 })
 
 describe('書き込みの停止', () => {

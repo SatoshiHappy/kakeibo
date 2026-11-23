@@ -1,7 +1,7 @@
 // 一覧の画面の計算(DOM を使わない)。正本: データと照合 §4.8・表 W
 import { kindRule } from '../../shared/kinds'
 import { ORIGIN_RULES, type OriginCode } from '../../shared/origins'
-export type ListCategory = { id: number; name: string; kind: string; retired: boolean; systemRole: string | null }
+export type ListItemCategory = { id: number; name: string; kind: string; retired: boolean; systemRole: string | null }
 export type ListPaymentMethod = { code: string; label: string; statementExpected: boolean }
 export type ListExpense = {
   id: number
@@ -22,7 +22,7 @@ export type ListExpense = {
   recurring: boolean
   itemCategoryIds: number[]
 }
-export type ListResponse = { expenses: ListExpense[]; itemCategories: ListCategory[]; paymentMethods: ListPaymentMethod[] }
+export type ListResponse = { expenses: ListExpense[]; itemCategories: ListItemCategory[]; paymentMethods: ListPaymentMethod[] }
 
 export type Mark = { row: 'W1' | 'W2' | 'W3' | 'W4' | 'W5' | 'W6' | 'W7'; label: string | null }
 

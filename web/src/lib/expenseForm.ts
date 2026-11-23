@@ -4,7 +4,7 @@ import { ORIGIN_RULES, type OriginCode } from '../../shared/origins'
 import { jstToday, yen } from './format'
 
 export type Rate = 0 | 8 | 10 | null
-export type Category = { id: number; name: string; kind: string; retired: boolean; systemRole: string | null }
+export type ItemCategory = { id: number; name: string; kind: string; retired: boolean; systemRole: string | null }
 export type PaymentMethod = { code: string; label: string; cardCompatible: boolean }
 export type StockChoice = { id: number; name: string; retired: boolean }
 
@@ -67,7 +67,7 @@ export type ExpenseDetail = {
   updatedAt: string
 }
 export type FormResponse = {
-  itemCategories: Category[]
+  itemCategories: ItemCategory[]
   paymentMethods: PaymentMethod[]
   stockItems: StockChoice[]
   receipt: ReceiptDetail | null
@@ -128,9 +128,9 @@ export const blankItem = (uncategorized: number | null): ItemDraft => ({
   stockQuantity: '',
 })
 
-export const uncategorizedId = (cats: Category[]) => cats.find((c) => c.systemRole === 'uncategorized')?.id ?? null
+export const uncategorizedId = (cats: ItemCategory[]) => cats.find((c) => c.systemRole === 'uncategorized')?.id ?? null
 
-function blank(occurredOn: string, cats: Category[]): ExpenseDraft {
+function blank(occurredOn: string, cats: ItemCategory[]): ExpenseDraft {
   return { clientRequestId: newKey(), storeName: '', occurredOn, paymentMethod: '', items: [blankItem(uncategorizedId(cats))], adjustments: [] }
 }
 
@@ -224,7 +224,7 @@ export function parseYen(s: string): number | null {
   return /^-?\d+$/.test(t) ? Number(t) : null
 }
 
-/** 合計 = 品目の値札の額の合計 + 値引き・外税の合計(§5 で配っても変わらない)。読めない額は 0 で数える */
+/** 合計 = 商品の値札の額の合計 + 値引き・外税の合計(§5 で配っても変わらない)。読めない額は 0 で数える */
 export function totals(d: ExpenseDraft) {
   const itemsTotal = d.items.reduce((a, i) => a + (parseYen(i.baseAmount) ?? 0), 0)
   const adjustmentsTotal = d.adjustments.reduce((a, x) => a + (parseYen(x.amount) ?? 0), 0)

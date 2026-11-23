@@ -4,7 +4,7 @@ import { shortDate, yen } from './format'
 
 export type ReviewResponse = Res<'GET /api/review'>
 export type ReviewItem = ReviewResponse['items'][number]
-export type Charge = Extract<ReviewItem, { type: 'row_candidates' }>['statementRow']
+export type StatementRow = Extract<ReviewItem, { type: 'row_candidates' }>['statementRow']
 export type Expense = Extract<ReviewItem, { type: 'row_candidates' }>['candidates'][number]
 
 export type Action =
@@ -20,7 +20,7 @@ export type Record = { label: string; date: string; name: string; amount: string
 export type Card = { key: string; row: 'L1' | 'L2' | 'L3' | 'L4'; question: string; records: Record[]; why: string; actions: Action[] }
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
-const chargeRecord = (label: string, c: Charge, over: Partial<Record> = {}): Record => ({ label, date: shortDate(c.occurredOn), name: c.description, amount: yen(c.amount), ...over })
+const statementRowRecord = (label: string, c: StatementRow, over: Partial<Record> = {}): Record => ({ label, date: shortDate(c.occurredOn), name: c.description, amount: yen(c.amount), ...over })
 const expenseRecord = (label: string, e: Expense, over: Partial<Record> = {}): Record => ({
   label,
   date: shortDate(e.occurredOn),
@@ -39,7 +39,7 @@ export function cardOf(item: ReviewItem, methods: { code: string; label: string 
         row: 'L1',
         question: 'この明細は、どの支出の分?',
         records: [
-          chargeRecord('明細', statementRow),
+          statementRowRecord('明細', statementRow),
           ...candidates.map((p, i) => expenseRecord(`候補 ${LETTERS[i] ?? i + 1}`, p, { diffDate: p.occurredOn !== statementRow.occurredOn })),
         ],
         why: `同じ額で日付の近い支出${n > 1 ? `が ${n} 件あります` : 'です'}。通販は発送の日に載ることがあります。`,
@@ -57,7 +57,7 @@ export function cardOf(item: ReviewItem, methods: { code: string; label: string 
         row: 'L2',
         question: '明細データから作った支出に、レシートが来ました',
         records: [
-          ...statementRows.map((c) => chargeRecord('未登録', c, { diffDate: c.occurredOn !== expense.occurredOn })),
+          ...statementRows.map((c) => statementRowRecord('未登録', c, { diffDate: c.occurredOn !== expense.occurredOn })),
           expenseRecord('支出', expense, { diffDate: statementRows.some((c) => c.occurredOn !== expense.occurredOn) }),
         ],
         why: '同じ額の明細データから作った支出があります。1 つにまとめると、商品と商品カテゴリが付きます。',
@@ -79,7 +79,7 @@ export function cardOf(item: ReviewItem, methods: { code: string; label: string 
         records: [
           { label: '明細', date: '—', name: '見つからない', amount: '—', faint: true },
           expenseRecord('支出', expense),
-          ...duplicateSuspects.map((c) => chargeRecord('似た明細', c)),
+          ...duplicateSuspects.map((c) => statementRowRecord('似た明細', c)),
         ],
         why:
           `支払いは${method}ですが、取り込んだ明細にありません。` +
@@ -98,7 +98,7 @@ export function cardOf(item: ReviewItem, methods: { code: string; label: string 
         key: `diff:${expense.id}`,
         row: 'L4',
         question: `金額が ${yen(Math.abs(diff))} 違います`,
-        records: [...statementRows.map((c) => chargeRecord('明細', c, { diffAmount: true })), expenseRecord('支出', expense, { diffAmount: true })],
+        records: [...statementRows.map((c) => statementRowRecord('明細', c, { diffAmount: true })), expenseRecord('支出', expense, { diffAmount: true })],
         why: 'ポイントで一部を払ったときは、レシートの額のままで大丈夫です。',
         actions: [
           { kind: 'ackDiff', expenseId: expense.id, diff, label: `${yen(expense.amount)} のまま確認済み` },

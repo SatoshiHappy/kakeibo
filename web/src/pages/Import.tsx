@@ -22,7 +22,7 @@ export function Import() {
       form.set('file', file)
       return api.request('POST /api/statements', {}, form)
     },
-    // 取り込みで照合が変わるので、明細・支出・確かめる・ホームを読み直す
+    // 取り込みで突き合わせが変わるので、明細・支出・確かめる・ホームを読み直す
     onSettled: () =>
       refetchAfterSave({
         predicate: (q) => {

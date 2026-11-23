@@ -147,7 +147,7 @@ describe('表 V 確かめて保存の画面の始まり', () => {
     expect(usableStored('V6', null, expense)).toBeNull()
     expect(usableStored('V1', { ...stored, baseUpdatedAt: undefined }, null)).toMatchObject({ storeName: '直しかけ' })
   })
-  it('V7: 明細の支出は入力を出さない(商品カテゴリだけ直す画面)', () => {
+  it('V7: 未登録の支出は入力を出さない(商品カテゴリだけ直す画面)', () => {
     const expense = { id: 9, origin: 'statement_purchase' as const, statementRows: [], receiptId: null, occurredOn: '2026-11-02', storeName: 'x', paymentMethod: 'rakuten_card', items: [], adjustments: [], amount: 0, updatedAt: '2026-11-02T00:00:00Z' }
     expect(startOf({ kind: 'expense', expenseId: 9 }, { ...base, expense }, NOW).row).toBe('V7')
   })

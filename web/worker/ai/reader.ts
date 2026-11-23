@@ -53,7 +53,7 @@ export type ReadOutcome =
   | { ok: true; result: ReceiptRead; model: string }
   | { ok: false; kind: AiErrorKind; model: string }
 
-export type Category = { id: number; name: string }
+export type ItemCategory = { id: number; name: string }
 export type StockChoice = { id: number; name: string }
 
 const READ_TIMEOUT_MS = 60_000
@@ -84,7 +84,7 @@ function vendorError(err: unknown): string {
 
 /**
  * 在庫の品物の当て方を口の検査にそろえる(人が確かめて保存で直す初めの値なので、合わない分は読み取り全体を失敗にせず外す):
- * 一覧に無い品物・額が正でない品目(返品・0 円)は外す。品物があって個数が 1 未満・無いなら 1
+ * 一覧に無い品物・額が正でない商品(返品・0 円)は外す。品物があって個数が 1 未満・無いなら 1
  */
 function withStock<T extends { baseAmount: number; stockItemId: number | null; stockQuantity: number | null }>(item: T, stockItems: StockChoice[]): T {
   const usable = item.stockItemId !== null && item.baseAmount > 0 && stockItems.some((s) => s.id === item.stockItemId)
@@ -92,7 +92,7 @@ function withStock<T extends { baseAmount: number; stockItemId: number | null; s
   return { ...item, stockQuantity: item.stockQuantity !== null && item.stockQuantity >= 1 ? item.stockQuantity : 1 }
 }
 
-export async function readReceipt(env: AiEnv, images: Uint8Array[], itemCategories: Category[], stockItems: StockChoice[] = []): Promise<ReadOutcome> {
+export async function readReceipt(env: AiEnv, images: Uint8Array[], itemCategories: ItemCategory[], stockItems: StockChoice[] = []): Promise<ReadOutcome> {
   const model = `${env.AI_VENDOR}/${env.AI_MODEL}`
   try {
     const { output } = await generateText({

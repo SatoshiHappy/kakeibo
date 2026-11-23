@@ -81,7 +81,7 @@ describe('品物の登録と一覧(§1.14・§2.5)', () => {
   })
 })
 
-describe('数は品目と動きから導く(§2.5)', () => {
+describe('数は商品と動きから導く(§2.5)', () => {
   it('支出の保存で増え、直すと差だけ動き、消すと戻る', async () => {
     const id = await register(1)
     const res = await buy(id, 2)
@@ -116,7 +116,7 @@ describe('数は品目と動きから導く(§2.5)', () => {
     await retire(id)
     expect(await (await buy(id, 1)).json()).toEqual({ error: 'invalid_stock_item' })
   })
-  it('直すときは、もとから付いていたやめた品物ならそのまま付けられる(費目と同じ)', async () => {
+  it('直すときは、もとから付いていたやめた品物ならそのまま付けられる(商品カテゴリと同じ)', async () => {
     const id = await register(0)
     const { id: expenseId } = await (await buy(id, 1)).json<{ id: number }>()
     await retire(id)
@@ -188,7 +188,7 @@ describe('表 U 在庫の操作', () => {
     expect((await res.json<{ moveId: number }>()).moveId).toBeGreaterThan(0)
     expect((await find(id)).quantity).toBe(0)
   })
-  it('U5: 入れ直すと、品目と前の動きがあっても数はその値になる(0 を含む)', async () => {
+  it('U5: 入れ直すと、商品と前の動きがあっても数はその値になる(0 を含む)', async () => {
     const id = await register(1)
     await buy(id, 3)
     await use(id)

@@ -1,9 +1,9 @@
 // 画面が集計の応答から作る規則。正本: docs/設計/データと照合.md 表 G(グラフ)・表 H(ホームの行)・§6 の J9・J10
-// 費目の色は基盤 §2.2(予算のある毎月変わる費目に並び順で --c1〜--c6、「ほか」は --c7)
+// 商品カテゴリの色は基盤 §2.2(予算のある毎月変わる商品カテゴリに並び順で --c1〜--c6、「ほか」は --c7)
 // 種類による分け方は表 M の印(shared/kinds.ts)で決める
 import { kindRule } from '../../shared/kinds'
 
-export type CategoryAmount = {
+export type ItemCategoryAmount = {
   itemCategoryId: number
   name: string
   kind: string // 種類の code。扱いは表 M(kindRule)
@@ -14,8 +14,8 @@ export type CategoryAmount = {
 const BUDGET_COLORS = ['--c1', '--c2', '--c3', '--c4', '--c5', '--c6']
 export const OTHER_COLOR = '--c7'
 
-/** 予算のある毎月変わる費目(G1・H3)に、並び順で色を振る(7 個目からは初めに戻る) */
-function budgetColors(cats: CategoryAmount[]) {
+/** 予算のある毎月変わる商品カテゴリ(G1・H3)に、並び順で色を振る(7 個目からは初めに戻る) */
+function budgetColors(cats: ItemCategoryAmount[]) {
   const colors = new Map<number, string>()
   cats
     .filter((c) => kindRule(c.kind).monthly && c.budget !== null)
@@ -25,10 +25,10 @@ function budgetColors(cats: CategoryAmount[]) {
 
 export type HomeRows = {
   /** H3: 自分の行(使った額 / 予算・ゲージ) */
-  budgetRows: (CategoryAmount & { budget: number; color: string })[]
+  budgetRows: (ItemCategoryAmount & { budget: number; color: string })[]
   /** H4: 「ほか」の 1 行(H4 が 1 つ以上あるときだけ) */
   other: { amount: number; items: { name: string; amount: number }[] } | null
-  /** H1: 「固定費」の 1 行(固定費の費目が 1 つ以上あれば額が 0 でも出す = J9) */
+  /** H1: 「固定費」の 1 行(固定費の商品カテゴリが 1 つ以上あれば額が 0 でも出す = J9) */
   fixed: { amount: number; names: string[] } | null
   /** ホームの合計 = H3 と H4 の額の和(毎月変わる支出) */
   variableTotal: number
@@ -36,12 +36,12 @@ export type HomeRows = {
   budgetTotal: number
 }
 
-/** 表 H。応答の並び(費目の決まった順)を保つ */
-export function homeRows(cats: CategoryAmount[]): HomeRows {
+/** 表 H。応答の並び(商品カテゴリの決まった順)を保つ */
+export function homeRows(cats: ItemCategoryAmount[]): HomeRows {
   const colors = budgetColors(cats)
   const budgetRows: HomeRows['budgetRows'] = []
   const otherItems: { name: string; amount: number }[] = []
-  const fixed: CategoryAmount[] = []
+  const fixed: ItemCategoryAmount[] = []
   for (const c of cats) {
     const rule = kindRule(c.kind)
     if (rule.fixedLine) fixed.push(c) // H1
@@ -61,8 +61,8 @@ export function homeRows(cats: CategoryAmount[]): HomeRows {
 
 export type Slice = { key: string; name: string; value: number; color: string }
 
-/** 表 G の円グラフ(その月)。費目の決まった順・「ほか」は最後。負の額は 0 として描く(J10) */
-export function pieSlices(cats: CategoryAmount[]): Slice[] {
+/** 表 G の円グラフ(その月)。商品カテゴリの決まった順・「ほか」は最後。負の額は 0 として描く(J10) */
+export function pieSlices(cats: ItemCategoryAmount[]): Slice[] {
   const colors = budgetColors(cats)
   const slices: Slice[] = []
   let other = 0
@@ -78,7 +78,7 @@ export function pieSlices(cats: CategoryAmount[]): Slice[] {
 export type TrendPoint = { month: string; itemCategoryId: number; kind: string; amount: number }
 export type Trend = {
   months: string[]
-  /** 積む帯(G1 の費目ごと + G2 の「ほか」)。values は月ごと。描く値なので負は 0(J10) */
+  /** 積む帯(G1 の商品カテゴリごと + G2 の「ほか」)。values は月ごと。描く値なので負は 0(J10) */
   bands: { key: string; name: string; color: string; values: number[] }[]
   /** 縦軸の最大 = 積んだ額の最大 */
   maxStack: number
@@ -87,7 +87,7 @@ export type Trend = {
 /**
  * 表 G の推移。G1 と G2 を分ける予算は、期間の最後の月に効く予算(lastMonth = その月の §4.2 の応答)で全部の月に当てる(J10)
  */
-export function trend(months: string[], points: TrendPoint[], lastMonth: CategoryAmount[]): Trend {
+export function trend(months: string[], points: TrendPoint[], lastMonth: ItemCategoryAmount[]): Trend {
   const colors = budgetColors(lastMonth)
   const budgeted = lastMonth.filter((c) => kindRule(c.kind).monthly && c.budget !== null)
   const budgetedIds = new Set(budgeted.map((c) => c.itemCategoryId))

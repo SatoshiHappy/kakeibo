@@ -9,9 +9,9 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { Hono } from 'hono'
 import { expect, it } from 'vitest'
-import * as cardCharges from '../worker/db/statement_rows'
-import * as categories from '../worker/db/item_categories'
-import * as categoryKinds from '../worker/db/item_category_kinds'
+import * as cardStatementRows from '../worker/db/statement_rows'
+import * as itemCategories from '../worker/db/item_categories'
+import * as itemCategoryKinds from '../worker/db/item_category_kinds'
 import * as expenseRows from '../worker/db/entries'
 import * as items from '../worker/db/items'
 import * as matchRejections from '../worker/db/match_rejections'
@@ -92,7 +92,7 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   const expenseIds = q<{ id: number }>('SELECT id FROM entries ORDER BY id').map((r) => r.id)
   const personIds = q<{ id: number }>(`SELECT id FROM entries WHERE origin IN ${BY_PERSON_ORIGINS} ORDER BY id`).map((r) => r.id)
   const receiptIds = q<{ id: number }>('SELECT id FROM receipts ORDER BY id').map((r) => r.id)
-  const chargeIds = q<{ id: number }>('SELECT id FROM statement_rows WHERE amount IS NOT NULL ORDER BY id').map((r) => r.id)
+  const statementRowIds = q<{ id: number }>('SELECT id FROM statement_rows WHERE amount IS NOT NULL ORDER BY id').map((r) => r.id)
   for (const m of months) {
     await get(`/home?month=${m}`)
     await get(`/expenses?month=${m}`)
@@ -110,7 +110,7 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
     await get(`/receipts/${id}`)
     await get(`/expense-form?receipt=${id}`)
   }
-  for (const id of chargeIds) await get(`/review/search?statementRow=${id}`)
+  for (const id of statementRowIds) await get(`/review/search?statementRow=${id}`)
   for (const id of personIds) await get(`/review/search?expense=${id}`)
   for (const path of ['/receipts', '/review', '/stock', '/recurring', '/statements', '/payment-methods', '/item-categories']) await get(path)
 
@@ -122,25 +122,25 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   const from = [span?.a, usedSpan?.a].filter((v): v is string => !!v).sort()[0] ?? '2000-01-01'
   const to = [span?.b, usedSpan?.b].filter((v): v is string => !!v).sort().at(-1) ?? '2100-12-31'
   for (const u of q<{ email: string }>('SELECT email FROM users')) direct.push(users.userByEmail(u.email))
-  for (const k of q<{ code: string }>('SELECT code FROM item_category_kinds')) direct.push(categoryKinds.kindExists(k.code))
+  for (const k of q<{ code: string }>('SELECT code FROM item_category_kinds')) direct.push(itemCategoryKinds.kindExists(k.code))
   for (const p of q<{ code: string }>('SELECT code FROM payment_methods')) direct.push(paymentMethods.cardCompatibleOf(p.code), paymentMethods.methodExists(p.code))
-  direct.push(categories.categoryRetirements(), categories.itemCategoryIds(), stockItems.stockRetirements(), stockItems.activeStockItems())
-  direct.push(categories.activeCategoriesExceptKinds(['savings']), pushSubscriptions.listSubscriptions(), expenseRows.firstSpentOn(), readsReview.freePersonExpenses())
-  for (const c of q<{ id: number }>('SELECT id FROM item_categories')) direct.push(categories.categoryState(c.id))
+  direct.push(itemCategories.itemCategoryRetirements(), itemCategories.itemCategoryIds(), stockItems.stockRetirements(), stockItems.activeStockItems())
+  direct.push(itemCategories.activeItemCategoriesExceptKinds(['savings']), pushSubscriptions.listSubscriptions(), expenseRows.firstOccurredOn(), readsReview.freePersonExpenses())
+  for (const c of q<{ id: number }>('SELECT id FROM item_categories')) direct.push(itemCategories.itemCategoryState(c.id))
   for (const s of q<{ id: number; name: string }>('SELECT id, name FROM stock_items')) direct.push(stockItems.stockRetiredAt(s.id), stockItems.stockItemIdByName(s.name))
   for (const r of q<{ id: number; client_request_id: string }>('SELECT id, client_request_id FROM receipts')) {
     direct.push(receiptsRows.receiptIdByRequest(r.client_request_id), receiptImages.storedImageKey(r.id, 1), readsExpenses.receiptForSave(r.id))
   }
   for (const e of q<{ id: number; client_request_id: string }>('SELECT id, client_request_id FROM entries')) {
-    direct.push(cardCharges.countChargesOfExpense(e.id), cardCharges.usedOnOfExpenseCharges(e.id), expenseRows.expenseCreatedByRequest(e.client_request_id))
+    direct.push(cardStatementRows.countStatementRowsOfExpense(e.id), cardStatementRows.occurredOnOfExpenseStatementRows(e.id), expenseRows.expenseCreatedByRequest(e.client_request_id))
     direct.push(expenseRows.expenseForEdit(e.id), expenseRows.personExpense(e.id), items.itemRefsOfExpense(e.id), items.itemCategory(e.id, 1))
     direct.push(readsReview.expenseForRelease(e.id), readsReview.personExpenseDiff(e.id), readsReview.personExpenseAmount(e.id))
   }
   // 行が無い表でも文は 1 回流す(無い値で 0 行。schema に通す行は無いが、文が流れることを確かめる)
   for (const c of [...q<{ id: number }>('SELECT id FROM statement_rows'), { id: 0 }]) {
-    direct.push(cardCharges.pricedCharge(c.id), cardCharges.chargeForAction(c.id), matchRejections.rejectedExpensesOf(c.id), readsReview.searchExpensesForCharge(c.id, from, 0))
+    direct.push(cardStatementRows.pricedStatementRow(c.id), cardStatementRows.statementRowForAction(c.id), matchRejections.rejectedExpensesOf(c.id), readsReview.searchExpensesForStatementRow(c.id, from, 0))
   }
-  for (const b of [...q<{ billing_month: string }>('SELECT DISTINCT billing_month FROM statement_imports'), { billing_month: '' }]) direct.push(cardCharges.rowsOfBillingMonth('rakuten_card', b.billing_month))
+  for (const b of [...q<{ billing_month: string }>('SELECT DISTINCT billing_month FROM statement_imports'), { billing_month: '' }]) direct.push(cardStatementRows.rowsOfBillingMonth('rakuten_card', b.billing_month))
   for (const s of [...q<{ client_request_id: string }>('SELECT client_request_id FROM statement_imports'), { client_request_id: '' }]) direct.push(readsStatements.importDestinations(s.client_request_id))
   for (const r of q<{ id: number; client_request_id: string }>('SELECT id, client_request_id FROM recurring_entries')) {
     direct.push(recurringRows.recurringIdByRequest(r.client_request_id), recurringRows.recurringState(r.id))

@@ -1,7 +1,7 @@
 // 段 7: 入力の schema は知らない鍵を断る(基盤 §8.3 の段 7。段 7 の前の名前の体が黙って落ちて保存されないように)
 import { beforeEach, describe, expect, it } from 'vitest'
 import { accessToken, request, serveTestCerts } from './helpers'
-import { addUser, clearTables, countRows, unretireCategories } from './db'
+import { addUser, clearTables, countRows, unretireItemCategories } from './db'
 
 let token: string
 const json = (method: string, body: unknown) => ({
@@ -17,7 +17,7 @@ beforeEach(async () => {
   await addUser('alice@example.com')
   token = await accessToken()
   await clearTables('entries')
-  await unretireCategories()
+  await unretireItemCategories()
 })
 
 describe('知らない鍵を断る', () => {

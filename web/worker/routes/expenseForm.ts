@@ -5,7 +5,7 @@ import { expenseDetail } from './expenses'
 import { receiptDetail } from './receipts'
 import { expenseFormQuery } from '../../shared/contracts/inputs'
 import { methodsWithCardCompatible } from '../db/payment_methods'
-import { categoriesWithRole } from '../db/reads/expenses'
+import { itemCategoriesWithRole } from '../db/reads/expenses'
 import { run } from '../db/run'
 import { stockChoices } from '../db/stock_items'
 
@@ -22,13 +22,13 @@ expenseForm.get('/', async (c) => {
   const receipt = receiptId === null ? null : await receiptDetail(db, receiptId)
   if (q.data.receipt !== undefined && !receipt) return c.json({ error: 'not_found' }, 404)
 
-  // やめた費目・品物は、直す支出に今付いているものだけ選べる(§1.6)
-  const usedCategories = new Set(expense?.items.map((i) => i.itemCategoryId) ?? [])
+  // やめた商品カテゴリ・品物は、直す支出に今付いているものだけ選べる(§1.6)
+  const usedItemCategories = new Set(expense?.items.map((i) => i.itemCategoryId) ?? [])
   const usedStock = new Set(expense?.items.map((i) => i.stockItemId).filter((v) => v !== null) ?? [])
-  const [itemCategories, methods, stockItems] = await run(db, categoriesWithRole(), methodsWithCardCompatible(), stockChoices())
+  const [itemCategories, methods, stockItems] = await run(db, itemCategoriesWithRole(), methodsWithCardCompatible(), stockChoices())
   return c.json({
     itemCategories: itemCategories
-      .filter((r) => r.retired === 0 || usedCategories.has(r.id))
+      .filter((r) => r.retired === 0 || usedItemCategories.has(r.id))
       .map((r) => ({ id: r.id, name: r.name, kind: r.kind, retired: r.retired === 1, systemRole: r.systemRole })),
     paymentMethods: methods.map((r) => ({ code: r.code, label: r.label, cardCompatible: r.card_compatible === 1 })),
     stockItems: stockItems
