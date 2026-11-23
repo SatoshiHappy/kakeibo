@@ -24,7 +24,7 @@ const refetchAll = () =>
 function errorText(e: unknown) {
   if (shownInBar(e)) return BAR_ERROR_TEXT
   if (!(e instanceof ApiError) || e.status === null) return '通信できませんでした。通信のある所でもう一度押してください。'
-  if (e.code === 'charge_already_linked') return 'その明細はもう別の支出に結ばれています。先にそちらで外してください。'
+  if (e.code === 'statement_row_already_linked') return 'その明細はもう別の支出に結ばれています。先にそちらで外してください。'
   if (e.code === 'not_found' || e.code === 'not_free') return 'もう片づいた項目です。'
   if (e.code === 'changed') return 'ほかの人が支出か明細を直したので、差が変わりました。読み直した額で確かめてください。'
   return '保存できませんでした。もう一度押してください。'

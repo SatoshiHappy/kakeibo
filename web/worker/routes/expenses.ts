@@ -145,7 +145,7 @@ expenses.post('/', async (c) => {
   // 画面はこの版で今の入力を直す(PUT)ので、作った後にほかの人が直していれば 409 changed で断られる(§4.7)
   if (existing) return c.json({ id: existing.id, reused: true, updatedAt: existing.created_at }, 200)
 
-  if (!(await validCategoryIds(db, body.items.map((i) => i.itemCategoryId), new Set()))) return c.json({ error: 'invalid_category' }, 400)
+  if (!(await validCategoryIds(db, body.items.map((i) => i.itemCategoryId), new Set()))) return c.json({ error: 'invalid_item_category' }, 400)
   if (!(await validStockItemIds(db, body.items.map((i) => i.stockItemId), new Set()))) return c.json({ error: 'invalid_stock_item' }, 400)
   if (body.receiptId !== null) {
     const r = await first(db, receiptForSave(body.receiptId))
@@ -222,7 +222,7 @@ expenses.put('/:id{[0-9]+}', async (c) => {
 
   const current = await all(db, itemRefsOfExpense(id))
   const keep = new Set(current.map((r) => r.category_id)) // やめた商品カテゴリでも、すでに付いている商品はそのまま直せる
-  if (!(await validCategoryIds(db, body.items.map((i) => i.itemCategoryId), keep))) return c.json({ error: 'invalid_category' }, 400)
+  if (!(await validCategoryIds(db, body.items.map((i) => i.itemCategoryId), keep))) return c.json({ error: 'invalid_item_category' }, 400)
   const keepStock = new Set(current.flatMap((r) => (r.stock_item_id === null ? [] : [r.stock_item_id]))) // 品物も商品カテゴリと同じ
   if (!(await validStockItemIds(db, body.items.map((i) => i.stockItemId), keepStock))) return c.json({ error: 'invalid_stock_item' }, 400)
 
@@ -266,7 +266,7 @@ expenses.patch('/:id{[0-9]+}/items/:position{[0-9]+}', async (c) => {
   if (!item) return c.json({ error: 'not_found' }, 404)
   // やめた商品カテゴリは、この支出の商品にすでに付いているものなら使える(PUT と同じ支出の単位。§1.6)
   const onExpense = await all(db, itemRefsOfExpense(id))
-  if (!(await validCategoryIds(db, [parsed.data.itemCategoryId], new Set(onExpense.map((r) => r.category_id))))) return c.json({ error: 'invalid_category' }, 400)
+  if (!(await validCategoryIds(db, [parsed.data.itemCategoryId], new Set(onExpense.map((r) => r.category_id))))) return c.json({ error: 'invalid_item_category' }, 400)
   const now = nowIso() // 版の式は同じ時刻を 2 回受ける
   await run(db, setItemCategory(id, position, parsed.data.itemCategoryId), bumpVersion(id, now))
   return c.json({ id })

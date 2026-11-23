@@ -37,7 +37,7 @@ const stockQuantityOf = (create: boolean) => {
 }
 const itemOf = (create: boolean) =>
   z
-    .object({
+    .strictObject({
       name: z.string().max(200).nullable().describe('品名'),
       itemCategoryId: z.number().int().describe('費目の id(費目の一覧の id。やめた費目は使えない)'),
       taxRate: taxRate.describe('品目の税率(%)。不明なら null'),

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { models } from '../worker/ai/model'
 import { readDisplay } from '../worker/routes/receipts'
 import { accessToken, atTime, request, serveTestCerts } from './helpers'
-import { addUser, receiptAi, receiptImageKeys, setReceiptAttempt } from './db'
+import { addUser, receiptAi, receiptImageKeys, setReceiptAttempt, setStoredAiResult } from './db'
 
 type Gen = ConstructorParameters<typeof MockLanguageModelV4>[0] extends infer O
   ? O extends { doGenerate?: infer G }
@@ -59,6 +59,18 @@ const auth = () => ({ 'cf-access-jwt-assertion': token })
 const get = (path: string) => request(path, { headers: auth() })
 const post = (path: string) => request(path, { method: 'POST', headers: auth() })
 
+
+describe('段 7 の前に保存した読み取りの結果', () => {
+  it('商品の商品カテゴリが前の名前(categoryId)でも、今の名前(itemCategoryId)で返す', async () => {
+    const { id } = await (await upload()).json<{ id: number }>()
+    await setStoredAiResult(id, { storeName: '店', purchasedOn: null, paymentMethod: 'cash', items: [{ name: '牛乳', baseAmount: 200, taxRate: 8, categoryId: 5 }], adjustments: [], printedTotal: 216 })
+    const res = await get(`/api/receipts/${id}`)
+    expect(res.status).toBe(200)
+    const body = await res.json<{ result: { items: Record<string, unknown>[] } }>()
+    expect(body.result.items[0]).toMatchObject({ name: '牛乳', itemCategoryId: 5 })
+    expect(body.result.items[0]).not.toHaveProperty('categoryId')
+  })
+})
 
 describe('レシートの要求の鍵', () => {
   it('口が作る鍵の前置き(recurring- など)で始まる鍵は 400', async () => {

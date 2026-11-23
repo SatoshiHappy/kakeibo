@@ -291,3 +291,8 @@ export async function queryPlan(sql: string): Promise<string[]> {
     .all<{ detail: string }>()
   return results.map((r) => r.detail)
 }
+
+/** レシートに読み取りの結果をそのまま置く(段 7 の前の名前で保存した結果を作る。今の口は今の名前でしか書かない) */
+export async function setStoredAiResult(receiptId: number, result: unknown) {
+  await env.DB.prepare("UPDATE receipts SET ai_status = 'read', ai_result = ?, ai_model = 'test' WHERE id = ?").bind(JSON.stringify(result), receiptId).run()
+}

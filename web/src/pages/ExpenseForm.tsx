@@ -81,13 +81,15 @@ function useStoredDraft(key: string) {
   const [stored, setStored] = useState<ExpenseDraft | null | undefined>(undefined)
   useEffect(() => {
     let live = true
-    get<unknown>(key).then(
-      (d) => live && setStored(d === undefined ? null : fromStoredDraft(d)),
-      (e: unknown) => {
-        console.error('stored_draft_unreadable', e)
-        if (live) setStored(null)
-      },
-    )
+    get<unknown>(key)
+      .then((d) => (d === undefined || d === null ? null : fromStoredDraft(d))) // 形の崩れた入力で投げても、下の誤りの道で読み込み中のまま止まらない
+      .then(
+        (d) => live && setStored(d),
+        (e: unknown) => {
+          console.error('stored_draft_unreadable', e)
+          if (live) setStored(null)
+        },
+      )
     return () => {
       live = false
     }
@@ -182,7 +184,7 @@ function errorText(e: unknown): string {
   switch (e.code) {
     case 'no_distribution_target':
       return '値引き・外税を配る品目がありません。値引きはマイナス(「−」のボタン)で入れます(返品のレシートでは逆)。外税は、その率の品目があるかを確かめてください。'
-    case 'invalid_category':
+    case 'invalid_item_category':
       return '使えない費目があります。費目を選び直してください。'
     case 'invalid_stock_item':
       return '使えない在庫の品物があります。選び直してください。'

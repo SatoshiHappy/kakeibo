@@ -154,8 +154,8 @@ review.post('/link', async (c) => {
   const db = c.env.DB
   const { statementRow, expense } = await load(db, parsed.data.statementRowId, parsed.data.expenseId)
   if (!statementRow || !expense) return c.json({ error: 'not_found' }, 404)
-  if (statementRow.amount === null) return c.json({ error: 'charge_without_amount' }, 409)
-  if (originHas(statementRow.entry_origin, 'byPerson')) return c.json({ error: 'charge_already_linked' }, 409) // 付け替えは先に外す
+  if (statementRow.amount === null) return c.json({ error: 'statement_row_without_amount' }, 409)
+  if (originHas(statementRow.entry_origin, 'byPerson')) return c.json({ error: 'statement_row_already_linked' }, 409) // 付け替えは先に外す
   const statementExpenseId = originHas(statementRow.entry_origin, 'standsForRow') ? statementRow.entry_id : null
   const writes = [
     linkToPerson(statementRow.id, expense.id, statementExpenseId),

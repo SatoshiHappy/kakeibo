@@ -24,7 +24,7 @@ function errorText(e: unknown): string {
   if (shownInBar(e)) return BAR_ERROR_TEXT
   if (!(e instanceof ApiError) || e.status === null) return '通信できませんでした。通信のある所でもう一度押してください。'
   switch (e.code) {
-    case 'invalid_category':
+    case 'invalid_item_category':
       return 'この費目はやめています。ほかの費目を選んでください。'
     case 'invalid_payment_method':
       return 'この支払い方法は使えません。'

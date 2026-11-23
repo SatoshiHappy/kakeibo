@@ -19,7 +19,7 @@ async function body<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
 async function refusal(db: D1Database, b: { itemCategoryId: number; paymentMethod: string; nextOn: string }, currentNextOn: string | null) {
   const [cat, pm] = await run(db, categoryState(b.itemCategoryId), methodExists(b.paymentMethod))
   const category = cat[0]
-  if (!category || category.retired_at !== null) return 'invalid_category'
+  if (!category || category.retired_at !== null) return 'invalid_item_category'
   if (pm.length === 0) return 'invalid_payment_method'
   if (b.nextOn !== currentNextOn && b.nextOn < jstDate()) return 'past_date'
   return null
@@ -68,7 +68,7 @@ recurring.post('/', async (c) => {
       const again = (await first(db, recurringIdByRequest(b.clientRequestId)))!
       return c.json({ id: again.id, reused: true }, 200)
     }
-    if (retiredMeanwhile(e)) return c.json({ error: 'invalid_category' }, 400)
+    if (retiredMeanwhile(e)) return c.json({ error: 'invalid_item_category' }, 400)
     throw e
   }
   const created = (await first(db, recurringIdByRequest(b.clientRequestId)))!
@@ -94,7 +94,7 @@ recurring.put('/:id{[0-9]+}', async (c) => {
     const [res] = await run(db, updateRecurring(id, b, unchanged ? null : nextOn, nowIso()))
     changes = res.changes
   } catch (e) {
-    if (retiredMeanwhile(e)) return c.json({ error: 'invalid_category' }, 400)
+    if (retiredMeanwhile(e)) return c.json({ error: 'invalid_item_category' }, 400)
     throw e
   }
   if (changes === 0) return c.json({ error: 'not_found' }, 404)

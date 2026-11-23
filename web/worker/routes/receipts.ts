@@ -26,13 +26,19 @@ export function readDisplay(status: ReceiptRow['ai_status'], requestedAt: string
   return elapsed > READ_TIMEOUT_SECONDS ? 'timed_out' : 'reading'
 }
 
+/** 保存した AI の読み取りを今の口の名前にする(段 7 の前に読んだものは、商品の商品カテゴリが `categoryId`。保存した値は書き換えない) */
+export function aiResultOf(text: string) {
+  const r = JSON.parse(text) as { items: Record<string, unknown>[] }
+  return { ...r, items: r.items.map(({ categoryId, ...it }) => ('itemCategoryId' in it ? it : { ...it, itemCategoryId: categoryId })) }
+}
+
 function present(row: ReceiptRow, images: { position: number; stored_at: string | null }[], now: Date) {
   return {
     id: row.id,
     uploadedAt: row.uploaded_at,
     read: readDisplay(row.ai_status, row.ai_requested_at, now),
     errorKind: row.ai_error_kind,
-    result: row.ai_result ? JSON.parse(row.ai_result) : null,
+    result: row.ai_result ? aiResultOf(row.ai_result) : null,
     model: row.ai_model,
     expenseId: row.entry_id,
     images: images.map((i) => ({ position: i.position, stored: i.stored_at !== null })),

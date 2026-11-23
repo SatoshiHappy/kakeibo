@@ -131,7 +131,7 @@ describe('画面の API と同じ規則が掛かる', () => {
 
   it('add_expense: 検査に外れたら道具の失敗として返す(400・書かない)', async () => {
     const out = await callTool('add_expense', expense({ items: [{ name: 'x', itemCategoryId: 9999, taxRate: null, baseAmount: 100 }] }))
-    expect(out).toMatchObject({ isError: true, status: 400, body: { error: 'invalid_category' } })
+    expect(out).toMatchObject({ isError: true, status: 400, body: { error: 'invalid_item_category' } })
     expect(await countRows('entries')).toBe(0)
   })
 

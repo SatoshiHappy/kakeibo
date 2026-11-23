@@ -225,7 +225,7 @@ describe('毎月決まった支出の口(§4.12)', () => {
     const post = (b: object) => request('/api/recurring', json('POST', { clientRequestId: `r-${++seq}`, ...base, ...b }))
     expect((await post({ amount: 0 })).status).toBe(400)
     expect((await request('/api/item-categories/7', json('PATCH', { retired: true }))).status).toBe(200)
-    expect(await (await post({ itemCategoryId: 7, paymentMethod: 'nope' })).json()).toEqual({ error: 'invalid_category' })
+    expect(await (await post({ itemCategoryId: 7, paymentMethod: 'nope' })).json()).toEqual({ error: 'invalid_item_category' })
     expect(await (await post({ paymentMethod: 'nope', nextOn: '2000-01-01' })).json()).toEqual({ error: 'invalid_payment_method' })
     expect(await (await post({ nextOn: '2000-01-01' })).json()).toEqual({ error: 'past_date' })
   })

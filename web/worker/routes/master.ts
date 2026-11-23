@@ -97,7 +97,7 @@ master.put('/budgets', async (c) => {
   const b = parsed.data
   // 予算は毎月変わる支出の種類(表 M の monthly)だけ(固定費・臨時は比べない。§4.11・2026-11-17 ユーザー回答)。結果の優先順: 体 → 費目が無い → 種類
   const cat = await first(c.env.DB, categoryState(b.itemCategoryId))
-  if (!cat) return c.json({ error: 'invalid_category' }, 400)
+  if (!cat) return c.json({ error: 'invalid_item_category' }, 400)
   if (!kindRule(cat.kind).monthly) return c.json({ error: 'budget_not_variable' }, 409)
   // 種類は読んだ後に変わりうるが、変わっても予算の行が残るだけ(固定費・臨時の予算はどこでも使わない)
   await run(c.env.DB, upsertBudget(b.itemCategoryId, b.fromMonth, b.amount))
