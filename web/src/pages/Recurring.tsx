@@ -25,9 +25,9 @@ function errorText(e: unknown): string {
   if (!(e instanceof ApiError) || e.status === null) return '通信できませんでした。通信のある所でもう一度押してください。'
   switch (e.code) {
     case 'invalid_item_category':
-      return 'この費目はやめています。ほかの費目を選んでください。'
+      return 'この商品カテゴリはやめています。ほかの商品カテゴリを選んでください。'
     case 'invalid_payment_method':
-      return 'この支払い方法は使えません。'
+      return 'この決済方法は使えません。'
     case 'past_date':
       return '次に作る日は今日以後にしてください。'
     case 'not_found':
@@ -46,9 +46,9 @@ export function RecurringPage() {
   const [error, setError] = useState<string | null>(null)
   const right = (
     <>
-      <InfoTip label="定期の支出の説明">
+      <InfoTip label="繰り返し入力の説明">
         <p>毎月その日の朝に支出を自動で作ります(一覧に「自動」の印)。その月に無い日は月末に作ります。額が変わった月は、作られた支出を一覧から開いて直してください。</p>
-        <p>カードで払うものは明細から入るので、口座振替・現金などのものを登録します。</p>
+        <p>カードで払うものは楽天カードの明細から入るので、口座振替・現金などのものを登録します。</p>
         <p>最初に作る日を空にすると、今日以後で最初のその日に作ります。</p>
       </InfoTip>
       <button className="textbtn" type="button" onClick={() => edit.open('new')}>
@@ -58,7 +58,7 @@ export function RecurringPage() {
   )
   const data = q.data
   return (
-    <Screen label="定期の支出" tabs={false} top={<TopBar title="定期の支出" left={{ to: '/settings', label: '設定に戻る' }} right={right} />}>
+    <Screen label="繰り返し入力" tabs={false} top={<TopBar title="繰り返し入力" left={{ to: '/settings', label: '設定に戻る' }} right={right} />}>
       {error && (
         <div className="errline" role="alert">
           <span>{error}</span>
@@ -171,10 +171,10 @@ function RecurringDialog({
 
   return (
     <dialog ref={ref} className="sheet" aria-labelledby={titleId} onClose={onClose}>
-      {(view.kind === 'waiting' || view.kind === 'failed') && <EditWaiting title="定期の支出を直す" titleId={titleId} failed={view.kind === 'failed'} onClose={onClose} />}
+      {(view.kind === 'waiting' || view.kind === 'failed') && <EditWaiting title="繰り返し入力を直す" titleId={titleId} failed={view.kind === 'failed'} onClose={onClose} />}
       {ready && (
         <form key={item?.id ?? 'new'} onSubmit={submit}>
-          <h2 id={titleId}>{item ? '定期の支出を直す' : '定期の支出を足す'}</h2>
+          <h2 id={titleId}>{item ? '繰り返し入力を直す' : '繰り返し入力を足す'}</h2>
           <label className="fld">
             <span>名前</span>
             <input ref={first} name="name" required maxLength={100} placeholder="家賃" defaultValue={item?.name ?? ''} />
@@ -184,7 +184,7 @@ function RecurringDialog({
             <input name="amount" type="number" inputMode="numeric" required min={1} step={1} defaultValue={item?.amount ?? ''} />
           </label>
           <label className="fld">
-            <span>費目</span>
+            <span>商品カテゴリ</span>
             <select name="itemCategoryId" required defaultValue={item?.itemCategoryId ?? ''}>
               {item === null && <option value="">選ぶ</option>}
               {data.itemCategories.map((c) => (
@@ -195,7 +195,7 @@ function RecurringDialog({
             </select>
           </label>
           <label className="fld">
-            <span>支払い方法</span>
+            <span>決済方法</span>
             <select name="paymentMethod" required defaultValue={item?.paymentMethod ?? 'bank_transfer'}>
               {data.paymentMethods.map((p) => (
                 <option key={p.code} value={p.code}>
@@ -235,7 +235,7 @@ function RecurringDialog({
       <Confirm
         danger
         open={confirmStop}
-        title="この定期の支出を止めますか?"
+        title="この繰り返し入力を止めますか?"
         body="次の月から支出を作りません。作った支出は残ります。止めた登録は戻せないので、また使うときは新しく登録します。"
         action="止める"
         busy={stop.isPending}

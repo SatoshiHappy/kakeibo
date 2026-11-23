@@ -33,13 +33,13 @@ test('下書き(読めなかった)を手で入れて保存 → 支出を直す 
     // 誤りは並べて知らせる
     await page.getByRole('button', { name: '保存する' }).click()
     await expect(page.getByRole('alert')).toContainText('支払いを選んでください。')
-    await expect(page.getByRole('alert')).toContainText('品目 1: 額を数字で入れてください。')
+    await expect(page.getByRole('alert')).toContainText('商品 1: 額を数字で入れてください。')
 
     await page.getByLabel('店').fill(store)
     // ホームの E2E(今月の合計)とぶつからないよう昔の月にする
     await page.getByLabel('日付').fill('2020-02-10')
     await page.getByLabel('支払い').selectOption('cash')
-    const item = page.getByRole('group', { name: '品目 1' })
+    const item = page.getByRole('group', { name: '商品 1' })
     await item.getByLabel('品名').fill('牛乳')
     await item.getByLabel('額(値引のあと)').fill('1,200')
     // iPhone の数字のキーボードに「-」が無いので、返品・値引きの符号はボタンで変える
@@ -50,7 +50,7 @@ test('下書き(読めなかった)を手で入れて保存 → 支出を直す 
     await expect(page.locator('.savebar .big')).toHaveText('−¥1,200')
     await minus.click()
     await expect(item.getByLabel('額(値引のあと)')).toHaveValue('1,200')
-    await item.getByLabel('費目').selectOption({ label: '食費' })
+    await item.getByLabel('商品カテゴリ').selectOption({ label: '食費' })
     await item.getByRole('button', { name: '閉じる' }).click()
     await expect(page.locator('.savebar .big')).toHaveText('¥1,200')
     await page.getByRole('button', { name: '保存する' }).click()
@@ -62,7 +62,7 @@ test('下書き(読めなかった)を手で入れて保存 → 支出を直す 
     await expect(page.getByRole('heading', { name: '支出を直す' })).toBeVisible()
     await expect(page.getByLabel('店')).toHaveValue(store)
     await page.getByRole('button', { name: /^牛乳/ }).click()
-    await page.getByRole('group', { name: '品目 1' }).getByLabel('額(値引のあと)').fill('1500')
+    await page.getByRole('group', { name: '商品 1' }).getByLabel('額(値引のあと)').fill('1500')
     await page.getByRole('button', { name: '変更を保存' }).click()
     await expect(page).toHaveURL(/\/list$/)
 
@@ -86,8 +86,8 @@ test('下書き(読めなかった)を手で入れて保存 → 支出を直す 
 test('手で入力して保存すると撮るに戻る', async ({ page }) => {
   await page.goto('/expenses/new')
   await expect(page.getByRole('heading', { name: '手で入力' })).toBeVisible()
-  const item = page.getByRole('group', { name: '品目 1' })
-  await expect(item.getByLabel('費目')).toHaveValue(/\d+/) // 未分類
+  const item = page.getByRole('group', { name: '商品 1' })
+  await expect(item.getByLabel('商品カテゴリ')).toHaveValue(/\d+/) // 未分類
   await page.getByLabel('日付').fill('2020-02-10')
   await page.getByLabel('支払い').selectOption('cash')
   await item.getByLabel('額(値引のあと)').fill('300')

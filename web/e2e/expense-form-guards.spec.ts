@@ -8,7 +8,7 @@ const originOf = (page: Page) => new URL(page.url()).origin
 
 test('保存の応答が届かなかった後に額を直して押し直すと、直した額で保存される', async ({ page }) => {
   await page.goto('/expenses/new')
-  const item = page.getByRole('group', { name: '品目 1' })
+  const item = page.getByRole('group', { name: '商品 1' })
   await page.getByLabel('日付').fill('2020-03-10')
   await page.getByLabel('支払い').selectOption('cash')
   await item.getByLabel('額(値引のあと)').fill('300')

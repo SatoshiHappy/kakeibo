@@ -25,8 +25,8 @@ test('明細の取り込みの CSV の出し方は i にしまい、押すと手
 
 test('小窓の中の i を開いて Esc を押すと、説明だけ閉じ、小窓と入力は残る', async ({ page }) => {
   await page.goto('/prefs')
-  await page.getByRole('button', { name: '+ 費目を足す' }).click()
-  const dialog = page.getByRole('dialog', { name: '費目を足す' })
+  await page.getByRole('button', { name: '+ 商品カテゴリを足す' }).click()
+  const dialog = page.getByRole('dialog', { name: '商品カテゴリを足す' })
   await dialog.getByLabel('名前').fill('説明の試し')
   await dialog.getByRole('button', { name: '種類の説明' }).click()
   const tip = page.getByRole('note', { name: '種類の説明' })

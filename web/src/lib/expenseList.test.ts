@@ -41,7 +41,7 @@ describe('表 W 一覧の行の印', () => {
     expect(rowMark(e({ statementRowCount: 1, diff: 5, paymentMethod: 'unknown' }), methods).row).toBe('W4')
   })
   it('W5: 明細の支出(購入・手数料)は明細から', () => {
-    expect(rowMark(e({ origin: 'statement_purchase', statementRowCount: 1, diff: 0, paymentMethod: 'rakuten_card' }), methods)).toEqual({ row: 'W5', label: '明細から' })
+    expect(rowMark(e({ origin: 'statement_purchase', statementRowCount: 1, diff: 0, paymentMethod: 'rakuten_card' }), methods)).toEqual({ row: 'W5', label: '未登録' })
     expect(rowMark(e({ origin: 'statement_fee', statementRowCount: 1, diff: 0 }), methods).row).toBe('W5')
   })
   it('W6: 明細に載るはずで結ばれていないが、「明細に無い」を確認済みなら確認済み(明細待ちに数えない)', () => {
@@ -66,7 +66,7 @@ describe('絞り込み', () => {
     ],
     paymentMethods: methods,
   }
-  it('固定費・未分類は品目の費目のどれかが当たれば。明細待ちは W1 だけ(W6 は数えない)', () => {
+  it('固定費・未分類は商品の商品カテゴリのどれかが当たれば。明細待ちは W1 だけ(W6 は数えない)', () => {
     expect(matches('fixed', e({ itemCategoryIds: [1, 4] }), data)).toBe(true)
     expect(matches('fixed', e({ itemCategoryIds: [1] }), data)).toBe(false)
     expect(matches('uncategorized', e({ itemCategoryIds: [19] }), data)).toBe(true)

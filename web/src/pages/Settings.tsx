@@ -35,7 +35,7 @@ export function Settings() {
             <span className="sub">›</span>
           </Link>
           <Link className="lrow" to="/totals">
-            <span className="mi"><Icon name="sum" />費目ごとの合計</span>
+            <span className="mi"><Icon name="sum" />商品カテゴリごとの合計</span>
             <span className="sub">›</span>
           </Link>
         </section>
@@ -46,7 +46,7 @@ export function Settings() {
             <span className="sub">›</span>
           </Link>
           <Link className="lrow" to="/recurring">
-            <span className="mi"><Icon name="repeat" />定期の支出</span>
+            <span className="mi"><Icon name="repeat" />繰り返し入力</span>
             <span className="sub">›</span>
           </Link>
         </section>

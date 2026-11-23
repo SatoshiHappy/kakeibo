@@ -24,10 +24,10 @@ const refetchAll = () =>
 function errorText(e: unknown) {
   if (shownInBar(e)) return BAR_ERROR_TEXT
   if (!(e instanceof ApiError) || e.status === null) return '通信できませんでした。通信のある所でもう一度入れてください。'
-  if (e.code === 'duplicate_name') return '同じ名前の費目があります。'
-  if (e.code === 'system_category') return 'この費目はやめられません(未分類か、自動の規則が使っています)。'
-  if (e.code === 'budget_not_variable') return 'この費目は予算を持たない種類になったので、予算を入れられません。読み直してください。'
-  if (e.code === 'used_by_recurring') return '定期の支出がこの費目を使っています。先に設定の「定期の支出」で止めるか、費目を変えてください。'
+  if (e.code === 'duplicate_name') return '同じ名前の商品カテゴリがあります。'
+  if (e.code === 'system_category') return 'この商品カテゴリはやめられません(未分類か、自動の規則が使っています)。'
+  if (e.code === 'budget_not_variable') return 'この商品カテゴリは予算を持たない種類になったので、予算を入れられません。読み直してください。'
+  if (e.code === 'used_by_recurring') return '繰り返し入力がこの商品カテゴリを使っています。先に設定の「繰り返し入力」で止めるか、商品カテゴリを変えてください。'
   return '保存できませんでした。もう一度入れてください。'
 }
 
@@ -76,7 +76,7 @@ export function Prefs() {
     },
     onError: (e, _v, ctx) => {
       if (ctx?.before) qc.setQueryData([path], ctx.before)
-      setError(e instanceof ApiError && e.code === 'order_mismatch' ? '費目が変わっていました。読み直したので、もう一度動かしてください。' : errorText(e))
+      setError(e instanceof ApiError && e.code === 'order_mismatch' ? '商品カテゴリが変わっていました。読み直したので、もう一度動かしてください。' : errorText(e))
     },
     onSettled: refetchAll,
   })
@@ -121,7 +121,7 @@ export function Prefs() {
       {q.data ? (
         <section className="panel" aria-label="月の予算">
           <h2>
-            <span>毎月変わる費目の計</span>
+            <span>毎月変わる商品カテゴリの計</span>
             <span className="num">{yen(total)}</span>
           </h2>
           <ul className="plain sgrid">
@@ -163,10 +163,10 @@ export function Prefs() {
           </ul>
           <div className="row2 pad">
             <button className="sbtn" type="button" onClick={() => setDialog('add')}>
-              + 費目を足す
+              + 商品カテゴリを足す
             </button>
             <button className="sbtn" type="button" onClick={() => setDialog('edit')}>
-              費目を直す
+              商品カテゴリを直す
             </button>
           </div>
         </section>
@@ -256,10 +256,10 @@ function CategoryDialog({
       </p>
       {mode === 'edit' && (edit.view.kind === 'waiting' || edit.view.kind === 'failed') ? (
         // やめるは選ぶ一覧に戻る(E5 と同じ戻り先)
-        <EditWaiting title="費目を直す" titleId={titleId} failed={edit.view.kind === 'failed'} onClose={edit.close} />
+        <EditWaiting title="商品カテゴリを直す" titleId={titleId} failed={edit.view.kind === 'failed'} onClose={edit.close} />
       ) : mode === 'edit' && target === null ? (
         <>
-          <h2 id={titleId}>直す費目を選ぶ</h2>
+          <h2 id={titleId}>直す商品カテゴリを選ぶ</h2>
           {moveError && (
             <p className="ferr" role="alert">
               {moveError}
@@ -306,7 +306,7 @@ function CategoryDialog({
         </>
       ) : mode !== null ? (
         <form key={target?.id ?? 'new'} onSubmit={submit}>
-          <h2 id={titleId}>{target ? `「${target.name}」を直す` : '費目を足す'}</h2>
+          <h2 id={titleId}>{target ? `「${target.name}」を直す` : '商品カテゴリを足す'}</h2>
           <label className="fld">
             <span>名前</span>
             <input ref={nameRef} name="name" required maxLength={30} defaultValue={target?.name ?? ''} autoComplete="off" />
@@ -342,7 +342,7 @@ function CategoryDialog({
               disabled={send.isPending}
               onClick={() => send.mutate({ id: target.id, body: { retired: !target.retired } })}
             >
-              {target.retired ? 'この費目を戻す' : 'この費目をやめる'}
+              {target.retired ? 'この商品カテゴリを戻す' : 'この商品カテゴリをやめる'}
             </button>
           )}
           <div className="sheet-actions">

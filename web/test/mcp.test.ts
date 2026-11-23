@@ -108,13 +108,13 @@ describe('範囲(ユーザー回答 M1)', () => {
       ].sort(),
     )
   })
-  it('道具の入力の説明は画面の API の型から出る(正本の定義: 値引き行は真上の品目から引く・調整の税率の null は全部の品目)', async () => {
+  it('道具の入力の説明は画面の API の型から出る(正本の定義: 値引き行は真上の商品から引く・調整の税率の null は全部の商品)', async () => {
     const res = await rpc('tools/list', {})
     const json = await res.json<{ result: { tools: { name: string; inputSchema: unknown }[] } }>()
     const add = JSON.stringify(json.result.tools.find((t) => t.name === 'add_expense')!.inputSchema)
-    expect(add).toContain('真上の品目から引く')
-    expect(add).toContain('全部の品目にかかるなら null')
-    expect(add).toContain('外税は品目と同じ符号')
+    expect(add).toContain('真上の商品から引く')
+    expect(add).toContain('全部の商品にかかるなら null')
+    expect(add).toContain('外税は商品と同じ符号')
   })
 })
 
@@ -140,14 +140,14 @@ describe('画面の API と同じ規則が掛かる', () => {
   const book = (occurredOn: string, amount: number) =>
     callTool('add_expense', expense({ occurredOn, paymentMethod: 'rakuten_card', items: [{ name: '本', itemCategoryId: 10, taxRate: 10, baseAmount: amount }] }))
 
-  it('import_statement_csv: 取り込みの側で、先にある同じ日・同じ額の支出と自動で結ぶ(表 A-1)', async () => {
+  it('import_statement_csv: 取り込みの側で、先にある同じ日・同じ額の支出と自動で紐づける(表 A-1)', async () => {
     const added = await book(day(5), 1200)
     const out = await importCsv([{ date: day(5), amount: 1200 }, { date: day(6), amount: 800 }])
     expect(out).toMatchObject({ isError: false, status: 201, body: { rowsInFile: 2, totalAmount: 2000, rowsNew: 2 } })
     expect((await callTool('get_expense', { id: added.body!.id })).body).toMatchObject({ statementRowCount: 1, diff: 0 })
   })
 
-  it('add_expense: 支出の側で、先に取り込んだ同じ日・同じ額の行と自動で結ぶ(表 A-1)', async () => {
+  it('add_expense: 支出の側で、先に取り込んだ同じ日・同じ額の行と自動で紐づける(表 A-1)', async () => {
     await importCsv([{ date: day(5), amount: 1200 }])
     const added = await book(day(5), 1200)
     expect((await callTool('get_expense', { id: added.body!.id })).body).toMatchObject({ statementRowCount: 1, diff: 0 })
@@ -198,7 +198,7 @@ describe('画面の API と同じ規則が掛かる', () => {
     expect(jsonOrText('Forbidden')).toBe('Forbidden')
   })
 
-  it('明細から作った支出は直せず消せない(409)が、費目は set_item_category で直せる', async () => {
+  it('明細データから作った支出は直せず消せない(409)が、商品カテゴリは set_item_category で直せる', async () => {
     await importCsv([{ date: day(7), amount: 500 }])
     const list = await callTool('list_expenses', { month: prevMonth })
     const st = (list.body!.expenses as { id: number; origin: string }[]).find((e) => e.origin === 'statement_purchase')!

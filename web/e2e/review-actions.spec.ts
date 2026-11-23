@@ -39,18 +39,18 @@ test('L1・L2・L4 のカード: 押したボタンどおりの要求を送り�
 
   const l1 = page.getByRole('region', { name: 'この明細は、どの支出の分?' })
   await expect(l1.getByText('同じ額で日付の近い支出が 2 件あります。')).toBeVisible()
-  await l1.getByRole('button', { name: 'B と結ぶ' }).click()
+  await l1.getByRole('button', { name: 'B と紐づける' }).click()
   // 決まる操作は確かめの小窓を出す。「やめる」なら何も送らずカードも残る
-  const confirm = page.getByRole('dialog', { name: '明細の行と支出を結びますか?' })
+  const confirm = page.getByRole('dialog', { name: '明細データと支出を紐づけますか?' })
   await confirm.getByRole('button', { name: 'やめる' }).click()
   await expect(confirm).toBeHidden()
   await expect(l1).toBeVisible()
   expect(sent).toEqual([])
-  await l1.getByRole('button', { name: 'B と結ぶ' }).click()
-  await confirm.getByRole('button', { name: 'B と結ぶ' }).click()
+  await l1.getByRole('button', { name: 'B と紐づける' }).click()
+  await confirm.getByRole('button', { name: 'B と紐づける' }).click()
   await expect(l1).toHaveCount(0)
 
-  const l2 = page.getByRole('region', { name: '明細から作った支出に、レシートが来ました' })
+  const l2 = page.getByRole('region', { name: '明細データから作った支出に、レシートが来ました' })
   await l2.getByRole('button', { name: '別の買い物' }).click()
   await page.getByRole('dialog', { name: '別の買い物にしますか?' }).getByRole('button', { name: '別の買い物' }).click()
   await expect(l2).toHaveCount(0)
@@ -72,12 +72,12 @@ test('L1・L2・L4 のカード: 押したボタンどおりの要求を送り�
   ])
 })
 
-test('L1 の「どれでもない」は明細の行だけを送る', async ({ page }) => {
+test('L1 の「どれでもない」は明細データだけを送る', async ({ page }) => {
   const sent = await stub(page)
   await page.goto('/review')
   const l1 = page.getByRole('region', { name: 'この明細は、どの支出の分?' })
   await l1.getByRole('button', { name: 'どれでもない' }).click()
-  await page.getByRole('dialog', { name: 'どの支出とも結びませんか?' }).getByRole('button', { name: 'どれでもない' }).click()
+  await page.getByRole('dialog', { name: 'どの支出とも紐づけませんか?' }).getByRole('button', { name: 'どれでもない' }).click()
   await expect(l1).toHaveCount(0)
   expect(sent).toEqual([{ path: '/api/review/none', body: { statementRowId: 1 } }])
 })

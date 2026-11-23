@@ -264,15 +264,15 @@ export function toBody(d: ExpenseDraft, today = jstToday(new Date())): { ok: tru
   if (!isRealDate(d.occurredOn)) errors.push('日付を入れてください。')
   else if (d.occurredOn > today) errors.push('日付が今日より後です。買った日を入れてください。')
   if (d.paymentMethod === '') errors.push('支払いを選んでください。')
-  if (d.items.length === 0) errors.push('品目を 1 つ以上入れてください。')
+  if (d.items.length === 0) errors.push('商品を 1 つ以上入れてください。')
   const items = d.items.map((i, n) => {
-    const no = `品目 ${n + 1}`
+    const no = `商品 ${n + 1}`
     const amount = parseYen(i.baseAmount)
     if (amount === null) errors.push(`${no}: 額を数字で入れてください。`)
-    if (i.itemCategoryId === null) errors.push(`${no}: 費目を選んでください。`)
+    if (i.itemCategoryId === null) errors.push(`${no}: 商品カテゴリを選んでください。`)
     const qty = i.stockItemId === null ? null : parseYen(i.stockQuantity)
     if (i.stockItemId !== null && (qty === null || qty < 1)) errors.push(`${no}: 在庫に足す個数を 1 以上で入れてください。`)
-    if (i.stockItemId !== null && amount !== null && amount <= 0) errors.push(`${no}: 返品・0 円の品目は在庫に足せません。品物を「なし」にしてください。`)
+    if (i.stockItemId !== null && amount !== null && amount <= 0) errors.push(`${no}: 返品・0 円の商品は在庫に足せません。品物を「なし」にしてください。`)
     return {
       name: i.name.trim() === '' ? null : i.name.trim(),
       itemCategoryId: i.itemCategoryId ?? 0,

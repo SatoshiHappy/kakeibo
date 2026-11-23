@@ -12,19 +12,19 @@ export const receiptReadSchema = z.object({
     .describe('買った日 YYYY-MM-DD。通販は注文日。読めなければ null'),
   paymentMethod: z
     .enum(['rakuten_card', 'credit', 'unknown', 'other_card', 'cash', 'emoney', 'point', 'other'])
-    .describe('支払い方法。楽天カードと読めれば rakuten_card、カード会社が分からないクレジットは credit、読めなければ unknown'),
+    .describe('決済方法。楽天カードと読めれば rakuten_card、カード会社が分からないクレジットは credit、読めなければ unknown'),
   items: z
     .array(
       z.object({
         name: z.string().describe('品名'),
-        baseAmount: z.number().int().describe('値札の額から、その品目の直下の値引き行を引いた額(円)。返品は負'),
+        baseAmount: z.number().int().describe('値札の額から、その商品の直下の値引き行を引いた額(円)。返品は負'),
         taxRate: z.union([z.literal(0), z.literal(8), z.literal(10)]).nullable().describe('税率。不明なら null'),
-        itemCategoryId: z.number().int().describe('費目の id(与えた一覧から選ぶ)'),
+        itemCategoryId: z.number().int().describe('商品カテゴリの id(与えた一覧から選ぶ)'),
         stockItemId: z
           .number()
           .int()
           .nullable()
-          .describe('在庫の品物の id(与えた在庫の品物の一覧に当たる品目だけ。当たらない・返品・値引きなら null)'),
+          .describe('在庫の品物の id(与えた在庫の品物の一覧に当たる商品だけ。当たらない・返品・値引きなら null)'),
         stockQuantity: z
           .number()
           .int()
@@ -32,13 +32,13 @@ export const receiptReadSchema = z.object({
           .describe('在庫に足す個数(買った単位。12 ロール入り 1 パック = 1。数量の行があればその数)。品物が null なら null'),
       }),
     )
-    .describe('品目。値引き行は単独の品目にせず、真上の品目の baseAmount から引く'),
+    .describe('商品。値引き行は単独の商品にせず、真上の商品の baseAmount から引く'),
   adjustments: z
     .array(
       z.object({
         kind: z.enum(['discount', 'tax']).describe('レシート全体にかかる値引き(discount)か外税(tax)'),
         amount: z.number().int().describe('印字の額。値引きは負、外税は正(返品のレシートの外税は負)'),
-        taxRate: z.union([z.literal(0), z.literal(8), z.literal(10)]).nullable().describe('その率の品目だけにかかるなら率、全体なら null'),
+        taxRate: z.union([z.literal(0), z.literal(8), z.literal(10)]).nullable().describe('その率の商品だけにかかるなら率、全体なら null'),
       }),
     )
     .describe('内税は含めない。ポイントで払った分は含めない'),
@@ -108,10 +108,10 @@ export async function readReceipt(env: AiEnv, images: Uint8Array[], itemCategori
               text: [
                 '日本のレシート(または通販の注文確認の画面)の画像です。書いてある内容をそのまま読み取ってください。',
                 '画像が複数あるときは 1 枚のレシートの続きです。',
-                '費目は次の一覧から、品目ごとに最も近いものを選んでください(id で答える):',
+                '商品カテゴリは次の一覧から、商品ごとに最も近いものを選んでください(id で答える):',
                 ...itemCategories.map((c) => `- ${c.id}: ${c.name}`),
                 ...(stockItems.length > 0
-                  ? ['在庫を数えている品物は次の一覧です。品目がどれかに当たれば stockItemId と個数を答え、当たらなければ null にしてください(id で答える):', ...stockItems.map((s) => `- ${s.id}: ${s.name}`)]
+                  ? ['在庫を数えている品物は次の一覧です。商品がどれかに当たれば stockItemId と個数を答え、当たらなければ null にしてください(id で答える):', ...stockItems.map((s) => `- ${s.id}: ${s.name}`)]
                   : ['在庫を数えている品物はありません。stockItemId と stockQuantity は null にしてください。']),
               ].join('\n'),
             },

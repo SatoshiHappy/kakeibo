@@ -4,7 +4,7 @@ import { budgetTotal, kindOptions, moveId, parseBudget, type PrefCategory } from
 const c = (id: number, kind: string, budget: number | null, retired = false): PrefCategory => ({ id, name: `c${id}`, kind, retired, systemRole: null, budget })
 
 describe('予算の計', () => {
-  it('やめていない毎月変わる費目の予算だけを足す(固定費・臨時・やめた費目に残った予算は数えない)', () => {
+  it('やめていない毎月変わる商品カテゴリの予算だけを足す(固定費・臨時・やめた商品カテゴリに残った予算は数えない)', () => {
     expect(budgetTotal([c(1, 'variable', 65000), c(2, 'variable', null), c(4, 'fixed', 101500), c(14, 'extra', 3000), c(9, 'variable', 999, true)])).toBe(65000)
   })
 })
@@ -20,7 +20,7 @@ describe('予算の入力欄', () => {
   })
 })
 
-describe('費目の並びを動かす', () => {
+describe('商品カテゴリの並びを動かす', () => {
   it('前へ・後ろへ入れ替え、端を越えるときは変えない', () => {
     expect(moveId([1, 2, 3], 2, -1)).toEqual([2, 1, 3])
     expect(moveId([1, 2, 3], 2, 1)).toEqual([1, 3, 2])
@@ -30,13 +30,13 @@ describe('費目の並びを動かす', () => {
   })
 })
 
-describe('費目の小窓の種類の選択肢(表 M)', () => {
-  it('足すとき・表 M の種類の費目を直すときは表 M の並び', () => {
+describe('商品カテゴリの小窓の種類の選択肢(表 M)', () => {
+  it('足すとき・表 M の種類の商品カテゴリを直すときは表 M の並び', () => {
     const all = [['variable', '毎月変わる'], ['fixed', '固定費'], ['extra', '臨時'], ['savings', '貯蓄から']]
     expect(kindOptions(null).map((k) => [k.code, k.label])).toEqual(all)
     expect(kindOptions('savings').map((k) => [k.code, k.label])).toEqual(all)
   })
-  it('M0: 表 M に無い種類の費目を直すときは、その code も選択肢に残す(名前だけ直して種類を書き換えないため)', () => {
+  it('M0: 表 M に無い種類の商品カテゴリを直すときは、その code も選択肢に残す(名前だけ直して種類を書き換えないため)', () => {
     expect(kindOptions('loan').at(-1)).toEqual({ code: 'loan', label: 'loan' })
     expect(kindOptions('loan')).toHaveLength(5)
   })

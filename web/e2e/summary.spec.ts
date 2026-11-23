@@ -24,7 +24,7 @@ test('推移: 期間を選ぶと表の月の数が変わり、月を押すとそ
   await expect(page.getByRole('region', { name: `${label}の内訳` })).toBeVisible()
 })
 
-test('推移の浮いた額(表 I): 累計の線の枠と題の額が応答に合い、点の無い期間では出さない', async ({ page }) => {
+test('推移のへそくり(表 I): 累計の線の枠と題の額が応答に合い、点の無い期間では出さない', async ({ page }) => {
   const savings: SavingsMonth[] = [
     { month: periodMonths(currentMonth(), 2)[0]!, budget: 10000, spent: 12000, saved: -2000, withdrawn: 3000, cumulative: -5000, estimated: false },
     { month: currentMonth(), budget: 10000, spent: 4000, saved: 6000, withdrawn: 0, cumulative: 1000, estimated: true },
@@ -34,7 +34,7 @@ test('推移の浮いた額(表 I): 累計の線の枠と題の額が応答に�
     await route.fulfill({ response: res, json: { ...(await res.json()), savings, savingsTotal: -5000 } })
   })
   await page.goto('/trend')
-  const panel = page.getByRole('region', { name: '浮いた額の累計' })
+  const panel = page.getByRole('region', { name: 'へそくりの累計' })
   await expect(panel.getByRole('heading')).toContainText(yen(-5000))
   await expect(panel).toContainText(`今月の分を足すと ${yen(1000)}`)
   // I1・I2: 実線と面、今月の見込みの点線と白い点を描く
@@ -55,7 +55,7 @@ test('推移の浮いた額(表 I): 累計の線の枠と題の額が応答に�
   })
   await page.getByRole('button', { name: '12か月' }).click()
   await expect(page.getByRole('region', { name: '月ごとの表' }).getByRole('row')).toHaveCount(1 + 12)
-  await expect(page.getByRole('region', { name: '浮いた額の累計' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'へそくりの累計' })).toHaveCount(0)
 })
 
 test('総計: 種類ごとにまとめ、今年・去年・通算を選べる', async ({ page }) => {

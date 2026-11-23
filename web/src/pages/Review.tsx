@@ -24,7 +24,7 @@ const refetchAll = () =>
 function errorText(e: unknown) {
   if (shownInBar(e)) return BAR_ERROR_TEXT
   if (!(e instanceof ApiError) || e.status === null) return '通信できませんでした。通信のある所でもう一度押してください。'
-  if (e.code === 'statement_row_already_linked') return 'その明細はもう別の支出に結ばれています。先にそちらで外してください。'
+  if (e.code === 'statement_row_already_linked') return 'その明細はもう別の支出に紐づけられています。先にそちらで外してください。'
   if (e.code === 'not_found' || e.code === 'not_free') return 'もう片づいた項目です。'
   if (e.code === 'changed') return 'ほかの人が支出か明細を直したので、差が変わりました。読み直した額で確かめてください。'
   return '保存できませんでした。もう一度押してください。'
@@ -86,7 +86,7 @@ export function Review() {
   const right = (
     <>
       <InfoTip label="要確認レシートの説明">
-        <p>カード明細とレシートを自動で結べなかったもの。色の付いた所が食い違いです。</p>
+        <p>楽天カードの明細とレシートを自動で紐づけられなかったもの。色の付いた所が食い違いです。</p>
       </InfoTip>
       <Link className="textbtn" to="/import">
         明細の取り込み
@@ -120,7 +120,7 @@ export function Review() {
         onPick={(statementRowId, expenseId) => {
           const card = search!.card
           setSearch(null)
-          setPending({ card, action: { kind: 'link', statementRowId, expenseId, label: '結ぶ' } })
+          setPending({ card, action: { kind: 'link', statementRowId, expenseId, label: '紐づける' } })
         }}
       />
       <Confirm
@@ -226,7 +226,7 @@ function SearchBody({ by, titleId, onPick }: { by: Search; titleId: string; onPi
     : (found && 'statementRows' in found ? found.statementRows : []).map((c) => ({ key: c.id, date: c.occurredOn, name: c.description, amount: c.amount, pick: () => onPick(c.id, (by as { expense: number }).expense) }))
   return (
     <>
-      <h2 id={titleId}>{isCharge ? 'この明細に結ぶ支出を選ぶ' : 'この支出に足す明細の行を選ぶ'}</h2>
+      <h2 id={titleId}>{isCharge ? 'この明細に紐づける支出を選ぶ' : 'この支出に足す明細データを選ぶ'}</h2>
       {!q.data ? (
         <p className="note">{q.isError ? '読み込めませんでした。' : '読み込み中…'}</p>
       ) : rows.length === 0 ? (

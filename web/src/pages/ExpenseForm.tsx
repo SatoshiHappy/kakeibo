@@ -181,9 +181,9 @@ function errorText(e: unknown): string {
   if (!(e instanceof ApiError) || e.status === null) return '通信できませんでした。通信のある所でもう一度押してください。'
   switch (e.code) {
     case 'no_distribution_target':
-      return '値引き・外税を配る品目がありません。値引きはマイナス(「−」のボタン)で入れます(返品のレシートでは逆)。外税は、その率の品目があるかを確かめてください。'
+      return '値引き・外税を配る商品がありません。値引きはマイナス(「−」のボタン)で入れます(返品のレシートでは逆)。外税は、その率の商品があるかを確かめてください。'
     case 'invalid_item_category':
-      return '使えない費目があります。費目を選び直してください。'
+      return '使えない商品カテゴリがあります。商品カテゴリを選び直してください。'
     case 'invalid_stock_item':
       return '使えない在庫の品物があります。選び直してください。'
     case 'invalid_payment_method':
@@ -391,9 +391,9 @@ function Editor(props: {
 
       <section className="panel" aria-labelledby="items-title">
         <h2 id="items-title">
-          <span>品目({draft.items.length})</span>
+          <span>商品({draft.items.length})</span>
           <button className="textbtn" type="button" disabled={draft.items.length >= MAX_ITEMS} onClick={addItem}>
-            + 品目を足す
+            + 商品を足す
           </button>
         </h2>
         {draft.items.map((it, n) =>
@@ -412,8 +412,8 @@ function Editor(props: {
             />
           ) : (
             <button key={it.key} className="irow" type="button" onClick={() => setOpen(it.key)}>
-              <span className="iname">{it.name || `品目 ${n + 1}`}</span>
-              <span className="chip">{it.itemCategoryId === null ? '費目なし' : (catName.get(it.itemCategoryId) ?? '?')}</span>
+              <span className="iname">{it.name || `商品 ${n + 1}`}</span>
+              <span className="chip">{it.itemCategoryId === null ? '商品カテゴリなし' : (catName.get(it.itemCategoryId) ?? '?')}</span>
               <span className="irate">
                 {it.taxRate === null ? '税率不明' : `${it.taxRate}%`}
                 {it.stockItemId !== null && ` · 在庫 ${stockName.get(it.stockItemId) ?? ''} +${it.stockQuantity || '?'}`}
@@ -424,7 +424,7 @@ function Editor(props: {
         )}
         <div className="adj">
           <span>
-            品目 {yen(t.itemsTotal)}
+            商品 {yen(t.itemsTotal)}
             {draft.adjustments.length > 0 && ` + ${adjustmentSummary(draft.adjustments)}`}
           </span>
           <span className="num">{draft.adjustments.length > 0 ? `${t.adjustmentsTotal >= 0 ? '+' : ''}${yen(t.adjustmentsTotal)}` : ''}</span>
@@ -514,7 +514,7 @@ function StatementEditor({ mode, data }: { mode: Mode; data: FormResponse }) {
   }
   return (
     <>
-      <p className="note">カード明細から作った支出です。</p>
+      <p className="note">楽天カードの明細データから作った支出です。</p>
       <div className="panel">
         <div className="frow">
           <span>店</span>
@@ -538,18 +538,18 @@ function StatementEditor({ mode, data }: { mode: Mode; data: FormResponse }) {
       )}
       <section className="panel" aria-labelledby="sitems-title">
         <h2 id="sitems-title">
-          <span>品目({e.items.length})</span>
+          <span>商品({e.items.length})</span>
         </h2>
         {e.items.map((it, i) => (
           <label key={it.position} className="frow">
             <span>
-              {it.name ?? `品目 ${i + 1}`} <span className="num">{yen(it.amount)}</span>
+              {it.name ?? `商品 ${i + 1}`} <span className="num">{yen(it.amount)}</span>
             </span>
             <select value={cats[i]} onChange={(ev) => void change(i, Number(ev.currentTarget.value))}>
               {data.itemCategories.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
-                  {c.retired ? '(やめた費目)' : ''}
+                  {c.retired ? '(やめた商品カテゴリ)' : ''}
                 </option>
               ))}
             </select>
@@ -580,7 +580,7 @@ const rateOf = (v: string) => RATES.find((x) => x.value === v)!.rate
 function ItemEditor(props: { no: number; item: ItemDraft; data: FormResponse; onChange: (p: Partial<ItemDraft>) => void; onRemove: () => void; onClose: () => void }) {
   const { item, data, onChange } = props
   return (
-    <div className="irow open" role="group" aria-label={`品目 ${props.no}`}>
+    <div className="irow open" role="group" aria-label={`商品 ${props.no}`}>
       <div className="iedit">
         <label className="fld wide">
           <span>品名</span>
@@ -588,13 +588,13 @@ function ItemEditor(props: { no: number; item: ItemDraft; data: FormResponse; on
         </label>
         <YenField label="額(値引のあと)" value={item.baseAmount} onChange={(v) => onChange({ baseAmount: v })} />
         <label className="fld">
-          <span>費目</span>
+          <span>商品カテゴリ</span>
           <select value={item.itemCategoryId ?? ''} onChange={(e) => onChange({ itemCategoryId: e.currentTarget.value === '' ? null : Number(e.currentTarget.value) })}>
             <option value="">選ぶ</option>
             {data.itemCategories.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
-                {c.retired ? '(やめた費目)' : ''}
+                {c.retired ? '(やめた商品カテゴリ)' : ''}
               </option>
             ))}
           </select>
@@ -634,7 +634,7 @@ function ItemEditor(props: { no: number; item: ItemDraft; data: FormResponse; on
       </div>
       <div className="iacts">
         <button className="textbtn danger" type="button" onClick={props.onRemove}>
-          この品目を消す
+          この商品を消す
         </button>
         <button className="sbtn" type="button" onClick={props.onClose}>
           閉じる
@@ -687,12 +687,12 @@ function Adjustments(props: {
             </select>
           </label>
           <label className="fld">
-            <span>かかる品目</span>
+            <span>かかる商品</span>
             <select value={rateValue(a.taxRate)} onChange={(e) => props.onChange(a.key, { taxRate: rateOf(e.currentTarget.value) })}>
               <option value="">全部</option>
-              <option value="8">8% の品目</option>
-              <option value="10">10% の品目</option>
-              <option value="0">0% の品目</option>
+              <option value="8">8% の商品</option>
+              <option value="10">10% の商品</option>
+              <option value="0">0% の商品</option>
             </select>
           </label>
           <YenField label="額" value={a.amount} onChange={(v) => props.onChange(a.key, { amount: v })} />
@@ -739,9 +739,9 @@ function Photos({ receiptId, count, text, children }: { receiptId: number; count
 function LinkedCharges({ statementRows, busy, pending, onUnlink }: { statementRows: ExpenseDetail['statementRows']; busy: boolean; pending: boolean; onUnlink: (statementRowId: number) => void }) {
   const [target, setTarget] = useState<number | null>(null)
   return (
-    <section className="panel" aria-label="結んだカード明細">
+    <section className="panel" aria-label="紐づけた明細データ">
       <h2>
-        <span>結んだカード明細</span>
+        <span>紐づけた明細データ</span>
       </h2>
       <ul className="plain">
         {statementRows.map((c) => (
@@ -761,7 +761,7 @@ function LinkedCharges({ statementRows, busy, pending, onUnlink }: { statementRo
       <Confirm
         open={target !== null}
         title="この明細とは別の買い物にしますか?"
-        body="この明細の行とこの支出の結びを外し、また候補に出しません。明細の行は「明細から」の支出になります。"
+        body="この明細データとこの支出の紐づけを外し、また候補に出しません。明細データは「明細から」の支出になります。"
         action="別の買い物"
         busy={pending}
         onClose={() => setTarget(null)}

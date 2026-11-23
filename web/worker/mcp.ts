@@ -49,12 +49,12 @@ function buildServer(call: ReturnType<typeof caller>) {
 
   server.registerTool(
     'list_item_categories',
-    { description: '費目の一覧(id・名前・やめたか)。支出の品目に付ける費目を選ぶときに読む。', annotations: read },
+    { description: '商品カテゴリの一覧(id・名前・やめたか)。支出の商品に付ける商品カテゴリを選ぶときに読む。', annotations: read },
     () => call('/item-categories'),
   )
   server.registerTool(
     'list_payment_methods',
-    { description: '支払い方法の一覧(code・名前)。', annotations: read },
+    { description: '決済方法の一覧(code・名前)。', annotations: read },
     () => call('/payment-methods'),
   )
   server.registerTool(
@@ -64,19 +64,19 @@ function buildServer(call: ReturnType<typeof caller>) {
   )
   server.registerTool(
     'get_expense',
-    { description: '支出 1 件(品目・値引き・結んだ明細の行)。', inputSchema: { id: z.number().int() }, annotations: read },
+    { description: '支出 1 件(商品・値引き・紐づけた明細データ)。', inputSchema: { id: z.number().int() }, annotations: read },
     ({ id }) => call(`/expenses/${id}`),
   )
   server.registerTool(
     'get_summary',
-    { description: `その月の費目ごとの額・予算・種類(kind: ${KIND_CODES.map((k) => `${k} ${KIND_RULES[k].label}`).join('・')})。合計は返さない。ホームの合計は kind が ${kindsWith('monthly').join('・')} の額の和。`, inputSchema: { month }, annotations: read },
+    { description: `その月の商品カテゴリごとの額・予算・種類(kind: ${KIND_CODES.map((k) => `${k} ${KIND_RULES[k].label}`).join('・')})。合計は返さない。ホームの合計は kind が ${kindsWith('monthly').join('・')} の額の和。`, inputSchema: { month }, annotations: read },
     ({ month }) => call(`/summary?month=${month}`),
   )
   server.registerTool(
     'add_expense',
     {
       description:
-        '支出を 1 件足す(レシート画像は付かない)。品目ごとに費目を付ける。照合の規則は画面と同じに掛かる。clientRequestId が同じ要求は 1 件にしかならないので、送り直すときは同じ値を使う。',
+        '支出を 1 件足す(レシート画像は付かない)。商品ごとに商品カテゴリを付ける。突き合わせの規則は画面と同じに掛かる。clientRequestId が同じ要求は 1 件にしかならないので、送り直すときは同じ値を使う。',
       inputSchema: createBody.omit({ receiptId: true }).shape,
     },
     (args) => call('/expenses', { method: 'POST', json: { ...args, receiptId: null } }),
@@ -84,7 +84,7 @@ function buildServer(call: ReturnType<typeof caller>) {
   server.registerTool(
     'update_expense',
     {
-      description: '人が入れた支出を直す(日付・店・支払い方法・品目・値引きを全部置き換える)。先に支出を読み、その updatedAt を baseUpdatedAt に渡す(後からほかの人が直していたら 409 changed で断られるので、読み直してやり直す)。明細から作った支出は set_item_category で費目だけ直せる。items は get_expense の items から position と amount を除いた形で渡す(知らない鍵があると断る)。',
+      description: '人が入れた支出を直す(日付・店・決済方法・商品・値引きを全部置き換える)。先に支出を読み、その updatedAt を baseUpdatedAt に渡す(後からほかの人が直していたら 409 changed で断られるので、読み直してやり直す)。明細データから作った支出は set_item_category で商品カテゴリだけ直せる。items は get_expense の items から position と amount を除いた形で渡す(知らない鍵があると断る)。',
       inputSchema: { id: z.number().int(), ...expenseFields },
       // 書くたびに版が進むので、同じ呼び出しの送り直しは 409 changed になる(冪等ではない)
       annotations: { destructiveHint: true, idempotentHint: false },
@@ -94,15 +94,15 @@ function buildServer(call: ReturnType<typeof caller>) {
   server.registerTool(
     'set_item_category',
     {
-      description: '品目 1 つの費目を直す。どの支出(明細から作った未分類の支出を含む)にも使える。',
-      inputSchema: { id: z.number().int().describe('支出の id'), position: z.number().int().describe('品目の位置(1 から)'), ...itemCategoryBody.shape },
+      description: '商品 1 つの商品カテゴリを直す。どの支出(明細から作った未分類の支出を含む)にも使える。',
+      inputSchema: { id: z.number().int().describe('支出の id'), position: z.number().int().describe('商品の位置(1 から)'), ...itemCategoryBody.shape },
       annotations: { idempotentHint: true },
     },
     ({ id, position, itemCategoryId }) => call(`/expenses/${id}/items/${position}`, { method: 'PATCH', json: { itemCategoryId } }),
   )
   server.registerTool(
     'delete_expense',
-    { description: '人が入れた支出を取り消す。結んでいた明細の行は結ばれていない状態に戻る。', inputSchema: { id: z.number().int() }, annotations: { destructiveHint: true } },
+    { description: '人が入れた支出を取り消す。紐づけていた明細データは結ばれていない状態に戻る。', inputSchema: { id: z.number().int() }, annotations: { destructiveHint: true } },
     ({ id }) => call(`/expenses/${id}`, { method: 'DELETE' }),
   )
   server.registerTool(

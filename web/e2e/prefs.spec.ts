@@ -4,7 +4,7 @@ import { currentMonth } from '../src/lib/format'
 
 type Prefs = { itemCategories: { id: number; name: string; budget: number | null }[] }
 
-test('予算を入れて離れると保存し、空にすると予算なし。費目の名前を直せ、重なる名前は断られる', async ({ page }, info) => {
+test('予算を入れて離れると保存し、空にすると予算なし。商品カテゴリの名前を直せ、重なる名前は断られる', async ({ page }, info) => {
   // 390px と 402px が並んで走るので、端末の幅ごとに別の費目を使う
   const [id, name] = info.project.name.endsWith('390') ? [11, '教育'] : [12, '交際']
   const prefs = async () => ((await (await page.request.get(`/api/prefs?month=${currentMonth()}`)).json()) as Prefs).itemCategories.find((c) => c.id === id)!
@@ -19,7 +19,7 @@ test('予算を入れて離れると保存し、空にすると予算なし。�
     await page.getByLabel(name, { exact: true }).blur()
     await expect.poll(async () => (await prefs()).budget).toBeNull()
 
-    await page.getByRole('button', { name: '費目を直す' }).click()
+    await page.getByRole('button', { name: '商品カテゴリを直す' }).click()
     const dialog = page.getByRole('dialog')
     await dialog.getByRole('button', { name: new RegExp(`^${name}(?!を[上下]へ)`) }).click()
     await dialog.getByLabel('名前').fill(`${name} E2E`)
@@ -27,10 +27,10 @@ test('予算を入れて離れると保存し、空にすると予算なし。�
     await expect(dialog).toBeHidden()
     await expect(page.getByLabel(`${name} E2E`, { exact: true })).toBeVisible()
 
-    await page.getByRole('button', { name: '+ 費目を足す' }).click()
+    await page.getByRole('button', { name: '+ 商品カテゴリを足す' }).click()
     await dialog.getByLabel('名前').fill('食費')
     await dialog.getByRole('button', { name: '保存' }).click()
-    await expect(dialog.getByRole('alert')).toHaveText('同じ名前の費目があります。')
+    await expect(dialog.getByRole('alert')).toHaveText('同じ名前の商品カテゴリがあります。')
     await dialog.getByRole('button', { name: 'やめる' }).click()
     await expect(dialog).toBeHidden()
   } finally {
@@ -38,7 +38,7 @@ test('予算を入れて離れると保存し、空にすると予算なし。�
   }
 })
 
-test('費目の並びを ↑↓ で変えると、押したボタンにフォーカスが残り、口の並びも変わる', async ({ page }, info) => {
+test('商品カテゴリの並びを ↑↓ で変えると、押したボタンにフォーカスが残り、口の並びも変わる', async ({ page }, info) => {
   // 並びは 1 つしかないので、片方の幅だけで走らせる
   test.skip(!info.project.name.endsWith('390'), '並びは全体で 1 つ')
   const ids = async () => ((await (await page.request.get('/api/item-categories')).json()) as { itemCategories: { id: number; name: string }[] }).itemCategories
@@ -47,7 +47,7 @@ test('費目の並びを ↑↓ で変えると、押したボタンにフォー
   const origin = new URL(page.url()).origin
   try {
     const i = before.findIndex((c) => c.name === '趣味・娯楽')
-    await page.getByRole('button', { name: '費目を直す' }).click()
+    await page.getByRole('button', { name: '商品カテゴリを直す' }).click()
     const dialog = page.getByRole('dialog')
     const up = dialog.getByRole('button', { name: '趣味・娯楽を上へ' })
     await up.click()

@@ -60,7 +60,7 @@ const withReceipt = (r: ReceiptDetail): FormResponse => ({ ...base, receipt: r }
 const mode = { kind: 'receipt', receiptId: 5 } as const
 
 describe('表 V 確かめて保存の画面の始まり', () => {
-  it('V1: 読めた下書きは AI の結果。使えない費目(やめた・無い)は未分類', () => {
+  it('V1: 読めた下書きは AI の結果。使えない商品カテゴリ(やめた・無い)は未分類', () => {
     const s = startOf(mode, withReceipt(receipt({})), NOW)
     if (s.row !== 'V1') throw new Error(s.row)
     expect(s.draft).toMatchObject({ storeName: 'まるや', occurredOn: '2026-11-15', paymentMethod: 'rakuten_card' })
@@ -104,7 +104,7 @@ describe('表 V 確かめて保存の画面の始まり', () => {
     expect(startOf(mode, withReceipt(receipt({ read: 'reading', result: null })), NOW).row).toBe('V2')
     expect(startOf(mode, withReceipt(receipt({ read: 'reading', result: null })), NOW, true).row).toBe('V3')
   })
-  it('V3: 読めなかった・時間切れは空の入力(日付は撮った日・品目 1 行は未分類・支払いは選ばない)', () => {
+  it('V3: 読めなかった・時間切れは空の入力(日付は撮った日・商品 1 行は未分類・支払いは選ばない)', () => {
     for (const read of ['failed', 'timed_out'] as const) {
       const s = startOf(mode, withReceipt(receipt({ read, result: null })), NOW)
       if (s.row !== 'V3') throw new Error(s.row)
@@ -147,7 +147,7 @@ describe('表 V 確かめて保存の画面の始まり', () => {
     expect(usableStored('V6', null, expense)).toBeNull()
     expect(usableStored('V1', { ...stored, baseUpdatedAt: undefined }, null)).toMatchObject({ storeName: '直しかけ' })
   })
-  it('V7: 明細の支出は入力を出さない(費目だけ直す画面)', () => {
+  it('V7: 明細の支出は入力を出さない(商品カテゴリだけ直す画面)', () => {
     const expense = { id: 9, origin: 'statement_purchase' as const, statementRows: [], receiptId: null, occurredOn: '2026-11-02', storeName: 'x', paymentMethod: 'rakuten_card', items: [], adjustments: [], amount: 0, updatedAt: '2026-11-02T00:00:00Z' }
     expect(startOf({ kind: 'expense', expenseId: 9 }, { ...base, expense }, NOW).row).toBe('V7')
   })
@@ -197,7 +197,7 @@ describe('額と合計', () => {
     expect(isNegativeYen('')).toBe(false)
     expect(parseYen(flipSign('1,280'))).toBe(-1280)
   })
-  it('合計 = 品目の額の合計 + 値引き・外税(読めない額は 0)', () => {
+  it('合計 = 商品の額の合計 + 値引き・外税(読めない額は 0)', () => {
     expect(totals(draft())).toEqual({ itemsTotal: 1238, adjustmentsTotal: 19, total: 1257 })
     expect(totals(draft({ adjustments: [{ key: 'b', kind: 'discount', taxRate: null, amount: '-' }] })).total).toBe(1238)
   })
@@ -227,7 +227,7 @@ describe('保存の体', () => {
       },
     })
   })
-  it('誤りは全部並べる(日付・支払い・額・費目・在庫の個数・調整の 0)', () => {
+  it('誤りは全部並べる(日付・支払い・額・商品カテゴリ・在庫の個数・調整の 0)', () => {
     const r = toBody(
       draft({
         occurredOn: '',
@@ -241,24 +241,24 @@ describe('保存の体', () => {
       errors: [
         '日付を入れてください。',
         '支払いを選んでください。',
-        '品目 1: 額を数字で入れてください。',
-        '品目 1: 費目を選んでください。',
-        '品目 1: 在庫に足す個数を 1 以上で入れてください。',
+        '商品 1: 額を数字で入れてください。',
+        '商品 1: 商品カテゴリを選んでください。',
+        '商品 1: 在庫に足す個数を 1 以上で入れてください。',
         '値引き・外税 1: 0 でない額を数字で入れてください。',
       ],
     })
   })
-  it('品目が無ければ保存しない', () => {
-    expect(toBody(draft({ items: [] }))).toEqual({ ok: false, errors: ['品目を 1 つ以上入れてください。'] })
+  it('商品が無ければ保存しない', () => {
+    expect(toBody(draft({ items: [] }))).toEqual({ ok: false, errors: ['商品を 1 つ以上入れてください。'] })
   })
   it('日付: 本当にない日は入れ直させ、今日より後は断る(今日は通る。口と同じ)', () => {
     expect(toBody(draft({ occurredOn: '2026-02-30' }), '2026-11-16')).toMatchObject({ ok: false, errors: ['日付を入れてください。'] })
     expect(toBody(draft({ occurredOn: '2026-11-17' }), '2026-11-16')).toMatchObject({ ok: false, errors: ['日付が今日より後です。買った日を入れてください。'] })
     expect(toBody(draft({ occurredOn: '2026-11-16' }), '2026-11-16').ok).toBe(true)
   })
-  it('返品・0 円の品目には在庫の品物を付けられない(口と同じ)', () => {
+  it('返品・0 円の商品には在庫の品物を付けられない(口と同じ)', () => {
     const item = (baseAmount: string) => [{ key: 'a', name: 'x', itemCategoryId: 1, taxRate: null, baseAmount, stockItemId: 4, stockQuantity: '1' }]
-    expect(toBody(draft({ items: item('-300') }))).toMatchObject({ ok: false, errors: ['品目 1: 返品・0 円の品目は在庫に足せません。品物を「なし」にしてください。'] })
+    expect(toBody(draft({ items: item('-300') }))).toMatchObject({ ok: false, errors: ['商品 1: 返品・0 円の商品は在庫に足せません。品物を「なし」にしてください。'] })
     expect(toBody(draft({ items: item('0') })).ok).toBe(false)
     expect(toBody(draft({ items: item('1') })).ok).toBe(true)
   })

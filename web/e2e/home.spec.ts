@@ -5,7 +5,7 @@ import { currentMonth, monthLabel, yen } from '../src/lib/format'
 import type { HomeResponse } from '../src/lib/home'
 import { savingsLine } from '../src/lib/savings'
 
-test('合計・予算の行・ほか・固定費・そろそろ買う・浮いた額が、API の応答から表 H で出した値と合う', async ({ page }) => {
+test('合計・予算の行・ほか・固定費・そろそろ買う・へそくりが、API の応答から表 H で出した値と合う', async ({ page }) => {
   // 並んで走る E2E が同じ手元の D1 に支出を書くので、読んでから画面を出すまでに変わったら読み直してやり直す
   await expect(async () => {
     const data = (await (await page.request.get(`/api/home?month=${currentMonth()}`)).json()) as HomeResponse
@@ -21,7 +21,7 @@ test('合計・予算の行・ほか・固定費・そろそろ買う・浮い�
     await expect(soon.locator('.lsub .lname')).toHaveText(data.stockSoon.slice(0, 5).map((s) => s.name), quick)
     // 浮いた額(表 X)
     const saved = savingsLine(data.savings)
-    const card = page.getByRole('region', { name: '浮いた額の累計' })
+    const card = page.getByRole('region', { name: 'へそくりの累計' })
     if (saved === null) await expect(card).toHaveCount(0, quick)
     else {
       const total = card.locator('.savings-total')
@@ -44,7 +44,7 @@ test('前の月へ移ると月が URL に入り、次の月へ戻ると今月(UR
   await expect(page).toHaveURL(/\?month=\d{4}-\d{2}$/)
   // 前の月では浮いた額を出さない(表 X の X5)
   await expect(page.getByRole('region', { name: '毎月変わる支出' })).toBeVisible()
-  await expect(page.getByRole('region', { name: '浮いた額の累計' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'へそくりの累計' })).toHaveCount(0)
   await next.click()
   await expect(page).toHaveURL(/\/$/)
 })
@@ -54,13 +54,13 @@ test('URL で先の月を渡しても今月を出す(表 X の脚注)', async ({
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(monthLabel(currentMonth()))
 })
 
-test('浮いた額: 累計が負なら超過の色、今月の見込みが無ければ「今月の分を足すと」を出さない(表 X の X2)', async ({ page }) => {
+test('へそくり: 累計が負なら超過の色、今月の見込みが無ければ「今月の分を足すと」を出さない(表 X の X2)', async ({ page }) => {
   await page.route('**/api/home?*', async (route) => {
     const res = await route.fetch()
     await route.fulfill({ response: res, json: { ...(await res.json()), savings: { total: -1200, months: 2, current: null } } })
   })
   await page.goto('/')
-  const card = page.getByRole('region', { name: '浮いた額の累計' })
+  const card = page.getByRole('region', { name: 'へそくりの累計' })
   await expect(card.locator('.savings-total')).toHaveText(yen(-1200))
   await expect(card.locator('.savings-total')).toHaveClass(/\bbad\b/)
   await expect(card.getByText(/^今月の分を足すと/)).toHaveCount(0)

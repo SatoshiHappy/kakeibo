@@ -35,7 +35,7 @@ export function importErrorText(code: string, check: string | undefined): string
 export function resultLines(r: ImportResult): { label: string; value: string; indent?: boolean; warn?: boolean }[] {
   const skipped = r.rowsInFile - r.rowsNew
   const lines: { label: string; value: string; indent?: boolean; warn?: boolean }[] = [{ label: '新しい行', value: `${r.rowsNew} 行` }]
-  if (r.linkedToPerson > 0) lines.push({ label: 'レシートと自動で結んだ', value: String(r.linkedToPerson), indent: true })
+  if (r.linkedToPerson > 0) lines.push({ label: 'レシートと自動で紐づけた', value: String(r.linkedToPerson), indent: true })
   if (r.unregisteredExpenses > 0) lines.push({ label: '明細のまま支出にした', value: String(r.unregisteredExpenses), indent: true })
   lines.push({ label: '取り込み済みで飛ばした行', value: String(skipped) })
   if (r.rowsChanged > 0) lines.push({ label: '支払方法・手数料が変わった行(飛ばした)', value: String(r.rowsChanged), warn: true })

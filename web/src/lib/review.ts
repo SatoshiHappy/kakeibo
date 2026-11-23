@@ -44,7 +44,7 @@ export function cardOf(item: ReviewItem, methods: { code: string; label: string 
         ],
         why: `同じ額で日付の近い支出${n > 1 ? `が ${n} 件あります` : 'です'}。通販は発送の日に載ることがあります。`,
         actions: [
-          ...candidates.map((p, i): Action => ({ kind: 'link', statementRowId: statementRow.id, expenseId: p.id, label: `${LETTERS[i] ?? i + 1} と結ぶ` })),
+          ...candidates.map((p, i): Action => ({ kind: 'link', statementRowId: statementRow.id, expenseId: p.id, label: `${LETTERS[i] ?? i + 1} と紐づける` })),
           { kind: 'search', by: { statementRow: statementRow.id }, label: 'ほかの支出を探す' },
           { kind: 'none', statementRowId: statementRow.id, label: 'どれでもない' },
         ],
@@ -55,12 +55,12 @@ export function cardOf(item: ReviewItem, methods: { code: string; label: string 
       return {
         key: `merge:${expense.id}`,
         row: 'L2',
-        question: '明細から作った支出に、レシートが来ました',
+        question: '明細データから作った支出に、レシートが来ました',
         records: [
-          ...statementRows.map((c) => chargeRecord('明細から', c, { diffDate: c.occurredOn !== expense.occurredOn })),
+          ...statementRows.map((c) => chargeRecord('未登録', c, { diffDate: c.occurredOn !== expense.occurredOn })),
           expenseRecord('支出', expense, { diffDate: statementRows.some((c) => c.occurredOn !== expense.occurredOn) }),
         ],
-        why: '同じ額の明細から作った支出があります。1 つにまとめると、品目と費目が付きます。',
+        why: '同じ額の明細データから作った支出があります。1 つにまとめると、商品と商品カテゴリが付きます。',
         actions: [
           ...statementRows.map(
             (c): Action => ({ kind: 'link', statementRowId: c.id, expenseId: expense.id, label: statementRows.length > 1 ? `${shortDate(c.occurredOn)} の明細とまとめる` : '1 つにまとめる' }),
@@ -83,11 +83,11 @@ export function cardOf(item: ReviewItem, methods: { code: string; label: string 
         ],
         why:
           `支払いは${method}ですが、取り込んだ明細にありません。` +
-          (duplicateSuspects.length > 0 ? '同じ額の明細が別の支出に結ばれています(二重に入れたかもしれません)。' : ''),
+          (duplicateSuspects.length > 0 ? '同じ額の明細が別の支出に紐づけられています(二重に入れたかもしれません)。' : ''),
         actions: [
           { kind: 'ackNoStatement', expenseId: expense.id, label: 'カードで合っている(確認済み)' },
-          { kind: 'search', by: { expense: expense.id }, label: '明細の行を探して足す' },
-          { kind: 'edit', expenseId: expense.id, label: '支払い方法を直す' },
+          { kind: 'search', by: { expense: expense.id }, label: '明細データを探して足す' },
+          { kind: 'edit', expenseId: expense.id, label: '決済方法を直す' },
           ...duplicateSuspects.map((c): Action => ({ kind: 'reject', pairs: [{ statementRowId: c.id, expenseId: expense.id }], label: `${shortDate(c.occurredOn)} の似た明細とは別の買い物` })),
         ],
       }
@@ -116,11 +116,11 @@ export function cardOf(item: ReviewItem, methods: { code: string; label: string 
 export function confirmOf(a: Action): { title: string; body: string } | null {
   switch (a.kind) {
     case 'link':
-      return { title: '明細の行と支出を結びますか?', body: '同じ買い物として記録し、カードで確認済みにします。間違えたときは、支出を直す画面の「この明細とは別の買い物」で外せます。' }
+      return { title: '明細データと支出を紐づけますか?', body: '同じ買い物として記録し、カードで確認済みにします。間違えたときは、支出を直す画面の「この明細とは別の買い物」で外せます。' }
     case 'reject':
-      return { title: '別の買い物にしますか?', body: 'この明細の行と支出は結ばず、この組をまた候補に出しません。明細の行は「明細から」の支出になります。' }
+      return { title: '別の買い物にしますか?', body: 'この明細データと支出は紐づけず、この組をまた候補に出しません。明細データは「明細から」の支出になります。' }
     case 'none':
-      return { title: 'どの支出とも結びませんか?', body: '並んだ候補はどれもこの明細の行と結ばず、また候補に出しません。明細の行は「明細から」の支出になります。' }
+      return { title: 'どの支出とも紐づけませんか?', body: '並んだ候補はどれもこの明細データと紐づけず、また候補に出しません。明細データは「明細から」の支出になります。' }
     case 'ackNoStatement':
       return { title: 'カードで合っていると確認しますか?', body: '明細に無いままでよいとして、一覧から消します。' }
     case 'ackDiff':

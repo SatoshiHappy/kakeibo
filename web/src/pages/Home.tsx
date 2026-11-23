@@ -44,7 +44,7 @@ function HomeBody({ data, month, isCurrent }: { data: HomeResponse; month: strin
             <span className="big num">{yen(rows.variableTotal)}</span>
             {rows.budgetTotal > 0 && (
               <span className="sub num">
-                予算 {yen(rows.budgetTotal)} · {rest >= 0 ? <>残り <span className="good">{yen(rest)}</span></> : <>超過 <span className="bad">{yen(-rest)}</span></>}
+                予算 {yen(rows.budgetTotal)} · {rest >= 0 ? <>予算残 <span className="good">{yen(rest)}</span></> : <>超過 <span className="bad">{yen(-rest)}</span></>}
               </span>
             )}
             <Link className="trendlink" to="/trend">
@@ -57,8 +57,8 @@ function HomeBody({ data, month, isCurrent }: { data: HomeResponse; month: strin
         <CategoryRows rows={rows} month={month} />
       </section>
       {saved && (
-        <section className="panel savings" aria-label="浮いた額の累計">
-          <span className="savings-label">浮いた額の累計</span>
+        <section className="panel savings" aria-label="へそくりの累計">
+          <span className="savings-label">へそくりの累計</span>
           <b className={`savings-total num${saved.total < 0 ? ' bad' : ''}`}>{yen(saved.total)}</b>
           {saved.withCurrent !== null && <span className="sub num">今月の分を足すと {yen(saved.withCurrent)}</span>}
         </section>
@@ -114,7 +114,7 @@ function CategoryRows({ rows, month }: { rows: HomeRows; month: string }) {
               </span>
               <span className="cunder">
                 <span className="num">{ratio === null ? '' : `${ratio}%`}</span>
-                <span className="num">{over ? `超過 ${yen(c.amount - c.budget)}` : `残り ${yen(c.budget - c.amount)}`}</span>
+                <span className="num">{over ? `超過 ${yen(c.amount - c.budget)}` : `予算残 ${yen(c.budget - c.amount)}`}</span>
               </span>
             </li>
           )
@@ -153,7 +153,7 @@ function Donut({ slices }: { slices: Slice[] }) {
   const total = slices.reduce((a, s) => a + s.value, 0)
   const top = slices.reduce<Slice | null>((a, s) => (a === null || s.value > a.value ? s : a), null)
   const label =
-    total > 0 && top ? `毎月変わる支出の費目の割合。${top.name}が ${Math.round((top.value / total) * 100)}%` : '毎月変わる支出はまだありません'
+    total > 0 && top ? `毎月変わる支出の商品カテゴリの割合。${top.name}が ${Math.round((top.value / total) * 100)}%` : '毎月変わる支出はまだありません'
   // Recharts は shape を関数として呼び、props に key を入れて渡す。key は JSX の広げに混ぜられないので外す
   const Shape = ({ key: _key, ...props }: PieSectorShapeProps & { key?: unknown }) => (
     <Sector {...props} fill={undefined} stroke={undefined} style={{ fill: `var(${slices[props.index]!.color})`, stroke: 'var(--bg)', strokeWidth: 2 }} />

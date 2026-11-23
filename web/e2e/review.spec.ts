@@ -24,7 +24,7 @@ async function importStatement(page: Page, origin: string, csv: string) {
   expect(res.status()).toBeLessThan(300)
 }
 
-test('L3 のカード: 探す小窓で明細の行が並び、「確認済み」でカードが消える', async ({ page }, info) => {
+test('L3 のカード: 探す小窓で明細データが並び、「確認済み」でカードが消える', async ({ page }, info) => {
   await page.goto('/review')
   const origin = new URL(page.url()).origin
   const store = `E2E 確かめる ${info.project.name} ${crypto.randomUUID().slice(0, 6)}`
@@ -52,14 +52,14 @@ test('L3 のカード: 探す小窓で明細の行が並び、「確認済み」
     await expect(card).toBeVisible()
     await expect(card.getByText('支払いは楽天カードですが、取り込んだ明細にありません。')).toBeVisible()
 
-    await card.getByRole('button', { name: '明細の行を探して足す' }).click()
-    const dialog = page.getByRole('dialog', { name: 'この支出に足す明細の行を選ぶ' })
+    await card.getByRole('button', { name: '明細データを探して足す' }).click()
+    const dialog = page.getByRole('dialog', { name: 'この支出に足す明細データを選ぶ' })
     await expect(dialog.getByRole('button', { name: /テスト明細店 E2E/ }).filter({ hasText: amount.toLocaleString('ja-JP') })).toBeVisible()
     await dialog.getByRole('button', { name: 'やめる' }).click()
     await expect(dialog).toBeHidden()
 
     // 直す画面へ行っても、戻ると確かめるに帰る(一覧へ行かない)
-    await card.getByRole('button', { name: '支払い方法を直す' }).click()
+    await card.getByRole('button', { name: '決済方法を直す' }).click()
     await expect(page.getByRole('heading', { name: '支出を直す' })).toBeVisible()
     await page.getByRole('link', { name: '要確認レシートに戻る' }).click()
     await expect(page).toHaveURL(/\/review$/)

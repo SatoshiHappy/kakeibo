@@ -14,7 +14,7 @@ describe('推移の表と内訳', () => {
       { month: '2026-11', variable: -200, diff: -1200, extra: 5000 },
     ])
   })
-  it('内訳は毎月変わる費目だけを費目の並び順に、0 の費目は出さない', () => {
+  it('内訳は毎月変わる商品カテゴリだけを商品カテゴリの並び順に、0 の商品カテゴリは出さない', () => {
     const cats = [
       { id: 1, name: '食費', kind: 'variable' },
       { id: 3, name: '日用品', kind: 'variable' },
@@ -28,8 +28,8 @@ describe('推移の表と内訳', () => {
   })
 })
 
-describe('費目ごとの総計', () => {
-  it('種類ごとに臨時・毎月変わる・固定費・貯蓄からの順(表 M の totalsOrder)でまとめ、小計を出す(0 の費目も並べる)', () => {
+describe('商品カテゴリごとの総計', () => {
+  it('種類ごとに臨時・毎月変わる・固定費・貯蓄からの順(表 M の totalsOrder)でまとめ、小計を出す(0 の商品カテゴリも並べる)', () => {
     const g = totalsByKind([
       { itemCategoryId: 1, name: '食費', kind: 'variable', amount: 100 },
       { itemCategoryId: 4, name: '家賃', kind: 'fixed', amount: 9000 },
@@ -43,7 +43,7 @@ describe('費目ごとの総計', () => {
       ['貯蓄から', 0, []],
     ])
   })
-  it('M0: 表 M に無い種類の費目は、その code の名前のまとまりで最後に出す(総計からは消さない)', () => {
+  it('M0: 表 M に無い種類の商品カテゴリは、その code の名前のまとまりで最後に出す(総計からは消さない)', () => {
     const g = totalsByKind([{ itemCategoryId: 30, name: 'ローン', kind: 'loan', amount: 500 }])
     expect(g.map((x) => [x.label, x.total, x.rows.map((r) => r.name)]).at(-1)).toEqual(['loan', 500, ['ローン']])
     expect(g).toHaveLength(5)
@@ -68,7 +68,7 @@ describe('推移の縦軸の目盛り', () => {
 
 const sm = (month: string, cumulative: number, o: Partial<SavingsMonth> = {}): SavingsMonth => ({ month, budget: 10000, spent: 0, saved: 1000, withdrawn: 0, cumulative, estimated: false, ...o })
 
-describe('表 I 推移の浮いた額', () => {
+describe('表 I 推移のへそくり', () => {
   const months = ['2026-08', '2026-09', '2026-10', '2026-11']
   it('I1・I2・I3: 終わった月は実線、今月は前の月から点線、数え始めより前は打たない', () => {
     const l = savingsLine(months, [sm('2026-09', 2000), sm('2026-10', 5000), sm('2026-11', 9000, { estimated: true })])!
@@ -100,13 +100,13 @@ describe('表 I 推移の浮いた額', () => {
     expect(signedTicks(0, 3000)).toEqual([0, 1000, 2000, 3000])
     expect(signedTicks(-3000, 0)).toEqual([-3000, -2000, -1000, 0])
   })
-  it('I5: 浮いた額があり貯蓄から使っていない → 予算・使った・浮いた額', () => {
+  it('I5: へそくりがあり貯蓄から使っていない → 予算・使った・へそくり', () => {
     expect(savingsBreakdown(sm('2026-10', 0, { budget: 117000, spent: 103030, saved: 13970, estimated: true }))).toEqual({
       saved: { budget: 117000, spent: 103030, saved: 13970, estimated: true },
       withdrawn: null,
     })
   })
-  it('I6: 浮いた額があり貯蓄から使った → 両方', () => {
+  it('I6: へそくりがあり貯蓄から使った → 両方', () => {
     expect(savingsBreakdown(sm('2026-09', 0, { saved: -3400, withdrawn: 15000 }))).toMatchObject({ saved: { saved: -3400 }, withdrawn: 15000 })
   })
   it('I7: 予算の計が 0 で貯蓄から使った → 貯蓄からだけ', () => {

@@ -68,7 +68,7 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
               <XAxis dataKey="month" tickFormatter={short} tickLine={false} axisLine={false} padding={{ left: 28, right: 28 }} tick={{ fontSize: 11, style: { fill: 'var(--muted)' } }} interval="preserveStartEnd" />
               <YAxis width={yWidth} tickLine={false} axisLine={false} ticks={ticks} domain={[0, ticks.at(-1)!]} tickFormatter={manYen} tick={{ fontSize: 11, style: { fill: 'var(--muted)' } }} />
               <Tooltip cursor={{ style: { stroke: 'var(--faint)' } }} content={(p) => <TrendTip p={p} bands={t.bands.map((b) => b.key)} names={new Map(t.bands.map((b) => [b.key, b.name]))} />} />
-              {/* 費目の帯を積む(月をまたいで累計しない)。帯の間は地の色の 2px の隙間(dataviz の印の決まり) */}
+              {/* 商品カテゴリの帯を積む(月をまたいで累計しない)。帯の間は地の色の 2px の隙間(dataviz の印の決まり) */}
               {t.bands.map((b) => (
                 <Area key={b.key} dataKey={b.key} name={b.name} stackId="s" type="linear" isAnimationActive={false} activeDot={false} className="band" style={{ '--band': `var(${b.color})` } as CSSProperties} />
               ))}
@@ -181,13 +181,13 @@ function SavingsPanel({ line, total }: { line: NonNullable<ReturnType<typeof sav
   const { data, ticks, estimate } = line
   const yWidth = Math.max(34, Math.max(...ticks.map((v) => manYen(v).length)) * 8 + 8)
   return (
-    <section className="panel" aria-label="浮いた額の累計">
+    <section className="panel" aria-label="へそくりの累計">
       <h2>
         {/* 額は数え始めからの累計(ホームと同じ)。期間を変えても変わらない */}
-        <span>浮いた額の累計</span>
+        <span>へそくりの累計</span>
         <span className={`num${total < 0 ? ' bad' : ''}`}>{yen(total)}</span>
       </h2>
-      <div className="trendchart savingschart" role="img" aria-label={`浮いた額の累計の線。今の累計は ${yen(total)}${estimate ? `、今月の分を足すと ${yen(estimate.value)}` : ''}。月ごとの額は内訳`}>
+      <div className="trendchart savingschart" role="img" aria-label={`へそくりの累計の線。今の累計は ${yen(total)}${estimate ? `、今月の分を足すと ${yen(estimate.value)}` : ''}。月ごとの額は内訳`}>
         <ResponsiveContainer width="100%" height={160}>
           <ComposedChart data={data} margin={{ top: 12, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} style={{ stroke: 'var(--border)' }} />

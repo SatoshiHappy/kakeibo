@@ -26,8 +26,8 @@ const stockItemIdOf = (create: boolean) => {
     .nullable()
     .describe(
       create
-        ? '在庫の品物の id(在庫の品物に当たる品目だけ。やめた品物は使えない。額が正の品目だけ)。無ければ null'
-        : '在庫の品物の id(額が正の品目だけ)。無ければ null。省けない: get_expense の値をそのまま写す(null にすると在庫の結び付きが外れる)',
+        ? '在庫の品物の id(在庫の品物に当たる商品だけ。やめた品物は使えない。額が正の商品だけ)。無ければ null'
+        : '在庫の品物の id(額が正の商品だけ)。無ければ null。省けない: get_expense の値をそのまま写す(null にすると在庫の紐づけ付きが外れる)',
     )
   return create ? t.default(null) : t
 }
@@ -39,31 +39,31 @@ const itemOf = (create: boolean) =>
   z
     .strictObject({
       name: z.string().max(200).nullable().describe('品名'),
-      itemCategoryId: z.number().int().describe('費目の id(費目の一覧の id。やめた費目は使えない)'),
-      taxRate: taxRate.describe('品目の税率(%)。不明なら null'),
+      itemCategoryId: z.number().int().describe('商品カテゴリの id(商品カテゴリの一覧の id。やめた商品カテゴリは使えない)'),
+      taxRate: taxRate.describe('商品の税率(%)。不明なら null'),
       baseAmount: z
         .number()
         .int()
-        .describe('値札の額から、その品目の直下の値引き行を引いた額(円)。値引き行は単独の品目にせず真上の品目から引く。返品は負'),
+        .describe('値札の額から、その商品の直下の値引き行を引いた額(円)。値引き行は単独の商品にせず真上の商品から引く。返品は負'),
       stockItemId: stockItemIdOf(create),
       stockQuantity: stockQuantityOf(create),
     })
     .refine((it) => (it.stockItemId === null) === (it.stockQuantity === null), { message: 'stockItemId と stockQuantity は両方入れるか両方 null' })
-    .refine((it) => it.stockItemId === null || it.baseAmount > 0, { message: '在庫の品物は額が正の品目だけに付けられる(返品で在庫は増えない)' })
+    .refine((it) => it.stockItemId === null || it.baseAmount > 0, { message: '在庫の品物は額が正の商品だけに付けられる(返品で在庫は増えない)' })
 const adjustmentSchema = z.strictObject({
   kind: adjustmentKind.describe('レシート全体にかかる値引き(discount)か外税(tax)。内税・ポイントで払った分は入れない'),
   amount: z
     .number()
     .int()
     .refine((v) => v !== 0)
-    .describe('レシートに印字された額(円。0 は不可)。値引きは品目と逆の符号、外税は品目と同じ符号(買い物は値引きが負・外税が正、返品のレシートは外税が負)'),
-  taxRate: taxRate.describe('その率の品目だけにかかるなら率、全部の品目にかかるなら null'),
+    .describe('レシートに印字された額(円。0 は不可)。値引きは商品と逆の符号、外税は商品と同じ符号(買い物は値引きが負・外税が正、返品のレシートは外税が負)'),
+  taxRate: taxRate.describe('その率の商品だけにかかるなら率、全部の商品にかかるなら null'),
 })
 const expenseContentOf = (create: boolean) =>
   z.strictObject({
     occurredOn: date,
     storeName: z.string().max(200).describe('店の名前(レシートの表記。支店名があれば含める)'),
-    paymentMethod: z.string().describe('支払い方法のコード(支払い方法の一覧の code)'),
+    paymentMethod: z.string().describe('決済方法のコード(決済方法の一覧の code)'),
     items: z.array(itemOf(create)).min(1).max(200),
     adjustments: z.array(adjustmentSchema).max(20).describe('レシート全体にかかる値引き・外税。無ければ []'),
   })
@@ -78,7 +78,7 @@ export const createBody = expenseContentOf(true).extend({
   clientRequestId: clientRequestId.describe('この支出を表す一意の文字列(UUID など)。送り直すときは同じ値。recurring-・import-・stmt-fee-・stmt-purchase- で始めない(口が作る鍵の前置き)'),
   receiptId: z.number().int().nullable(),
 })
-export const itemCategoryBody = z.strictObject({ itemCategoryId: z.number().int().describe('費目の id(やめた費目は、この支出の品目にすでに付いているものだけ使える)') })
+export const itemCategoryBody = z.strictObject({ itemCategoryId: z.number().int().describe('商品カテゴリの id(やめた商品カテゴリは、この支出の商品にすでに付いているものだけ使える)') })
 
 // ---- 入力の画面(§4.7)
 
@@ -92,7 +92,7 @@ export const expenseFormQuery = z.union([
 // ---- 商品カテゴリ・予算・集計(§1.3・§1.4・§4.11)
 
 // 種類の値は参照の表 category_kinds が正本(§1.3)。Worker が書く前に表で確かめる
-export const kind = z.string().min(1).max(20).describe(`費目の種類: ${KIND_CODES.map((k) => `${k}(${KIND_RULES[k].label})`).join('・')}`)
+export const kind = z.string().min(1).max(20).describe(`商品カテゴリの種類: ${KIND_CODES.map((k) => `${k}(${KIND_RULES[k].label})`).join('・')}`)
 export const createCategoryBody = z.strictObject({ name: z.string().trim().min(1).max(30), kind })
 export const categoryOrderBody = z.strictObject({ ids: z.array(z.number().int()).min(1).max(500) }).refine((b) => new Set(b.ids).size === b.ids.length)
 export const updateCategoryBody = z.strictObject({
