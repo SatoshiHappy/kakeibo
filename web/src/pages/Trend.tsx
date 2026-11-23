@@ -63,7 +63,8 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
         </h2>
         <div className="trendchart" role="img" aria-label={`${top}の変動費の積み上げ。値は下の表`}>
           <ResponsiveContainer width="100%" height={180}>
-            <ComposedChart data={chartData} margin={{ top: 12, right: 8, bottom: 0, left: 0 }}>
+            {/* 値は外の role="img" の説明と下の表で読める。Recharts の既定のキーボードの層(svg の tabindex="0")は、押すとフォーカスの枠が出るので外す */}
+            <ComposedChart data={chartData} margin={{ top: 12, right: 8, bottom: 0, left: 0 }} accessibilityLayer={false}>
               <CartesianGrid vertical={false} style={{ stroke: 'var(--border)' }} />
               <XAxis dataKey="month" tickFormatter={short} tickLine={false} axisLine={false} padding={{ left: 28, right: 28 }} tick={{ fontSize: 11, style: { fill: 'var(--muted)' } }} interval="preserveStartEnd" />
               <YAxis width={yWidth} tickLine={false} axisLine={false} ticks={ticks} domain={[0, ticks.at(-1)!]} tickFormatter={manYen} tick={{ fontSize: 11, style: { fill: 'var(--muted)' } }} />
@@ -189,7 +190,7 @@ function SavingsPanel({ line, total }: { line: NonNullable<ReturnType<typeof sav
       </h2>
       <div className="trendchart savingschart" role="img" aria-label={`へそくりの累計の線。今の累計は ${yen(total)}${estimate ? `、今月の見込みは ${yen(estimate.value)}` : ''}。月ごとの額は内訳`}>
         <ResponsiveContainer width="100%" height={160}>
-          <ComposedChart data={data} margin={{ top: 12, right: 8, bottom: 0, left: 0 }}>
+          <ComposedChart data={data} margin={{ top: 12, right: 8, bottom: 0, left: 0 }} accessibilityLayer={false}>
             <CartesianGrid vertical={false} style={{ stroke: 'var(--border)' }} />
             <XAxis dataKey="month" tickFormatter={short} tickLine={false} axisLine={false} padding={{ left: 28, right: 28 }} tick={{ fontSize: 11, style: { fill: 'var(--muted)' } }} interval="preserveStartEnd" />
             <YAxis width={yWidth} tickLine={false} axisLine={false} ticks={ticks} domain={[ticks[0]!, ticks.at(-1)!]} tickFormatter={manYen} tick={{ fontSize: 11, style: { fill: 'var(--muted)' } }} />

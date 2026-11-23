@@ -73,3 +73,13 @@ test('総計: 種類ごとにまとめ、今年・去年・通算を選べる', 
   await expect(page.getByRole('button', { name: '医療費控除の目安' })).toHaveCount(0)
   await expect(page.getByRole('region', { name: '固定費' }).getByText('家賃')).toBeVisible()
 })
+
+test('推移: グラフを押すと額の札が出て、フォーカスの枠は出ない(押せる所を持たない)', async ({ page }) => {
+  await page.goto('/trend')
+  const chart = page.locator('.trendchart').first()
+  await expect(chart.locator('svg').first()).toBeVisible()
+  await expect(page.locator('.trendchart [tabindex]:not([tabindex="-1"])')).toHaveCount(0)
+  const box = (await chart.boundingBox())!
+  await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.5)
+  expect(await chart.evaluate((el) => el.contains(document.activeElement))).toBe(false)
+})
