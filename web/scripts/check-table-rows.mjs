@@ -1,5 +1,5 @@
 // 表の行の検査(基盤 §6): 設計の文書のデシジョン表の各行の番号が、どれかのテストの題(it・test・describe)に出るかを確かめる。
-// 行の番号: 1 列目が英字 + 数字(例: C13・L1)ならそれ。数字だけの表(表 A-1〜A-3)は「A-1 の 2 行」の形。
+// 行の番号: 1 列目が英字 1〜2 字 + 数字(例: C13・L1・SW2)ならそれ。数字だけの表(表 A-1〜A-3)は「A-1 の 2 行」の形。
 // 走らせ方: `node scripts/check-table-rows.mjs`(npm test の前に走る)。漏れがあれば一覧を出して 1 で終わる。
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -35,7 +35,7 @@ function tableRows() {
       }
       if (!inBody) continue
       const first = line.split('|')[1].trim()
-      const id = first.match(/^[A-Z]\d+/)
+      const id = first.match(/^[A-Z]{1,2}\d+/)
       if (id) rows.push({ table, token: id[0], file })
       else if (/^\d+$/.test(first)) rows.push({ table, token: `${table} の ${first} 行`, file })
       else throw new Error(`${file} の表 ${table}: 行の番号が読めない「${first}」`)

@@ -1,13 +1,42 @@
-// Service Worker。正本: docs/設計/基盤.md §2.3 の 1(画面のファイルを端末に置く)・§7(在庫の通知を受け取る)
-// 本番のビルドだけで登録する(src/main.tsx)。版を変えたら CACHE の名前を上げる(古い置き場は activate で消す)
-const CACHE = 'kakeibo-shell-v4'
+// Service Worker。正本: docs/設計/基盤.md §2.3 の 1(画面のファイルを端末に置く)・表 SW(読み込みの答え方)・§7(在庫の通知を受け取る)
+// 本番のビルドだけで登録する(src/main.tsx)。版を変えたら CACHE の名前を上げる(古いキャッシュは activate で消す)
+const CACHE = 'kakeibo-shell-v5'
 const SHELL = '/' // 画面(SPA の HTML)は 1 つなので、この鍵に置く
 
+/**
+ * キャッシュ(Cache Storage)から読むのを待つ上限(表 SW)。WebKit のキャッシュは、裏から戻した後などに答えないことがあり、
+ * 待ち続けると画面を読み込めず真っ黒のまま止まる(2026-11-24。画面の IndexedDB が答えなかった 11-20 と同じ)。
+ * 上限を過ぎたら網から取り、遅れて届くキャッシュの物もさらに同じ長さだけ待つ(SW5〜SW8)
+ */
+const CACHE_WAIT_MS = 1000
+/** キャッシュに置き終えるのを待つ上限。答えないキャッシュに書くと終わらず、Service Worker を入れ終えられない(install の waitUntil) */
+const STORE_WAIT_MS = 30_000
+const TIMED_OUT = Symbol('timed_out')
+
+/** p が ms までに終わらなければ TIMED_OUT で終える(p のその後の結果は使わない) */
+function within(p, ms) {
+  let timer
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(TIMED_OUT), ms)
+  })
+  return Promise.race([p, late]).finally(() => clearTimeout(timer))
+}
+
+/** 失敗を記録する(Service Worker の記録。中身は出さず誤りの名前だけ) */
+function logFailure(what, e) {
+  console.error(what, e instanceof Error ? e.name : 'unknown')
+}
+
+/** 上限を過ぎたことを記録する */
+function logTimeout(what) {
+  console.error(what)
+}
+
 // 入れた時点で画面を 1 回取りに行って置く(初めて開いた直後から、網が無くても開けるように)。
-// 置けなくても(Access のログインへの転送・通信の失敗)入れることは止めない。次に開いたときに置く
+// 置けなくても(Access のログインへの転送・通信の失敗・キャッシュが答えない)入れることは止めない。次に開いたときに置く
 self.addEventListener('install', (event) => {
   self.skipWaiting()
-  event.waitUntil(refreshShell(new Request(SHELL)).catch(() => undefined))
+  event.waitUntil(fromNetwork(new Request(SHELL), storeShell).stored)
 })
 
 self.addEventListener('activate', (event) => {
@@ -19,16 +48,81 @@ self.addEventListener('activate', (event) => {
   )
 })
 
-/** 端末に置いてよい応答: 成功・転送なし・同じオリジン(Access のログイン画面を置かない) */
+/** 出してよい応答(キャッシュに置く・遅れたキャッシュの物に勝つ): 成功・転送なし・同じオリジン(Access のログイン画面を出さない・置かない) */
 const storable = (res) => res.ok && !res.redirected && res.type === 'basic'
 
 const assetUrls = (text, pattern) => [...text.matchAll(pattern)].map((m) => new URL(m[1], self.location.origin).href)
 
-/** 画面の HTML を取り直して置き、それが指す /assets/* もそろえる(使わなくなった古い版は消す)。
+/**
+ * 網から取り、出してよい応答なら store で置く。res = 網の応答。stored = 置き終える(失敗・上限は記録して終える = waitUntil に渡す)。
+ * 写しは、応答を誰かに渡す前に同じ then の中で取る(画面が体を読んだ後の clone は投げる)
+ */
+function fromNetwork(request, store) {
+  const got = fetch(request).then((r) => {
+    if (!storable(r)) return [r, undefined]
+    const copy = r.clone()
+    // store が投げても網の応答は画面へ渡す(置く側の失敗は storeWithin が記録する)
+    return [r, storeWithin(Promise.resolve().then(() => store(copy)))]
+  })
+  const res = got.then(([r]) => r)
+  // 失敗は下の stored が記録する。res を受けるのは後(キャッシュの上限の後)になりうるので、受け手が付くまでの誤りを捕まえていない扱いにしない
+  res.catch(() => undefined)
+  const stored = got.then(
+    ([, s]) => s,
+    (e) => logFailure('network_failed', e),
+  )
+  return { res, stored }
+}
+
+/** 置き終えるのを STORE_WAIT_MS まで待つ。失敗・上限は記録する */
+function storeWithin(p) {
+  return within(p, STORE_WAIT_MS).then(
+    (v) => {
+      if (v === TIMED_OUT) logTimeout('cache_store_timeout')
+    },
+    (e) => logFailure('cache_store_failed', e),
+  )
+}
+
+/**
+ * 表 SW の SW2〜SW8: キャッシュの key の物を先に出す。start は網から取り始める関数(fromNetwork の形)。
+ * 網から取るのは、refresh(画面の読み込み = キャッシュの画面を出すときも裏で取り直す)ならいつも、ほかはキャッシュの物を出さないときだけ。
+ * response = 答え(網の失敗で終わるときは誤りで終え、ブラウザが通信の失敗を出す)。done = 網から取った物を置き終える(waitUntil に渡す)
+ */
+function cacheFirst(key, start, { refresh = false } = {}) {
+  let network
+  const net = () => (network ??= start())
+  if (refresh) net()
+  const read = caches.match(key).catch((e) => {
+    logFailure('cache_read_failed', e)
+    return undefined
+  })
+  const response = within(read, CACHE_WAIT_MS).then((first) => {
+    if (first === TIMED_OUT) return afterTimeout(read, net().res) // SW5〜SW8
+    return first ?? net().res // SW2・SW3・SW4
+  })
+  const settled = () => network?.stored
+  return { response, done: response.then(settled, settled) }
+}
+
+/**
+ * SW5〜SW8: キャッシュが上限までに答えなかった。網の出してよい応答と、さらに CACHE_WAIT_MS までに届いたキャッシュの物の先の方。
+ * どちらも無ければ網の答え(出してよくない応答はそのまま、失敗は誤り)
+ */
+async function afterTimeout(read, res) {
+  logTimeout('cache_timeout')
+  const hit = within(read, CACHE_WAIT_MS).then((c) => (c === undefined || c === TIMED_OUT ? Promise.reject(new Error('cache_miss')) : c))
+  const success = res.then((r) => (storable(r) ? r : Promise.reject(new Error('not_storable'))))
+  try {
+    return await Promise.any([success, hit])
+  } catch {
+    return res
+  }
+}
+
+/** 取った画面の HTML を置き、それが指す /assets/* もそろえる(使わなくなった古い版は消す)。
  * CSS が指す字体(/assets/*.woff2 など)は使う時に置くので先には取らないが、今の CSS が指すものは消さない */
-async function refreshShell(request) {
-  const res = await fetch(request)
-  if (!storable(res)) return res
+async function storeShell(res) {
   const html = await res.clone().text()
   const assets = new Set(assetUrls(html, /(?:src|href)="(\/assets\/[^"]+)"/g))
   const cache = await caches.open(CACHE)
@@ -41,55 +135,44 @@ async function refreshShell(request) {
     if (css) for (const u of assetUrls(await css.text(), /url\((\/assets\/[^)]+)\)/g)) keep.add(u)
   }
   // HTML は assets がそろってから置く(半端な版を出さない)
-  await cache.put(SHELL, res.clone())
+  await cache.put(SHELL, res)
   for (const url of held) if (new URL(url).pathname.startsWith('/assets/') && !keep.has(url)) await cache.delete(url)
-  return res
 }
+
+const storeAsset = (request) => (res) => caches.open(CACHE).then((cache) => cache.put(request, res))
 
 self.addEventListener('fetch', (event) => {
   const req = event.request
+  // SW9: 画面のファイル(同じオリジンの GET)だけを答える。API は TanStack Query が端末に残す。Access の口は通さない
   if (req.method !== 'GET') return
   const url = new URL(req.url)
   if (url.origin !== self.location.origin) return
-  // API は TanStack Query が端末に残す。Access の口は通さない
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/cdn-cgi/')) return
 
   if (req.mode === 'navigate') {
-    // ログイン・新しい版のための読み込み(表 K の K2・K7)は網から(古い画面を出し続けてログインし直せなくなる・古い版に戻るのを防ぐ)。
-    // 端末に置いた画面は、読み込んだ画面が口に通った後に頼む(下の message。ログインの往復と並べて取りに行かない)
+    // SW1: ログイン・新しい版のための読み込み(表 K の K2・K7)は網から(古い画面を出し続けてログインし直せなくなる・古い版に戻るのを防ぐ)。
+    // キャッシュの画面は、読み込んだ画面が口に通った後に頼む(下の message。ログインの往復と並べて取りに行かない)
     if (url.searchParams.has('_login')) return
-    // 端末に置いた画面を先に出し、裏で取り直す
-    event.respondWith(
-      caches.match(SHELL).then((cached) => {
-        const fresh = refreshShell(req)
-        if (cached) {
-          event.waitUntil(fresh.catch(() => undefined)) // 通信の失敗は次に開いたときにまた取り直す
-          return cached
-        }
-        return fresh
-      }),
-    )
+    // SW2〜SW8: キャッシュの画面を先に出し、裏で網から取り直す。網の応答を出すときは、置き終えるのを待たない
+    // (その画面の /assets/* は置き終える前に別に網から取りうる。初めて開いたときかキャッシュが答えないときだけの代償)
+    const { response, done } = cacheFirst(SHELL, () => fromNetwork(req, storeShell), { refresh: true })
+    event.respondWith(response)
+    event.waitUntil(done)
     return
   }
 
   if (url.pathname.startsWith('/assets/')) {
-    // 名前に版の印が付くので、置いた物をそのまま使う
-    event.respondWith(
-      caches.match(req).then(
-        (cached) =>
-          cached ??
-          fetch(req).then(async (res) => {
-            if (storable(res)) await (await caches.open(CACHE)).put(req, res.clone())
-            return res
-          }),
-      ),
-    )
+    // SW2〜SW8: 名前に版の印が付くので、キャッシュの物をそのまま使う。無ければ網から取って裏で置く
+    const { response, done } = cacheFirst(req, () => fromNetwork(req, storeAsset(req)))
+    event.respondWith(response)
+    event.waitUntil(done)
   }
+  // SW9: ほかの同じオリジンのファイル(/sw.js・manifest など)は答えない
 })
 
-// 表 K の K7 で新しい版を読み込んだ画面が、口に通った後に頼む: 端末に置いた画面を取り直す(次にふつうに開いたときに古い版を出さない)
+// 表 K の K7 で新しい版を読み込んだ画面が、口に通った後に頼む: キャッシュの画面を取り直す(次にふつうに開いたときに古い版を出さない)
 self.addEventListener('message', (event) => {
-  if (event.data === 'refresh-shell') event.waitUntil(refreshShell(new Request(SHELL)).catch(() => undefined))
+  if (event.data === 'refresh-shell') event.waitUntil(fromNetwork(new Request(SHELL), storeShell).stored)
 })
 
 // 在庫の通知(データと照合 表 N の後の送り方。中身は worker/notify.ts の data)
