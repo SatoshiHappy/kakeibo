@@ -115,6 +115,14 @@ describe('浮いた額の積み上げ(表 P)', () => {
     await expense(`${shift(-1)}-05`, 14, 50000) // 臨時は入れない
     expect(await savingsOf()).toMatchObject({ total: 500, months: 2 })
   })
+  it('P1: 月の予算の計は、商品カテゴリごとに from_month がその月以前で最も新しい行の和(1 つを差し替えても、ほかは残る)', async () => {
+    await budget(1, shift(-3), 1000)
+    await budget(2, shift(-3), 300)
+    await budget(1, shift(-2), 2000) // 1 だけ差し替える(2 の 300 は残る)
+    await budget(2, shift(-1), null) // 2 は予算なしに
+    // 支出が無いので、浮いた額 = 予算の計: 1300 + 2300 + 2000
+    expect(await savingsOf()).toMatchObject({ total: 5600, months: 3, current: 2000 })
+  })
   it('P1・P2: 予算の計の境界(0 円の月は足さず、1 円の月は足す。予算を入れる前の月も足さない)', async () => {
     await expense(`${shift(-4)}-10`, 1, 900) // 予算を入れる前の月
     await budget(1, shift(-3), 0)

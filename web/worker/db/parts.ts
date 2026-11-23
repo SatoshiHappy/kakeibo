@@ -36,8 +36,12 @@ export const COUNTED_SQL = `(SELECT i.entry_id, e.occurred_on, i.category_id, k.
 /** 支出 e の紐づいた明細データの額の和と支出の額の差(金額不一致。表 A-3)。`e` は entries の別名 */
 export const DIFF_SQL = `(SELECT SUM(amount) FROM statement_rows WHERE entry_id = e.id) - ${AMOUNT_SQL}`
 
-/** 商品カテゴリ c の、月 ?(YYYY-MM)に効く予算(from_month がその月以前で最も新しい行。データと照合 §1.4)。`c` は item_categories の別名 */
-export const BUDGET_SQL = '(SELECT b.amount FROM budgets b WHERE b.category_id = c.id AND b.from_month <= ? ORDER BY b.from_month DESC LIMIT 1)'
+/** 商品カテゴリ c の、月 month(YYYY-MM の式)に効く予算(from_month がその月以前で最も新しい行。データと照合 §1.4)。`c` は item_categories の別名 */
+const budgetAt = (month: string) => `(SELECT b.amount FROM budgets b WHERE b.category_id = c.id AND b.from_month <= ${month} ORDER BY b.from_month DESC LIMIT 1)`
+/** 月 ?(束ねる値)に効く予算 */
+export const BUDGET_SQL = budgetAt('?')
+/** 月の列 months.m に効く予算(月を並べる読みが使う) */
+export const BUDGET_OF_MONTH_SQL = budgetAt('months.m')
 
 // 自然な鍵で行を指す副問い合わせ。同じ batch で前の文が入れた行も既にある行も、いつもこれで引く(基盤 §8.1)
 

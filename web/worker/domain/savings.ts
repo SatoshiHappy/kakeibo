@@ -6,8 +6,6 @@ import { addMonths } from '../time'
 
 export type { SavingsMonth }
 
-export type BudgetRow = { categoryId: number; fromMonth: string; amount: number | null }
-
 export type Savings = {
   /** 表 P で累計に足す月(P1)の浮いた額の和から、表 Z で引く支出を引いた額。負を含む */
   total: number
@@ -17,31 +15,18 @@ export type Savings = {
   current: number | null
 }
 
-/** 予算を入れた最初の月 = 額が NULL でない行のいちばん古い from_month。無ければ null */
-export function firstMonth(budgets: BudgetRow[]): string | null {
-  return budgets.reduce<string | null>((a, b) => (b.amount !== null && (a === null || b.fromMonth < a) ? b.fromMonth : a), null)
-}
-
 /**
- * 月ごとの浮いた額。数え始め = 予算を入れた最初の月と、貯蓄から使った最初の月の早い方。今月で止める(P5・Z3)。
- * budgets = 毎月変わる費目の予算の行、spent = 月ごとの毎月変わる支出、withdrawn = 月ごとの貯蓄から引く支出、thisMonth = 日本時間の今月
+ * 月ごとの浮いた額。数え始め = 予算を入れた最初の月(firstBudget)と、貯蓄から使った最初の月の早い方。今月で止める(P5・Z3)。
+ * budgets = 月 → 毎月変わる商品カテゴリの効く予算の計(SQL の BUDGET_SQL と同じ部品で口が読む。無い月は 0)、
+ * spent = 月ごとの毎月変わる支出、withdrawn = 月ごとの貯蓄から引く支出、thisMonth = 日本時間の今月
  */
-export function savingsMonths(budgets: BudgetRow[], spent: Map<string, number>, withdrawn: Map<string, number>, thisMonth: string): SavingsMonth[] {
-  const starts = [firstMonth(budgets), ...withdrawn.keys()].filter((m): m is string => m !== null).sort()
+export function savingsMonths(firstBudget: string | null, budgets: Map<string, number>, spent: Map<string, number>, withdrawn: Map<string, number>, thisMonth: string): SavingsMonth[] {
+  const starts = [firstBudget, ...withdrawn.keys()].filter((m): m is string => m !== null).sort()
   if (starts.length === 0) return []
-  const rows = [...budgets].sort((a, b) => (a.fromMonth < b.fromMonth ? -1 : a.fromMonth > b.fromMonth ? 1 : 0))
-  // ある月の予算 = その費目の from_month <= M のうち最も新しい行(§1.4)。月を進めながら、行が効くたびに計を差し替える
-  const effective = new Map<number, number>()
-  let budget = 0
-  let next = 0
   let closed = 0 // 終わった月の累計(P1 の和 − 引いた額)
   const out: SavingsMonth[] = []
   for (let m = starts[0]!; m <= thisMonth; m = addMonths(m, 1)) {
-    for (; next < rows.length && rows[next]!.fromMonth <= m; next++) {
-      const r = rows[next]!
-      budget += (r.amount ?? 0) - (effective.get(r.categoryId) ?? 0)
-      effective.set(r.categoryId, r.amount ?? 0)
-    }
+    const budget = budgets.get(m) ?? 0
     const s = spent.get(m) ?? 0
     const saved = budget > 0 ? budget - s : null // P2・P4: 予算の計が 0 の月は数えない
     const w = withdrawn.get(m) ?? 0 // Z1・Z2: 使った月に引く(今月も待たない)
