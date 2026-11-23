@@ -1,10 +1,13 @@
 // 口の応答に何度も出る形(口と画面の契約。基盤 §8.1)。正本は Worker の実物の応答(段 2 は今の形のまま写す)
 // 値の決まりかた: 決まった値は列挙にする(税率・調整の種類・読み取りの表示・支出の出どころ・読み取りの誤り)。
 // 文字にするのは、値が増えることを画面が受ける作りのもの = 商品カテゴリの種類(表 M の M0)と決済方法(画面は口の一覧の label を出す)
+import { isServerKey } from '../server-keys'
 import { z } from 'zod'
 import { ORIGIN_CODES } from '../origins'
 
 export const int = z.number().int()
+/** 利用者・外の AI が送る要求の鍵。口の鍵の前置き(shared/server-keys.ts)では始められない */
+export const clientRequestId = z.string().min(1).max(100).refine((k) => !isServerKey(k), { message: 'server_key_prefix' })
 export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 export const isoMonth = z.string().regex(/^\d{4}-\d{2}$/)
 /** UTC の ISO 8601(秒まで) */

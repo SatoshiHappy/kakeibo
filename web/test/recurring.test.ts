@@ -189,6 +189,21 @@ describe('毎月決まった支出の口(§4.12)', () => {
     expect(body.paymentMethods.map((p) => p.code)).toContain('bank_transfer')
   })
 
+  it('口が作る鍵の前置き(recurring- など)で始まる要求の鍵は 400(先に取ってその日の自動の支出を飛ばさせない)', async () => {
+    for (const key of ['recurring-1-2026-12-27', 'stmt-purchase-x', 'stmt-fee-x', 'import-x']) {
+      expect((await request('/api/recurring', json('POST', { clientRequestId: key, ...base }))).status).toBe(400)
+      expect(
+        (
+          await request(
+            '/api/expenses',
+            json('POST', { clientRequestId: key, receiptId: null, spentOn: '2026-11-01', storeName: '店', paymentMethod: 'cash', items: [{ name: null, categoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }], adjustments: [] }),
+          )
+        ).status,
+      ).toBe(400)
+    }
+    expect((await request('/api/recurring', json('POST', { clientRequestId: 'my-recurring-1', ...base }))).status).toBe(201) // 途中に含むのはよい
+  })
+
   it('同じ要求の再送は 2 つにならない(reused)', async () => {
     const key = `r-${++seq}`
     expect((await request('/api/recurring', json('POST', { clientRequestId: key, ...base }))).status).toBe(201)

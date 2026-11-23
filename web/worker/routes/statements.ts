@@ -1,4 +1,5 @@
 // 明細の取り込みの口。正本: docs/設計/データと照合.md 表 C・§1.8・§1.9・§2.3
+import { SERVER_KEY } from '../../shared/server-keys'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { reconcileStatements } from '../domain/reconcile'
@@ -66,7 +67,7 @@ statements.post('/', async (c) => {
   const missing = [...existingByKey.keys()].filter((k) => !fileKeys.has(k)).length // C16
 
   const now = nowIso()
-  const importKey = `import-${crypto.randomUUID()}`
+  const importKey = `${SERVER_KEY.import}${crypto.randomUUID()}`
   const writes: Write[] = [
     insertImport({
       key: importKey,
@@ -117,7 +118,7 @@ statements.post('/', async (c) => {
   // 手数料の支出(C13・C15): 日付 = 請求月の 1 日、商品カテゴリ = 表 F。突き合わせ(表 A-1)が明細データを紐づけた後に決めるので、突き合わせの後に積む
   const fees: Write[] = []
   for (const r of newRows.filter((x) => x.fee !== 0)) {
-    const feeKey = `stmt-fee-${crypto.randomUUID()}`
+    const feeKey = `${SERVER_KEY.statementFee}${crypto.randomUUID()}`
     fees.push(
       insertExpense(
         {

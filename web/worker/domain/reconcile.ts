@@ -2,6 +2,7 @@
 // 書く文は、元の操作(支出の保存・直し・削除、金融機関の明細の取り込み)の文と同じ 1 つの batch に入れる。
 // そのため評価は「読んだデータに、今回の操作が書くものを重ねた写し」で行う(overlay)。
 // 書く文は明細データ・支出を自然な鍵で指す(同じ batch で入るものも既にあるものも同じ文。基盤 §8.1)
+import { SERVER_KEY } from '../../shared/server-keys'
 import { linkKeyToPerson, linkToStatementExpense } from '../db/statement_rows'
 import { deleteOrphanStatementExpense, deleteUnlinkedCreated, insertExpense } from '../db/entries'
 import { insertItem } from '../db/items'
@@ -107,7 +108,7 @@ export async function reconcileStatements(env: Env, dates: string[], overlay: Ov
       // まとめる(§2.4): 明細データが人の支出に移ったら未登録の支出を消す
       if (d.statementExpenseId !== null) statements.push(deleteOrphanStatementExpense(d.statementExpenseId))
     } else {
-      const key = `stmt-purchase-${crypto.randomUUID()}`
+      const key = `${SERVER_KEY.statementPurchase}${crypto.randomUUID()}`
       createdKeys.push(key)
       statements.push(
         insertExpense(

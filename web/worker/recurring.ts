@@ -5,6 +5,7 @@ import { dueRecurring, type DueRecurringRow as Row } from './db/reads/recurring'
 import { claimNext, isRefusedNext, refuseUnclaimedNext } from './db/recurring_entries'
 import { all, run } from './db/run'
 import { reconcileStatements } from './domain/reconcile'
+import { SERVER_KEY } from '../shared/server-keys'
 import { addMonths, jstDate, nowIso } from './time'
 import type { Bindings } from './types'
 
@@ -75,7 +76,7 @@ export async function createOne(env: Bindings, r: Row, cur: { on: string; update
   const db = env.DB
   const { on } = cur
   const next = nextAfter(on, r.day_of_month)
-  const key = `recurring-${r.id}-${on}`
+  const key = `${SERVER_KEY.recurring}${r.id}-${on}`
   const at = nowIso(now)
   const claim = claimNext(r.id, cur, next, at)
   // 人の支出と同じに突き合わせを掛ける(§1.17: 特別扱いしない)。書き込みは同じ batch に入れる(§3.0)

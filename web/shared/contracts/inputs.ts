@@ -3,7 +3,7 @@
 import { z } from 'zod'
 import { isRealDate } from '../dates'
 import { KIND_CODES, KIND_RULES } from '../kinds'
-import { adjustmentKind, taxRate } from './common'
+import { adjustmentKind, clientRequestId, taxRate } from './common'
 
 export const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).describe('YYYY-MM')
 
@@ -75,7 +75,7 @@ export const expenseBody = expenseContentOf(false).extend({
 export type ExpenseContent = z.infer<ReturnType<typeof expenseContentOf>>
 /** 作る(POST・MCP の add_expense) */
 export const createBody = expenseContentOf(true).extend({
-  clientRequestId: z.string().min(1).max(100).describe('この支出を表す一意の文字列(UUID など)。送り直すときは同じ値'),
+  clientRequestId: clientRequestId.describe('この支出を表す一意の文字列(UUID など)。送り直すときは同じ値'),
   receiptId: z.number().int().nullable(),
 })
 export const itemCategoryBody = z.object({ categoryId: z.number().int().describe('費目の id(やめた費目は、この支出の品目にすでに付いているものだけ使える)') })
@@ -133,7 +133,7 @@ const recurringFields = {
   paymentMethod: z.string().min(1),
   dayOfMonth: z.number().int().min(1).max(31),
 }
-export const createRecurringBody = z.object({ clientRequestId: z.string().min(1).max(100), ...recurringFields, nextOn: realDate.nullable().default(null) })
+export const createRecurringBody = z.object({ clientRequestId: clientRequestId, ...recurringFields, nextOn: realDate.nullable().default(null) })
 // baseNextOn: 小窓を開いた時の次に作る日。nextOn がそれと同じなら日は直していないので、今の next_on を残す(開いている間に Cron が進めても戻さない)
 export const updateRecurringBody = z.object({ ...recurringFields, nextOn: realDate, baseNextOn: realDate.optional() })
 

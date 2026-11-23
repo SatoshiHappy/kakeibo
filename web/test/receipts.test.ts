@@ -59,6 +59,14 @@ const auth = () => ({ 'cf-access-jwt-assertion': token })
 const get = (path: string) => request(path, { headers: auth() })
 const post = (path: string) => request(path, { method: 'POST', headers: auth() })
 
+
+describe('レシートの要求の鍵', () => {
+  it('口が作る鍵の前置き(recurring- など)で始まる鍵は 400', async () => {
+    expect((await upload([jpeg()], 'recurring-1-2026-12-27')).status).toBe(400)
+    expect((await upload([jpeg()], 'stmt-purchase-x')).status).toBe(400)
+  })
+})
+
 describe('画像を送る', () => {
   it('D1 に行が入り画像の置き場(バケット)に置かれ、stored_at が入る(読み取り待ち)', async () => {
     const res = await upload([jpeg(), jpeg()])
