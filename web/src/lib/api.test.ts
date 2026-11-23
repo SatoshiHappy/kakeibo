@@ -19,7 +19,7 @@ function setup(responses: (Response | Error)[], flag = false, updateFlag = false
       removeItem: (k) => void store.delete(k),
     },
     reload: vi.fn(),
-    onUpdated: vi.fn(),
+    onReloaded: vi.fn(),
   }
   return { api: createApi(deps), deps, store, calls }
 }
@@ -83,14 +83,16 @@ describe('表 K', () => {
     expect(store.get(RELOAD_FLAG)).toBe('1')
     expect(store.get(UPDATE_FLAG)).toBe('1')
   })
-  it('K1: 版の印がある(K7 で読み込み直した後の)最初の 2xx だけ、端末の画面を取り直させる', async () => {
-    const after = setup([json(200, {}), json(200, {})], false, true)
-    await after.api.request('GET /api/me')
-    await after.api.request('GET /api/me')
-    expect(after.deps.onUpdated).toHaveBeenCalledTimes(1)
-    const plain = setup([json(200, {})], true)
+  it('K1: 印がある(K2・K7 で読み込み直した後の)最初の 2xx だけ、端末の画面を取り直させる', async () => {
+    for (const [login, update] of [[false, true], [true, false], [true, true]] as const) {
+      const after = setup([json(200, {}), json(200, {})], login, update)
+      await after.api.request('GET /api/me')
+      await after.api.request('GET /api/me')
+      expect(after.deps.onReloaded).toHaveBeenCalledTimes(1)
+    }
+    const plain = setup([json(200, {})])
     await plain.api.request('GET /api/me')
-    expect(plain.deps.onUpdated).not.toHaveBeenCalled()
+    expect(plain.deps.onReloaded).not.toHaveBeenCalled()
   })
   it('帯が扱う誤り(401・409 contract_mismatch・利用者の表に無い 403)だけを shownInBar とする(CSRF の 403・ほかの 409 は違う)', async () => {
     const { api } = setup([json(401, {}), json(409, { error: 'contract_mismatch' }), json(403, { error: 'forbidden' }), json(403, { error: 'csrf' }), json(409, { error: 'changed' })], true, true)

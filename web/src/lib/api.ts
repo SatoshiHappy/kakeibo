@@ -40,8 +40,8 @@ export type ApiDeps = {
   fetch: (input: string, init: RequestInit) => Promise<Response>
   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
   reload: () => void
-  /** K7 で読み込み直した後の最初の K1(端末に置いた画面を新しい版に取り直させる) */
-  onUpdated?: () => void
+  /** K2・K7 で読み込み直した後の最初の K1(端末に置いた画面を今の版に取り直させる) */
+  onReloaded?: () => void
 }
 
 type RequestOptions = {
@@ -119,11 +119,11 @@ export function createApi(deps: ApiDeps) {
     }
     if (res.ok) {
       // K1
+      const reloaded = deps.storage.getItem(RELOAD_FLAG) !== null || deps.storage.getItem(UPDATE_FLAG) !== null
       deps.storage.removeItem(RELOAD_FLAG)
-      if (deps.storage.getItem(UPDATE_FLAG) !== null) {
-        deps.storage.removeItem(UPDATE_FLAG)
-        deps.onUpdated?.() // K7 で読み込み直した後。Service Worker に端末の画面を取り直させる(ログインの済んだ後に)
-      }
+      deps.storage.removeItem(UPDATE_FLAG)
+      // K2・K7 で読み込み直した後(ログインの済んだ後)。Service Worker に端末の画面を取り直させる(次にふつうに開いたとき、置き場の古い版を出さない)
+      if (reloaded) deps.onReloaded?.()
       setState('ok')
       return res.status === 204 ? undefined : await res.json()
     }

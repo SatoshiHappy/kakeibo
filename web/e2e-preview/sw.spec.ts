@@ -55,7 +55,7 @@ test('K7 で読み込み直した画面が口に通った後に頼むと、端�
   await page.evaluate(() => navigator.serviceWorker.ready)
   // 端末に古い版の画面が置いてある状態にする
   await page.evaluate(async (name) => (await caches.open(name)).put('/', new Response('<!doctype html><title>old</title>', { headers: { 'content-type': 'text/html' } })), CACHE)
-  // 頼むのは画面(src/lib/query.ts の onUpdated)。本番のビルドの E2E では口が 401 なので、画面の代わりに頼む
+  // 頼むのは画面(src/lib/query.ts の onReloaded)。本番のビルドの E2E では口が 401 なので、画面の代わりに頼む
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null) // 初めて開いた直後は、まだ Service Worker の下に無いことがある
   await page.evaluate(() => navigator.serviceWorker.controller!.postMessage('refresh-shell'))
   await expect

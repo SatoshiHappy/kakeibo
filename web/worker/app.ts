@@ -22,9 +22,12 @@ export const app = new Hono<AppEnv>().basePath('/api')
 app.use('*', secureHeaders())
 // すべての /api/* に掛ける。例外の経路を作らない(基盤 §3.1)
 app.use('*', authenticate)
-// 表 KV: 画面が送った契約の版が口と違えば、書き込みの停止と入力の検査より先に断る(画面は下書きを残して読み込み直す = 表 K の K7)
+// 表 KV: 画面が送った契約の版が口と違えば、書き込みの停止と入力の検査より先に断る(画面は下書きを残して読み込み直す = 表 K の K7)。
+// 画面の印(X-Requested-With)があって版の無い呼び出しは、版を送る前の画面(Service Worker の置き場に残った古い版)。
+// その画面が知る読み込み直しの道は 401 だけなので、401 で断って網から今の版を読ませる(表 K の K2)
 app.use('*', async (c, next) => {
   const version = c.req.header(CONTRACT_VERSION_HEADER)
+  if (version === undefined && c.req.header('X-Requested-With') === 'XMLHttpRequest') return c.json({ error: 'contract_mismatch' }, 401)
   if (version !== undefined && version !== CONTRACT_VERSION) return c.json({ error: 'contract_mismatch' }, 409)
   await next()
 })
