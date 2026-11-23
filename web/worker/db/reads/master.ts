@@ -26,21 +26,21 @@ export const categoryAmountRows = read(
      WHERE n.occurred_on >= ? AND n.occurred_on < ?
      GROUP BY n.category_id
    )
-   SELECT c.id AS categoryId, c.name, c.kind, c.retired_at IS NOT NULL AS retired, COALESCE(spent.total, 0) AS amount,
+   SELECT c.id AS itemCategoryId, c.name, c.kind, c.retired_at IS NOT NULL AS retired, COALESCE(spent.total, 0) AS amount,
           ${BUDGET_SQL} AS budget
    FROM item_categories c LEFT JOIN spent ON spent.category_id = c.id
    ORDER BY c.sort_order, c.id`,
-  z.strictObject({ categoryId: int, name: text, kind: text, retired: flag, amount: int, budget: intOrNull }),
+  z.strictObject({ itemCategoryId: int, name: text, kind: text, retired: flag, amount: int, budget: intOrNull }),
   (range: { start: string; months: 1 | 12 } | null, budgetMonth: string | null) =>
     range ? [range.start, `${addMonths(range.start.slice(0, 7), range.months)}-01`, budgetMonth] : ['0000-01-01', '9999-12-32', budgetMonth],
 )
 
 /** 月 [from, to] の、月・商品カテゴリごとの額の和 */
 export const trendPoints = read(
-  `SELECT substr(n.occurred_on, 1, 7) AS month, n.category_id AS categoryId, n.kind, SUM(n.amount) AS amount
+  `SELECT substr(n.occurred_on, 1, 7) AS month, n.category_id AS itemCategoryId, n.kind, SUM(n.amount) AS amount
    FROM ${COUNTED_SQL} n
    WHERE n.occurred_on >= ? AND n.occurred_on < date(?, '+1 month')
    GROUP BY month, n.category_id ORDER BY month, n.category_id`,
-  z.strictObject({ month: text, categoryId: int, kind: text, amount: int }),
+  z.strictObject({ month: text, itemCategoryId: int, kind: text, amount: int }),
   (from: string, to: string) => [`${from}-01`, `${to}-01`],
 )

@@ -96,9 +96,9 @@ describe('止める(C1〜C9)', () => {
 
 describe('楽天カードの行の鍵(データと照合 §1.9 の row_key)', () => {
   it('請求月・利用日・利用店名・利用者・利用金額のそろえた文字・同じ中身の何番目か の JSON の配列(固定の入力と鍵。作り方を変えると同じ明細データが 2 度入る)', () => {
-    expect(rowKeyOf('2026-11', { usedOn: '2026-10-11', merchant: 'ＡＢＣ "店"', cardUser: '本人', amountCell: '-1200', ordinal: 2 })).toBe(
+    expect(rowKeyOf('2026-11', { occurredOn: '2026-10-11', description: 'ＡＢＣ "店"', cardUser: '本人', amountCell: '-1200', ordinal: 2 })).toBe(
       '["2026-11","2026-10-11","ＡＢＣ \\"店\\"","本人","-1200",2]',
     )
-    expect(rowKeyOf('2026-11', { usedOn: '2026-10-11', merchant: '', cardUser: '家族', amountCell: '-', ordinal: 1 })).toBe('["2026-11","2026-10-11","","家族","-",1]')
+    expect(rowKeyOf('2026-11', { occurredOn: '2026-10-11', description: '', cardUser: '家族', amountCell: '-', ordinal: 1 })).toBe('["2026-11","2026-10-11","","家族","-",1]')
   })
 })

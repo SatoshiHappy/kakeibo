@@ -14,7 +14,7 @@ const expense = (key: string, version: string | null, body: Record<string, unkno
     'content-type': 'application/json',
     ...(version === null ? {} : { [CONTRACT_VERSION_HEADER]: version }),
   },
-  body: JSON.stringify({ clientRequestId: key, receiptId: null, spentOn: '2026-11-01', storeName: '店', paymentMethod: 'cash', items: [{ name: null, categoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }], adjustments: [], ...body }),
+  body: JSON.stringify({ clientRequestId: key, receiptId: null, occurredOn: '2026-11-01', storeName: '店', paymentMethod: 'cash', items: [{ name: null, itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }], adjustments: [], ...body }),
 })
 
 afterEach(() => vi.restoreAllMocks())
@@ -66,8 +66,8 @@ describe('表 KV 口の版の照合', () => {
     expect(await countRows('entries')).toBe(0)
   })
   it('KV の 4 行: 入力の検査(400)と書き込みの停止(503)より先に断る(古い名前の体が入力の誤りで落ちる前に読み込み直させる)', async () => {
-    expect((await request('/api/expenses', expense('kv4-bad', OLD, { spentOn: 'not-a-date' }))).status).toBe(409)
-    expect((await request('/api/expenses', expense('kv4-bad', CONTRACT_VERSION, { spentOn: 'not-a-date' }))).status).toBe(400)
+    expect((await request('/api/expenses', expense('kv4-bad', OLD, { occurredOn: 'not-a-date' }))).status).toBe(409)
+    expect((await request('/api/expenses', expense('kv4-bad', CONTRACT_VERSION, { occurredOn: 'not-a-date' }))).status).toBe(400)
     expect((await request('/api/expenses', expense('kv4-frozen', OLD), { WRITES_FROZEN: '1' })).status).toBe(409)
   })
 })

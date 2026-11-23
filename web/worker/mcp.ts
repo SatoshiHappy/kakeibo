@@ -48,9 +48,9 @@ function buildServer(call: ReturnType<typeof caller>) {
   const read = { readOnlyHint: true }
 
   server.registerTool(
-    'list_categories',
+    'list_item_categories',
     { description: '費目の一覧(id・名前・やめたか)。支出の品目に付ける費目を選ぶときに読む。', annotations: read },
-    () => call('/categories'),
+    () => call('/item-categories'),
   )
   server.registerTool(
     'list_payment_methods',
@@ -98,7 +98,7 @@ function buildServer(call: ReturnType<typeof caller>) {
       inputSchema: { id: z.number().int().describe('支出の id'), position: z.number().int().describe('品目の位置(1 から)'), ...itemCategoryBody.shape },
       annotations: { idempotentHint: true },
     },
-    ({ id, position, categoryId }) => call(`/expenses/${id}/items/${position}`, { method: 'PATCH', json: { categoryId } }),
+    ({ id, position, itemCategoryId }) => call(`/expenses/${id}/items/${position}`, { method: 'PATCH', json: { itemCategoryId } }),
   )
   server.registerTool(
     'delete_expense',

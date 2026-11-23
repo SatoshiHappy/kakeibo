@@ -92,7 +92,7 @@ export async function countRows(table: Table) {
  * 明細データの行(id の順)と、行が指す支出・指し方。読む口は無い。
  * 形は今の列の名前のまま返す(段 6 で表が変わっても、ここで同じ形に直してテストの本体を変えない)
  */
-export async function statementRows() {
+export async function statementRowsInDb() {
   const { results } = await env.DB.prepare('SELECT id, occurred_on AS used_on, amount, fee, entry_id AS expense_id, entry_origin AS expense_origin FROM statement_rows ORDER BY id').all<{
     id: number
     used_on: string
@@ -110,7 +110,7 @@ export async function statementRawCells() {
   return results
 }
 
-/** 支出の全部(id の順。月をまたいで読む口は無い)。amount = 支出の額(商品の額の和)。形は statementRows と同じく今の列の名前 */
+/** 支出の全部(id の順。月をまたいで読む口は無い)。amount = 支出の額(商品の額の和)。形は statementRowsInDb と同じく今の列の名前 */
 export async function expenseRows() {
   const { results } = await env.DB.prepare(
     'SELECT id, origin, occurred_on AS spent_on, (SELECT SUM(amount) FROM items WHERE entry_id = e.id) AS amount FROM entries e ORDER BY id',
@@ -165,7 +165,7 @@ export async function seedRecurring(o: { day: number; nextOn: string; ended?: bo
   return (await env.DB.prepare('SELECT id FROM recurring_entries WHERE client_request_id = ?').bind(o.key).first<{ id: number }>())!.id
 }
 
-/** 登録から作った支出と品目(日付の順)。形は今の列の名前(statementRows と同じ考え) */
+/** 登録から作った支出と品目(日付の順)。形は今の列の名前(statementRowsInDb と同じ考え) */
 export async function recurringMade(recurringId: number) {
   const { results } = await env.DB.prepare(
     `SELECT e.occurred_on AS spent_on, e.store_name, e.payment_method, e.origin, i.category_id, i.amount FROM entries e JOIN items i ON i.entry_id = e.id
@@ -202,8 +202,8 @@ export async function renameRecurring(recurringId: number, name: string) {
 }
 
 /** 登録の商品カテゴリを書き換える(口を通さずに、表のトリガーが断るかを確かめる) */
-export async function setRecurringCategory(recurringId: number, categoryId: number) {
-  await env.DB.prepare('UPDATE recurring_entries SET category_id = ? WHERE id = ?').bind(categoryId, recurringId).run()
+export async function setRecurringCategory(recurringId: number, itemCategoryId: number) {
+  await env.DB.prepare('UPDATE recurring_entries SET category_id = ? WHERE id = ?').bind(itemCategoryId, recurringId).run()
 }
 
 /** 名前が FAILING_ITEM_NAME の品目を書くと失敗するトリガーを、fn の間だけ置く(途中の書き込みの失敗を起こす) */
@@ -257,10 +257,10 @@ export async function integrityCounts() {
 }
 
 /** 商品カテゴリと月の予算の行の数(額が NULL の行も数える。予算の読む口は NULL の行と行の無いことを分けない) */
-export async function budgetRowCount(categoryIds: number[], fromMonth: string) {
+export async function budgetRowCount(itemCategoryIds: number[], fromMonth: string) {
   return (
     await env.DB.prepare('SELECT count(*) AS n FROM budgets WHERE category_id IN (SELECT value FROM json_each(?)) AND from_month = ?')
-      .bind(JSON.stringify(categoryIds), fromMonth)
+      .bind(JSON.stringify(itemCategoryIds), fromMonth)
       .first<{ n: number }>()
   )!.n
 }

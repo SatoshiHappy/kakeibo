@@ -4,15 +4,15 @@
 import { expect, test, type Page } from '@playwright/test'
 
 const methods = [{ code: 'rakuten_card', label: '楽天カード' }]
-const charge = (id: number, usedOn: string, amount: number) => ({ id, usedOn, merchant: `明細店${id}`, cardUser: '本人', amount })
-const expense = (id: number, spentOn: string, amount: number) => ({ id, spentOn, storeName: `支出店${id}`, paymentMethod: 'rakuten_card', amount })
+const statementRow = (id: number, occurredOn: string, amount: number) => ({ id, occurredOn, description: `明細店${id}`, cardUser: '本人', amount })
+const expense = (id: number, occurredOn: string, amount: number) => ({ id, occurredOn, storeName: `支出店${id}`, paymentMethod: 'rakuten_card', amount })
 
 async function stub(page: Page) {
   let items: unknown[] = [
-    { type: 'row_candidates', charge: charge(1, '2025-09-10', 1200), candidates: [expense(11, '2025-09-09', 1200), expense(12, '2025-09-12', 1200)] },
-    { type: 'merge_candidates', expense: expense(21, '2025-09-15', 3300), charges: [charge(2, '2025-09-15', 3300)] },
-    { type: 'diff', expense: expense(31, '2025-09-20', 5000), diff: -100, charges: [charge(3, '2025-09-20', 4900)] },
-    { type: 'diff', expense: expense(41, '2025-09-21', 800), diff: 20, charges: [charge(4, '2025-09-21', 820)] },
+    { type: 'row_candidates', statementRow: statementRow(1, '2025-09-10', 1200), candidates: [expense(11, '2025-09-09', 1200), expense(12, '2025-09-12', 1200)] },
+    { type: 'merge_candidates', expense: expense(21, '2025-09-15', 3300), statementRows: [statementRow(2, '2025-09-15', 3300)] },
+    { type: 'diff', expense: expense(31, '2025-09-20', 5000), diff: -100, statementRows: [statementRow(3, '2025-09-20', 4900)] },
+    { type: 'diff', expense: expense(41, '2025-09-21', 800), diff: 20, statementRows: [statementRow(4, '2025-09-21', 820)] },
   ]
   const sent: { path: string; body: unknown }[] = []
   await page.route('**/api/review', (route) => route.fulfill({ json: { items, paymentMethods: methods } }))
@@ -20,12 +20,12 @@ async function stub(page: Page) {
     const req = route.request()
     if (req.method() !== 'POST') return route.fallback()
     const path = new URL(req.url()).pathname
-    const body = req.postDataJSON() as { chargeId?: number; expenseId?: number }
+    const body = req.postDataJSON() as { statementRowId?: number; expenseId?: number }
     sent.push({ path, body })
     // 操作を受けたカードを、次の読み込みから外す
     items = items.filter((it) => {
-      const i = it as { charge?: { id: number }; expense?: { id: number } }
-      const hit = (body.chargeId !== undefined && i.charge?.id === body.chargeId) || (body.expenseId !== undefined && i.expense?.id === body.expenseId)
+      const i = it as { statementRow?: { id: number }; expense?: { id: number } }
+      const hit = (body.statementRowId !== undefined && i.statementRow?.id === body.statementRowId) || (body.expenseId !== undefined && i.expense?.id === body.expenseId)
       return !hit
     })
     await route.fulfill({ json: {} })
@@ -66,8 +66,8 @@ test('L1・L2・L4 のカード: 押したボタンどおりの要求を送り�
   await expect(page).toHaveURL(/\/expenses\/41\?from=review$/)
 
   expect(sent).toEqual([
-    { path: '/api/review/link', body: { chargeId: 1, expenseId: 12 } },
-    { path: '/api/review/reject', body: { chargeId: 2, expenseId: 21 } },
+    { path: '/api/review/link', body: { statementRowId: 1, expenseId: 12 } },
+    { path: '/api/review/reject', body: { statementRowId: 2, expenseId: 21 } },
     { path: '/api/review/ack-diff', body: { expenseId: 31, diff: -100 } },
   ])
 })
@@ -79,5 +79,5 @@ test('L1 の「どれでもない」は明細の行だけを送る', async ({ pa
   await l1.getByRole('button', { name: 'どれでもない' }).click()
   await page.getByRole('dialog', { name: 'どの支出とも結びませんか?' }).getByRole('button', { name: 'どれでもない' }).click()
   await expect(l1).toHaveCount(0)
-  expect(sent).toEqual([{ path: '/api/review/none', body: { chargeId: 1 } }])
+  expect(sent).toEqual([{ path: '/api/review/none', body: { statementRowId: 1 } }])
 })

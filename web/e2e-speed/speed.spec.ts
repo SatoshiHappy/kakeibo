@@ -22,7 +22,7 @@ async function once(browser: Browser) {
     const t0 = Date.now()
     await page.goto('/', { waitUntil: 'commit' })
     // ホームの応答から描く中身(最初の商品カテゴリの名前)が出るまで
-    await page.getByText(HOME_RESPONSE.categories[0]!.name, { exact: true }).first().waitFor({ timeout: 10_000 })
+    await page.getByText(HOME_RESPONSE.itemCategories[0]!.name, { exact: true }).first().waitFor({ timeout: 10_000 })
     return Date.now() - t0
   }
   const first = await measure()

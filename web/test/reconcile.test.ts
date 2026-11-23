@@ -3,7 +3,7 @@ import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { reconcileStatements } from '../worker/domain/reconcile'
 import { accessToken, request, serveTestCerts, statementCsv, type StatementLine, versionOf } from './helpers'
-import { addUser, clearTables, deleteUncategorizedRole, expenseRows, integrityCounts, runWrites, statementRows, withoutUncategorized, statementRawCells } from './db'
+import { addUser, clearTables, deleteUncategorizedRole, expenseRows, integrityCounts, runWrites, statementRowsInDb, withoutUncategorized, statementRawCells } from './db'
 
 let token: string
 let seq = 0
@@ -35,7 +35,7 @@ async function importCsv(lines: Line[]) {
 }
 
 /** 人の支出を保存して id と自然な鍵(client_request_id)を返す */
-async function saveExpenseWithKey(spentOn: string, amount: number, paymentMethod = 'rakuten_card') {
+async function saveExpenseWithKey(occurredOn: string, amount: number, paymentMethod = 'rakuten_card') {
   const key = `e-${++seq}`
   const res = await request('/api/expenses', {
     method: 'POST',
@@ -43,10 +43,10 @@ async function saveExpenseWithKey(spentOn: string, amount: number, paymentMethod
     body: JSON.stringify({
       clientRequestId: key,
       receiptId: null,
-      spentOn,
+      occurredOn,
       storeName: 'レシートの店',
       paymentMethod,
-      items: [{ name: '品物', categoryId: 1, taxRate: null, baseAmount: amount }],
+      items: [{ name: '品物', itemCategoryId: 1, taxRate: null, baseAmount: amount }],
       adjustments: [],
     }),
   })
@@ -54,29 +54,29 @@ async function saveExpenseWithKey(spentOn: string, amount: number, paymentMethod
   return { id: (await res.json<{ id: number }>()).id, key }
 }
 
-const saveExpense = async (spentOn: string, amount: number, paymentMethod = 'rakuten_card') => (await saveExpenseWithKey(spentOn, amount, paymentMethod)).id
+const saveExpense = async (occurredOn: string, amount: number, paymentMethod = 'rakuten_card') => (await saveExpenseWithKey(occurredOn, amount, paymentMethod)).id
 
-const charges = statementRows
+const statementRows = statementRowsInDb
 const uncategorizedId = async () =>
-  (await (await request('/api/categories', { headers: auth() })).json<{ categories: { id: number; systemRole: string | null }[] }>()).categories.find((c) => c.systemRole === 'uncategorized')!.id
+  (await (await request('/api/item-categories', { headers: auth() })).json<{ itemCategories: { id: number; systemRole: string | null }[] }>()).itemCategories.find((c) => c.systemRole === 'uncategorized')!.id
 const patchCategory = async (id: number, body: object) =>
-  expect((await request(`/api/categories/${id}`, { method: 'PATCH', headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify(body) })).status).toBe(200)
+  expect((await request(`/api/item-categories/${id}`, { method: 'PATCH', headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify(body) })).status).toBe(200)
 
 describe('取り込み(表 C)', () => {
   it('C14: 候補の無い新しい行は明細の支出(未分類)になる', async () => {
     const r = await importCsv([{ date: day(10), amount: 1200 }])
     expect(r.status).toBe(201)
     expect(r.body).toMatchObject({ billingMonth: thisMonth, rowsNew: 1 })
-    const [ch] = await charges()
+    const [ch] = await statementRows()
     expect(ch.expense_origin).toBe('statement_purchase')
-    const detail = await (await request(`/api/expenses/${ch!.expense_id}`, { headers: auth() })).json<{ items: { categoryId: number }[] }>()
-    expect(detail.items.map((i) => i.categoryId)).toEqual([await uncategorizedId()])
+    const detail = await (await request(`/api/expenses/${ch!.expense_id}`, { headers: auth() })).json<{ items: { itemCategoryId: number }[] }>()
+    expect(detail.items.map((i) => i.itemCategoryId)).toEqual([await uncategorizedId()])
   })
   it('「未分類」の行(system_categories)が無ければ、品目の費目が NOT NULL で断られ batch ごと何も書かない(§1.3)', async () => {
     await withoutUncategorized(async () => {
       const r = await importCsv([{ date: day(10), amount: 1200 }])
       expect(r.status).toBe(500)
-      expect(await charges()).toEqual([])
+      expect(await statementRows()).toEqual([])
       expect(await expenseRows()).toEqual([])
     })
     await expect(deleteUncategorizedRole()).rejects.toThrow('system_categories is fixed')
@@ -94,18 +94,18 @@ describe('取り込み(表 C)', () => {
     await importCsv([{ date: day(10), amount: 1200 }])
     const r = await importCsv([{ date: day(10), amount: 1200 }])
     expect(r.body).toMatchObject({ rowsNew: 0, rowsChanged: 0, rowsMissing: 0 })
-    expect(await charges()).toHaveLength(1)
+    expect(await statementRows()).toHaveLength(1)
     expect(await expenseRows()).toHaveLength(1)
   })
   it('C11: 支払方法・手数料が変わった行は飛ばして「変わった行」に数える', async () => {
     await importCsv([{ date: day(10), amount: 1200 }])
     const r = await importCsv([{ date: day(10), amount: 1200, payment: '分割', fee: 30 }])
     expect(r.body).toMatchObject({ rowsNew: 0, rowsChanged: 1 })
-    expect((await charges())[0].fee).toBe(0)
+    expect((await statementRows())[0].fee).toBe(0)
   })
   it('C12: 利用金額 - ・手数料 0 は行だけ入れる(照合しない)', async () => {
     await importCsv([{ date: day(1), amount: '-' }, { date: day(10), amount: 100 }])
-    const dash = (await charges()).find((c) => c.amount === null)!
+    const dash = (await statementRows()).find((c) => c.amount === null)!
     expect(dash.expense_id).toBeNull()
   })
   it('C13・C15: 手数料が 0 でなければ手数料の支出(請求月の 1 日)を作る(境: -1・0・1)', async () => {
@@ -124,7 +124,7 @@ describe('取り込み(表 C)', () => {
     await importCsv([{ date: day(10), amount: 1200, shop: 'A' }, { date: day(11), amount: 300, shop: 'B' }])
     const r = await importCsv([{ date: day(10), amount: 1200, shop: 'A' }])
     expect(r.body).toMatchObject({ rowsMissing: 1 })
-    expect(await charges()).toHaveLength(2)
+    expect(await statementRows()).toHaveLength(2)
   })
   it('止めた取り込みは何も書かない', async () => {
     const form = new FormData()
@@ -139,31 +139,31 @@ describe('照合: レシートが先、明細が後', () => {
   it('同じ日・同じ額は自動で結ぶ(表 A-1 の 2 行)。明細の支出は作らない', async () => {
     const p = await saveExpense(day(10), 1200)
     await importCsv([{ date: day(10), amount: 1200 }])
-    const [ch] = await charges()
+    const [ch] = await statementRows()
     expect(ch).toMatchObject({ expense_id: p, expense_origin: 'person' })
     expect(await expenseRows()).toHaveLength(1)
   })
   it('日付がずれた候補は結ばず、明細の支出も作らない(6 行)', async () => {
     await saveExpense(day(10), 1200)
     await importCsv([{ date: day(12), amount: 1200 }])
-    const [ch] = await charges()
+    const [ch] = await statementRows()
     expect(ch.expense_id).toBeNull()
     expect(await expenseRows()).toHaveLength(1)
   })
   it('現金の支出は同じ日でも自動では結ばない(3 行)', async () => {
     await saveExpense(day(10), 1200, 'cash')
     await importCsv([{ date: day(10), amount: 1200 }])
-    expect((await charges())[0].expense_id).toBeNull()
+    expect((await statementRows())[0].expense_id).toBeNull()
   })
 })
 
 describe('照合: 明細が先、レシートが後(表 B)', () => {
   it('B7: 同じ日・同じ額のレシートは明細の支出と自動でまとまる', async () => {
     await importCsv([{ date: day(10), amount: 1200 }])
-    const [before] = await charges()
+    const [before] = await statementRows()
     expect(before.expense_origin).toBe('statement_purchase')
     const p = await saveExpense(day(10), 1200)
-    const [after] = await charges()
+    const [after] = await statementRows()
     expect(after).toMatchObject({ expense_id: p, expense_origin: 'person' })
     const rows = await expenseRows()
     expect(rows).toHaveLength(1)
@@ -172,13 +172,13 @@ describe('照合: 明細が先、レシートが後(表 B)', () => {
   it('B6: 日付がずれたレシートはまとめない(明細の支出は残る)', async () => {
     await importCsv([{ date: day(10), amount: 1200 }])
     await saveExpense(day(12), 1200)
-    expect((await charges())[0].expense_origin).toBe('statement_purchase')
+    expect((await statementRows())[0].expense_origin).toBe('statement_purchase')
     expect(await expenseRows()).toHaveLength(2)
   })
   it('B3: 額が違うレシートは関係しない', async () => {
     await importCsv([{ date: day(10), amount: 1200 }])
     await saveExpense(day(10), 1100)
-    expect((await charges())[0].expense_origin).toBe('statement_purchase')
+    expect((await statementRows())[0].expense_origin).toBe('statement_purchase')
   })
 })
 
@@ -188,28 +188,28 @@ describe('人の支出を消す・直す(§2.2)', () => {
     await importCsv([{ date: day(10), amount: 1200 }])
     const res = await request(`/api/expenses/${p}`, { method: 'DELETE', headers: auth() })
     expect(res.status).toBe(204)
-    const [ch] = await charges()
+    const [ch] = await statementRows()
     expect(ch.expense_origin).toBe('statement_purchase')
     expect((await expenseRows()).map((e) => e.origin)).toEqual(['statement_purchase'])
   })
   it('候補だった支出の日付を直して候補でなくなると、行は明細の支出になる', async () => {
     const p = await saveExpense(day(10), 1200)
     await importCsv([{ date: day(12), amount: 1200 }]) // 6 行: 何もしない
-    expect((await charges())[0].expense_id).toBeNull()
+    expect((await statementRows())[0].expense_id).toBeNull()
     const res = await request(`/api/expenses/${p}`, {
       method: 'PUT',
       headers: { ...auth(), 'content-type': 'application/json' },
       body: JSON.stringify({
         baseUpdatedAt: await versionOf(p, token),
-        spentOn: day(10),
+        occurredOn: day(10),
         storeName: 'x',
         paymentMethod: 'rakuten_card',
-        items: [{ name: '品物', categoryId: 1, taxRate: null, baseAmount: 999, stockItemId: null, stockQuantity: null }], // 額を変えた
+        items: [{ name: '品物', itemCategoryId: 1, taxRate: null, baseAmount: 999, stockItemId: null, stockQuantity: null }], // 額を変えた
         adjustments: [],
       }),
     })
     expect(res.status).toBe(200)
-    expect((await charges())[0].expense_origin).toBe('statement_purchase')
+    expect((await statementRows())[0].expense_origin).toBe('statement_purchase')
   })
   it('明細の支出は消せない', async () => {
     await importCsv([{ date: day(10), amount: 1200 }])
@@ -220,17 +220,17 @@ describe('人の支出を消す・直す(§2.2)', () => {
 
 describe('手数料の支出の費目(表 F)', () => {
   // 楽天カードで払った人の支出を、品目ごとの [費目, 額] で作る
-  async function saveItems(spentOn: string, items: [number, number][]) {
+  async function saveItems(occurredOn: string, items: [number, number][]) {
     const res = await request('/api/expenses', {
       method: 'POST',
       headers: { ...auth(), 'content-type': 'application/json' },
       body: JSON.stringify({
         clientRequestId: `f-${++seq}`,
         receiptId: null,
-        spentOn,
+        occurredOn,
         storeName: 'レシートの店',
         paymentMethod: 'rakuten_card',
-        items: items.map(([categoryId, baseAmount]) => ({ name: '品物', categoryId, taxRate: null, baseAmount })),
+        items: items.map(([itemCategoryId, baseAmount]) => ({ name: '品物', itemCategoryId, taxRate: null, baseAmount })),
         adjustments: [],
       }),
     })
@@ -241,16 +241,16 @@ describe('手数料の支出の費目(表 F)', () => {
   // 手数料の支出の費目を、元にした行の店の名前ごとに返す
   // 手数料の支出の日付は請求月の 1 日(routes/statements.ts)なので、請求月(今月)の一覧から引く
   const feeCategories = async () => {
-    type L = { expenses: { origin: string; storeName: string; categoryIds: number[] }[] }
+    type L = { expenses: { origin: string; storeName: string; itemCategoryIds: number[] }[] }
     const { expenses } = await (await request(`/api/expenses?month=${thisMonth}`, { headers: auth() })).json<L>()
-    return Object.fromEntries(expenses.filter((e) => e.origin === 'statement_fee').map((e) => [e.storeName, e.categoryIds[0]]))
+    return Object.fromEntries(expenses.filter((e) => e.origin === 'statement_fee').map((e) => [e.storeName, e.itemCategoryIds[0]]))
   }
 
   it('F1: 額のある行が結ばれていない(候補が 2 つ)なら未分類', async () => {
     await saveItems(day(5), [[1, 500]])
     await saveItems(day(5), [[3, 500]])
     await importCsv([{ date: day(5), amount: 500, fee: 30, shop: 'A' }])
-    expect((await charges())[0].expense_id).toBeNull()
+    expect((await statementRows())[0].expense_id).toBeNull()
     expect(await feeCategories()).toEqual({ A: await uncategorized() })
   })
   it('F2: 結んだ支出の費目が 1 種類ならその費目(人の支出・明細の支出)', async () => {
@@ -332,11 +332,11 @@ describe('手数料の支出の費目(表 F)', () => {
   it('後で元の支出の費目を直しても、手数料の支出の費目はついていかない(J7)', async () => {
     await saveItems(day(5), [[3, 700]])
     await importCsv([{ date: day(5), amount: 700, fee: 30, shop: 'A' }])
-    const p = (await charges())[0].expense_id!
+    const p = (await statementRows())[0].expense_id!
     expect((await request(`/api/expenses/${p}/items/1`, {
       method: 'PATCH',
       headers: { ...auth(), 'content-type': 'application/json' },
-      body: JSON.stringify({ categoryId: 1 }),
+      body: JSON.stringify({ itemCategoryId: 1 }),
     })).status).toBe(200)
     expect(await feeCategories()).toEqual({ A: 3 })
   })
@@ -375,7 +375,7 @@ describe('取り込みの画面の結果と取り込み済みの一覧(データ
       { date: day(10), amount: 1200 },
       { date: day(11), amount: 500 },
     ])
-    expect(r.body).toMatchObject({ rowsNew: 2, linkedToPerson: 1, statementExpenses: 1, reviewCount: 1 })
+    expect(r.body).toMatchObject({ rowsNew: 2, linkedToPerson: 1, unregisteredExpenses: 1, reviewCount: 1 })
   })
   it('請求月ごとに、行の数と最後に取り込んだ時刻を新しい月から返す', async () => {
     await importCsv([{ date: day(10), amount: 1200 }])
@@ -393,7 +393,7 @@ describe('読んでから書くまでの割り込み', () => {
   it('突き合わせが未登録の支出を作ると決めた明細データが、書く前にほかの端末で人の支出に紐づいたら、作った支出は同じ batch で消える', async () => {
     await importCsv([{ date: day(12), amount: 1200 }])
     const personId = await saveExpense(day(12), 1200) // 未登録の支出をまとめて人の支出に紐づく
-    const [row] = await charges()
+    const [row] = await statementRows()
     expect(row).toMatchObject({ expense_id: personId, expense_origin: 'person' })
     const before = await expenseRows()
     // 人の支出から外れて自由になったと見て読む(候補の人の支出も外す)= 未登録の支出を作る文
@@ -402,21 +402,21 @@ describe('読んでから書くまでの割り込み', () => {
     // 実際には人の支出に紐づいたまま(= ほかの端末が先に紐づけた)で流す
     await runWrites(...matching)
     expect(await expenseRows()).toEqual(before)
-    const [after] = await charges()
+    const [after] = await statementRows()
     expect(after).toMatchObject({ expense_id: personId, expense_origin: 'person' })
   })
   it('突き合わせが紐づけると決めた人の支出が、書く前にほかの端末で消されたら、batch ごと外部キーで断る(何も書かない)', async () => {
     await importCsv([{ date: day(10), amount: 1000 }])
-    const [row] = await charges()
+    const [row] = await statementRows()
     expect(row!.expense_origin).toBe('statement_purchase')
     const { id, key } = await saveExpenseWithKey(day(10), 999) // 額が違うので、保存の時点では紐づかない
     // 直した後の値(額 1000)で突き合わせを読んで決める = 未登録の支出の明細データを、この支出に紐づける文
-    const matching = await reconcileStatements(env, [day(10)], { expense: { id, spentOn: day(10), amount: 1000, cardCompatible: true, key } })
+    const matching = await reconcileStatements(env, [day(10)], { expense: { id, occurredOn: day(10), amount: 1000, cardCompatible: true, key } })
     expect(matching.some((w) => w.sql.includes("entry_origin = 'person'") && w.binds[0] === key)).toBe(true)
     expect((await request(`/api/expenses/${id}`, { method: 'DELETE', headers: auth() })).status).toBe(204)
     // 口では書く前の割り込みを起こせないので、決めた文を消した後に流す
     await expect(runWrites(...matching)).rejects.toThrow('FOREIGN KEY constraint failed')
-    const [after] = await charges()
+    const [after] = await statementRows()
     expect(after).toMatchObject({ expense_id: row!.expense_id, expense_origin: 'statement_purchase' })
   })
 })

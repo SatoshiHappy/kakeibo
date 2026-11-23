@@ -9,7 +9,7 @@ test('合計・予算の行・ほか・固定費・そろそろ買う・浮い�
   // 並んで走る E2E が同じ手元の D1 に支出を書くので、読んでから画面を出すまでに変わったら読み直してやり直す
   await expect(async () => {
     const data = (await (await page.request.get(`/api/home?month=${currentMonth()}`)).json()) as HomeResponse
-    const rows = homeRows(data.categories)
+    const rows = homeRows(data.itemCategories)
     await page.goto('/')
     const summary = page.getByRole('region', { name: '毎月変わる支出' })
     // 待ちは短くし、合わなければ読み直してやり直す

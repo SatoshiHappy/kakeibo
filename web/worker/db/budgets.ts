@@ -5,12 +5,12 @@ import { write } from './run'
 export const clearBudgetFrom = write(
   `INSERT INTO budgets (category_id, from_month, amount) VALUES (?, ?, NULL)
    ON CONFLICT (category_id, from_month) DO UPDATE SET amount = NULL`,
-  (categoryId: number, fromMonth: string) => [categoryId, fromMonth],
+  (itemCategoryId: number, fromMonth: string) => [itemCategoryId, fromMonth],
 )
 
 /** ある月から効く額を入れる。null は「この月から予算なし」 */
 export const upsertBudget = write(
   `INSERT INTO budgets (category_id, from_month, amount) VALUES (?, ?, ?)
    ON CONFLICT (category_id, from_month) DO UPDATE SET amount = excluded.amount`,
-  (categoryId: number, fromMonth: string, amount: number | null) => [categoryId, fromMonth, amount],
+  (itemCategoryId: number, fromMonth: string, amount: number | null) => [itemCategoryId, fromMonth, amount],
 )

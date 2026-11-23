@@ -3,16 +3,16 @@ import { expect, test, type APIRequestContext } from '@playwright/test'
 
 const MONTH = '2020-01'
 
-async function create(request: APIRequestContext, origin: string, body: { spentOn: string; storeName: string; paymentMethod: string; categoryId: number; amount: number }) {
+async function create(request: APIRequestContext, origin: string, body: { occurredOn: string; storeName: string; paymentMethod: string; itemCategoryId: number; amount: number }) {
   const res = await request.post('/api/expenses', {
     headers: { origin },
     data: {
       clientRequestId: `e2e-list-${crypto.randomUUID()}`,
       receiptId: null,
-      spentOn: body.spentOn,
+      occurredOn: body.occurredOn,
       storeName: body.storeName,
       paymentMethod: body.paymentMethod,
-      items: [{ name: 'x', categoryId: body.categoryId, taxRate: null, baseAmount: body.amount }],
+      items: [{ name: 'x', itemCategoryId: body.itemCategoryId, taxRate: null, baseAmount: body.amount }],
       adjustments: [],
     },
   })
@@ -25,8 +25,8 @@ test('月の支出を日ごとに並べ、絞り込みと印(表 W)が出て、�
   const origin = new URL(page.url()).origin
   const tag = `${info.project.name}-${crypto.randomUUID().slice(0, 6)}`
   const ids = [
-    await create(page.request, origin, { spentOn: '2020-01-15', storeName: `カード店 ${tag}`, paymentMethod: 'rakuten_card', categoryId: 1, amount: 1200 }),
-    await create(page.request, origin, { spentOn: '2020-01-15', storeName: `現金店 ${tag}`, paymentMethod: 'cash', categoryId: 19, amount: 300 }),
+    await create(page.request, origin, { occurredOn: '2020-01-15', storeName: `カード店 ${tag}`, paymentMethod: 'rakuten_card', itemCategoryId: 1, amount: 1200 }),
+    await create(page.request, origin, { occurredOn: '2020-01-15', storeName: `現金店 ${tag}`, paymentMethod: 'cash', itemCategoryId: 19, amount: 300 }),
   ]
   try {
     await page.goto(`/list?month=${MONTH}`)

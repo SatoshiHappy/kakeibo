@@ -19,7 +19,7 @@ const goodRead = {
   storeName: 'テストストア',
   purchasedOn: '2026-11-10',
   paymentMethod: 'rakuten_card',
-  items: [{ name: '牛乳', baseAmount: 200, taxRate: 8, categoryId: 1, stockItemId: null, stockQuantity: null }],
+  items: [{ name: '牛乳', baseAmount: 200, taxRate: 8, itemCategoryId: 1, stockItemId: null, stockQuantity: null }],
   adjustments: [{ kind: 'tax', amount: 16, taxRate: 8 }],
   printedTotal: 216,
 }
@@ -64,6 +64,7 @@ describe('レシートの要求の鍵', () => {
   it('口が作る鍵の前置き(recurring- など)で始まる鍵は 400', async () => {
     expect((await upload([jpeg()], 'recurring-1-2026-12-27')).status).toBe(400)
     expect((await upload([jpeg()], 'stmt-purchase-x')).status).toBe(400)
+    expect((await upload([jpeg()], 'my-recurring-1')).status).toBe(201) // 前置きで始まらなければ通る
   })
 })
 
@@ -148,7 +149,7 @@ describe('読み取り', () => {
     expect(body).toMatchObject({ read: 'failed', errorKind: 'invalid_output' })
   })
   it('一覧に無い費目を選んだ応答は読めなかった(invalid_output)', async () => {
-    ai.doGenerate = textResult(JSON.stringify({ ...goodRead, items: [{ ...goodRead.items[0], categoryId: 999 }] }))
+    ai.doGenerate = textResult(JSON.stringify({ ...goodRead, items: [{ ...goodRead.items[0], itemCategoryId: 999 }] }))
     const { id } = await (await upload()).json<{ id: number }>()
     const body = await (await post(`/api/receipts/${id}/read`)).json<{ errorKind: string }>()
     expect(body.errorKind).toBe('invalid_output')
@@ -166,10 +167,10 @@ describe('読み取り', () => {
     expect(retire.status).toBe(200)
     let prompt = ''
     const items = [
-      { name: '洗剤', baseAmount: 300, taxRate: 10, categoryId: 1, stockItemId: live, stockQuantity: 2 },
-      { name: '洗剤 2', baseAmount: 300, taxRate: 10, categoryId: 1, stockItemId: live, stockQuantity: null },
-      { name: '返品', baseAmount: -300, taxRate: 10, categoryId: 1, stockItemId: live, stockQuantity: 1 },
-      { name: '古い', baseAmount: 100, taxRate: 10, categoryId: 1, stockItemId: retired, stockQuantity: 1 },
+      { name: '洗剤', baseAmount: 300, taxRate: 10, itemCategoryId: 1, stockItemId: live, stockQuantity: 2 },
+      { name: '洗剤 2', baseAmount: 300, taxRate: 10, itemCategoryId: 1, stockItemId: live, stockQuantity: null },
+      { name: '返品', baseAmount: -300, taxRate: 10, itemCategoryId: 1, stockItemId: live, stockQuantity: 1 },
+      { name: '古い', baseAmount: 100, taxRate: 10, itemCategoryId: 1, stockItemId: retired, stockQuantity: 1 },
     ]
     ai.doGenerate = async (opts: { prompt: { content: { type: string; text?: string }[] }[] }) => {
       prompt = JSON.stringify(opts.prompt)
@@ -183,12 +184,12 @@ describe('読み取り', () => {
     expect(prompt).not.toContain(`${retired}: 古い-`)
   })
   it('貯蓄からの費目は AI に渡さず、選んだ応答は読めなかった(invalid_output。表 Z)', async () => {
-    const { categories } = await (await get('/api/categories')).json<{ categories: { id: number; kind: string }[] }>()
-    const sid = Math.min(...categories.filter((c) => c.kind === 'savings').map((c) => c.id))
+    const { itemCategories } = await (await get('/api/item-categories')).json<{ itemCategories: { id: number; kind: string }[] }>()
+    const sid = Math.min(...itemCategories.filter((c) => c.kind === 'savings').map((c) => c.id))
     let prompt = ''
     ai.doGenerate = async (opts: { prompt: { content: { type: string; text?: string }[] }[] }) => {
       prompt = JSON.stringify(opts.prompt)
-      return textResult(JSON.stringify({ ...goodRead, items: [{ ...goodRead.items[0], categoryId: sid }] }))
+      return textResult(JSON.stringify({ ...goodRead, items: [{ ...goodRead.items[0], itemCategoryId: sid }] }))
     }
     const { id } = await (await upload()).json<{ id: number }>()
     const body = await (await post(`/api/receipts/${id}/read`)).json<{ errorKind: string }>()

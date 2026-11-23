@@ -32,7 +32,7 @@ export function Home() {
 }
 
 function HomeBody({ data, month, isCurrent }: { data: HomeResponse; month: string; isCurrent: boolean }) {
-  const rows = homeRows(data.categories)
+  const rows = homeRows(data.itemCategories)
   const rest = rows.budgetTotal - rows.variableTotal
   const saved = savingsLine(data.savings)
   return (
@@ -52,7 +52,7 @@ function HomeBody({ data, month, isCurrent }: { data: HomeResponse; month: strin
               推移
             </Link>
           </div>
-          <Donut slices={pieSlices(data.categories)} />
+          <Donut slices={pieSlices(data.itemCategories)} />
         </div>
         <CategoryRows rows={rows} month={month} />
       </section>
@@ -100,7 +100,7 @@ function CategoryRows({ rows, month }: { rows: HomeRows; month: string }) {
           const over = c.amount > c.budget
           const ratio = c.budget > 0 ? Math.round((c.amount / c.budget) * 100) : null
           return (
-            <li key={c.categoryId} className={`ccard${over ? ' over' : ''}`}>
+            <li key={c.itemCategoryId} className={`ccard${over ? ' over' : ''}`}>
               <span className="ctop">
                 <span className="dot" style={{ background: `var(${c.color})` }} />
                 <span className="name">{c.name}</span>

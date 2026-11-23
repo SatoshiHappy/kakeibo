@@ -2,12 +2,12 @@
 import { expect, test } from '@playwright/test'
 import { currentMonth } from '../src/lib/format'
 
-type Prefs = { categories: { id: number; name: string; budget: number | null }[] }
+type Prefs = { itemCategories: { id: number; name: string; budget: number | null }[] }
 
 test('予算を入れて離れると保存し、空にすると予算なし。費目の名前を直せ、重なる名前は断られる', async ({ page }, info) => {
   // 390px と 402px が並んで走るので、端末の幅ごとに別の費目を使う
   const [id, name] = info.project.name.endsWith('390') ? [11, '教育'] : [12, '交際']
-  const prefs = async () => ((await (await page.request.get(`/api/prefs?month=${currentMonth()}`)).json()) as Prefs).categories.find((c) => c.id === id)!
+  const prefs = async () => ((await (await page.request.get(`/api/prefs?month=${currentMonth()}`)).json()) as Prefs).itemCategories.find((c) => c.id === id)!
   await page.goto('/prefs')
   const origin = new URL(page.url()).origin
   try {
@@ -34,14 +34,14 @@ test('予算を入れて離れると保存し、空にすると予算なし。�
     await dialog.getByRole('button', { name: 'やめる' }).click()
     await expect(dialog).toBeHidden()
   } finally {
-    await page.request.patch(`/api/categories/${id}`, { headers: { origin }, data: { name } })
+    await page.request.patch(`/api/item-categories/${id}`, { headers: { origin }, data: { name } })
   }
 })
 
 test('費目の並びを ↑↓ で変えると、押したボタンにフォーカスが残り、口の並びも変わる', async ({ page }, info) => {
   // 並びは 1 つしかないので、片方の幅だけで走らせる
   test.skip(!info.project.name.endsWith('390'), '並びは全体で 1 つ')
-  const ids = async () => ((await (await page.request.get('/api/categories')).json()) as { categories: { id: number; name: string }[] }).categories
+  const ids = async () => ((await (await page.request.get('/api/item-categories')).json()) as { itemCategories: { id: number; name: string }[] }).itemCategories
   const before = await ids()
   await page.goto('/prefs')
   const origin = new URL(page.url()).origin
@@ -62,6 +62,6 @@ test('費目の並びを ↑↓ で変えると、押したボタンにフォー
     await down.click()
     await expect.poll(async () => (await ids()).findIndex((c) => c.name === '趣味・娯楽')).toBe(i + 2)
   } finally {
-    await page.request.put('/api/categories/order', { headers: { origin }, data: { ids: before.map((c) => c.id) } })
+    await page.request.put('/api/item-categories/order', { headers: { origin }, data: { ids: before.map((c) => c.id) } })
   }
 })

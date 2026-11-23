@@ -1,7 +1,7 @@
 // 確かめる一覧(表 L)と表 A-2・表 A-3、一覧での人の操作
 import { beforeEach, describe, expect, it } from 'vitest'
 import { accessToken, request, serveTestCerts, statementCsv, versionOf } from './helpers'
-import { addUser, clearTables, expenseRows, statementRows } from './db'
+import { addUser, clearTables, expenseRows, statementRowsInDb } from './db'
 
 let token: string
 let seq = 0
@@ -32,23 +32,23 @@ async function importCsv(lines: { date: string; amount: number; shop?: string }[
   expect(res.status).toBe(201)
 }
 
-async function saveExpense(spentOn: string, amount: number, paymentMethod = 'rakuten_card') {
+async function saveExpense(occurredOn: string, amount: number, paymentMethod = 'rakuten_card') {
   const res = await send('/api/expenses', 'POST', {
     clientRequestId: `v-${++seq}`,
     receiptId: null,
-    spentOn,
+    occurredOn,
     storeName: '店',
     paymentMethod,
-    items: [{ name: 'x', categoryId: 1, taxRate: null, baseAmount: amount }],
+    items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: amount }],
     adjustments: [],
   })
   expect(res.status).toBe(201)
   return (await res.json<{ id: number }>()).id
 }
 
-type Item = { type: string; charge?: { id: number }; expense?: { id: number }; candidates?: { id: number }[]; charges?: { id: number }[]; diff?: number; duplicateSuspects?: unknown[] }
+type Item = { type: string; statementRow?: { id: number }; expense?: { id: number }; candidates?: { id: number }[]; statementRows?: { id: number }[]; diff?: number; duplicateSuspects?: unknown[] }
 const list = async () => (await (await send('/api/review', 'GET')).json<{ items: Item[] }>()).items
-const chargeIds = async () => (await statementRows()).map((r) => r.id)
+const chargeIds = async () => (await statementRowsInDb()).map((r) => r.id)
 
 describe('L1 行の候補', () => {
   it('日付がずれた候補がある行は L1 に出て、選ぶと結ばれる', async () => {
@@ -56,15 +56,15 @@ describe('L1 行の候補', () => {
     await importCsv([{ date: day(12), amount: 500 }])
     const [l1] = await list()
     expect(l1).toMatchObject({ type: 'row_candidates', candidates: [{ id: p }] })
-    expect((await send('/api/review/link', 'POST', { chargeId: l1.charge!.id, expenseId: p })).status).toBe(200)
+    expect((await send('/api/review/link', 'POST', { statementRowId: l1.statementRow!.id, expenseId: p })).status).toBe(200)
     expect(await list()).toEqual([])
   })
   it('「どれでもない」で候補を拒否し、明細の支出になる', async () => {
     const p = await saveExpense(day(10), 500)
     await importCsv([{ date: day(12), amount: 500 }])
     const [r] = await chargeIds()
-    expect((await send('/api/review/none', 'POST', { chargeId: r })).status).toBe(200)
-    const ch = (await statementRows()).find((c) => c.id === r)
+    expect((await send('/api/review/none', 'POST', { statementRowId: r })).status).toBe(200)
+    const ch = (await statementRowsInDb()).find((c) => c.id === r)
     expect(ch!.expense_origin).toBe('statement_purchase')
     // P は「明細に無い」に出る(表 A-2 の 4 行)
     const items = await list()
@@ -78,7 +78,7 @@ describe('表 A-2(自由な支出 P の側)', () => {
     const p = await saveExpense(day(13), 800) // 日付ずれ → 自動ではまとめない
     const [l2] = await list()
     expect(l2).toMatchObject({ type: 'merge_candidates', expense: { id: p } })
-    await send('/api/review/link', 'POST', { chargeId: l2.charges![0].id, expenseId: p })
+    await send('/api/review/link', 'POST', { statementRowId: l2.statementRows![0].id, expenseId: p })
     const origins = (await expenseRows()).map((r) => r.origin)
     expect(origins).toEqual(['person'])
   })
@@ -113,7 +113,7 @@ describe('表 A-3(差あり)', () => {
     const p = await saveExpense(day(10), 1000)
     await importCsv([{ date: day(12), amount: 1001 }])
     const [r] = await chargeIds()
-    await send('/api/review/link', 'POST', { chargeId: r, expenseId: p })
+    await send('/api/review/link', 'POST', { statementRowId: r, expenseId: p })
     return { p, r }
   }
   it('A-3 の 1 行: 差 0 は出さない', async () => {
@@ -138,18 +138,18 @@ describe('表 A-3(差あり)', () => {
     // 支出の額を直して差が -1 → また出る
     await send(`/api/expenses/${p}`, 'PUT', {
       baseUpdatedAt: await versionOf(p, token),
-      spentOn: day(10),
+      occurredOn: day(10),
       storeName: '店',
       paymentMethod: 'rakuten_card',
-      items: [{ name: 'x', categoryId: 1, taxRate: null, baseAmount: 1002, stockItemId: null, stockQuantity: null }],
+      items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 1002, stockItemId: null, stockQuantity: null }],
       adjustments: [],
     })
     expect(await list()).toEqual([expect.objectContaining({ type: 'diff', diff: -1 })])
   })
   it('「別の買い物」で外すと、行は明細の支出になり、組は候補に戻らない', async () => {
     const { p, r } = await linkedWithDiff()
-    expect((await send('/api/review/reject', 'POST', { chargeId: r, expenseId: p })).status).toBe(200)
-    const ch = (await statementRows()).find((c) => c.id === r)
+    expect((await send('/api/review/reject', 'POST', { statementRowId: r, expenseId: p })).status).toBe(200)
+    const ch = (await statementRowsInDb()).find((c) => c.id === r)
     expect(ch!.expense_origin).toBe('statement_purchase')
     expect((await list()).some((i) => i.type === 'row_candidates')).toBe(false)
   })
@@ -163,8 +163,8 @@ describe('支出 1 : 明細の行 N(通販の分割発送)', () => {
       { date: day(14), amount: 1800, shop: 'B' },
     ])
     const [r1, r2] = await chargeIds()
-    await send('/api/review/link', 'POST', { chargeId: r1, expenseId: p })
-    await send('/api/review/link', 'POST', { chargeId: r2, expenseId: p })
+    await send('/api/review/link', 'POST', { statementRowId: r1, expenseId: p })
+    await send('/api/review/link', 'POST', { statementRowId: r2, expenseId: p })
     expect(await list()).toEqual([])
     const origins = (await expenseRows()).map((r) => r.origin)
     expect(origins).toEqual(['person'])
@@ -174,26 +174,26 @@ describe('支出 1 : 明細の行 N(通販の分割発送)', () => {
     const b = await saveExpense(day(11), 100)
     await importCsv([{ date: day(10), amount: 100 }])
     const [r] = await chargeIds()
-    const ch = (await statementRows()).find((c) => c.id === r)
+    const ch = (await statementRowsInDb()).find((c) => c.id === r)
     expect(ch!.expense_id).toBe(a)
-    expect((await send('/api/review/link', 'POST', { chargeId: r, expenseId: b })).status).toBe(409)
+    expect((await send('/api/review/link', 'POST', { statementRowId: r, expenseId: b })).status).toBe(409)
   })
 })
 
 // 表の行の検査(基盤 §6)で見つかったテストの無い行(A-1 の 1 行・A-2 の 2 行・表 B の B1・B2・B4・B5・B8・B9)
-async function editExpense(id: number, spentOn: string, amount: number, paymentMethod = 'rakuten_card') {
+async function editExpense(id: number, occurredOn: string, amount: number, paymentMethod = 'rakuten_card') {
   const res = await send(`/api/expenses/${id}`, 'PUT', {
     baseUpdatedAt: await versionOf(id, token),
-    spentOn,
+    occurredOn,
     storeName: '店',
     paymentMethod,
-    items: [{ name: 'x', categoryId: 1, taxRate: null, baseAmount: amount, stockItemId: null, stockQuantity: null }],
+    items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: amount, stockItemId: null, stockQuantity: null }],
     adjustments: [],
   })
   expect(res.status).toBe(200)
 }
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
-const chargeRows = statementRows
+const chargeRows = statementRowsInDb
 const mergeFor = async (p: number) => (await list()).find((i) => i.type === 'merge_candidates' && i.expense!.id === p)
 
 describe('表 A-1・表 A-2 の残りの行', () => {
@@ -227,7 +227,7 @@ describe('表 B(明細の支出のある行と、保存・直した人の支出 
     await importCsv([{ date: day(10), amount: 1200 }])
     const p = await saveExpense(day(12), 1200)
     const [r] = await chargeRows()
-    expect((await send('/api/review/reject', 'POST', { chargeId: r!.id, expenseId: p })).status).toBe(200)
+    expect((await send('/api/review/reject', 'POST', { statementRowId: r!.id, expenseId: p })).status).toBe(200)
     await editExpense(p, day(10), 1200)
     expect((await chargeRows())[0]!.expense_origin).toBe('statement_purchase')
     expect(await mergeFor(p)).toBeUndefined()
@@ -250,7 +250,7 @@ describe('表 B(明細の支出のある行と、保存・直した人の支出 
     await importCsv([{ date: day(10), amount: 1200, shop: 'A' }, { date: day(10), amount: 1200, shop: 'B' }])
     const p = await saveExpense(day(10), 1200)
     expect((await chargeRows()).map((c) => c.expense_origin)).toEqual(['statement_purchase', 'statement_purchase'])
-    expect((await mergeFor(p))!.charges).toHaveLength(2)
+    expect((await mergeFor(p))!.statementRows).toHaveLength(2)
   })
   it('B9: 同じ日・同じ額で方法が矛盾する(現金)なら、自動でまとめずまとめる候補に出す', async () => {
     await importCsv([{ date: day(10), amount: 1200 }])
@@ -261,7 +261,7 @@ describe('表 B(明細の支出のある行と、保存・直した人の支出 
 })
 
 describe('探して足す(データと照合 §4.9)', () => {
-  type Found = { expenses?: { id: number; amount: number }[]; charges?: { id: number; amount: number }[] }
+  type Found = { expenses?: { id: number; amount: number }[]; statementRows?: { id: number; amount: number }[] }
   const search = async (q: string) => (await send(`/api/review/search?${q}`, 'GET')).json<Found>()
   it('明細の行から: 前後 31 日の人の支出を、額の差・日付の差の小さい順に。拒否した組と 32 日離れたものは出さない', async () => {
     await importCsv([{ date: day(10), amount: 1000 }])
@@ -272,8 +272,8 @@ describe('探して足す(データと照合 §4.9)', () => {
     const farDate = new Date(Date.parse(`${day(10)}T00:00:00Z`) + 32 * 86_400_000).toISOString().slice(0, 10)
     await saveExpense(farDate, 1000)
     const rejected = await saveExpense(day(12), 1000)
-    expect((await send('/api/review/reject', 'POST', { chargeId: row, expenseId: rejected })).status).toBe(200)
-    const found = await search(`charge=${row}`)
+    expect((await send('/api/review/reject', 'POST', { statementRowId: row, expenseId: rejected })).status).toBe(200)
+    const found = await search(`statementRow=${row}`)
     expect(found.expenses!.map((e) => e.id)).toEqual([near, exact])
   })
   it('人の支出から: 人の支出に結ばれていない行(明細の支出の行を含む)を額の差の小さい順に', async () => {
@@ -284,12 +284,12 @@ describe('探して足す(データと照合 §4.9)', () => {
     const [a, b] = await chargeIds()
     const p = await saveExpense(day(15), 1900, 'cash')
     const found = await search(`expense=${p}`)
-    expect(found.charges!.map((c) => c.id)).toEqual([b, a])
+    expect(found.statementRows!.map((c) => c.id)).toEqual([b, a])
   })
   it('引数はどちらか 1 つ。相手が無ければ 404', async () => {
     expect((await send('/api/review/search', 'GET')).status).toBe(400)
-    expect((await send('/api/review/search?charge=1&expense=1', 'GET')).status).toBe(400)
-    expect((await send('/api/review/search?charge=999999', 'GET')).status).toBe(404)
+    expect((await send('/api/review/search?statementRow=1&expense=1', 'GET')).status).toBe(400)
+    expect((await send('/api/review/search?statementRow=999999', 'GET')).status).toBe(404)
     expect((await send('/api/review/search?expense=999999', 'GET')).status).toBe(404)
   })
   it('一覧の口は支払い方法の名前も返す', async () => {

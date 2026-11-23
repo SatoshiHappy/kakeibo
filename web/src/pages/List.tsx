@@ -132,11 +132,11 @@ function Legend({ names }: { names: string[] }) {
 }
 
 function Row({ e, data }: { e: ListExpense; data: ListResponse }) {
-  const cat = new Map(data.categories.map((c) => [c.id, c]))
+  const cat = new Map(data.itemCategories.map((c) => [c.id, c]))
   const mark = rowMark(e, data.paymentMethods)
   const m = MARK[mark.row]
   const pay = data.paymentMethods.find((p) => p.code === e.paymentMethod)
-  const warn = e.categoryIds.some((id) => cat.get(id)?.systemRole === 'uncategorized')
+  const warn = e.itemCategoryIds.some((id) => cat.get(id)?.systemRole === 'uncategorized')
   const kind: IconName = !ORIGIN_RULES[e.origin].byPerson ? 'card' : e.recurring ? 'repeat' : e.receiptId !== null ? 'camera' : 'pencil'
   return (
     <Link className="erow" to={`/expenses/${e.id}`}>
@@ -148,7 +148,7 @@ function Row({ e, data }: { e: ListExpense; data: ListResponse }) {
           {e.storeName || '店名なし'}
           {e.recurring && <span className="fxtag">自動</span>}
         </span>
-        <span className={`meta${warn ? ' warn' : ''}`}>{e.categoryIds.map((id) => cat.get(id)?.name ?? '?').join('・')}</span>
+        <span className={`meta${warn ? ' warn' : ''}`}>{e.itemCategoryIds.map((id) => cat.get(id)?.name ?? '?').join('・')}</span>
       </span>
       <span className="eright">
         <b className="num">{yen(e.amount)}</b>

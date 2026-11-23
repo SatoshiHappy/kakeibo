@@ -67,7 +67,7 @@ describe('文の検査', () => {
   })
 
   it('商品を入れる文(手数料の商品カテゴリの推定を含む)は商品の表を全部読まない(支出の索引で引く)', async () => {
-    const { sql } = insertItem('k', { position: 1, name: null, categoryId: null, taxRate: null, baseAmount: 1, amount: 1, stockItemId: null, stockQuantity: null })
+    const { sql } = insertItem('k', { position: 1, name: null, itemCategoryId: null, taxRate: null, baseAmount: 1, amount: 1, stockItemId: null, stockQuantity: null })
     const plan = await queryPlan(sql)
     expect(plan.some((d) => d.includes('SEARCH items'))).toBe(true)
     expect(plan.filter((d) => /^SCAN items\b/.test(d))).toEqual([])

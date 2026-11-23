@@ -19,7 +19,7 @@ home.get('/', async (c) => {
   if (!m.success) return c.json({ error: 'invalid_month' }, 400)
   const db = c.env.DB
   const thisMonth = jstDate().slice(0, 7)
-  const [categories, drafts, review, stock, saved] = await Promise.all([
+  const [itemCategories, drafts, review, stock, saved] = await Promise.all([
     categoryAmounts(db, { start: `${m.data}-01`, months: 1 }, m.data),
     first(db, draftCount()),
     reviewItems(db, Number(c.env.MATCH_WINDOW_DAYS)),
@@ -30,7 +30,7 @@ home.get('/', async (c) => {
   const soon = stock.filter((s) => s.status?.state === 'soon').sort((a, b) => soonOrder({ id: a.id, status: a.status! }, { id: b.id, status: b.status! }))
   return c.json({
     month: m.data,
-    categories,
+    itemCategories,
     draftCount: drafts!.n,
     reviewCount: review.length,
     savings: saved,

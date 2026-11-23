@@ -7,11 +7,11 @@ const names = ['食費', '外食', '日用品', '趣味', '交通', '衣服', '�
 
 export const HOME_RESPONSE = {
   month: '2026-11',
-  categories: [
-    ...names.map((name, i) => ({ categoryId: i + 1, name, kind: 'variable', amount: 3000 * (i + 1), budget: 40000 - 2000 * i })),
-    { categoryId: 20, name: '家賃', kind: 'fixed', amount: 80000, budget: null },
-    { categoryId: 21, name: '通信', kind: 'fixed', amount: 6000, budget: null },
-    { categoryId: 30, name: '旅行', kind: 'extra', amount: 25000, budget: null },
+  itemCategories: [
+    ...names.map((name, i) => ({ itemCategoryId: i + 1, name, kind: 'variable', amount: 3000 * (i + 1), budget: 40000 - 2000 * i })),
+    { itemCategoryId: 20, name: '家賃', kind: 'fixed', amount: 80000, budget: null },
+    { itemCategoryId: 21, name: '通信', kind: 'fixed', amount: 6000, budget: null },
+    { itemCategoryId: 30, name: '旅行', kind: 'extra', amount: 25000, budget: null },
   ],
   draftCount: 2,
   reviewCount: 1,

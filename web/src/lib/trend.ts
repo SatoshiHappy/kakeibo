@@ -17,12 +17,12 @@ export function monthRows(months: string[], points: TrendPoint[]) {
 }
 
 /** ある月の毎月変わる費目の内訳(費目の並び順。0 の費目は出さない) */
-export function monthBreakdown(month: string, points: TrendPoint[], categories: NamedCategory[]) {
-  const amount = new Map(points.filter((p) => p.month === month && kindRule(p.kind).monthly).map((p) => [p.categoryId, p.amount]))
-  return categories.filter((c) => (amount.get(c.id) ?? 0) !== 0).map((c) => ({ id: c.id, name: c.name, amount: amount.get(c.id)! }))
+export function monthBreakdown(month: string, points: TrendPoint[], itemCategories: NamedCategory[]) {
+  const amount = new Map(points.filter((p) => p.month === month && kindRule(p.kind).monthly).map((p) => [p.itemCategoryId, p.amount]))
+  return itemCategories.filter((c) => (amount.get(c.id) ?? 0) !== 0).map((c) => ({ id: c.id, name: c.name, amount: amount.get(c.id)! }))
 }
 
-export type TotalCategory = { categoryId: number; name: string; kind: string; amount: number }
+export type TotalCategory = { itemCategoryId: number; name: string; kind: string; amount: number }
 
 /** 費目ごとの総計を種類でまとめる(並びは表 M の totalsOrder。要求「費目ごとの総計」・データと照合 §4.4) */
 export function totalsByKind(cats: TotalCategory[]) {

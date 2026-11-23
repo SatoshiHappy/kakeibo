@@ -7,8 +7,8 @@ export const STATEMENT_PAYMENT_METHOD = 'rakuten_card'
 export const STATEMENT_SOURCE = 'rakuten_card'
 
 export type ParsedRow = {
-  usedOn: string // YYYY-MM-DD
-  merchant: string
+  occurredOn: string // YYYY-MM-DD
+  description: string
   cardUser: string
   paymentType: string
   amountCell: string // そろえた文字。整数の 10 進か '-'
@@ -88,8 +88,8 @@ export function parseStatementCsv(bytes: ArrayBuffer, todayJst: string): ParseOu
   const rows: Omit<ParsedRow, 'ordinal'>[] = data.map((r) => {
     const amount = r[4] === '-' ? null : toInteger(r[4])
     return {
-      usedOn: toDate(r[0])!,
-      merchant: r[1],
+      occurredOn: toDate(r[0])!,
+      description: r[1],
       cardUser: r[2],
       paymentType: r[3],
       amountCell: amount === null ? '-' : String(amount),
@@ -100,7 +100,7 @@ export function parseStatementCsv(bytes: ArrayBuffer, todayJst: string): ParseOu
     }
   })
 
-  const priced = rows.filter((r) => r.amount !== null).map((r) => r.usedOn).sort()
+  const priced = rows.filter((r) => r.amount !== null).map((r) => r.occurredOn).sort()
   if (priced.length === 0) return { ok: false, reason: 'billing_month_unknown', check: 'C7' }
   const billingMonth = billingMonthOf(m, priced[priced.length - 1])
   const thisMonth = monthIndex(todayJst.slice(0, 7))
@@ -113,7 +113,7 @@ export function parseStatementCsv(bytes: ArrayBuffer, todayJst: string): ParseOu
     ok: true,
     billingMonth,
     rows: rows.map((r) => {
-      const k = JSON.stringify([r.usedOn, r.merchant, r.cardUser, r.amountCell])
+      const k = JSON.stringify([r.occurredOn, r.description, r.cardUser, r.amountCell])
       const ordinal = (seen.get(k) ?? 0) + 1
       seen.set(k, ordinal)
       return { ...r, ordinal }
@@ -125,5 +125,5 @@ export function parseStatementCsv(bytes: ArrayBuffer, todayJst: string): ParseOu
  * 楽天カードの明細データの行の鍵(データと照合 §1.9 の row_key): 請求月・利用日・利用店名・利用者・利用金額のそろえた文字・同じ中身の何番目か の JSON の配列。
  * 作り方を変えると、取り込み直しで同じ明細データが 2 度入る(固定の入力と鍵のテストで守る)。移行 0004 は同じ形を SQLite の json_array で作った
  */
-export const rowKeyOf = (billingMonth: string, r: Pick<ParsedRow, 'usedOn' | 'merchant' | 'cardUser' | 'amountCell' | 'ordinal'>) =>
-  JSON.stringify([billingMonth, r.usedOn, r.merchant, r.cardUser, r.amountCell, r.ordinal])
+export const rowKeyOf = (billingMonth: string, r: Pick<ParsedRow, 'occurredOn' | 'description' | 'cardUser' | 'amountCell' | 'ordinal'>) =>
+  JSON.stringify([billingMonth, r.occurredOn, r.description, r.cardUser, r.amountCell, r.ordinal])

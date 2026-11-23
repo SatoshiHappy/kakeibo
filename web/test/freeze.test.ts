@@ -11,7 +11,7 @@ const frozen = { WRITES_FROZEN: '1' }
 const expense = (key: string) => ({
   method: 'POST',
   headers: { 'cf-access-jwt-assertion': token, 'content-type': 'application/json' },
-  body: JSON.stringify({ clientRequestId: key, receiptId: null, spentOn: '2026-11-01', storeName: '店', paymentMethod: 'cash', items: [{ name: null, categoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }], adjustments: [] }),
+  body: JSON.stringify({ clientRequestId: key, receiptId: null, occurredOn: '2026-11-01', storeName: '店', paymentMethod: 'cash', items: [{ name: null, itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }], adjustments: [] }),
 })
 
 beforeEach(async () => {

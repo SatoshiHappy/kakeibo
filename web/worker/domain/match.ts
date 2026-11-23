@@ -3,7 +3,7 @@
 
 export type FreeRow = {
   id: number
-  usedOn: string
+  occurredOn: string
   amount: number
   /** 明細の支出に結ばれていれば、その支出の id。結ばれていなければ null */
   statementExpenseId: number | null
@@ -11,7 +11,7 @@ export type FreeRow = {
 
 export type FreeExpense = {
   id: number
-  spentOn: string
+  occurredOn: string
   amount: number
   cardCompatible: boolean
 }
@@ -48,7 +48,7 @@ export class Matcher {
 
   private ok(r: FreeRow, p: FreeExpense) {
     if (p.amount !== r.amount) return false
-    const diff = dayDiff(p.spentOn, r.usedOn)
+    const diff = dayDiff(p.occurredOn, r.occurredOn)
     if (diff > this.windowDays) return false
     if (diff !== 0 && !p.cardCompatible) return false // §6 の J3: 方法が矛盾するなら同じ日だけ
     return !this.rejected.has(`${r.id}:${p.id}`)
@@ -66,12 +66,12 @@ export class Matcher {
 
   /** D(R): 同じ日の候補 */
   sameDay(r: FreeRow, expenses = this.expenses) {
-    return this.candidates(r, expenses).filter((p) => p.spentOn === r.usedOn)
+    return this.candidates(r, expenses).filter((p) => p.occurredOn === r.occurredOn)
   }
 
   /** D(P): 同じ日の候補の行 */
   sameDayRows(p: FreeExpense) {
-    return this.candidateRows(p).filter((r) => r.usedOn === p.spentOn)
+    return this.candidateRows(p).filter((r) => r.occurredOn === p.occurredOn)
   }
 
   /**

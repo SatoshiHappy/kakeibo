@@ -20,9 +20,9 @@ describe('表 M と category_kinds', () => {
 describe('移行 0003: 貯蓄から', () => {
   it('初めからの費目「貯蓄から」は種類 savings で、ほかの費目の後ろに並ぶ', async () => {
     type C = { name: string; kind: string; sortOrder: number; retired: boolean }
-    const { categories } = await (await request('/api/categories', { headers: { 'cf-access-jwt-assertion': token } })).json<{ categories: C[] }>()
-    const row = categories.find((c) => c.name === '貯蓄から')
+    const { itemCategories } = await (await request('/api/item-categories', { headers: { 'cf-access-jwt-assertion': token } })).json<{ itemCategories: C[] }>()
+    const row = itemCategories.find((c) => c.name === '貯蓄から')
     expect(row).toMatchObject({ kind: 'savings', retired: false })
-    expect(row!.sortOrder).toBeGreaterThan(Math.max(...categories.filter((c) => c.name !== '貯蓄から').map((c) => c.sortOrder)))
+    expect(row!.sortOrder).toBeGreaterThan(Math.max(...itemCategories.filter((c) => c.name !== '貯蓄から').map((c) => c.sortOrder)))
   })
 })

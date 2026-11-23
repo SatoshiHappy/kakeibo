@@ -4,24 +4,19 @@ import { int, text } from '../columns'
 import { BUDGET_OF_MONTH_SQL, COUNTED_SQL } from '../parts'
 import { read } from '../run'
 
-/** 種類が kinds の商品カテゴリに予算を入れた最初の月(額が NULL でない行のいちばん古い from_month。無ければ行が無い) */
-export const firstBudgetMonth = read(
-  'SELECT MIN(b.from_month) AS month FROM budgets b JOIN item_categories c ON c.id = b.category_id WHERE b.amount IS NOT NULL AND c.kind IN (SELECT value FROM json_each(?)) HAVING MIN(b.from_month) IS NOT NULL',
-  z.strictObject({ month: text }),
-  (kinds: string[]) => [JSON.stringify(kinds)],
-)
-
-/** 種類が kinds の商品カテゴリの、月ごとの効く予算の計(予算の行のいちばん古い月から thisMonth まで。効く予算は BUDGET_SQL と同じ部品) */
+/** 種類が kinds の商品カテゴリの、月ごとの効く予算の計(予算を入れた最初の月 = 額が NULL でない行のいちばん古い from_month から thisMonth まで。月の順。
+ * 最初の行の月が予算を入れた最初の月。効く予算は BUDGET_SQL と同じ部品) */
 export const monthlyBudgetTotals = read(
   `WITH RECURSIVE months(m) AS (
-     SELECT MIN(b.from_month) FROM budgets b JOIN item_categories c ON c.id = b.category_id WHERE c.kind IN (SELECT value FROM json_each(?))
+     SELECT MIN(b.from_month) FROM budgets b JOIN item_categories c ON c.id = b.category_id WHERE b.amount IS NOT NULL AND c.kind IN (SELECT value FROM json_each(?))
      UNION ALL
      SELECT strftime('%Y-%m', m || '-01', '+1 month') FROM months WHERE m < ?
    )
    SELECT months.m AS month, COALESCE(SUM(${BUDGET_OF_MONTH_SQL}), 0) AS budget
    FROM months JOIN item_categories c ON c.kind IN (SELECT value FROM json_each(?))
    WHERE months.m IS NOT NULL
-   GROUP BY months.m`,
+   GROUP BY months.m
+   ORDER BY months.m`,
   z.strictObject({ month: text, budget: int }),
   (kinds: string[], thisMonth: string) => [JSON.stringify(kinds), thisMonth, JSON.stringify(kinds)],
 )

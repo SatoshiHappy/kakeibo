@@ -110,9 +110,9 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
     await get(`/receipts/${id}`)
     await get(`/expense-form?receipt=${id}`)
   }
-  for (const id of chargeIds) await get(`/review/search?charge=${id}`)
+  for (const id of chargeIds) await get(`/review/search?statementRow=${id}`)
   for (const id of personIds) await get(`/review/search?expense=${id}`)
-  for (const path of ['/receipts', '/review', '/stock', '/recurring', '/statements', '/payment-methods', '/categories']) await get(path)
+  for (const path of ['/receipts', '/review', '/stock', '/recurring', '/statements', '/payment-methods', '/item-categories']) await get(path)
 
   // 2. 書く口だけが使う読む文を、写しの値で直接流す
   const one = <T>(sql: string) => q<T>(sql)[0]
@@ -124,7 +124,7 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   for (const u of q<{ email: string }>('SELECT email FROM users')) direct.push(users.userByEmail(u.email))
   for (const k of q<{ code: string }>('SELECT code FROM item_category_kinds')) direct.push(categoryKinds.kindExists(k.code))
   for (const p of q<{ code: string }>('SELECT code FROM payment_methods')) direct.push(paymentMethods.cardCompatibleOf(p.code), paymentMethods.methodExists(p.code))
-  direct.push(categories.categoryRetirements(), categories.categoryIds(), stockItems.stockRetirements(), stockItems.activeStockItems())
+  direct.push(categories.categoryRetirements(), categories.itemCategoryIds(), stockItems.stockRetirements(), stockItems.activeStockItems())
   direct.push(categories.activeCategoriesExceptKinds(['savings']), pushSubscriptions.listSubscriptions(), expenseRows.firstSpentOn(), readsReview.freePersonExpenses())
   for (const c of q<{ id: number }>('SELECT id FROM item_categories')) direct.push(categories.categoryState(c.id))
   for (const s of q<{ id: number; name: string }>('SELECT id, name FROM stock_items')) direct.push(stockItems.stockRetiredAt(s.id), stockItems.stockItemIdByName(s.name))

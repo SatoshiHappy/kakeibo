@@ -61,19 +61,19 @@ export async function reconcileStatements(env: Env, dates: string[], overlay: Ov
   const rows: FreeRow[] = []
   for (const r of rowsRes) {
     if (excludedRows.has(r.id)) continue
-    rows.push({ id: r.id, usedOn: r.occurred_on, amount: r.amount, statementExpenseId: r.statement_expense_id })
+    rows.push({ id: r.id, occurredOn: r.occurred_on, amount: r.amount, statementExpenseId: r.statement_expense_id })
     chargeKeys.set(r.id, { key: { source: r.source, rowKey: r.row_key }, occurredOn: r.occurred_on, description: r.description, amount: r.amount })
   }
   for (const nr of overlay.newRows ?? []) {
-    rows.push({ id: nr.id, usedOn: nr.usedOn, amount: nr.amount, statementExpenseId: null })
-    chargeKeys.set(nr.id, { key: nr.key, occurredOn: nr.usedOn, description: nr.description, amount: nr.amount })
+    rows.push({ id: nr.id, occurredOn: nr.occurredOn, amount: nr.amount, statementExpenseId: null })
+    chargeKeys.set(nr.id, { key: nr.key, occurredOn: nr.occurredOn, description: nr.description, amount: nr.amount })
   }
   const excludedExpenses = new Set(overlay.excludeExpenseIds ?? [])
   const expenseKeys = new Map<number, string>()
   const expenses: FreeExpense[] = []
   for (const e of expensesRes) {
     if (e.id === removed || e.id === overlay.expense?.id || excludedExpenses.has(e.id)) continue
-    expenses.push({ id: e.id, spentOn: e.occurred_on, amount: e.amount, cardCompatible: e.card_compatible === 1 })
+    expenses.push({ id: e.id, occurredOn: e.occurred_on, amount: e.amount, cardCompatible: e.card_compatible === 1 })
     expenseKeys.set(e.id, e.client_request_id)
   }
   if (overlay.expense) {
@@ -86,7 +86,7 @@ export async function reconcileStatements(env: Env, dates: string[], overlay: Ov
     .filter((r) => r.expenseId !== removed)
     .concat(overlay.extraRejections ?? [])
 
-  const inRange = (r: FreeRow) => dates.some((d) => Math.abs(Date.parse(r.usedOn) - Date.parse(d)) <= w * 86_400_000)
+  const inRange = (r: FreeRow) => dates.some((d) => Math.abs(Date.parse(r.occurredOn) - Date.parse(d)) <= w * 86_400_000)
   const targetIds = new Set(rows.filter(inRange).map((r) => r.id))
   const decisions = new Matcher(rows, expenses, rejections, w).evaluate(targetIds)
 
@@ -100,8 +100,8 @@ export async function reconcileStatements(env: Env, dates: string[], overlay: Ov
   const statements: Write[] = []
   const createdKeys: string[] = []
   for (const d of decisions) {
-    const charge = keyOf(chargeKeys, d.rowId, '明細データ')
-    const r = charge.key
+    const statementRow = keyOf(chargeKeys, d.rowId, '明細データ')
+    const r = statementRow.key
     if (d.kind === 'link') {
       // 読んだときの値を WHERE に入れる(書き込みの守り)。消える支出に紐づいていた明細データは、同じ batch の前の文で NULL になっている
       statements.push(linkKeyToPerson(keyOf(expenseKeys, d.expenseId, '支出'), r, d.statementExpenseId))
@@ -118,15 +118,15 @@ export async function reconcileStatements(env: Env, dates: string[], overlay: Ov
             receiptId: null,
             feeRow: null,
             recurringId: null,
-            occurredOn: charge.occurredOn,
-            storeName: charge.description,
+            occurredOn: statementRow.occurredOn,
+            storeName: statementRow.description,
             paymentMethod: STATEMENT_PAYMENT_METHOD,
             // 未登録の支出は登録者を持たない(用語集)
             registeredBy: null,
           },
           now,
         ),
-        insertItem(key, { position: 1, name: null, categoryId: null, taxRate: null, baseAmount: charge.amount, amount: charge.amount, stockItemId: null, stockQuantity: null }),
+        insertItem(key, { position: 1, name: null, itemCategoryId: null, taxRate: null, baseAmount: statementRow.amount, amount: statementRow.amount, stockItemId: null, stockQuantity: null }),
         linkToStatementExpense(key, r),
       )
     }

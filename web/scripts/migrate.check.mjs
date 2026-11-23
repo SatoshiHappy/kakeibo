@@ -43,7 +43,7 @@ function main() {
       db
         .prepare('SELECT id, billing_month, used_on, merchant, card_user, amount_cell, ordinal FROM card_charges')
         .all()
-        .map((r) => [r.id, rowKeyOf(r.billing_month, { usedOn: r.used_on, merchant: r.merchant, cardUser: r.card_user, amountCell: r.amount_cell, ordinal: r.ordinal })]),
+        .map((r) => [r.id, rowKeyOf(r.billing_month, { occurredOn: r.used_on, description: r.merchant, cardUser: r.card_user, amountCell: r.amount_cell, ordinal: r.ordinal })]),
     )
     // 段 6: 登録者を NULL にする(既にあるデータの書き換え)行の数。0 でなければ本番に当てる前にユーザーに確かめる(基盤 §8.3 の段 6)
     const cleared = db.prepare("SELECT COUNT(*) AS n FROM expenses WHERE origin <> 'person'").get().n

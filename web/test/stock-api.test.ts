@@ -36,10 +36,10 @@ async function buy(stockItemId: number | null, stockQuantity: number | null) {
     json('POST', {
       clientRequestId: `s-${++seq}`,
       receiptId: null,
-      spentOn: '2026-11-10',
+      occurredOn: '2026-11-10',
       storeName: 's',
       paymentMethod: 'cash',
-      items: [{ name: '洗剤', categoryId: 3, taxRate: 10, baseAmount: 300, stockItemId, stockQuantity }],
+      items: [{ name: '洗剤', itemCategoryId: 3, taxRate: 10, baseAmount: 300, stockItemId, stockQuantity }],
       adjustments: [],
     }),
   )
@@ -95,10 +95,10 @@ describe('数は品目と動きから導く(§2.5)', () => {
       `/api/expenses/${expenseId}`,
       json('PUT', {
         baseUpdatedAt: await versionOf(expenseId, token),
-        spentOn: '2026-11-10',
+        occurredOn: '2026-11-10',
         storeName: 's',
         paymentMethod: 'cash',
-        items: [{ name: '洗剤', categoryId: 3, taxRate: 10, baseAmount: 300, stockItemId: id, stockQuantity: 1 }],
+        items: [{ name: '洗剤', itemCategoryId: 3, taxRate: 10, baseAmount: 300, stockItemId: id, stockQuantity: 1 }],
         adjustments: [],
       }),
     )
@@ -124,10 +124,10 @@ describe('数は品目と動きから導く(§2.5)', () => {
       `/api/expenses/${expenseId}`,
       json('PUT', {
         baseUpdatedAt: await versionOf(expenseId, token),
-        spentOn: '2026-11-11',
+        occurredOn: '2026-11-11',
         storeName: 's',
         paymentMethod: 'cash',
-        items: [{ name: '洗剤', categoryId: 3, taxRate: 10, baseAmount: 300, stockItemId: id, stockQuantity: 1 }],
+        items: [{ name: '洗剤', itemCategoryId: 3, taxRate: 10, baseAmount: 300, stockItemId: id, stockQuantity: 1 }],
         adjustments: [],
       }),
     )
@@ -139,10 +139,10 @@ describe('数は品目と動きから導く(§2.5)', () => {
       json('POST', {
         clientRequestId: `s-${++seq}`,
         receiptId: null,
-        spentOn: '2026-11-10',
+        occurredOn: '2026-11-10',
         storeName: 's',
         paymentMethod: 'cash',
-        items: [{ name: 'パン', categoryId: 1, taxRate: 8, baseAmount: 200 }],
+        items: [{ name: 'パン', itemCategoryId: 1, taxRate: 8, baseAmount: 200 }],
         adjustments: [],
       }),
     )

@@ -20,10 +20,10 @@ test('同じ日・同じ額で自動で結ばれた明細を、直す画面の�
     data: {
       clientRequestId: `e2e-linked-${crypto.randomUUID()}`,
       receiptId: null,
-      spentOn: used.toISOString().slice(0, 10),
+      occurredOn: used.toISOString().slice(0, 10),
       storeName: 'E2E 結び外し',
       paymentMethod: 'rakuten_card',
-      items: [{ name: 'x', categoryId: 1, taxRate: null, baseAmount: amount, stockItemId: null, stockQuantity: null }],
+      items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: amount, stockItemId: null, stockQuantity: null }],
       adjustments: [],
     },
   })

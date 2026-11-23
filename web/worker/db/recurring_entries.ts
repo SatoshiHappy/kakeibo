@@ -22,11 +22,11 @@ export const insertRecurring = write(
   `INSERT INTO recurring_entries (client_request_id, kind, name, category_id, amount, payment_method, day_of_month, next_on, created_by, created_at, updated_at)
    VALUES (?, 'expense', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   (
-    b: { clientRequestId: string; name: string; categoryId: number; amount: number; paymentMethod: string; dayOfMonth: number },
+    b: { clientRequestId: string; name: string; itemCategoryId: number; amount: number; paymentMethod: string; dayOfMonth: number },
     nextOn: string,
     createdBy: number,
     now: string,
-  ) => [b.clientRequestId, b.name, b.categoryId, b.amount, b.paymentMethod, b.dayOfMonth, nextOn, createdBy, now, now],
+  ) => [b.clientRequestId, b.name, b.itemCategoryId, b.amount, b.paymentMethod, b.dayOfMonth, nextOn, createdBy, now, now],
 )
 
 export const recurringState = read(
@@ -39,9 +39,9 @@ export const recurringState = read(
 export const updateRecurring = write(
   `UPDATE recurring_entries SET name = ?, category_id = ?, amount = ?, payment_method = ?, day_of_month = ?, next_on = COALESCE(?, next_on), updated_at = ?
    WHERE id = ? AND ended_at IS NULL`,
-  (id: number, b: { name: string; categoryId: number; amount: number; paymentMethod: string; dayOfMonth: number }, nextOn: string | null, now: string) => [
+  (id: number, b: { name: string; itemCategoryId: number; amount: number; paymentMethod: string; dayOfMonth: number }, nextOn: string | null, now: string) => [
     b.name,
-    b.categoryId,
+    b.itemCategoryId,
     b.amount,
     b.paymentMethod,
     b.dayOfMonth,

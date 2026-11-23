@@ -11,7 +11,7 @@ import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import { cardOf, confirmOf, type Action, type Card, type ReviewResponse } from '../lib/review'
 
 const PATH = pathOf('GET /api/review')
-type Search = { charge: number } | { expense: number }
+type Search = { statementRow: number } | { expense: number }
 
 const refetchAll = () =>
   refetchAfterSave({
@@ -34,12 +34,12 @@ function errorText(e: unknown) {
 async function run(a: Action) {
   switch (a.kind) {
     case 'link':
-      return api.request('POST /api/review/link', {}, { chargeId: a.chargeId, expenseId: a.expenseId })
+      return api.request('POST /api/review/link', {}, { statementRowId: a.statementRowId, expenseId: a.expenseId })
     case 'reject':
       for (const p of a.pairs) await api.request('POST /api/review/reject', {}, p)
       return
     case 'none':
-      return api.request('POST /api/review/none', {}, { chargeId: a.chargeId })
+      return api.request('POST /api/review/none', {}, { statementRowId: a.statementRowId })
     case 'ackNoStatement':
       return api.request('POST /api/review/ack-no-statement', {}, { expenseId: a.expenseId })
     case 'ackDiff':
@@ -117,10 +117,10 @@ export function Review() {
       <SearchDialog
         target={search}
         onClose={() => setSearch(null)}
-        onPick={(chargeId, expenseId) => {
+        onPick={(statementRowId, expenseId) => {
           const card = search!.card
           setSearch(null)
-          setPending({ card, action: { kind: 'link', chargeId, expenseId, label: '結ぶ' } })
+          setPending({ card, action: { kind: 'link', statementRowId, expenseId, label: '結ぶ' } })
         }}
       />
       <Confirm
@@ -195,7 +195,7 @@ function ReviewCard({ card, onAction }: { card: Card; onAction: (a: Action) => v
 }
 
 /** 探して足す(§4.9): 明細の行からは人の支出を、人の支出からは明細の行を選ぶ */
-function SearchDialog({ target, onClose, onPick }: { target: { card: Card; by: Search } | null; onClose: () => void; onPick: (chargeId: number, expenseId: number) => void }) {
+function SearchDialog({ target, onClose, onPick }: { target: { card: Card; by: Search } | null; onClose: () => void; onPick: (statementRowId: number, expenseId: number) => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   useEffect(() => {
@@ -216,14 +216,14 @@ function SearchDialog({ target, onClose, onPick }: { target: { card: Card; by: S
   )
 }
 
-function SearchBody({ by, titleId, onPick }: { by: Search; titleId: string; onPick: (chargeId: number, expenseId: number) => void }) {
-  const isCharge = 'charge' in by
-  const q = useApiQuery('GET /api/review/search', isCharge ? { charge: by.charge, expense: undefined } : { charge: undefined, expense: by.expense })
+function SearchBody({ by, titleId, onPick }: { by: Search; titleId: string; onPick: (statementRowId: number, expenseId: number) => void }) {
+  const isCharge = 'statementRow' in by
+  const q = useApiQuery('GET /api/review/search', isCharge ? { statementRow: by.statementRow, expense: undefined } : { statementRow: undefined, expense: by.expense })
   // 応答は問い合わせに合わせて支出の候補か明細データの候補のどちらか一方
   const found = q.data
   const rows = isCharge
-    ? (found && 'expenses' in found ? found.expenses : []).map((e) => ({ key: e.id, date: e.spentOn, name: e.storeName || '店名なし', amount: e.amount, pick: () => onPick(by.charge, e.id) }))
-    : (found && 'charges' in found ? found.charges : []).map((c) => ({ key: c.id, date: c.usedOn, name: c.merchant, amount: c.amount, pick: () => onPick(c.id, (by as { expense: number }).expense) }))
+    ? (found && 'expenses' in found ? found.expenses : []).map((e) => ({ key: e.id, date: e.occurredOn, name: e.storeName || '店名なし', amount: e.amount, pick: () => onPick(by.statementRow, e.id) }))
+    : (found && 'statementRows' in found ? found.statementRows : []).map((c) => ({ key: c.id, date: c.occurredOn, name: c.description, amount: c.amount, pick: () => onPick(c.id, (by as { expense: number }).expense) }))
   return (
     <>
       <h2 id={titleId}>{isCharge ? 'この明細に結ぶ支出を選ぶ' : 'この支出に足す明細の行を選ぶ'}</h2>

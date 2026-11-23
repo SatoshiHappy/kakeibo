@@ -7,7 +7,7 @@ import type { AppEnv } from '../types'
 import { savings as savingsOf } from '../domain/savings'
 import { readSavingsMonths } from './savings'
 import { clearBudgetFrom, upsertBudget } from '../db/budgets'
-import { categoryIds, categoryNames, categoryState, insertCategory, setSortOrder, updateCategory } from '../db/item_categories'
+import { itemCategoryIds, categoryNames, categoryState, insertCategory, setSortOrder, updateCategory } from '../db/item_categories'
 import { kindExists } from '../db/item_category_kinds'
 import { firstSpentOn } from '../db/entries'
 import { methodLabels } from '../db/payment_methods'
@@ -21,12 +21,12 @@ master.get('/payment-methods', async (c) => {
   return c.json({ paymentMethods: await all(c.env.DB, methodLabels()) })
 })
 
-master.get('/categories', async (c) => {
+master.get('/item-categories', async (c) => {
   const results = await all(c.env.DB, categoriesWithRole())
-  return c.json({ categories: results.map((r) => ({ ...r, retired: r.retired === 1 })) })
+  return c.json({ itemCategories: results.map((r) => ({ ...r, retired: r.retired === 1 })) })
 })
 
-master.post('/categories', async (c) => {
+master.post('/item-categories', async (c) => {
   const parsed = createCategoryBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   // 種類の値は参照の表 category_kinds が正本(§1.3)。書く前に確かめ、無ければ 400(結果の優先順は §1.3)
@@ -42,19 +42,19 @@ master.post('/categories', async (c) => {
 
 // 費目の並びを入れ直す(§4.11)。ids = すべての費目(やめた費目を含む)を新しい並びで 1 回ずつ。1 つの batch で書く。
 // 結果の優先順: 体の形・同じ id の重なり 400 → 今の費目の組と違う 409 order_mismatch(画面の一覧が古い)
-master.put('/categories/order', async (c) => {
+master.put('/item-categories/order', async (c) => {
   const parsed = categoryOrderBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const db = c.env.DB
   const ids = parsed.data.ids
-  const now = new Set((await all(db, categoryIds())).map((r) => r.id))
+  const now = new Set((await all(db, itemCategoryIds())).map((r) => r.id))
   if (now.size !== ids.length || ids.some((id) => !now.has(id))) return c.json({ error: 'order_mismatch' }, 409)
   await run(db, ...ids.map((id, i) => setSortOrder(id, i + 1)))
   return c.json({ ids })
 })
 
 // 名前・並び・種類を変える・やめる/戻す(§1.3)。規則が指す費目はやめられない(トリガー。BEFORE UPDATE なので名前の UNIQUE より先に当たる)
-master.patch('/categories/:id{[0-9]+}', async (c) => {
+master.patch('/item-categories/:id{[0-9]+}', async (c) => {
   const parsed = updateCategoryBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const db = c.env.DB
@@ -86,7 +86,7 @@ master.get('/prefs', async (c) => {
   const results = await all(c.env.DB, categoryPrefs(m.data))
   return c.json({
     month: m.data,
-    categories: results.map((r) => ({ ...r, retired: r.retired === 1 })),
+    itemCategories: results.map((r) => ({ ...r, retired: r.retired === 1 })),
   })
 })
 
@@ -96,11 +96,11 @@ master.put('/budgets', async (c) => {
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const b = parsed.data
   // 予算は毎月変わる支出の種類(表 M の monthly)だけ(固定費・臨時は比べない。§4.11・2026-11-17 ユーザー回答)。結果の優先順: 体 → 費目が無い → 種類
-  const cat = await first(c.env.DB, categoryState(b.categoryId))
+  const cat = await first(c.env.DB, categoryState(b.itemCategoryId))
   if (!cat) return c.json({ error: 'invalid_category' }, 400)
   if (!kindRule(cat.kind).monthly) return c.json({ error: 'budget_not_variable' }, 409)
   // 種類は読んだ後に変わりうるが、変わっても予算の行が残るだけ(固定費・臨時の予算はどこでも使わない)
-  await run(c.env.DB, upsertBudget(b.categoryId, b.fromMonth, b.amount))
+  await run(c.env.DB, upsertBudget(b.itemCategoryId, b.fromMonth, b.amount))
   return c.json({ ok: true })
 })
 
@@ -113,14 +113,14 @@ export async function categoryAmounts(db: D1Database, range: { start: string; mo
   // やめた費目は、額が 0 でないか、その月に効く予算があるときだけ返す(やめる前の月の予算の計を変えない。§4.2)
   return results
     .filter((r) => r.retired === 0 || r.amount !== 0 || r.budget !== null)
-    .map((r) => ({ categoryId: r.categoryId, name: r.name, kind: r.kind, amount: r.amount, ...(budgetMonth ? { budget: r.budget } : {}) }))
+    .map((r) => ({ itemCategoryId: r.itemCategoryId, name: r.name, kind: r.kind, amount: r.amount, ...(budgetMonth ? { budget: r.budget } : {}) }))
 }
 
 // 月の費目別の合計と予算(円グラフ・予算との比較。§4.2)
 master.get('/summary', async (c) => {
   const m = month.safeParse(c.req.query('month'))
   if (!m.success) return c.json({ error: 'invalid_month' }, 400)
-  return c.json({ month: m.data, categories: await categoryAmounts(c.env.DB, { start: `${m.data}-01`, months: 1 }, m.data) })
+  return c.json({ month: m.data, itemCategories: await categoryAmounts(c.env.DB, { start: `${m.data}-01`, months: 1 }, m.data) })
 })
 
 // 費目ごとの総計(§4.4): year を渡せばその年、渡さなければ通算
@@ -130,8 +130,8 @@ master.get('/summary/totals', async (c) => {
   const year = q.data.year
   const range = year === undefined ? null : ({ start: `${year}-01-01`, months: 12 } as const)
   // firstYear: 記録のいちばん古い年(画面が去年より前の年を選べるように。記録が無ければ null)
-  const [categories, oldest] = await Promise.all([categoryAmounts(c.env.DB, range, null), first(c.env.DB, firstSpentOn())])
-  return c.json({ year: year === undefined ? null : Number(year), firstYear: oldest?.d ? Number(oldest.d.slice(0, 4)) : null, categories })
+  const [itemCategories, oldest] = await Promise.all([categoryAmounts(c.env.DB, range, null), first(c.env.DB, firstSpentOn())])
+  return c.json({ year: year === undefined ? null : Number(year), firstYear: oldest?.d ? Number(oldest.d.slice(0, 4)) : null, itemCategories })
 })
 
 // 月ごとの費目別の合計(積み上げ折れ線。月をまたいで累計しない。§4.1)。種類で分けるのは画面(表 G)
@@ -147,5 +147,5 @@ master.get('/summary/trend', async (c) => {
     readSavingsMonths(c.env.DB, jstDate().slice(0, 7)),
   ])
   const savings = saved.filter((m) => m.month >= q.data.from && m.month <= q.data.to)
-  return c.json({ from: q.data.from, to: q.data.to, points: results, lastMonth, categories: names, savings, savingsTotal: savingsOf(saved).total })
+  return c.json({ from: q.data.from, to: q.data.to, points: results, lastMonth, itemCategories: names, savings, savingsTotal: savingsOf(saved).total })
 })

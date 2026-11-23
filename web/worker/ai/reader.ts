@@ -19,7 +19,7 @@ export const receiptReadSchema = z.object({
         name: z.string().describe('品名'),
         baseAmount: z.number().int().describe('値札の額から、その品目の直下の値引き行を引いた額(円)。返品は負'),
         taxRate: z.union([z.literal(0), z.literal(8), z.literal(10)]).nullable().describe('税率。不明なら null'),
-        categoryId: z.number().int().describe('費目の id(与えた一覧から選ぶ)'),
+        itemCategoryId: z.number().int().describe('費目の id(与えた一覧から選ぶ)'),
         stockItemId: z
           .number()
           .int()
@@ -92,7 +92,7 @@ function withStock<T extends { baseAmount: number; stockItemId: number | null; s
   return { ...item, stockQuantity: item.stockQuantity !== null && item.stockQuantity >= 1 ? item.stockQuantity : 1 }
 }
 
-export async function readReceipt(env: AiEnv, images: Uint8Array[], categories: Category[], stockItems: StockChoice[] = []): Promise<ReadOutcome> {
+export async function readReceipt(env: AiEnv, images: Uint8Array[], itemCategories: Category[], stockItems: StockChoice[] = []): Promise<ReadOutcome> {
   const model = `${env.AI_VENDOR}/${env.AI_MODEL}`
   try {
     const { output } = await generateText({
@@ -109,7 +109,7 @@ export async function readReceipt(env: AiEnv, images: Uint8Array[], categories: 
                 '日本のレシート(または通販の注文確認の画面)の画像です。書いてある内容をそのまま読み取ってください。',
                 '画像が複数あるときは 1 枚のレシートの続きです。',
                 '費目は次の一覧から、品目ごとに最も近いものを選んでください(id で答える):',
-                ...categories.map((c) => `- ${c.id}: ${c.name}`),
+                ...itemCategories.map((c) => `- ${c.id}: ${c.name}`),
                 ...(stockItems.length > 0
                   ? ['在庫を数えている品物は次の一覧です。品目がどれかに当たれば stockItemId と個数を答え、当たらなければ null にしてください(id で答える):', ...stockItems.map((s) => `- ${s.id}: ${s.name}`)]
                   : ['在庫を数えている品物はありません。stockItemId と stockQuantity は null にしてください。']),
@@ -120,8 +120,8 @@ export async function readReceipt(env: AiEnv, images: Uint8Array[], categories: 
         },
       ],
     })
-    const known = new Set(categories.map((c) => c.id))
-    if (output.items.some((i) => !known.has(i.categoryId))) return { ok: false, kind: 'invalid_output', model }
+    const known = new Set(itemCategories.map((c) => c.id))
+    if (output.items.some((i) => !known.has(i.itemCategoryId))) return { ok: false, kind: 'invalid_output', model }
     return { ok: true, result: { ...output, items: output.items.map((i) => withStock(i, stockItems)) }, model }
   } catch (err) {
     const kind = classify(err)

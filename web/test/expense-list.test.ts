@@ -8,8 +8,8 @@ let seq = 0
 const headers = () => ({ 'cf-access-jwt-assertion': token, 'content-type': 'application/json' })
 
 type List = {
-  expenses: { id: number; spentOn: string; categoryIds: number[]; chargeCount: number; diff: number | null }[]
-  categories: { id: number; name: string; kind: string; systemRole: string | null }[]
+  expenses: { id: number; occurredOn: string; itemCategoryIds: number[]; statementRowCount: number; diff: number | null }[]
+  itemCategories: { id: number; name: string; kind: string; systemRole: string | null }[]
   paymentMethods: { code: string; label: string; statementExpected: boolean }[]
 }
 
@@ -20,17 +20,17 @@ beforeEach(async () => {
   await clearTables('entries', 'receipts')
 })
 
-async function expense(spentOn: string, categoryIds: number[]) {
+async function expense(occurredOn: string, itemCategoryIds: number[]) {
   const res = await request('/api/expenses', {
     method: 'POST',
     headers: headers(),
     body: JSON.stringify({
       clientRequestId: `l-${++seq}`,
       receiptId: null,
-      spentOn,
+      occurredOn,
       storeName: 's',
       paymentMethod: 'cash',
-      items: categoryIds.map((categoryId) => ({ name: 'x', categoryId, taxRate: null, baseAmount: 100 })),
+      items: itemCategoryIds.map((itemCategoryId) => ({ name: 'x', itemCategoryId, taxRate: null, baseAmount: 100 })),
       adjustments: [],
     }),
   })
@@ -43,10 +43,10 @@ describe('一覧の口', () => {
     const a = await expense('2026-11-03', [3, 1, 3, 19])
     await expense('2026-10-31', [1])
     const list = await (await request('/api/expenses?month=2026-11', { headers: headers() })).json<List>()
-    expect(list.expenses.map((e) => [e.id, e.categoryIds])).toEqual([[a, [3, 1, 19]]])
-    expect(list.expenses[0]).toMatchObject({ chargeCount: 0, diff: null })
-    expect(list.categories.find((c) => c.id === 19)).toMatchObject({ name: '未分類', systemRole: 'uncategorized' })
-    expect(list.categories.find((c) => c.id === 4)).toMatchObject({ kind: 'fixed' })
+    expect(list.expenses.map((e) => [e.id, e.itemCategoryIds])).toEqual([[a, [3, 1, 19]]])
+    expect(list.expenses[0]).toMatchObject({ statementRowCount: 0, diff: null })
+    expect(list.itemCategories.find((c) => c.id === 19)).toMatchObject({ name: '未分類', systemRole: 'uncategorized' })
+    expect(list.itemCategories.find((c) => c.id === 4)).toMatchObject({ kind: 'fixed' })
     expect(list.paymentMethods.filter((p) => p.statementExpected).map((p) => p.code)).toEqual(['rakuten_card', 'credit'])
   })
 })

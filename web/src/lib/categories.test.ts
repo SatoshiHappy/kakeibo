@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest'
 import { homeRows, pieSlices, trend, type CategoryAmount } from './categories'
 
-const cat = (categoryId: number, kind: string, amount: number, budget: number | null, name = `費目${categoryId}`): CategoryAmount => ({
-  categoryId,
+const cat = (itemCategoryId: number, kind: string, amount: number, budget: number | null, name = `費目${itemCategoryId}`): CategoryAmount => ({
+  itemCategoryId,
   name,
   kind,
   amount,
@@ -71,7 +71,7 @@ describe('表 G 円グラフ(その月)', () => {
 describe('表 G 推移(月ごと)', () => {
   const months = ['2026-09', '2026-10', '2026-11']
   const last = [cat(1, 'variable', 0, 1000, '食費'), cat(8, 'variable', 0, null, '医療'), cat(4, 'fixed', 0, null), cat(14, 'extra', 0, null)]
-  const p = (month: string, categoryId: number, kind: string, amount: number) => ({ month, categoryId, kind, amount })
+  const p = (month: string, itemCategoryId: number, kind: string, amount: number) => ({ month, itemCategoryId, kind, amount })
   it('G1: 予算のある費目は自分の帯を積む。G2: 予算なしは「ほか」の帯', () => {
     const t = trend(months, [p('2026-09', 1, 'variable', 500), p('2026-10', 8, 'variable', 70), p('2026-11', 1, 'variable', 300)], last)
     expect(t.bands.map((b) => [b.key, b.values])).toEqual([

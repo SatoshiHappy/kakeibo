@@ -80,7 +80,7 @@ export function RecurringPage() {
                   {r.name}
                   <br />
                   <span className="sub">
-                    毎月 {r.dayOfMonth} 日 · {data.categories.find((c) => c.id === r.categoryId)?.name ?? ''} · 次は {md(r.nextOn)}
+                    毎月 {r.dayOfMonth} 日 · {data.itemCategories.find((c) => c.id === r.itemCategoryId)?.name ?? ''} · 次は {md(r.nextOn)}
                   </span>
                 </span>
               </span>
@@ -162,7 +162,7 @@ function RecurringDialog({
     save.mutate({
       name: String(f.get('name')).trim(),
       amount: Number(f.get('amount')),
-      categoryId: Number(f.get('categoryId')),
+      itemCategoryId: Number(f.get('itemCategoryId')),
       paymentMethod: String(f.get('paymentMethod')),
       dayOfMonth: Number(f.get('dayOfMonth')),
       nextOn,
@@ -185,9 +185,9 @@ function RecurringDialog({
           </label>
           <label className="fld">
             <span>費目</span>
-            <select name="categoryId" required defaultValue={item?.categoryId ?? ''}>
+            <select name="itemCategoryId" required defaultValue={item?.itemCategoryId ?? ''}>
               {item === null && <option value="">選ぶ</option>}
-              {data.categories.map((c) => (
+              {data.itemCategories.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>

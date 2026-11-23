@@ -40,10 +40,10 @@ test('支出を直す画面は、ほかの端末で直された後の保存を�
   await page.goto('/list')
   const origin = originOf(page)
   const body = (baseAmount: number) => ({
-    spentOn: '2020-03-11',
+    occurredOn: '2020-03-11',
     storeName: 'E2E 古い応答',
     paymentMethod: 'cash',
-    items: [{ name: 'x', categoryId: 1, taxRate: null, baseAmount, stockItemId: null, stockQuantity: null }],
+    items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount, stockItemId: null, stockQuantity: null }],
     adjustments: [],
   })
   const created = await page.request.post('/api/expenses', { headers: { origin }, data: { ...body(100), clientRequestId: crypto.randomUUID(), receiptId: null } })
@@ -80,7 +80,7 @@ test('手で入力している途中に読み取りが終わっても入力は�
           storeName: 'AI の店',
           purchasedOn: '2026-11-15',
           paymentMethod: 'cash',
-          items: [{ name: '牛乳', baseAmount: 238, taxRate: 8, categoryId: 1, stockItemId: null, stockQuantity: null }],
+          items: [{ name: '牛乳', baseAmount: 238, taxRate: 8, itemCategoryId: 1, stockItemId: null, stockQuantity: null }],
           adjustments: [],
           printedTotal: 238,
         }

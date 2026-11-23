@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest'
 import { Matcher, type FreeExpense, type FreeRow } from '../worker/domain/match'
 
-const R = (id: number, usedOn: string, amount = 1000, statementExpenseId: number | null = null): FreeRow => ({ id, usedOn, amount, statementExpenseId })
-const P = (id: number, spentOn: string, amount = 1000, cardCompatible = true): FreeExpense => ({ id, spentOn, amount, cardCompatible })
+const R = (id: number, occurredOn: string, amount = 1000, statementExpenseId: number | null = null): FreeRow => ({ id, occurredOn, amount, statementExpenseId })
+const P = (id: number, occurredOn: string, amount = 1000, cardCompatible = true): FreeExpense => ({ id, occurredOn, amount, cardCompatible })
 const run = (rows: FreeRow[], exps: FreeExpense[], rej: { rowId: number; expenseId: number }[] = []) =>
   new Matcher(rows, exps, rej, 30).evaluate(new Set(rows.map((r) => r.id)))
 

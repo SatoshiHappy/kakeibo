@@ -54,8 +54,8 @@ const BUMP_VERSION = `CASE WHEN ? > updated_at THEN ? ELSE strftime('%Y-%m-%dT%H
 
 const claimRow = write(
   `UPDATE entries SET occurred_on = ?, store_name = ?, payment_method = ?, updated_at = ${BUMP_VERSION} WHERE id = ? AND updated_at = ?`,
-  (id: number, body: { spentOn: string; storeName: string; paymentMethod: string; baseUpdatedAt: string }, now: string) => [
-    body.spentOn,
+  (id: number, body: { occurredOn: string; storeName: string; paymentMethod: string; baseUpdatedAt: string }, now: string) => [
+    body.occurredOn,
     body.storeName,
     body.paymentMethod,
     now,
@@ -70,7 +70,7 @@ const refuseUnclaimed = write('UPDATE entries SET updated_at = CASE WHEN changes
  * 直す batch の先頭の 2 文: 読んだ版(baseUpdatedAt)のときだけ支出の行を書き換えて版を進め、進めなかったら(読んだ後にほかの直しが入った)
  * 2 文目が updated_at を NULL にして NOT NULL で batch ごと断る(後の商品の消し・入れ直しも何も残らない)。changes() は同じ batch の直前の文の数
  */
-export function claimVersion(id: number, body: { spentOn: string; storeName: string; paymentMethod: string; baseUpdatedAt: string }, now: string) {
+export function claimVersion(id: number, body: { occurredOn: string; storeName: string; paymentMethod: string; baseUpdatedAt: string }, now: string) {
   return [claimRow(id, body, now), refuseUnclaimed(id)] as const
 }
 

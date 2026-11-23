@@ -44,12 +44,12 @@ export function Prefs() {
     // 続けて直しても、口へは直した順に 1 つずつ送る(前の額が後から書かれないように)
     scope: { id: 'budget' },
     mutationFn: ({ id, amount }: { id: number; amount: number | null }) =>
-      api.request('PUT /api/budgets', {}, { categoryId: id, fromMonth: month, amount }),
+      api.request('PUT /api/budgets', {}, { itemCategoryId: id, fromMonth: month, amount }),
     onMutate: async ({ id, amount }) => {
       setError(null)
       await qc.cancelQueries({ queryKey: [path] })
       const before = qc.getQueryData<PrefsResponse>([path])
-      if (before) qc.setQueryData<PrefsResponse>([path], { ...before, categories: before.categories.map((c) => (c.id === id ? { ...c, budget: amount } : c)) })
+      if (before) qc.setQueryData<PrefsResponse>([path], { ...before, itemCategories: before.itemCategories.map((c) => (c.id === id ? { ...c, budget: amount } : c)) })
       return { before }
     },
     onError: (e, _v, ctx) => {
@@ -63,14 +63,14 @@ export function Prefs() {
   const order = useMutation({
     // 続けて押しても、口へは押した順に 1 つずつ送る(古い並びが後から書かれないように)。画面はすぐ並べ替える
     scope: { id: 'category-order' },
-    mutationFn: (ids: number[]) => api.request('PUT /api/categories/order', {}, { ids }),
+    mutationFn: (ids: number[]) => api.request('PUT /api/item-categories/order', {}, { ids }),
     onMutate: async (ids) => {
       setError(null)
       await qc.cancelQueries({ queryKey: [path] })
       const before = qc.getQueryData<PrefsResponse>([path])
       if (before) {
-        const byId = new Map(before.categories.map((c) => [c.id, c]))
-        qc.setQueryData<PrefsResponse>([path], { ...before, categories: ids.map((id) => byId.get(id)!) })
+        const byId = new Map(before.itemCategories.map((c) => [c.id, c]))
+        qc.setQueryData<PrefsResponse>([path], { ...before, itemCategories: ids.map((id) => byId.get(id)!) })
       }
       return { before }
     },
@@ -81,7 +81,7 @@ export function Prefs() {
     onSettled: refetchAll,
   })
   const move = (id: number, dir: -1 | 1) => {
-    const ids = q.data?.categories.map((c) => c.id) ?? []
+    const ids = q.data?.itemCategories.map((c) => c.id) ?? []
     const next = moveId(ids, id, dir)
     if (next !== ids) order.mutate(next)
   }
@@ -92,7 +92,7 @@ export function Prefs() {
     if (amount !== c.budget) save.mutate({ id: c.id, amount })
   }
 
-  const live = q.data?.categories.filter((c) => !c.retired) ?? []
+  const live = q.data?.itemCategories.filter((c) => !c.retired) ?? []
   const total = budgetTotal(live)
   return (
     <Screen
@@ -173,7 +173,7 @@ export function Prefs() {
       ) : (
         <p className="note">{q.isError ? '読み込めませんでした。通信のある所で開き直してください。' : '読み込み中…'}</p>
       )}
-      <CategoryDialog mode={dialog} fetched={fetchedOf(q)} categories={q.data?.categories ?? []} onClose={() => setDialog(null)} onMove={move} error={dialog === 'edit' ? error : null} />
+      <CategoryDialog mode={dialog} fetched={fetchedOf(q)} itemCategories={q.data?.itemCategories ?? []} onClose={() => setDialog(null)} onMove={move} error={dialog === 'edit' ? error : null} />
     </Screen>
   )
 }
@@ -182,7 +182,7 @@ export function Prefs() {
 function CategoryDialog({
   mode,
   fetched,
-  categories,
+  itemCategories,
   onClose,
   onMove,
   error: moveError,
@@ -190,7 +190,7 @@ function CategoryDialog({
   mode: 'add' | 'edit' | null
   /** 選んだ費目を直す入力は、開いた後に取った応答から作る(表 E) */
   fetched: Fetched
-  categories: PrefCategory[]
+  itemCategories: PrefCategory[]
   onClose: () => void
   onMove: (id: number, dir: -1 | 1) => void
   error: string | null
@@ -203,14 +203,14 @@ function CategoryDialog({
   const [status, setStatus] = useState('')
   const listRef = useRef<HTMLUListElement>(null)
   // 選んだ費目(表 E)。選ぶ一覧は今の応答のまま出し、並べ替えは口が今の組と比べて断る(order_mismatch)
-  const edit = useEditTarget(categories, fetched)
+  const edit = useEditTarget(itemCategories, fetched)
   const nameRef = useRef<HTMLInputElement>(null)
   // 並べ替えで行が動いても、押したボタンにフォーカスを残す(端に着いて押せなくなったら逆向きのボタンへ)
   useEffect(() => {
     if (!moved) return
     const find = (dir: number) => listRef.current?.querySelector<HTMLButtonElement>(`button[data-move="${moved.id}:${dir}"]:not(:disabled)`)
     ;(find(moved.dir) ?? find(-moved.dir))?.focus()
-  }, [moved, categories])
+  }, [moved, itemCategories])
   useEffect(() => {
     const d = ref.current
     if (!d) return
@@ -225,8 +225,8 @@ function CategoryDialog({
     onClose()
   }
   const send = useMutation({
-    mutationFn: (b: { id: null; body: Body<'POST /api/categories'> } | { id: number; body: Body<'PATCH /api/categories/:id'> }) =>
-      b.id === null ? api.request('POST /api/categories', {}, b.body) : api.request('PATCH /api/categories/:id', { id: b.id }, b.body),
+    mutationFn: (b: { id: null; body: Body<'POST /api/item-categories'> } | { id: number; body: Body<'PATCH /api/item-categories/:id'> }) =>
+      b.id === null ? api.request('POST /api/item-categories', {}, b.body) : api.request('PATCH /api/item-categories/:id', { id: b.id }, b.body),
     onMutate: () => setError(null),
     onSuccess: close,
     onError: (e) => setError(errorText(e)),
@@ -266,7 +266,7 @@ function CategoryDialog({
             </p>
           )}
           <ul className="plain picklist" ref={listRef}>
-            {categories.map((c, i) => (
+            {itemCategories.map((c, i) => (
               <li key={c.id} className="pickline">
                 <button className="pickrow cat" type="button" onClick={() => {
                     setStatus('') // 並べ替えの読み上げを、直す入力に持ち越さない
@@ -285,7 +285,7 @@ function CategoryDialog({
                     type="button"
                     data-move={`${c.id}:${dir}`}
                     aria-label={`${c.name}を${dir < 0 ? '上' : '下'}へ`}
-                    disabled={dir < 0 ? i === 0 : i === categories.length - 1}
+                    disabled={dir < 0 ? i === 0 : i === itemCategories.length - 1}
                     onClick={() => {
                       onMove(c.id, dir)
                       setMoved({ id: c.id, dir })

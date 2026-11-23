@@ -57,7 +57,7 @@ export function Totals() {
         )}
       </div>
       {q.data ? (
-        totalsByKind(q.data.categories).map((g) => (
+        totalsByKind(q.data.itemCategories).map((g) => (
           <section key={g.kind} className="panel" aria-label={g.label}>
             <h2>
               <span>{g.label}</span>
@@ -65,7 +65,7 @@ export function Totals() {
             </h2>
             <ul className="plain bdown">
               {g.rows.map((r) => (
-                <li key={r.categoryId}>
+                <li key={r.itemCategoryId}>
                   <span>{r.name}</span>
                   {r.amount !== 0 ? <b className="num">{yen(r.amount)}</b> : <span className="faint">—</span>}
                 </li>

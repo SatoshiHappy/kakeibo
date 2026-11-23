@@ -10,9 +10,9 @@ export const allRejections = read('SELECT statement_row_id, entry_id FROM match_
 export const insertRejection = write(
   `INSERT INTO match_rejections (statement_row_id, entry_id, rejected_by, rejected_at) VALUES (?, ?, ?, ?)
    ON CONFLICT (statement_row_id, entry_id) DO NOTHING`,
-  (chargeId: number, expenseId: number, rejectedBy: number, at: string) => [chargeId, expenseId, rejectedBy, at],
+  (statementRowId: number, expenseId: number, rejectedBy: number, at: string) => [statementRowId, expenseId, rejectedBy, at],
 )
 
-export const rejectedExpensesOf = read('SELECT entry_id FROM match_rejections WHERE statement_row_id = ?', z.strictObject({ entry_id: int }), (chargeId: number) => [
-  chargeId,
+export const rejectedExpensesOf = read('SELECT entry_id FROM match_rejections WHERE statement_row_id = ?', z.strictObject({ entry_id: int }), (statementRowId: number) => [
+  statementRowId,
 ])

@@ -11,7 +11,7 @@ export const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).describe('YYYY-
 const realDate = z.string().refine(isRealDate, { message: '本当にある日付 YYYY-MM-DD' })
 
 /** 月を 1 つ受ける問い合わせ(ホーム・一覧・予算・月の集計) */
-export const monthQuery = z.object({ month })
+export const monthQuery = z.strictObject({ month })
 
 // ---- 支出(データと照合 §1.6・§2.2・§2.3・§5)
 
@@ -39,7 +39,7 @@ const itemOf = (create: boolean) =>
   z
     .object({
       name: z.string().max(200).nullable().describe('品名'),
-      categoryId: z.number().int().describe('費目の id(費目の一覧の id。やめた費目は使えない)'),
+      itemCategoryId: z.number().int().describe('費目の id(費目の一覧の id。やめた費目は使えない)'),
       taxRate: taxRate.describe('品目の税率(%)。不明なら null'),
       baseAmount: z
         .number()
@@ -50,7 +50,7 @@ const itemOf = (create: boolean) =>
     })
     .refine((it) => (it.stockItemId === null) === (it.stockQuantity === null), { message: 'stockItemId と stockQuantity は両方入れるか両方 null' })
     .refine((it) => it.stockItemId === null || it.baseAmount > 0, { message: '在庫の品物は額が正の品目だけに付けられる(返品で在庫は増えない)' })
-const adjustmentSchema = z.object({
+const adjustmentSchema = z.strictObject({
   kind: adjustmentKind.describe('レシート全体にかかる値引き(discount)か外税(tax)。内税・ポイントで払った分は入れない'),
   amount: z
     .number()
@@ -60,8 +60,8 @@ const adjustmentSchema = z.object({
   taxRate: taxRate.describe('その率の品目だけにかかるなら率、全部の品目にかかるなら null'),
 })
 const expenseContentOf = (create: boolean) =>
-  z.object({
-    spentOn: date,
+  z.strictObject({
+    occurredOn: date,
     storeName: z.string().max(200).describe('店の名前(レシートの表記。支店名があれば含める)'),
     paymentMethod: z.string().describe('支払い方法のコード(支払い方法の一覧の code)'),
     items: z.array(itemOf(create)).min(1).max(200),
@@ -75,79 +75,79 @@ export const expenseBody = expenseContentOf(false).extend({
 export type ExpenseContent = z.infer<ReturnType<typeof expenseContentOf>>
 /** 作る(POST・MCP の add_expense) */
 export const createBody = expenseContentOf(true).extend({
-  clientRequestId: clientRequestId.describe('この支出を表す一意の文字列(UUID など)。送り直すときは同じ値'),
+  clientRequestId: clientRequestId.describe('この支出を表す一意の文字列(UUID など)。送り直すときは同じ値。recurring-・import-・stmt-fee-・stmt-purchase- で始めない(口が作る鍵の前置き)'),
   receiptId: z.number().int().nullable(),
 })
-export const itemCategoryBody = z.object({ categoryId: z.number().int().describe('費目の id(やめた費目は、この支出の品目にすでに付いているものだけ使える)') })
+export const itemCategoryBody = z.strictObject({ itemCategoryId: z.number().int().describe('費目の id(やめた費目は、この支出の品目にすでに付いているものだけ使える)') })
 
 // ---- 入力の画面(§4.7)
 
 const positiveId = z.coerce.number().int().positive()
 export const expenseFormQuery = z.union([
-  z.object({ receipt: positiveId, expense: z.undefined() }),
-  z.object({ receipt: z.undefined(), expense: positiveId }),
-  z.object({ receipt: z.undefined(), expense: z.undefined() }),
+  z.strictObject({ receipt: positiveId, expense: z.undefined() }),
+  z.strictObject({ receipt: z.undefined(), expense: positiveId }),
+  z.strictObject({ receipt: z.undefined(), expense: z.undefined() }),
 ])
 
 // ---- 商品カテゴリ・予算・集計(§1.3・§1.4・§4.11)
 
 // 種類の値は参照の表 category_kinds が正本(§1.3)。Worker が書く前に表で確かめる
 export const kind = z.string().min(1).max(20).describe(`費目の種類: ${KIND_CODES.map((k) => `${k}(${KIND_RULES[k].label})`).join('・')}`)
-export const createCategoryBody = z.object({ name: z.string().trim().min(1).max(30), kind })
-export const categoryOrderBody = z.object({ ids: z.array(z.number().int()).min(1).max(500) }).refine((b) => new Set(b.ids).size === b.ids.length)
-export const updateCategoryBody = z.object({
+export const createCategoryBody = z.strictObject({ name: z.string().trim().min(1).max(30), kind })
+export const categoryOrderBody = z.strictObject({ ids: z.array(z.number().int()).min(1).max(500) }).refine((b) => new Set(b.ids).size === b.ids.length)
+export const updateCategoryBody = z.strictObject({
   name: z.string().trim().min(1).max(30).optional(),
   sortOrder: z.number().int().optional(),
   kind: kind.optional(),
   retired: z.boolean().optional(),
 })
-export const budgetBody = z.object({ categoryId: z.number().int(), fromMonth: month, amount: z.number().int().min(0).nullable() })
+export const budgetBody = z.strictObject({ itemCategoryId: z.number().int(), fromMonth: month, amount: z.number().int().min(0).nullable() })
 /** 総計の年(渡さなければ通算) */
-export const totalsQuery = z.object({ year: z.string().regex(/^\d{4}$/).optional() })
-export const trendQuery = z.object({ from: month, to: month })
+export const totalsQuery = z.strictObject({ year: z.string().regex(/^\d{4}$/).optional() })
+export const trendQuery = z.strictObject({ from: month, to: month })
 
 // ---- 在庫(§1.14・表 U)
 
 const stockName = z.string().trim().min(1).max(50)
 const notifyDays = z.number().int().min(0).max(365)
 const stockCount = z.number().int().min(0)
-export const createStockBody = z.object({ name: stockName, notifyDays: notifyDays.default(7), count: stockCount })
-export const updateStockBody = z.object({ name: stockName.optional(), notifyDays: notifyDays.optional(), retired: z.boolean().optional() })
-export const stockCountBody = z.object({ count: stockCount })
+export const createStockBody = z.strictObject({ name: stockName, notifyDays: notifyDays.default(7), count: stockCount })
+export const updateStockBody = z.strictObject({ name: stockName.optional(), notifyDays: notifyDays.optional(), retired: z.boolean().optional() })
+export const stockCountBody = z.strictObject({ count: stockCount })
 
 // ---- 通知の購読(基盤 §7)
 
 const endpoint = z.url({ protocol: /^https$/ }).max(2000)
-export const subscriptionBody = z.object({
+export const subscriptionBody = z.strictObject({
   endpoint,
-  keys: z.object({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) }),
+  keys: z.strictObject({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) }),
 })
-export const unsubscribeBody = z.object({ endpoint })
+export const unsubscribeBody = z.strictObject({ endpoint })
 
 // ---- 繰り返し入力(§1.17・§4.12)
 
 const recurringFields = {
   name: z.string().trim().min(1).max(100),
-  categoryId: z.number().int(),
+  itemCategoryId: z.number().int(),
   amount: z.number().int().min(1).max(100_000_000),
   paymentMethod: z.string().min(1),
   dayOfMonth: z.number().int().min(1).max(31),
 }
-export const createRecurringBody = z.object({ clientRequestId: clientRequestId, ...recurringFields, nextOn: realDate.nullable().default(null) })
+export const createRecurringBody = z.strictObject({ clientRequestId: clientRequestId, ...recurringFields, nextOn: realDate.nullable().default(null) })
 // baseNextOn: 小窓を開いた時の次に作る日。nextOn がそれと同じなら日は直していないので、今の next_on を残す(開いている間に Cron が進めても戻さない)
-export const updateRecurringBody = z.object({ ...recurringFields, nextOn: realDate, baseNextOn: realDate.optional() })
+export const updateRecurringBody = z.strictObject({ ...recurringFields, nextOn: realDate, baseNextOn: realDate.optional() })
 
 // ---- 要確認(§4.9・表 L)
 
 export const reviewSearchQuery = z.union([
-  z.object({ charge: z.coerce.number().int().positive(), expense: z.undefined() }),
-  z.object({ charge: z.undefined(), expense: z.coerce.number().int().positive() }),
+  z.strictObject({ statementRow: z.coerce.number().int().positive(), expense: z.undefined() }),
+  z.strictObject({ statementRow: z.undefined(), expense: z.coerce.number().int().positive() }),
 ])
-export const reviewPairBody = z.object({ chargeId: z.number().int(), expenseId: z.number().int() })
-export const reviewNoneBody = z.object({ chargeId: z.number().int() })
-export const reviewAckNoStatementBody = z.object({ expenseId: z.number().int() })
+export const reviewPairBody = z.strictObject({ statementRowId: z.number().int(), expenseId: z.number().int() })
+export const reviewNoneBody = z.strictObject({ statementRowId: z.number().int() })
+export const reviewAckNoStatementBody = z.strictObject({ expenseId: z.number().int() })
 // diff: 画面で見た差(明細 − 支出)。渡したら、今の差が同じときだけ覚える(見ていない差を確認済みにしない)
-export const reviewAckDiffBody = z.object({ expenseId: z.number().int(), diff: z.number().int().optional() })
+export const reviewAckDiffBody = z.strictObject({ expenseId: z.number().int(), diff: z.number().int().optional() })
 
 // ---- 明細の取り込み(表 C)
 
@@ -156,4 +156,4 @@ export const expectedFields = {
   expectedRows: z.number().int().min(0).describe('見出しの 1 行を除いたデータの行の数(空の行は数えない。利用金額が - の行も数える)'),
   expectedTotal: z.number().int().describe('利用金額の列(5 列目)の和。- の行は数えない。支払総額・当月請求額の列ではない'),
 }
-export const expectedSchema = z.object(expectedFields)
+export const expectedSchema = z.strictObject(expectedFields)

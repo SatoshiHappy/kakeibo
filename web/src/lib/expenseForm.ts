@@ -13,7 +13,7 @@ export type AiRead = {
   purchasedOn: string | null
   paymentMethod: string
   /** stockItemId・stockQuantity は在庫の当て方を足す前に読んだ下書きには無い */
-  items: { name: string; baseAmount: number; taxRate: Rate; categoryId: number; stockItemId?: number | null; stockQuantity?: number | null }[]
+  items: { name: string; baseAmount: number; taxRate: Rate; itemCategoryId: number; stockItemId?: number | null; stockQuantity?: number | null }[]
   adjustments: { kind: 'discount' | 'tax'; amount: number; taxRate: Rate }[]
   printedTotal: number | null
 }
@@ -46,13 +46,13 @@ export type ExpenseDetail = {
   id: number
   origin: OriginCode
   receiptId: number | null
-  spentOn: string
+  occurredOn: string
   storeName: string
   paymentMethod: string
   items: {
     position: number
     name: string | null
-    categoryId: number
+    itemCategoryId: number
     taxRate: Rate
     baseAmount: number
     amount: number
@@ -61,13 +61,13 @@ export type ExpenseDetail = {
   }[]
   adjustments: { kind: 'discount' | 'tax'; amount: number; taxRate: Rate }[]
   /** 紐づけた明細データ(差の無い自動の紐づけもここで見て外せる) */
-  charges: { id: number; usedOn: string; merchant: string; amount: number }[]
+  statementRows: { id: number; occurredOn: string; description: string; amount: number }[]
   amount: number
   /** 端末に残した入力が、この版の支出から始めたものかを見分ける(表 V の V6) */
   updatedAt: string
 }
 export type FormResponse = {
-  categories: Category[]
+  itemCategories: Category[]
   paymentMethods: PaymentMethod[]
   stockItems: StockChoice[]
   receipt: ReceiptDetail | null
@@ -75,17 +75,31 @@ export type FormResponse = {
 }
 
 /** 入力中の値。額は打ちかけ(「-」だけ等)を持てるよう文字で持つ */
-export type ItemDraft = { key: string; name: string; categoryId: number | null; taxRate: Rate; baseAmount: string; stockItemId: number | null; stockQuantity: string }
+export type ItemDraft = { key: string; name: string; itemCategoryId: number | null; taxRate: Rate; baseAmount: string; stockItemId: number | null; stockQuantity: string }
 export type AdjustmentDraft = { key: string; kind: 'discount' | 'tax'; taxRate: Rate; amount: string }
 export type ExpenseDraft = {
   clientRequestId: string
   storeName: string
-  spentOn: string
+  occurredOn: string
   paymentMethod: string
   items: ItemDraft[]
   adjustments: AdjustmentDraft[]
   /** 支出を直す(V6)とき、始めた支出の updated_at。端末に残した入力を戻すかの判定に使う */
   baseUpdatedAt?: string
+}
+
+/** 端末に残した入力を今の形にする。段 7 の前の版が残した入力は、日付が `spentOn`・商品カテゴリが `categoryId` の名前(段 7 で口の名前に揃えた。残した入力を捨てない) */
+export function fromStoredDraft(stored: unknown): ExpenseDraft {
+  const d = stored as ExpenseDraft & { spentOn?: string }
+  const { spentOn, ...rest } = d
+  return {
+    ...rest,
+    occurredOn: d.occurredOn ?? spentOn ?? '',
+    items: d.items.map((item) => {
+      const { categoryId, ...it } = item as ItemDraft & { categoryId?: number | null }
+      return { ...it, itemCategoryId: it.itemCategoryId !== undefined ? it.itemCategoryId : (categoryId ?? null) }
+    }),
+  }
 }
 
 export type Mode = { kind: 'receipt'; receiptId: number } | { kind: 'new' } | { kind: 'expense'; expenseId: number }
@@ -102,7 +116,7 @@ const newKey = () => crypto.randomUUID()
 export const blankItem = (uncategorized: number | null): ItemDraft => ({
   key: newKey(),
   name: '',
-  categoryId: uncategorized,
+  itemCategoryId: uncategorized,
   taxRate: null,
   baseAmount: '',
   stockItemId: null,
@@ -111,8 +125,8 @@ export const blankItem = (uncategorized: number | null): ItemDraft => ({
 
 export const uncategorizedId = (cats: Category[]) => cats.find((c) => c.systemRole === 'uncategorized')?.id ?? null
 
-function blank(spentOn: string, cats: Category[]): ExpenseDraft {
-  return { clientRequestId: newKey(), storeName: '', spentOn, paymentMethod: '', items: [blankItem(uncategorizedId(cats))], adjustments: [] }
+function blank(occurredOn: string, cats: Category[]): ExpenseDraft {
+  return { clientRequestId: newKey(), storeName: '', occurredOn, paymentMethod: '', items: [blankItem(uncategorizedId(cats))], adjustments: [] }
 }
 
 /**
@@ -134,7 +148,7 @@ function aiStock(i: AiRead['items'][number], stock: StockChoice[]): Pick<ItemDra
 
 /** 表 V(V8 を除く)。manual = 読み取り中に「待たずに手で入力する」を押した */
 export function startOf(mode: Mode, data: FormResponse, now = new Date(), manual = false): Start {
-  const cats = data.categories
+  const cats = data.itemCategories
   if (mode.kind === 'new') return { row: 'V5', draft: blank(jstToday(now), cats) }
   if (mode.kind === 'expense') {
     const e = data.expense!
@@ -145,12 +159,12 @@ export function startOf(mode: Mode, data: FormResponse, now = new Date(), manual
         clientRequestId: newKey(),
         baseUpdatedAt: e.updatedAt,
         storeName: e.storeName,
-        spentOn: e.spentOn,
+        occurredOn: e.occurredOn,
         paymentMethod: e.paymentMethod,
         items: e.items.map((i) => ({
           key: newKey(),
           name: i.name ?? '',
-          categoryId: i.categoryId,
+          itemCategoryId: i.itemCategoryId,
           taxRate: i.taxRate,
           baseAmount: String(i.baseAmount),
           stockItemId: i.stockItemId,
@@ -173,7 +187,7 @@ export function startOf(mode: Mode, data: FormResponse, now = new Date(), manual
     draft: {
       clientRequestId: newKey(),
       storeName: ai.storeName,
-      spentOn: ai.purchasedOn !== null && isRealDate(ai.purchasedOn) ? ai.purchasedOn : uploadedOn,
+      occurredOn: ai.purchasedOn !== null && isRealDate(ai.purchasedOn) ? ai.purchasedOn : uploadedOn,
       paymentMethod: data.paymentMethods.some((p) => p.code === ai.paymentMethod) ? ai.paymentMethod : '',
       items:
         ai.items.length === 0
@@ -181,7 +195,7 @@ export function startOf(mode: Mode, data: FormResponse, now = new Date(), manual
           : ai.items.map((i) => ({
               key: newKey(),
               name: i.name,
-              categoryId: usable.has(i.categoryId) ? i.categoryId : fallback,
+              itemCategoryId: usable.has(i.itemCategoryId) ? i.itemCategoryId : fallback,
               taxRate: i.taxRate,
               baseAmount: String(i.baseAmount),
               ...aiStock(i, data.stockItems),
@@ -232,31 +246,31 @@ export function adjustmentSummary(adjs: AdjustmentDraft[]): string {
 }
 
 export type Body = {
-  spentOn: string
+  occurredOn: string
   storeName: string
   paymentMethod: string
-  items: { name: string | null; categoryId: number; taxRate: Rate; baseAmount: number; stockItemId: number | null; stockQuantity: number | null }[]
+  items: { name: string | null; itemCategoryId: number; taxRate: Rate; baseAmount: number; stockItemId: number | null; stockQuantity: number | null }[]
   adjustments: { kind: 'discount' | 'tax'; amount: number; taxRate: Rate }[]
 }
 
 /** 保存の体を作る。入力の誤りがあれば、人に見せる文の並びを返す(口の検査 §2.2 と同じ条件を先に見る) */
 export function toBody(d: ExpenseDraft, today = jstToday(new Date())): { ok: true; body: Body } | { ok: false; errors: string[] } {
   const errors: string[] = []
-  if (!isRealDate(d.spentOn)) errors.push('日付を入れてください。')
-  else if (d.spentOn > today) errors.push('日付が今日より後です。買った日を入れてください。')
+  if (!isRealDate(d.occurredOn)) errors.push('日付を入れてください。')
+  else if (d.occurredOn > today) errors.push('日付が今日より後です。買った日を入れてください。')
   if (d.paymentMethod === '') errors.push('支払いを選んでください。')
   if (d.items.length === 0) errors.push('品目を 1 つ以上入れてください。')
   const items = d.items.map((i, n) => {
     const no = `品目 ${n + 1}`
     const amount = parseYen(i.baseAmount)
     if (amount === null) errors.push(`${no}: 額を数字で入れてください。`)
-    if (i.categoryId === null) errors.push(`${no}: 費目を選んでください。`)
+    if (i.itemCategoryId === null) errors.push(`${no}: 費目を選んでください。`)
     const qty = i.stockItemId === null ? null : parseYen(i.stockQuantity)
     if (i.stockItemId !== null && (qty === null || qty < 1)) errors.push(`${no}: 在庫に足す個数を 1 以上で入れてください。`)
     if (i.stockItemId !== null && amount !== null && amount <= 0) errors.push(`${no}: 返品・0 円の品目は在庫に足せません。品物を「なし」にしてください。`)
     return {
       name: i.name.trim() === '' ? null : i.name.trim(),
-      categoryId: i.categoryId ?? 0,
+      itemCategoryId: i.itemCategoryId ?? 0,
       taxRate: i.taxRate,
       baseAmount: amount ?? 0,
       stockItemId: i.stockItemId,
@@ -269,5 +283,5 @@ export function toBody(d: ExpenseDraft, today = jstToday(new Date())): { ok: tru
     return { kind: a.kind, amount: amount ?? 0, taxRate: a.taxRate }
   })
   if (errors.length > 0) return { ok: false, errors }
-  return { ok: true, body: { spentOn: d.spentOn, storeName: d.storeName.trim(), paymentMethod: d.paymentMethod, items, adjustments } }
+  return { ok: true, body: { occurredOn: d.occurredOn, storeName: d.storeName.trim(), paymentMethod: d.paymentMethod, items, adjustments } }
 }

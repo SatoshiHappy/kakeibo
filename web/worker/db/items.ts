@@ -6,7 +6,7 @@ import { read, write } from './run'
 
 export type ItemInput = {
   name: string | null
-  categoryId: number
+  itemCategoryId: number
   taxRate: number | null
   baseAmount: number
   stockItemId: number | null
@@ -14,11 +14,11 @@ export type ItemInput = {
 }
 
 /** 支出(鍵 expenseKey)に入れる商品。amount は配った後の額 */
-export type NewItem = Omit<ItemInput, 'categoryId'> & {
+export type NewItem = Omit<ItemInput, 'itemCategoryId'> & {
   position: number
   amount: number
   /** null なら推定する: 手数料の支出(fee_row_id がある)なら元の明細データの支出の商品カテゴリ(表 F)、そうでなければ未分類 */
-  categoryId: number | null
+  itemCategoryId: number | null
 }
 
 /**
@@ -49,7 +49,7 @@ export const insertItem = write(
     expenseKey,
     it.position,
     it.name,
-    it.categoryId,
+    it.itemCategoryId,
     expenseKey,
     it.taxRate,
     it.baseAmount,
@@ -90,8 +90,8 @@ export const itemCategory = read(
 
 export const deleteItems = write('DELETE FROM items WHERE entry_id = ?', (expenseId: number) => [expenseId])
 
-export const setItemCategory = write('UPDATE items SET category_id = ? WHERE entry_id = ? AND position = ?', (expenseId: number, position: number, categoryId: number) => [
-  categoryId,
+export const setItemCategory = write('UPDATE items SET category_id = ? WHERE entry_id = ? AND position = ?', (expenseId: number, position: number, itemCategoryId: number) => [
+  itemCategoryId,
   expenseId,
   position,
 ])

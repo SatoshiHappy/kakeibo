@@ -24,6 +24,7 @@ import {
   uncategorizedId,
   usableStored,
   type AdjustmentDraft,
+  fromStoredDraft,
   type ExpenseDraft,
   type FormResponse,
   type ItemDraft,
@@ -80,8 +81,8 @@ function useStoredDraft(key: string) {
   const [stored, setStored] = useState<ExpenseDraft | null | undefined>(undefined)
   useEffect(() => {
     let live = true
-    get<ExpenseDraft>(key).then(
-      (d) => live && setStored(d ?? null),
+    get<unknown>(key).then(
+      (d) => live && setStored(d === undefined ? null : fromStoredDraft(d)),
       (e: unknown) => {
         console.error('stored_draft_unreadable', e)
         if (live) setStored(null)
@@ -285,12 +286,12 @@ function Editor(props: {
   // 押した時点で段から行を消し、失敗したら戻して知らせる(基盤 §2.3)。支出の版は進まないので、直している入力はそのまま保存できる
   const qc = useQueryClient()
   const unlink = useMutation({
-    mutationFn: (chargeId: number) => api.request('POST /api/review/reject', {}, { chargeId, expenseId: data.expense!.id }),
-    onMutate: async (chargeId) => {
+    mutationFn: (statementRowId: number) => api.request('POST /api/review/reject', {}, { statementRowId, expenseId: data.expense!.id }),
+    onMutate: async (statementRowId) => {
       setErrors([])
       await qc.cancelQueries({ queryKey: [formKey(mode)] })
       const before = qc.getQueryData<FormResponse>([formKey(mode)])
-      if (before?.expense) qc.setQueryData<FormResponse>([formKey(mode)], { ...before, expense: { ...before.expense, charges: before.expense.charges.filter((c) => c.id !== chargeId) } })
+      if (before?.expense) qc.setQueryData<FormResponse>([formKey(mode)], { ...before, expense: { ...before.expense, statementRows: before.expense.statementRows.filter((c) => c.id !== statementRowId) } })
       return { before }
     },
     onError: (e, _v, ctx) => {
@@ -312,7 +313,7 @@ function Editor(props: {
   const setAdj = (k: string, patch: Partial<AdjustmentDraft>) =>
     setDraft((d) => ({ ...d, adjustments: d.adjustments.map((a) => (a.key === k ? { ...a, ...patch } : a)) }))
   const addItem = () => {
-    const item = blankItem(uncategorizedId(data.categories))
+    const item = blankItem(uncategorizedId(data.itemCategories))
     setDraft((d) => ({ ...d, items: [...d.items, item] }))
     setOpen(item.key)
   }
@@ -320,7 +321,7 @@ function Editor(props: {
   const t = totals(draft)
   const printed = data.receipt?.read === 'read' ? (data.receipt.result?.printedTotal ?? null) : null
   const line = totalLine(t.total, printed)
-  const catName = new Map(data.categories.map((c) => [c.id, c.name]))
+  const catName = new Map(data.itemCategories.map((c) => [c.id, c.name]))
   const stockName = new Map(data.stockItems.map((s) => [s.id, s.name]))
   const busy = save.isPending || remove.isPending || reread.isPending || unlink.isPending
 
@@ -372,7 +373,7 @@ function Editor(props: {
         <div className="frow2">
           <label className="frow">
             <span>日付</span>
-            <input type="date" required value={draft.spentOn} onChange={(e) => setDraft({ ...draft, spentOn: e.currentTarget.value })} />
+            <input type="date" required value={draft.occurredOn} onChange={(e) => setDraft({ ...draft, occurredOn: e.currentTarget.value })} />
           </label>
           <label className="frow">
             <span>支払い</span>
@@ -412,7 +413,7 @@ function Editor(props: {
           ) : (
             <button key={it.key} className="irow" type="button" onClick={() => setOpen(it.key)}>
               <span className="iname">{it.name || `品目 ${n + 1}`}</span>
-              <span className="chip">{it.categoryId === null ? '費目なし' : (catName.get(it.categoryId) ?? '?')}</span>
+              <span className="chip">{it.itemCategoryId === null ? '費目なし' : (catName.get(it.itemCategoryId) ?? '?')}</span>
               <span className="irate">
                 {it.taxRate === null ? '税率不明' : `${it.taxRate}%`}
                 {it.stockItemId !== null && ` · 在庫 ${stockName.get(it.stockItemId) ?? ''} +${it.stockQuantity || '?'}`}
@@ -453,8 +454,8 @@ function Editor(props: {
           ))}
         </ul>
       )}
-      {mode.kind === 'expense' && data.expense && data.expense.charges.length > 0 && (
-        <LinkedCharges charges={data.expense.charges} busy={busy} pending={unlink.isPending} onUnlink={(chargeId) => unlink.mutate(chargeId)} />
+      {mode.kind === 'expense' && data.expense && data.expense.statementRows.length > 0 && (
+        <LinkedCharges statementRows={data.expense.statementRows} busy={busy} pending={unlink.isPending} onUnlink={(statementRowId) => unlink.mutate(statementRowId)} />
       )}
       {mode.kind === 'expense' && (
         <button className="sbtn dangerbtn" type="button" disabled={busy} onClick={() => setConfirm('delete')}>
@@ -495,14 +496,14 @@ function Editor(props: {
 /** 表 V の V7: 明細の支出は費目だけ。選んだ時点で画面を変えて保存し、失敗したら戻して知らせる(基盤 §2.3) */
 function StatementEditor({ mode, data }: { mode: Mode; data: FormResponse }) {
   const e = data.expense!
-  const [cats, setCats] = useState(() => e.items.map((i) => i.categoryId))
+  const [cats, setCats] = useState(() => e.items.map((i) => i.itemCategoryId))
   const [error, setError] = useState<string | null>(null)
-  const change = async (index: number, categoryId: number) => {
+  const change = async (index: number, itemCategoryId: number) => {
     const before = cats
-    setCats((c) => c.map((x, i) => (i === index ? categoryId : x)))
+    setCats((c) => c.map((x, i) => (i === index ? itemCategoryId : x)))
     setError(null)
     try {
-      await api.request('PATCH /api/expenses/:id/items/:position', { id: e.id, position: e.items[index]!.position }, { categoryId })
+      await api.request('PATCH /api/expenses/:id/items/:position', { id: e.id, position: e.items[index]!.position }, { itemCategoryId })
     } catch (err) {
       setCats(before)
       setError(errorText(err))
@@ -522,7 +523,7 @@ function StatementEditor({ mode, data }: { mode: Mode; data: FormResponse }) {
         <div className="frow2">
           <div className="frow">
             <span>日付</span>
-            <span className="fval num">{e.spentOn.replaceAll('-', '/')}</span>
+            <span className="fval num">{e.occurredOn.replaceAll('-', '/')}</span>
           </div>
           <div className="frow">
             <span>額</span>
@@ -545,7 +546,7 @@ function StatementEditor({ mode, data }: { mode: Mode; data: FormResponse }) {
               {it.name ?? `品目 ${i + 1}`} <span className="num">{yen(it.amount)}</span>
             </span>
             <select value={cats[i]} onChange={(ev) => void change(i, Number(ev.currentTarget.value))}>
-              {data.categories.map((c) => (
+              {data.itemCategories.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                   {c.retired ? '(やめた費目)' : ''}
@@ -588,9 +589,9 @@ function ItemEditor(props: { no: number; item: ItemDraft; data: FormResponse; on
         <YenField label="額(値引のあと)" value={item.baseAmount} onChange={(v) => onChange({ baseAmount: v })} />
         <label className="fld">
           <span>費目</span>
-          <select value={item.categoryId ?? ''} onChange={(e) => onChange({ categoryId: e.currentTarget.value === '' ? null : Number(e.currentTarget.value) })}>
+          <select value={item.itemCategoryId ?? ''} onChange={(e) => onChange({ itemCategoryId: e.currentTarget.value === '' ? null : Number(e.currentTarget.value) })}>
             <option value="">選ぶ</option>
-            {data.categories.map((c) => (
+            {data.itemCategories.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
                 {c.retired ? '(やめた費目)' : ''}
@@ -735,7 +736,7 @@ function Photos({ receiptId, count, text, children }: { receiptId: number; count
 
 /** 紐づけた明細データと「この明細とは別の買い物」(差の無い自動の紐づけも人が外せる = 要求「照合」。2026-11-17 ユーザー回答)。
  * 外すのは確かめるの「別の買い物」と同じ口(POST /api/review/reject)。送るのは呼ぶ側(Editor)の unlink */
-function LinkedCharges({ charges, busy, pending, onUnlink }: { charges: ExpenseDetail['charges']; busy: boolean; pending: boolean; onUnlink: (chargeId: number) => void }) {
+function LinkedCharges({ statementRows, busy, pending, onUnlink }: { statementRows: ExpenseDetail['statementRows']; busy: boolean; pending: boolean; onUnlink: (statementRowId: number) => void }) {
   const [target, setTarget] = useState<number | null>(null)
   return (
     <section className="panel" aria-label="結んだカード明細">
@@ -743,11 +744,11 @@ function LinkedCharges({ charges, busy, pending, onUnlink }: { charges: ExpenseD
         <span>結んだカード明細</span>
       </h2>
       <ul className="plain">
-        {charges.map((c) => (
+        {statementRows.map((c) => (
           <li key={c.id} className="lrow linked">
             <span className="mi">
               <span>
-                {shortDate(c.usedOn)} {c.merchant}
+                {shortDate(c.occurredOn)} {c.description}
               </span>
             </span>
             <b className="num">{yen(c.amount)}</b>

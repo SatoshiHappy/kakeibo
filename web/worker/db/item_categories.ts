@@ -12,7 +12,7 @@ export const insertCategory = write(
   (name: string, kind: string) => [name, kind],
 )
 
-export const categoryIds = read('SELECT id FROM item_categories', z.strictObject({ id: int }))
+export const itemCategoryIds = read('SELECT id FROM item_categories', z.strictObject({ id: int }))
 
 /** 並びを入れ直す 1 行 */
 export const setSortOrder = write('UPDATE item_categories SET sort_order = ? WHERE id = ?', (id: number, sortOrder: number) => [sortOrder, id])

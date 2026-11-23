@@ -85,8 +85,8 @@ statements.post('/', async (c) => {
     writes.push(
       insertStatementRow(importKey, {
         key: r.key,
-        occurredOn: r.usedOn,
-        description: r.merchant,
+        occurredOn: r.occurredOn,
+        description: r.description,
         direction: 'out',
         amount: r.amount,
         fee: r.fee,
@@ -103,15 +103,15 @@ statements.post('/', async (c) => {
   const priced = newRows.filter((r) => r.amount !== null)
   const matching = await reconcileStatements(
     c.env,
-    priced.map((r) => r.usedOn),
+    priced.map((r) => r.occurredOn),
     {
       newRows: priced.map((r, i) => ({
         id: -(i + 1),
-        usedOn: r.usedOn,
+        occurredOn: r.occurredOn,
         amount: r.amount!,
         statementExpenseId: null,
         key: r.key,
-        description: r.merchant,
+        description: r.description,
       })),
     },
   )
@@ -128,7 +128,7 @@ statements.post('/', async (c) => {
           feeRow: r.key,
           recurringId: null,
           occurredOn: `${billingMonth}-01`,
-          storeName: r.merchant,
+          storeName: r.description,
           paymentMethod: STATEMENT_PAYMENT_METHOD,
           // 手数料の支出は登録者を持たない(未登録の支出と同じく明細データから作る)
           registeredBy: null,
@@ -136,7 +136,7 @@ statements.post('/', async (c) => {
         now,
       ),
       // 商品カテゴリは渡さず、表 F で推定させる(元の明細データの支出は同じ batch の突き合わせが紐づけた後に決まる)
-      insertItem(feeKey, { position: 1, name: null, categoryId: null, taxRate: null, baseAmount: r.fee, amount: r.fee, stockItemId: null, stockQuantity: null }),
+      insertItem(feeKey, { position: 1, name: null, itemCategoryId: null, taxRate: null, baseAmount: r.fee, amount: r.fee, stockItemId: null, stockQuantity: null }),
     )
   }
   try {
@@ -160,7 +160,7 @@ statements.post('/', async (c) => {
       rowsChanged: changed,
       rowsMissing: missing,
       linkedToPerson: dest?.person ?? 0,
-      statementExpenses: dest?.statement ?? 0,
+      unregisteredExpenses: dest?.statement ?? 0,
       reviewCount: items.length,
     },
     201,

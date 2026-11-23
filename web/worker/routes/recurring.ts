@@ -16,8 +16,8 @@ async function body<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
 }
 
 /** 結果の優先順(§4.12)の 3 つ目以降: やめた費目 → 知らない支払い方法 → 今日より前の日(直すときは次に作る日を変えたときだけ) */
-async function refusal(db: D1Database, b: { categoryId: number; paymentMethod: string; nextOn: string }, currentNextOn: string | null) {
-  const [cat, pm] = await run(db, categoryState(b.categoryId), methodExists(b.paymentMethod))
+async function refusal(db: D1Database, b: { itemCategoryId: number; paymentMethod: string; nextOn: string }, currentNextOn: string | null) {
+  const [cat, pm] = await run(db, categoryState(b.itemCategoryId), methodExists(b.paymentMethod))
   const category = cat[0]
   if (!category || category.retired_at !== null) return 'invalid_category'
   if (pm.length === 0) return 'invalid_payment_method'
@@ -33,18 +33,18 @@ export const recurring = new Hono<AppEnv>()
 // 止めていない登録の一覧と、選べる費目・支払い方法(画面は API 1 回。基盤 §2.3)
 recurring.get('/', async (c) => {
   const db = c.env.DB
-  const [items, categories, methods] = await run(db, activeRecurring(), activeCategories(), methodLabels())
+  const [items, itemCategories, methods] = await run(db, activeRecurring(), activeCategories(), methodLabels())
   return c.json({
     items: items.map((r) => ({
       id: r.id,
       name: r.name,
-      categoryId: r.category_id,
+      itemCategoryId: r.category_id,
       amount: r.amount,
       paymentMethod: r.payment_method,
       dayOfMonth: r.day_of_month,
       nextOn: r.next_on,
     })),
-    categories,
+    itemCategories,
     paymentMethods: methods,
     today: jstDate(),
   })

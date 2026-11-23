@@ -11,15 +11,15 @@ let seq = 0
 const headers = () => ({ 'cf-access-jwt-assertion': token, 'content-type': 'application/json' })
 const get = (path: string) => request(path, { headers: { 'cf-access-jwt-assertion': token } })
 const retireCategory = async (id: number) =>
-  expect((await request(`/api/categories/${id}`, { method: 'PATCH', headers: headers(), body: JSON.stringify({ retired: true }) })).status).toBe(200)
+  expect((await request(`/api/item-categories/${id}`, { method: 'PATCH', headers: headers(), body: JSON.stringify({ retired: true }) })).status).toBe(200)
 const storeNameOf = async (id: number) => (await (await get(`/api/expenses/${id}`)).json<{ storeName: string }>()).storeName
 
 type Form = {
-  categories: { id: number; name: string; retired: boolean; systemRole: string | null }[]
+  itemCategories: { id: number; name: string; retired: boolean; systemRole: string | null }[]
   paymentMethods: { code: string; label: string; cardCompatible: boolean }[]
   stockItems: { id: number; name: string; retired: boolean }[]
   receipt: { id: number; expenseId: number | null } | null
-  expense: { id: number; receiptId: number | null; items: { categoryId: number; stockItemId: number | null }[] } | null
+  expense: { id: number; receiptId: number | null; items: { itemCategoryId: number; stockItemId: number | null }[] } | null
 }
 
 beforeEach(async () => {
@@ -32,17 +32,17 @@ beforeEach(async () => {
 
 const receipt = () => uploadReceipt(token, `f-${++seq}`)
 
-async function expense(receiptId: number | null, categoryId: number, stockItemId: number | null = null) {
+async function expense(receiptId: number | null, itemCategoryId: number, stockItemId: number | null = null) {
   const res = await request('/api/expenses', {
     method: 'POST',
     headers: headers(),
     body: JSON.stringify({
       clientRequestId: `fe-${++seq}`,
       receiptId,
-      spentOn: '2026-11-03',
+      occurredOn: '2026-11-03',
       storeName: 's',
       paymentMethod: 'cash',
-      items: [{ name: 'x', categoryId, taxRate: null, baseAmount: 100, stockItemId, stockQuantity: stockItemId === null ? null : 1 }],
+      items: [{ name: 'x', itemCategoryId, taxRate: null, baseAmount: 100, stockItemId, stockQuantity: stockItemId === null ? null : 1 }],
       adjustments: [],
     }),
   })
@@ -64,8 +64,8 @@ describe('確かめて保存の画面の口', () => {
     const f = await (await get('/api/expense-form')).json<Form>()
     expect(f.receipt).toBeNull()
     expect(f.expense).toBeNull()
-    expect(f.categories.map((c) => c.id)).not.toContain(2)
-    expect(f.categories.find((c) => c.systemRole === 'uncategorized')).toMatchObject({ name: '未分類' })
+    expect(f.itemCategories.map((c) => c.id)).not.toContain(2)
+    expect(f.itemCategories.find((c) => c.systemRole === 'uncategorized')).toMatchObject({ name: '未分類' })
     expect(f.paymentMethods.map((p) => p.code)).toEqual(['rakuten_card', 'credit', 'unknown', 'other_card', 'cash', 'bank_transfer', 'emoney', 'point', 'other'])
   })
   it('下書き: レシートを返す(もう保存したなら expenseId が入る = V4 の手がかり)', async () => {
@@ -84,8 +84,8 @@ describe('確かめて保存の画面の口', () => {
     const f = await (await get(`/api/expense-form?expense=${e}`)).json<Form>()
     expect(f.expense).toMatchObject({ id: e, receiptId: r })
     expect(f.receipt).toMatchObject({ id: r, expenseId: e })
-    expect(f.categories.find((c) => c.id === 2)).toMatchObject({ retired: true })
-    expect(f.categories.map((c) => c.id)).not.toContain(3)
+    expect(f.itemCategories.find((c) => c.id === 2)).toMatchObject({ retired: true })
+    expect(f.itemCategories.map((c) => c.id)).not.toContain(3)
     expect(f.stockItems).toEqual([{ id: stockId, name: '紙', retired: true }])
   })
 })
@@ -95,10 +95,10 @@ describe('保存の送り直し(§4.7)', () => {
     const body = {
       clientRequestId: 'resend-1',
       receiptId: null,
-      spentOn: '2026-11-03',
+      occurredOn: '2026-11-03',
       storeName: 's',
       paymentMethod: 'cash',
-      items: [{ name: 'x', categoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }],
+      items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }],
       adjustments: [],
     }
     const send = (b: unknown) => request('/api/expenses', { method: 'POST', headers: headers(), body: JSON.stringify(b) })
@@ -116,10 +116,10 @@ describe('保存の口の検査(§1.6)', () => {
   const base = (over: Record<string, unknown> = {}) => ({
     clientRequestId: `chk-${++seq}`,
     receiptId: null,
-    spentOn: '2026-11-03',
+    occurredOn: '2026-11-03',
     storeName: 's',
     paymentMethod: 'cash',
-    items: [{ name: 'x', categoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }],
+    items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }],
     adjustments: [],
     ...over,
   })
@@ -130,21 +130,21 @@ describe('保存の口の検査(§1.6)', () => {
 
   it('日付: 今日(日本時間)までは保存でき、明日は future_date で断る(作る・直すとも)', async () => {
     const today = jstDate()
-    expect((await post(base({ spentOn: addDay(today, -1) }))).status).toBe(201)
-    const res = await post(base({ spentOn: today }))
+    expect((await post(base({ occurredOn: addDay(today, -1) }))).status).toBe(201)
+    const res = await post(base({ occurredOn: today }))
     expect(res.status).toBe(201)
     const { id } = await res.json<{ id: number }>()
-    const tomorrow = await post(base({ spentOn: addDay(today, 1) }))
+    const tomorrow = await post(base({ occurredOn: addDay(today, 1) }))
     expect(tomorrow.status).toBe(400)
     expect(await tomorrow.json()).toEqual({ error: 'future_date' })
     const { clientRequestId: _c, receiptId: _r, ...body } = base()
-    expect(await (await put(id, { ...body, spentOn: addDay(today, 1) })).json()).toEqual({ error: 'future_date' })
+    expect(await (await put(id, { ...body, occurredOn: addDay(today, 1) })).json()).toEqual({ error: 'future_date' })
   })
   it('同時の直し: 開いた時の版(baseUpdatedAt)が今と違えば 409 changed で何も書かない。版が無ければ 400。送り直しの応答は版を返す', async () => {
-    const first = base({ spentOn: '2026-10-01', storeName: '前' })
+    const first = base({ occurredOn: '2026-10-01', storeName: '前' })
     const { id } = await (await post(first)).json<{ id: number }>()
     const opened = await versionOf(id, token) // 2 人が同じ版で開いた
-    const { clientRequestId: _c, receiptId: _r, ...body } = base({ spentOn: '2026-10-01' })
+    const { clientRequestId: _c, receiptId: _r, ...body } = base({ occurredOn: '2026-10-01' })
     expect((await put(id, { ...body, storeName: 'さとの直し', baseUpdatedAt: opened })).status).toBe(200)
     const late = await put(id, { ...body, storeName: 'みさの直し', baseUpdatedAt: opened })
     expect(late.status).toBe(409)
@@ -159,31 +159,31 @@ describe('保存の口の検査(§1.6)', () => {
     expect((await put(id, { ...body, storeName: '送り直しの直し', baseUpdatedAt: created })).status).toBe(409)
   })
   it('同時の直し: 口の確かめの後・書く前に版が進んでいたら、batch ごと断って商品も消さない(claimVersion)', async () => {
-    const { id } = await (await post(base({ spentOn: '2026-10-02' }))).json<{ id: number }>()
+    const { id } = await (await post(base({ occurredOn: '2026-10-02' }))).json<{ id: number }>()
     const opened = await versionOf(id, token)
     await setExpenseVersion(id, '2000-01-01T00:00:00Z') // ほかの直しが入った
     // 層の関数(claimVersion)が返す文を直接流して、版の守りを試す(口では書く前の割り込みを起こせない)。段 3・4 で層と一緒に動かす
-    const write = runWrites(...claimVersion(id, { spentOn: '2026-10-02', storeName: '遅れた直し', paymentMethod: 'cash', baseUpdatedAt: opened }, '2026-11-17T00:00:00Z'), deleteItems(id))
+    const write = runWrites(...claimVersion(id, { occurredOn: '2026-10-02', storeName: '遅れた直し', paymentMethod: 'cash', baseUpdatedAt: opened }, '2026-11-17T00:00:00Z'), deleteItems(id))
     const err = await write.then(() => null, (e: unknown) => e)
     expect(String(err)).toContain('NOT NULL constraint failed: entries.updated_at')
     expect(isRefusedEdit(err)).toBe(true)
     expect((await (await get(`/api/expenses/${id}`)).json<{ items: unknown[] }>()).items).toHaveLength(1)
     expect(await storeNameOf(id)).not.toBe('遅れた直し')
     // 読んだ版のままなら通る
-    await runWrites(...claimVersion(id, { spentOn: '2026-10-02', storeName: '間に合った直し', paymentMethod: 'cash', baseUpdatedAt: '2000-01-01T00:00:00Z' }, '2026-11-17T00:00:00Z'))
+    await runWrites(...claimVersion(id, { occurredOn: '2026-10-02', storeName: '間に合った直し', paymentMethod: 'cash', baseUpdatedAt: '2000-01-01T00:00:00Z' }, '2026-11-17T00:00:00Z'))
     expect(await versionOf(id, token)).toBe('2026-11-17T00:00:00Z')
   })
   it('同時の削除: 口の確かめの後・書く前にほかの端末が支出を消していたら、batch ごと断って何も入れない(口は changed で返す)', async () => {
-    const b = base({ spentOn: '2026-10-03' })
+    const b = base({ occurredOn: '2026-10-03' })
     const { id } = await (await post(b)).json<{ id: number }>()
     const opened = await versionOf(id, token)
     const before = await countRows('items')
     expect((await request(`/api/expenses/${id}`, { method: 'DELETE', headers: headers() })).status).toBe(204)
     // 直す口が作る文(版の守り・商品の消しと入れ直し)を、消した後に流す
     const write = runWrites(
-      ...claimVersion(id, { spentOn: '2026-10-03', storeName: '消された後の直し', paymentMethod: 'cash', baseUpdatedAt: opened }, '2026-11-17T00:00:00Z'),
+      ...claimVersion(id, { occurredOn: '2026-10-03', storeName: '消された後の直し', paymentMethod: 'cash', baseUpdatedAt: opened }, '2026-11-17T00:00:00Z'),
       deleteItems(id),
-      insertItem(b.clientRequestId, { position: 1, name: '品物', categoryId: 1, taxRate: null, baseAmount: 100, amount: 100, stockItemId: null, stockQuantity: null }),
+      insertItem(b.clientRequestId, { position: 1, name: '品物', itemCategoryId: 1, taxRate: null, baseAmount: 100, amount: 100, stockItemId: null, stockQuantity: null }),
     )
     const err = await write.then(() => null, (e: unknown) => e)
     expect(String(err)).toContain('NOT NULL constraint failed: items.entry_id')
@@ -191,38 +191,38 @@ describe('保存の口の検査(§1.6)', () => {
     expect(await countRows('items')).toBe(before - 1)
   })
   it('日付: 本当にない日(2026-02-29・2026-11-31)は 400 invalid_body。うるう日は通る', async () => {
-    expect((await post(base({ spentOn: '2026-02-29' }))).status).toBe(400)
-    for (const spentOn of ['2026-11-31', '2026-11-00', '2026-13-01', '2026-12-32']) expect((await post(base({ spentOn }))).status).toBe(400)
-    expect((await post(base({ spentOn: '2024-02-29' }))).status).toBe(201)
+    expect((await post(base({ occurredOn: '2026-02-29' }))).status).toBe(400)
+    for (const occurredOn of ['2026-11-31', '2026-11-00', '2026-13-01', '2026-12-32']) expect((await post(base({ occurredOn }))).status).toBe(400)
+    expect((await post(base({ occurredOn: '2024-02-29' }))).status).toBe(201)
   })
   it('在庫の品物は額が正の品目だけ(返品・0 円には付けられない)', async () => {
     const stock = (await (await request('/api/stock', { method: 'POST', headers: headers(), body: JSON.stringify({ name: '洗剤', count: 0 }) })).json<{ id: number }>()).id
-    const item = (baseAmount: number) => [{ name: 'x', categoryId: 1, taxRate: null, baseAmount, stockItemId: stock, stockQuantity: 1 }]
+    const item = (baseAmount: number) => [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount, stockItemId: stock, stockQuantity: 1 }]
     expect((await post(base({ items: item(-300) }))).status).toBe(400)
     expect((await post(base({ items: item(0) }))).status).toBe(400)
     expect((await post(base({ items: item(1) }))).status).toBe(201)
   })
   it('直す(PUT)は品目の在庫の欄を省けない(省くと黙って在庫の結び付きが外れるため)。作る(POST)は省ける', async () => {
     const { clientRequestId: _c, receiptId: _r, ...body } = base()
-    const created = await post({ ...base(), items: [{ name: 'x', categoryId: 1, taxRate: null, baseAmount: 100 }] })
+    const created = await post({ ...base(), items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 100 }] })
     expect(created.status).toBe(201)
     const { id } = await created.json<{ id: number }>()
-    expect((await put(id, { ...body, items: [{ name: 'x', categoryId: 1, taxRate: null, baseAmount: 100 }] })).status).toBe(400)
+    expect((await put(id, { ...body, items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 100 }] })).status).toBe(400)
     expect((await put(id, body)).status).toBe(200)
   })
   it('品目の費目だけ直す(PATCH): やめた費目は、同じ支出のほかの品目に付いていれば使える', async () => {
     const created = await post(
       base({
         items: [
-          { name: 'a', categoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null },
-          { name: 'b', categoryId: 3, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null },
+          { name: 'a', itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null },
+          { name: 'b', itemCategoryId: 3, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null },
         ],
       }),
     )
     const { id } = await created.json<{ id: number }>()
     await retireCategory(3)
-    const patch = (position: number, categoryId: number) =>
-      request(`/api/expenses/${id}/items/${position}`, { method: 'PATCH', headers: headers(), body: JSON.stringify({ categoryId }) })
+    const patch = (position: number, itemCategoryId: number) =>
+      request(`/api/expenses/${id}/items/${position}`, { method: 'PATCH', headers: headers(), body: JSON.stringify({ itemCategoryId }) })
     expect((await patch(1, 3)).status).toBe(200)
     expect((await patch(2, 4)).status).toBe(200)
     await retireCategory(4)

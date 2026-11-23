@@ -43,10 +43,10 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<To
 
 const expense = (over: Record<string, unknown> = {}) => ({
   clientRequestId: crypto.randomUUID(),
-  spentOn: day(10),
+  occurredOn: day(10),
   storeName: 'スーパー',
   paymentMethod: 'cash',
-  items: [{ name: '牛乳', categoryId: 1, taxRate: 8, baseAmount: 200, stockItemId: null, stockQuantity: null }],
+  items: [{ name: '牛乳', itemCategoryId: 1, taxRate: 8, baseAmount: 200, stockItemId: null, stockQuantity: null }],
   adjustments: [],
   ...over,
 })
@@ -100,7 +100,7 @@ describe('範囲(ユーザー回答 M1)', () => {
         'get_expense',
         'get_summary',
         'import_statement_csv',
-        'list_categories',
+        'list_item_categories',
         'list_expenses',
         'list_payment_methods',
         'set_item_category',
@@ -130,27 +130,27 @@ describe('画面の API と同じ規則が掛かる', () => {
   })
 
   it('add_expense: 検査に外れたら道具の失敗として返す(400・書かない)', async () => {
-    const out = await callTool('add_expense', expense({ items: [{ name: 'x', categoryId: 9999, taxRate: null, baseAmount: 100 }] }))
+    const out = await callTool('add_expense', expense({ items: [{ name: 'x', itemCategoryId: 9999, taxRate: null, baseAmount: 100 }] }))
     expect(out).toMatchObject({ isError: true, status: 400, body: { error: 'invalid_category' } })
     expect(await countRows('entries')).toBe(0)
   })
 
   const importCsv = (lines: Line[], expectedRows = lines.length, expectedTotal = lines.reduce((a, l) => a + (l.amount === '-' ? 0 : l.amount), 0)) =>
     callTool('import_statement_csv', { csv: csvOf(lines), expectedRows, expectedTotal })
-  const book = (spentOn: string, amount: number) =>
-    callTool('add_expense', expense({ spentOn, paymentMethod: 'rakuten_card', items: [{ name: '本', categoryId: 10, taxRate: 10, baseAmount: amount }] }))
+  const book = (occurredOn: string, amount: number) =>
+    callTool('add_expense', expense({ occurredOn, paymentMethod: 'rakuten_card', items: [{ name: '本', itemCategoryId: 10, taxRate: 10, baseAmount: amount }] }))
 
   it('import_statement_csv: 取り込みの側で、先にある同じ日・同じ額の支出と自動で結ぶ(表 A-1)', async () => {
     const added = await book(day(5), 1200)
     const out = await importCsv([{ date: day(5), amount: 1200 }, { date: day(6), amount: 800 }])
     expect(out).toMatchObject({ isError: false, status: 201, body: { rowsInFile: 2, totalAmount: 2000, rowsNew: 2 } })
-    expect((await callTool('get_expense', { id: added.body!.id })).body).toMatchObject({ chargeCount: 1, diff: 0 })
+    expect((await callTool('get_expense', { id: added.body!.id })).body).toMatchObject({ statementRowCount: 1, diff: 0 })
   })
 
   it('add_expense: 支出の側で、先に取り込んだ同じ日・同じ額の行と自動で結ぶ(表 A-1)', async () => {
     await importCsv([{ date: day(5), amount: 1200 }])
     const added = await book(day(5), 1200)
-    expect((await callTool('get_expense', { id: added.body!.id })).body).toMatchObject({ chargeCount: 1, diff: 0 })
+    expect((await callTool('get_expense', { id: added.body!.id })).body).toMatchObject({ statementRowCount: 1, diff: 0 })
   })
 
   it('C17: 期待の合計額・行数がファイルと合わなければ何も書かずに 422(境: どちらも −1・0・+1)', async () => {
@@ -204,8 +204,8 @@ describe('画面の API と同じ規則が掛かる', () => {
     const st = (list.body!.expenses as { id: number; origin: string }[]).find((e) => e.origin === 'statement_purchase')!
     expect(await callTool('update_expense', { id: st.id, ...expense(), clientRequestId: undefined, baseUpdatedAt: 'x' })).toMatchObject({ isError: true, status: 409 })
     expect(await callTool('delete_expense', { id: st.id })).toMatchObject({ isError: true, status: 409 })
-    expect(await callTool('set_item_category', { id: st.id, position: 1, categoryId: 16 })).toMatchObject({ isError: false, status: 200 })
-    expect((await callTool('get_expense', { id: st.id })).body).toMatchObject({ items: [{ position: 1, categoryId: 16 }] })
+    expect(await callTool('set_item_category', { id: st.id, position: 1, itemCategoryId: 16 })).toMatchObject({ isError: false, status: 200 })
+    expect((await callTool('get_expense', { id: st.id })).body).toMatchObject({ items: [{ position: 1, itemCategoryId: 16 }] })
   })
 
   it('update_expense・delete_expense: 人が入れた支出を直して取り消せる', async () => {

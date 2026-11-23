@@ -23,11 +23,11 @@ expenseForm.get('/', async (c) => {
   if (q.data.receipt !== undefined && !receipt) return c.json({ error: 'not_found' }, 404)
 
   // やめた費目・品物は、直す支出に今付いているものだけ選べる(§1.6)
-  const usedCategories = new Set(expense?.items.map((i) => i.categoryId) ?? [])
+  const usedCategories = new Set(expense?.items.map((i) => i.itemCategoryId) ?? [])
   const usedStock = new Set(expense?.items.map((i) => i.stockItemId).filter((v) => v !== null) ?? [])
-  const [categories, methods, stockItems] = await run(db, categoriesWithRole(), methodsWithCardCompatible(), stockChoices())
+  const [itemCategories, methods, stockItems] = await run(db, categoriesWithRole(), methodsWithCardCompatible(), stockChoices())
   return c.json({
-    categories: categories
+    itemCategories: itemCategories
       .filter((r) => r.retired === 0 || usedCategories.has(r.id))
       .map((r) => ({ id: r.id, name: r.name, kind: r.kind, retired: r.retired === 1, systemRole: r.systemRole })),
     paymentMethods: methods.map((r) => ({ code: r.code, label: r.label, cardCompatible: r.card_compatible === 1 })),

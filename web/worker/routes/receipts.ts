@@ -1,5 +1,5 @@
 // レシート(下書き)の口。正本: docs/設計/データと照合.md §1.7・§2.1・表 R
-import { isServerKey } from '../../shared/server-keys'
+import { clientRequestId as clientRequestIdSchema } from '../../shared/contracts/common'
 import { kindsWith } from '../../shared/kinds'
 import { Hono } from 'hono'
 import { readReceipt } from '../ai/reader'
@@ -46,7 +46,7 @@ receipts.post('/', async (c) => {
   const form = await c.req.formData()
   const clientRequestId = form.get('clientRequestId')
   const files = form.getAll('images').filter((f): f is File => f instanceof File)
-  if (typeof clientRequestId !== 'string' || clientRequestId.length === 0 || clientRequestId.length > 100 || isServerKey(clientRequestId))
+  if (typeof clientRequestId !== 'string' || !clientRequestIdSchema.safeParse(clientRequestId).success)
     return c.json({ error: 'invalid_request_id' }, 400)
   if (files.length === 0 || files.length > MAX_IMAGES) return c.json({ error: 'invalid_image_count' }, 400)
   if (files.some((f) => f.type !== 'image/jpeg')) return c.json({ error: 'jpeg_only' }, 400)
@@ -138,7 +138,7 @@ receipts.post('/:id{[0-9]+}/read', async (c) => {
     attempt += 1
   }
 
-  const [categories, stockItems] = await run(
+  const [itemCategories, stockItems] = await run(
     db,
     // へそくりから引く種類は渡さない(へそくりから出すかは人が決める。表 Z)
     activeCategoriesExceptKinds(kindsWith('withdraw')),
@@ -152,7 +152,7 @@ receipts.post('/:id{[0-9]+}/read', async (c) => {
     bytes.push(new Uint8Array(await obj.arrayBuffer()))
   }
 
-  const outcome = await readReceipt(c.env, bytes, categories, stockItems)
+  const outcome = await readReceipt(c.env, bytes, itemCategories, stockItems)
   // 今の回の応答だけを書く(遅れた前の回・2 回目の同時の読み取りは 0 行)
   if (outcome.ok) {
     await run(db, writeReadResult(id, attempt, JSON.stringify(outcome.result), outcome.model))

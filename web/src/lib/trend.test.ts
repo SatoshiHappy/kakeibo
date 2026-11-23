@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { axisTicks, manYen, monthBreakdown, monthRows, periodMonths, savingsBreakdown, savingsLine, signedTicks, totalsByKind, type SavingsMonth } from './trend'
 
-const p = (month: string, categoryId: number, kind: string, amount: number) => ({ month, categoryId, kind, amount })
+const p = (month: string, itemCategoryId: number, kind: string, amount: number) => ({ month, itemCategoryId, kind, amount })
 
 describe('推移の表と内訳', () => {
   it('期間は今月で終わる n か月(年をまたぐ)', () => {
@@ -31,10 +31,10 @@ describe('推移の表と内訳', () => {
 describe('費目ごとの総計', () => {
   it('種類ごとに臨時・毎月変わる・固定費・貯蓄からの順(表 M の totalsOrder)でまとめ、小計を出す(0 の費目も並べる)', () => {
     const g = totalsByKind([
-      { categoryId: 1, name: '食費', kind: 'variable', amount: 100 },
-      { categoryId: 4, name: '家賃', kind: 'fixed', amount: 9000 },
-      { categoryId: 14, name: '旅行', kind: 'extra', amount: 0 },
-      { categoryId: 8, name: '医療', kind: 'variable', amount: 50 },
+      { itemCategoryId: 1, name: '食費', kind: 'variable', amount: 100 },
+      { itemCategoryId: 4, name: '家賃', kind: 'fixed', amount: 9000 },
+      { itemCategoryId: 14, name: '旅行', kind: 'extra', amount: 0 },
+      { itemCategoryId: 8, name: '医療', kind: 'variable', amount: 50 },
     ])
     expect(g.map((x) => [x.label, x.total, x.rows.map((r) => r.name)])).toEqual([
       ['臨時', 0, ['旅行']],
@@ -44,7 +44,7 @@ describe('費目ごとの総計', () => {
     ])
   })
   it('M0: 表 M に無い種類の費目は、その code の名前のまとまりで最後に出す(総計からは消さない)', () => {
-    const g = totalsByKind([{ categoryId: 30, name: 'ローン', kind: 'loan', amount: 500 }])
+    const g = totalsByKind([{ itemCategoryId: 30, name: 'ローン', kind: 'loan', amount: 500 }])
     expect(g.map((x) => [x.label, x.total, x.rows.map((r) => r.name)]).at(-1)).toEqual(['loan', 500, ['ローン']])
     expect(g).toHaveLength(5)
   })

@@ -39,12 +39,12 @@ export const chargeForAction = read(
 /** 明細データを人の支出に紐づける(読んだ時の紐づけ先 statementExpenseId のときだけ) */
 export const linkToPerson = write(
   "UPDATE statement_rows SET entry_id = ?, entry_origin = 'person' WHERE id = ? AND entry_id IS ?",
-  (chargeId: number, expenseId: number, statementExpenseId: number | null) => [expenseId, chargeId, statementExpenseId],
+  (statementRowId: number, expenseId: number, statementExpenseId: number | null) => [expenseId, statementRowId, statementExpenseId],
 )
 
 /** 明細データを人の支出 expenseId から外す(紐づいているときだけ) */
-export const unlink = write('UPDATE statement_rows SET entry_id = NULL, entry_origin = NULL WHERE id = ? AND entry_id = ?', (chargeId: number, expenseId: number) => [
-  chargeId,
+export const unlink = write('UPDATE statement_rows SET entry_id = NULL, entry_origin = NULL WHERE id = ? AND entry_id = ?', (statementRowId: number, expenseId: number) => [
+  statementRowId,
   expenseId,
 ])
 

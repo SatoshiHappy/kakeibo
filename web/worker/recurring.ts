@@ -81,7 +81,7 @@ export async function createOne(env: Bindings, r: Row, cur: { on: string; update
   const claim = claimNext(r.id, cur, next, at)
   // 人の支出と同じに突き合わせを掛ける(§1.17: 特別扱いしない)。書き込みは同じ batch に入れる(§3.0)
   const matching = await reconcileStatements(env, [on], {
-    expense: { id: -1, spentOn: on, amount: r.amount, cardCompatible: r.card_compatible === 1, key },
+    expense: { id: -1, occurredOn: on, amount: r.amount, cardCompatible: r.card_compatible === 1, key },
   })
   try {
     await run(
@@ -106,7 +106,7 @@ export async function createOne(env: Bindings, r: Row, cur: { on: string; update
       insertItem(key, {
         position: 1,
         name: r.name,
-        categoryId: r.category_id,
+        itemCategoryId: r.category_id,
         taxRate: null,
         baseAmount: r.amount,
         amount: r.amount,

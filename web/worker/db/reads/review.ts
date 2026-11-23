@@ -41,7 +41,7 @@ export const searchExpensesForCharge = read(
    ORDER BY abs(amount - ?), abs(julianday(e.occurred_on) - julianday(?)), e.id
    LIMIT ${SEARCH_LIMIT}`,
   z.strictObject({ id: int, occurred_on: text, store_name: text, payment_method: text, amount: int }),
-  (chargeId: number, usedOn: string, amount: number) => [usedOn, usedOn, chargeId, amount, usedOn],
+  (statementRowId: number, occurredOn: string, amount: number) => [occurredOn, occurredOn, statementRowId, amount, occurredOn],
 )
 
 /** 人の支出 1 件の日付と額 */
@@ -60,7 +60,7 @@ export const searchChargesForExpense = read(
    ORDER BY abs(amount - ?), abs(julianday(occurred_on) - julianday(?)), id
    LIMIT ${SEARCH_LIMIT}`,
   z.strictObject({ id: int, occurred_on: text, description: text, card_user: text, amount: int }),
-  (expenseId: number, spentOn: string, amount: number) => [spentOn, spentOn, expenseId, amount, spentOn],
+  (expenseId: number, occurredOn: string, amount: number) => [occurredOn, occurredOn, expenseId, amount, occurredOn],
 )
 
 /** 支出 1 件の自然な鍵・日付・カードと合うか・額・紐づいた明細データの数 */

@@ -10,6 +10,7 @@ import {
   totalLine,
   totals,
   type AiRead,
+  fromStoredDraft,
   type ExpenseDraft,
   type FormResponse,
   type ReceiptDetail,
@@ -18,7 +19,7 @@ import {
 
 const NOW = new Date('2026-11-16T10:00:00Z')
 const base: FormResponse = {
-  categories: [
+  itemCategories: [
     { id: 1, name: '食費', kind: 'variable', retired: false, systemRole: null },
     { id: 2, name: '外食', kind: 'variable', retired: true, systemRole: null },
     { id: 19, name: '未分類', kind: 'variable', retired: false, systemRole: 'uncategorized' },
@@ -36,9 +37,9 @@ const ai: AiRead = {
   purchasedOn: '2026-11-15',
   paymentMethod: 'rakuten_card',
   items: [
-    { name: '牛乳', baseAmount: 238, taxRate: 8, categoryId: 1 },
-    { name: 'ランチ', baseAmount: 900, taxRate: 10, categoryId: 2 },
-    { name: '謎', baseAmount: 100, taxRate: null, categoryId: 999 },
+    { name: '牛乳', baseAmount: 238, taxRate: 8, itemCategoryId: 1 },
+    { name: 'ランチ', baseAmount: 900, taxRate: 10, itemCategoryId: 2 },
+    { name: '謎', baseAmount: 100, taxRate: null, itemCategoryId: 999 },
   ],
   adjustments: [{ kind: 'tax', amount: 19, taxRate: 8 }],
   printedTotal: 1257,
@@ -61,8 +62,8 @@ describe('表 V 確かめて保存の画面の始まり', () => {
   it('V1: 読めた下書きは AI の結果。使えない費目(やめた・無い)は未分類', () => {
     const s = startOf(mode, withReceipt(receipt({})), NOW)
     if (s.row !== 'V1') throw new Error(s.row)
-    expect(s.draft).toMatchObject({ storeName: 'まるや', spentOn: '2026-11-15', paymentMethod: 'rakuten_card' })
-    expect(s.draft.items.map((i) => [i.name, i.categoryId, i.baseAmount, i.taxRate])).toEqual([
+    expect(s.draft).toMatchObject({ storeName: 'まるや', occurredOn: '2026-11-15', paymentMethod: 'rakuten_card' })
+    expect(s.draft.items.map((i) => [i.name, i.itemCategoryId, i.baseAmount, i.taxRate])).toEqual([
       ['牛乳', 1, '238', 8],
       ['ランチ', 19, '900', 10],
       ['謎', 19, '100', null],
@@ -77,9 +78,9 @@ describe('表 V 確かめて保存の画面の始まり', () => {
     const result: AiRead = {
       ...ai,
       items: [
-        { name: '洗剤', baseAmount: 300, taxRate: 10, categoryId: 1, stockItemId: 4, stockQuantity: 2 },
-        { name: '古い', baseAmount: 100, taxRate: 10, categoryId: 1, stockItemId: 5, stockQuantity: 1 },
-        { name: '前の形', baseAmount: 100, taxRate: 10, categoryId: 1 },
+        { name: '洗剤', baseAmount: 300, taxRate: 10, itemCategoryId: 1, stockItemId: 4, stockQuantity: 2 },
+        { name: '古い', baseAmount: 100, taxRate: 10, itemCategoryId: 1, stockItemId: 5, stockQuantity: 1 },
+        { name: '前の形', baseAmount: 100, taxRate: 10, itemCategoryId: 1 },
       ],
     }
     const s = startOf(mode, { ...withReceipt(receipt({ result })), stockItems }, NOW)
@@ -89,13 +90,13 @@ describe('表 V 確かめて保存の画面の始まり', () => {
   it('V1: 日付が読めない・本当にない日なら撮った日(日本時間)。知らない支払いのコードは選ばない', () => {
     const s = startOf(mode, withReceipt(receipt({ result: { ...ai, purchasedOn: null, paymentMethod: 'emoney' } })), NOW)
     if (s.row !== 'V1') throw new Error(s.row)
-    expect(s.draft.spentOn).toBe('2026-11-16')
+    expect(s.draft.occurredOn).toBe('2026-11-16')
     expect(s.draft.paymentMethod).toBe('')
     // 本当にない日に読めたときも撮った日
     for (const purchasedOn of ['2026-02-30', '2026-11-00', '2026-13-01', '2026-12-32']) {
       const bad = startOf(mode, withReceipt(receipt({ result: { ...ai, purchasedOn } })), NOW)
       if (bad.row !== 'V1') throw new Error(bad.row)
-      expect(bad.draft.spentOn).toBe('2026-11-16')
+      expect(bad.draft.occurredOn).toBe('2026-11-16')
     }
   })
   it('V2: 読み取り中は入力を出さない。「待たずに手で入力する」なら V3 の初めの値', () => {
@@ -106,8 +107,8 @@ describe('表 V 確かめて保存の画面の始まり', () => {
     for (const read of ['failed', 'timed_out'] as const) {
       const s = startOf(mode, withReceipt(receipt({ read, result: null })), NOW)
       if (s.row !== 'V3') throw new Error(s.row)
-      expect(s.draft).toMatchObject({ storeName: '', spentOn: '2026-11-16', paymentMethod: '', adjustments: [] })
-      expect(s.draft.items.map((i) => i.categoryId)).toEqual([19])
+      expect(s.draft).toMatchObject({ storeName: '', occurredOn: '2026-11-16', paymentMethod: '', adjustments: [] })
+      expect(s.draft.items.map((i) => i.itemCategoryId)).toEqual([19])
     }
   })
   it('V4: もう支出に保存した下書きは、その支出を直す画面へ(読み取りの状態によらない)', () => {
@@ -116,26 +117,26 @@ describe('表 V 確かめて保存の画面の始まり', () => {
   it('V5: 手入力は空の入力で、日付は今日(日本時間)', () => {
     const s = startOf({ kind: 'new' }, base, NOW)
     if (s.row !== 'V5') throw new Error(s.row)
-    expect(s.draft).toMatchObject({ storeName: '', spentOn: '2026-11-16', paymentMethod: '' })
+    expect(s.draft).toMatchObject({ storeName: '', occurredOn: '2026-11-16', paymentMethod: '' })
   })
   it('V6: 人の支出を直すときは支出の値', () => {
     const expense = {
       id: 9,
       origin: 'person' as const,
-      charges: [],
+      statementRows: [],
       receiptId: null,
-      spentOn: '2026-11-02',
+      occurredOn: '2026-11-02',
       storeName: '薬局',
       paymentMethod: 'cash',
-      items: [{ position: 1, name: null, categoryId: 2, taxRate: 10 as const, baseAmount: -50, amount: -50, stockItemId: 3, stockQuantity: 2 }],
+      items: [{ position: 1, name: null, itemCategoryId: 2, taxRate: 10 as const, baseAmount: -50, amount: -50, stockItemId: 3, stockQuantity: 2 }],
       amount: -60,
       adjustments: [{ kind: 'discount' as const, amount: -10, taxRate: null }],
       updatedAt: '2026-11-02T01:00:00Z',
     }
     const s = startOf({ kind: 'expense', expenseId: 9 }, { ...base, expense }, NOW)
     if (s.row !== 'V6') throw new Error(s.row)
-    expect(s.draft).toMatchObject({ storeName: '薬局', spentOn: '2026-11-02', paymentMethod: 'cash' })
-    expect(s.draft.items[0]).toMatchObject({ name: '', categoryId: 2, baseAmount: '-50', stockItemId: 3, stockQuantity: '2' })
+    expect(s.draft).toMatchObject({ storeName: '薬局', occurredOn: '2026-11-02', paymentMethod: 'cash' })
+    expect(s.draft.items[0]).toMatchObject({ name: '', itemCategoryId: 2, baseAmount: '-50', stockItemId: 3, stockQuantity: '2' })
     expect(s.draft.adjustments[0]).toMatchObject({ kind: 'discount', amount: '-10' })
     expect(s.draft.baseUpdatedAt).toBe('2026-11-02T01:00:00Z')
     // 端末に残した入力: 同じ版から始めたものだけ戻す。残した後に支出が直されていたら使わない
@@ -146,7 +147,7 @@ describe('表 V 確かめて保存の画面の始まり', () => {
     expect(usableStored('V1', { ...stored, baseUpdatedAt: undefined }, null)).toMatchObject({ storeName: '直しかけ' })
   })
   it('V7: 明細の支出は入力を出さない(費目だけ直す画面)', () => {
-    const expense = { id: 9, origin: 'statement_purchase' as const, charges: [], receiptId: null, spentOn: '2026-11-02', storeName: 'x', paymentMethod: 'rakuten_card', items: [], adjustments: [], amount: 0, updatedAt: '2026-11-02T00:00:00Z' }
+    const expense = { id: 9, origin: 'statement_purchase' as const, statementRows: [], receiptId: null, occurredOn: '2026-11-02', storeName: 'x', paymentMethod: 'rakuten_card', items: [], adjustments: [], amount: 0, updatedAt: '2026-11-02T00:00:00Z' }
     expect(startOf({ kind: 'expense', expenseId: 9 }, { ...base, expense }, NOW).row).toBe('V7')
   })
 })
@@ -167,9 +168,9 @@ describe('表 T 合計の行', () => {
 const draft = (over: Partial<ExpenseDraft> = {}): ExpenseDraft => ({
   clientRequestId: 'c',
   storeName: ' まるや ',
-  spentOn: '2026-11-15',
+  occurredOn: '2026-11-15',
   paymentMethod: 'cash',
-  items: [{ key: 'a', name: '牛乳', categoryId: 1, taxRate: 8, baseAmount: '1,238', stockItemId: null, stockQuantity: '' }],
+  items: [{ key: 'a', name: '牛乳', itemCategoryId: 1, taxRate: 8, baseAmount: '1,238', stockItemId: null, stockQuantity: '' }],
   adjustments: [{ key: 'b', kind: 'tax', taxRate: 8, amount: '19' }],
   ...over,
 })
@@ -213,14 +214,14 @@ describe('額と合計', () => {
 
 describe('保存の体', () => {
   it('読めれば体を作る(店名と品名の前後の空白を外し、空の品名は null)', () => {
-    const r = toBody(draft({ items: [{ key: 'a', name: '  ', categoryId: 1, taxRate: null, baseAmount: '100', stockItemId: 4, stockQuantity: '2' }] }))
+    const r = toBody(draft({ items: [{ key: 'a', name: '  ', itemCategoryId: 1, taxRate: null, baseAmount: '100', stockItemId: 4, stockQuantity: '2' }] }))
     expect(r).toEqual({
       ok: true,
       body: {
-        spentOn: '2026-11-15',
+        occurredOn: '2026-11-15',
         storeName: 'まるや',
         paymentMethod: 'cash',
-        items: [{ name: null, categoryId: 1, taxRate: null, baseAmount: 100, stockItemId: 4, stockQuantity: 2 }],
+        items: [{ name: null, itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: 4, stockQuantity: 2 }],
         adjustments: [{ kind: 'tax', amount: 19, taxRate: 8 }],
       },
     })
@@ -228,9 +229,9 @@ describe('保存の体', () => {
   it('誤りは全部並べる(日付・支払い・額・費目・在庫の個数・調整の 0)', () => {
     const r = toBody(
       draft({
-        spentOn: '',
+        occurredOn: '',
         paymentMethod: '',
-        items: [{ key: 'a', name: 'x', categoryId: null, taxRate: null, baseAmount: 'a', stockItemId: 3, stockQuantity: '0' }],
+        items: [{ key: 'a', name: 'x', itemCategoryId: null, taxRate: null, baseAmount: 'a', stockItemId: 3, stockQuantity: '0' }],
         adjustments: [{ key: 'b', kind: 'discount', taxRate: null, amount: '0' }],
       }),
     )
@@ -250,12 +251,12 @@ describe('保存の体', () => {
     expect(toBody(draft({ items: [] }))).toEqual({ ok: false, errors: ['品目を 1 つ以上入れてください。'] })
   })
   it('日付: 本当にない日は入れ直させ、今日より後は断る(今日は通る。口と同じ)', () => {
-    expect(toBody(draft({ spentOn: '2026-02-30' }), '2026-11-16')).toMatchObject({ ok: false, errors: ['日付を入れてください。'] })
-    expect(toBody(draft({ spentOn: '2026-11-17' }), '2026-11-16')).toMatchObject({ ok: false, errors: ['日付が今日より後です。買った日を入れてください。'] })
-    expect(toBody(draft({ spentOn: '2026-11-16' }), '2026-11-16').ok).toBe(true)
+    expect(toBody(draft({ occurredOn: '2026-02-30' }), '2026-11-16')).toMatchObject({ ok: false, errors: ['日付を入れてください。'] })
+    expect(toBody(draft({ occurredOn: '2026-11-17' }), '2026-11-16')).toMatchObject({ ok: false, errors: ['日付が今日より後です。買った日を入れてください。'] })
+    expect(toBody(draft({ occurredOn: '2026-11-16' }), '2026-11-16').ok).toBe(true)
   })
   it('返品・0 円の品目には在庫の品物を付けられない(口と同じ)', () => {
-    const item = (baseAmount: string) => [{ key: 'a', name: 'x', categoryId: 1, taxRate: null, baseAmount, stockItemId: 4, stockQuantity: '1' }]
+    const item = (baseAmount: string) => [{ key: 'a', name: 'x', itemCategoryId: 1, taxRate: null, baseAmount, stockItemId: 4, stockQuantity: '1' }]
     expect(toBody(draft({ items: item('-300') }))).toMatchObject({ ok: false, errors: ['品目 1: 返品・0 円の品目は在庫に足せません。品物を「なし」にしてください。'] })
     expect(toBody(draft({ items: item('0') })).ok).toBe(false)
     expect(toBody(draft({ items: item('1') })).ok).toBe(true)
@@ -272,5 +273,17 @@ describe('読めなかった理由(表 R の R4)', () => {
     expect(readFailure('failed', 'invalid_output').text).toBe('AI の答えがレシートの形になりませんでした。')
     expect(readFailure('failed', 'other').text).toContain('AI を呼べませんでした')
     expect(readFailure('failed', null).text).toContain('AI を呼べませんでした')
+  })
+})
+
+describe('端末に残した入力(段 7 の前の名前)', () => {
+  it('段 7 の前の版が残した入力(spentOn・categoryId)を今の名前にする。今の形はそのまま', () => {
+    const old = { clientRequestId: 'k', storeName: '店', spentOn: '2026-11-03', paymentMethod: 'cash', items: [{ key: 'a', name: '牛乳', categoryId: 1, taxRate: 8, baseAmount: '200', stockItemId: null, stockQuantity: '' }], adjustments: [] }
+    const now = fromStoredDraft(old)
+    expect(now).toMatchObject({ occurredOn: '2026-11-03', items: [{ itemCategoryId: 1, name: '牛乳' }] })
+    expect(now).not.toHaveProperty('spentOn')
+    expect(now.items[0]).not.toHaveProperty('categoryId')
+    expect(fromStoredDraft(now)).toEqual(now)
+    expect(fromStoredDraft({ ...old, items: [{ ...old.items[0], categoryId: null }] }).items[0]!.itemCategoryId).toBeNull()
   })
 })

@@ -9,7 +9,7 @@ const r = (over: Partial<ImportResult>): ImportResult => ({
   rowsChanged: 0,
   rowsMissing: 0,
   linkedToPerson: 18,
-  statementExpenses: 4,
+  unregisteredExpenses: 4,
   reviewCount: 5,
   ...over,
 })
@@ -29,7 +29,7 @@ describe('取り込みの画面の文', () => {
       ['明細のまま支出にした', '4'],
       ['取り込み済みで飛ばした行', '0'],
     ])
-    const again = resultLines(r({ rowsNew: 0, linkedToPerson: 0, statementExpenses: 0, rowsChanged: 1, rowsMissing: 2 }))
+    const again = resultLines(r({ rowsNew: 0, linkedToPerson: 0, unregisteredExpenses: 0, rowsChanged: 1, rowsMissing: 2 }))
     expect(again.map((l) => [l.label, l.value, l.warn ?? false])).toEqual([
       ['新しい行', '0 行', false],
       ['取り込み済みで飛ばした行', '24', false],

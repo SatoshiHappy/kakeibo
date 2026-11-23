@@ -9,7 +9,7 @@ import { useApiQuery } from '../lib/query'
 import { axisTicks, manYen, monthBreakdown, monthRows, periodMonths, savingsBreakdown, savingsLine, type NamedCategory, type SavingsMonth } from '../lib/trend'
 
 const PERIODS = [6, 12, 24] as const
-type TrendResponse = { points: TrendPoint[]; lastMonth: CategoryAmount[]; categories: NamedCategory[]; savings: SavingsMonth[]; savingsTotal: number }
+type TrendResponse = { points: TrendPoint[]; lastMonth: CategoryAmount[]; itemCategories: NamedCategory[]; savings: SavingsMonth[]; savingsTotal: number }
 const short = (m: string) => `${Number(m.slice(5, 7))}月`
 
 export function Trend() {
@@ -49,7 +49,7 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
   const ticks = axisTicks(t.maxStack)
   // 縦軸の幅: 目盛りの字(11px)が切れないよう、いちばん長い字に合わせる(34px より狭くしない)
   const yWidth = Math.max(34, Math.max(...ticks.map((v) => manYen(v).length)) * 8 + 8)
-  const breakdown = monthBreakdown(picked, data.points, data.categories)
+  const breakdown = monthBreakdown(picked, data.points, data.itemCategories)
   const isCurrent = picked === currentMonth()
   const saved = savingsLine(months, data.savings)
   const pickedSaved = savingsBreakdown(data.savings.find((s) => s.month === picked))

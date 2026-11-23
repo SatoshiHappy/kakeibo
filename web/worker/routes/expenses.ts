@@ -60,12 +60,12 @@ function presentRow(r: ExpenseRow) {
     id: r.id,
     origin: r.origin,
     receiptId: r.receipt_id,
-    spentOn: r.occurred_on,
+    occurredOn: r.occurred_on,
     storeName: r.store_name,
     paymentMethod: r.payment_method,
     registeredBy: r.registered_by_name,
     amount: r.amount,
-    chargeCount: r.charge_count,
+    statementRowCount: r.charge_count,
     diff: r.charge_count > 0 ? (r.charge_total ?? 0) - r.amount : null,
     updatedAt: r.updated_at,
     // 確かめる一覧で人が片付けたか(表 W の W6・W7)
@@ -83,7 +83,7 @@ expenses.get('/', async (c) => {
   if (!m.success) return c.json({ error: 'invalid_month' }, 400)
   // 一覧の画面(データと照合 §4.8)が 1 回で出せるよう、品目の費目の並び・費目・支払い方法を添える
   const db = c.env.DB
-  const [rows, items, categories, methods] = await run(db, expensesInMonth(m.data), itemCategoriesInMonth(m.data), categoriesWithRole(), methodsWithStatementExpected())
+  const [rows, items, itemCategories, methods] = await run(db, expensesInMonth(m.data), itemCategoriesInMonth(m.data), categoriesWithRole(), methodsWithStatementExpected())
   const catIds = new Map<number, number[]>()
   for (const i of items) {
     const list = catIds.get(i.entry_id) ?? []
@@ -91,8 +91,8 @@ expenses.get('/', async (c) => {
     catIds.set(i.entry_id, list)
   }
   return c.json({
-    expenses: rows.map((r) => ({ ...presentRow(r), categoryIds: catIds.get(r.id) ?? [] })),
-    categories: categories.map((r) => ({ id: r.id, name: r.name, kind: r.kind, retired: r.retired === 1, systemRole: r.systemRole })),
+    expenses: rows.map((r) => ({ ...presentRow(r), itemCategoryIds: catIds.get(r.id) ?? [] })),
+    itemCategories: itemCategories.map((r) => ({ id: r.id, name: r.name, kind: r.kind, retired: r.retired === 1, systemRole: r.systemRole })),
     paymentMethods: methods.map((r) => ({ code: r.code, label: r.label, statementExpected: r.statement_expected === 1 })),
   })
 })
@@ -101,13 +101,13 @@ expenses.get('/', async (c) => {
 export async function expenseDetail(db: D1Database, id: number) {
   const row = await first(db, expenseRow(id))
   if (!row) return null
-  const [items, adjustments, charges] = await run(db, itemsOfExpense(id), adjustmentsOfExpense(id), chargesOfExpense(id))
+  const [items, adjustments, statementRows] = await run(db, itemsOfExpense(id), adjustmentsOfExpense(id), chargesOfExpense(id))
   return {
     ...presentRow(row),
     items: items.map((i) => ({
       position: i.position,
       name: i.name,
-      categoryId: i.category_id,
+      itemCategoryId: i.category_id,
       taxRate: i.tax_rate,
       baseAmount: i.base_amount,
       amount: i.amount,
@@ -115,11 +115,11 @@ export async function expenseDetail(db: D1Database, id: number) {
       stockQuantity: i.stock_quantity,
     })),
     adjustments: adjustments.map((a) => ({ kind: a.kind, amount: a.amount, taxRate: a.tax_rate })),
-    charges: charges.map((ch) => ({
+    statementRows: statementRows.map((ch) => ({
       id: ch.id,
       billingMonth: ch.billing_month,
-      usedOn: ch.occurred_on,
-      merchant: ch.description,
+      occurredOn: ch.occurred_on,
+      description: ch.description,
       cardUser: ch.card_user,
       amount: ch.amount,
     })),
@@ -136,7 +136,7 @@ expenses.post('/', async (c) => {
   const parsed = await parse(c, createBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const body = parsed.data
-  if (body.spentOn > jstDate()) return c.json({ error: 'future_date' }, 400)
+  if (body.occurredOn > jstDate()) return c.json({ error: 'future_date' }, 400)
   const db = c.env.DB
   const user = c.get('user')
 
@@ -145,7 +145,7 @@ expenses.post('/', async (c) => {
   // 画面はこの版で今の入力を直す(PUT)ので、作った後にほかの人が直していれば 409 changed で断られる(§4.7)
   if (existing) return c.json({ id: existing.id, reused: true, updatedAt: existing.created_at }, 200)
 
-  if (!(await validCategoryIds(db, body.items.map((i) => i.categoryId), new Set()))) return c.json({ error: 'invalid_category' }, 400)
+  if (!(await validCategoryIds(db, body.items.map((i) => i.itemCategoryId), new Set()))) return c.json({ error: 'invalid_category' }, 400)
   if (!(await validStockItemIds(db, body.items.map((i) => i.stockItemId), new Set()))) return c.json({ error: 'invalid_stock_item' }, 400)
   if (body.receiptId !== null) {
     const r = await first(db, receiptForSave(body.receiptId))
@@ -168,8 +168,8 @@ expenses.post('/', async (c) => {
   const now = nowIso()
   const key = body.clientRequestId
   // 突き合わせの書き込みも同じ batch に入れる(§3.0)。新しい支出は自由なので評価に重ねる
-  const matching = await reconcileStatements(c.env, [body.spentOn], {
-    expense: { id: -1, spentOn: body.spentOn, amount: total(dist), cardCompatible: compatible, key },
+  const matching = await reconcileStatements(c.env, [body.occurredOn], {
+    expense: { id: -1, occurredOn: body.occurredOn, amount: total(dist), cardCompatible: compatible, key },
   })
   try {
     await run(
@@ -181,7 +181,7 @@ expenses.post('/', async (c) => {
           receiptId: body.receiptId,
           feeRow: null,
           recurringId: null,
-          occurredOn: body.spentOn,
+          occurredOn: body.occurredOn,
           storeName: body.storeName,
           paymentMethod: body.paymentMethod,
           registeredBy: user.id,
@@ -211,7 +211,7 @@ expenses.put('/:id{[0-9]+}', async (c) => {
   const parsed = await parse(c, expenseBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const body = parsed.data
-  if (body.spentOn > jstDate()) return c.json({ error: 'future_date' }, 400)
+  if (body.occurredOn > jstDate()) return c.json({ error: 'future_date' }, 400)
   const db = c.env.DB
   const id = Number(c.req.param('id'))
   const row = await first(db, expenseForEdit(id))
@@ -222,7 +222,7 @@ expenses.put('/:id{[0-9]+}', async (c) => {
 
   const current = await all(db, itemRefsOfExpense(id))
   const keep = new Set(current.map((r) => r.category_id)) // やめた商品カテゴリでも、すでに付いている商品はそのまま直せる
-  if (!(await validCategoryIds(db, body.items.map((i) => i.categoryId), keep))) return c.json({ error: 'invalid_category' }, 400)
+  if (!(await validCategoryIds(db, body.items.map((i) => i.itemCategoryId), keep))) return c.json({ error: 'invalid_category' }, 400)
   const keepStock = new Set(current.flatMap((r) => (r.stock_item_id === null ? [] : [r.stock_item_id]))) // 品物も商品カテゴリと同じ
   if (!(await validStockItemIds(db, body.items.map((i) => i.stockItemId), keepStock))) return c.json({ error: 'invalid_stock_item' }, 400)
 
@@ -240,9 +240,9 @@ expenses.put('/:id{[0-9]+}', async (c) => {
   // 直す前と後の日付の周りを掛け直す(§3.0 の掛け直す範囲)。自由な支出なら直した後の値で評価に重ねる
   const matching = await reconcileStatements(
     c.env,
-    [row.occurred_on, body.spentOn],
+    [row.occurred_on, body.occurredOn],
     linked!.n === 0
-      ? { expense: { id, spentOn: body.spentOn, amount: total(dist), cardCompatible: compatible, key } }
+      ? { expense: { id, occurredOn: body.occurredOn, amount: total(dist), cardCompatible: compatible, key } }
       : {},
   )
   try {
@@ -266,9 +266,9 @@ expenses.patch('/:id{[0-9]+}/items/:position{[0-9]+}', async (c) => {
   if (!item) return c.json({ error: 'not_found' }, 404)
   // やめた商品カテゴリは、この支出の商品にすでに付いているものなら使える(PUT と同じ支出の単位。§1.6)
   const onExpense = await all(db, itemRefsOfExpense(id))
-  if (!(await validCategoryIds(db, [parsed.data.categoryId], new Set(onExpense.map((r) => r.category_id))))) return c.json({ error: 'invalid_category' }, 400)
+  if (!(await validCategoryIds(db, [parsed.data.itemCategoryId], new Set(onExpense.map((r) => r.category_id))))) return c.json({ error: 'invalid_category' }, 400)
   const now = nowIso() // 版の式は同じ時刻を 2 回受ける
-  await run(db, setItemCategory(id, position, parsed.data.categoryId), bumpVersion(id, now))
+  await run(db, setItemCategory(id, position, parsed.data.itemCategoryId), bumpVersion(id, now))
   return c.json({ id })
 })
 

@@ -279,23 +279,23 @@ describe('明細データ(statement_rows)', () => {
     expect(await db.prepare('SELECT entry_id, entry_origin FROM statement_rows WHERE id = ?').bind(row).first()).toEqual({ entry_id: null, entry_origin: null })
   })
   it('移行 0004 と同じ形の json_array(SQLite)が作る楽天カードの行の鍵は、取り込みの変換の鍵(rowKeyOf)と同じ文字(移行そのものは比べるスクリプトが合成の写しで確かめる)', async () => {
-    const r = { usedOn: '2026-10-11', merchant: 'ＡＢＣ "店" \\ /支店', cardUser: '本人', amountCell: '-1200', ordinal: 2 }
+    const r = { occurredOn: '2026-10-11', description: 'ＡＢＣ "店" \\ /支店', cardUser: '本人', amountCell: '-1200', ordinal: 2 }
     const sql = await db
       .prepare('SELECT json_array(?, ?, ?, ?, ?, CAST(? AS INTEGER)) AS k') // 移行では ordinal は INTEGER の列(D1 は JS の数を REAL で束ねる)
-      .bind('2026-11', r.usedOn, r.merchant, r.cardUser, r.amountCell, r.ordinal)
+      .bind('2026-11', r.occurredOn, r.description, r.cardUser, r.amountCell, r.ordinal)
       .first<{ k: string }>()
     expect(sql!.k).toBe(rowKeyOf('2026-11', r))
   })
 })
 
 describe('繰り返し入力(recurring_entries)', () => {
-  const insertRecurring = (kind: string, categoryId: number | null, paymentMethod: string | null) =>
+  const insertRecurring = (kind: string, itemCategoryId: number | null, paymentMethod: string | null) =>
     db
       .prepare(
         `INSERT INTO recurring_entries (client_request_id, kind, name, category_id, amount, payment_method, day_of_month, next_on, created_by, created_at, updated_at)
          VALUES (?, ?, '家賃', ?, 100, ?, 1, '2026-12-01', ?, ?, ?)`,
       )
-      .bind(`rec-${++seq}`, kind, categoryId, paymentMethod, userId, now, now)
+      .bind(`rec-${++seq}`, kind, itemCategoryId, paymentMethod, userId, now, now)
       .run()
   it('支出・資金移動の登録の額は正・収入の登録の額の符号は縛らない', async () => {
     const insertAmount = (kind: string, amount: number) =>

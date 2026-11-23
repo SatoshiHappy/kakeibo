@@ -13,7 +13,7 @@ function statement(amount: number) {
     `利用日,利用店名・商品名,利用者,支払方法,利用金額,手数料/利息,支払総額,${m}月支払金額,当月請求額,${(m % 12) + 1}月繰越残高,新規サイン`,
     `${date},テスト明細店 E2E,本人,1回払い,${amount},0,${amount},${amount},0,0,`,
   ].join('\n')
-  return { csv, spentOn: `${used.toISOString().slice(0, 8)}20` }
+  return { csv, occurredOn: `${used.toISOString().slice(0, 8)}20` }
 }
 
 async function importStatement(page: Page, origin: string, csv: string) {
@@ -30,17 +30,17 @@ test('L3 のカード: 探す小窓で明細の行が並び、「確認済み」
   const store = `E2E 確かめる ${info.project.name} ${crypto.randomUUID().slice(0, 6)}`
   // 390px と 402px が並んで走るので、行の鍵(額)を端末の幅ごとに変える
   const amount = info.project.name.endsWith('390') ? 4321 : 4322
-  const { csv, spentOn } = statement(amount)
+  const { csv, occurredOn } = statement(amount)
   await importStatement(page, origin, csv)
   const res = await page.request.post('/api/expenses', {
     headers: { origin },
     data: {
       clientRequestId: `e2e-review-${crypto.randomUUID()}`,
       receiptId: null,
-      spentOn,
+      occurredOn,
       storeName: store,
       paymentMethod: 'rakuten_card',
-      items: [{ name: 'x', categoryId: 1, taxRate: null, baseAmount: 777_001 + Math.floor(Math.random() * 1000), stockItemId: null, stockQuantity: null }],
+      items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 777_001 + Math.floor(Math.random() * 1000), stockItemId: null, stockQuantity: null }],
       adjustments: [],
     },
   })

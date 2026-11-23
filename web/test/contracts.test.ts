@@ -7,7 +7,7 @@ import { contracts, type ContractKey } from '../shared/contracts'
 import { models } from '../worker/ai/model'
 import { app } from '../worker/app'
 import { jstDate } from '../worker/time'
-import { addUser, clearTables, statementRows } from './db'
+import { addUser, clearTables, statementRowsInDb } from './db'
 import { accessToken, calledContracts, request, serveTestCerts, statementCsv, uploadReceipt, versionOf } from './helpers'
 
 let token: string
@@ -28,15 +28,15 @@ const [y, m] = thisMonth.split('-').map(Number) as [number, number]
 const prevMonth = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7)
 const day = (d: number) => `${prevMonth}-${String(d).padStart(2, '0')}`
 
-const saveExpense = async (spentOn: string, amount: number, paymentMethod = 'rakuten_card') =>
+const saveExpense = async (occurredOn: string, amount: number, paymentMethod = 'rakuten_card') =>
   (
     await sendJson<{ id: number }>('POST', '/api/expenses', {
       clientRequestId: `c-${++seq}`,
       receiptId: null,
-      spentOn,
+      occurredOn,
       storeName: '店',
       paymentMethod,
-      items: [{ name: 'x', categoryId: 1, taxRate: null, baseAmount: amount }],
+      items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: amount }],
       adjustments: [],
     })
   ).id
@@ -72,17 +72,17 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
     await send('GET', '/api/expense-form')
     await send('GET', '/api/payment-methods')
     await send('GET', `/api/prefs?month=${thisMonth}`)
-    await send('PUT', '/api/budgets', { categoryId: 1, fromMonth: thisMonth, amount: 30000 })
+    await send('PUT', '/api/budgets', { itemCategoryId: 1, fromMonth: thisMonth, amount: 30000 })
     await send('GET', `/api/summary?month=${thisMonth}`)
     await send('GET', '/api/summary/totals')
     await send('GET', `/api/summary/trend?from=${prevMonth}&to=${thisMonth}`)
   })
 
   it('商品カテゴリ', async () => {
-    const { categories } = await sendJson<{ categories: { id: number }[] }>('GET', '/api/categories')
-    const { id } = await sendJson<{ id: number }>('POST', '/api/categories', { name: `契約${++seq}`, kind: 'variable' })
-    await send('PATCH', `/api/categories/${id}`, { name: `契約${++seq}` })
-    await send('PUT', '/api/categories/order', { ids: [...categories.map((c) => c.id), id] })
+    const { itemCategories } = await sendJson<{ itemCategories: { id: number }[] }>('GET', '/api/item-categories')
+    const { id } = await sendJson<{ id: number }>('POST', '/api/item-categories', { name: `契約${++seq}`, kind: 'variable' })
+    await send('PATCH', `/api/item-categories/${id}`, { name: `契約${++seq}` })
+    await send('PUT', '/api/item-categories/order', { ids: [...itemCategories.map((c) => c.id), id] })
   })
 
   it('支出', async () => {
@@ -91,13 +91,13 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
     await send('GET', `/api/expenses/${id}`)
     await send('PUT', `/api/expenses/${id}`, {
       baseUpdatedAt: await versionOf(id, token),
-      spentOn: day(3),
+      occurredOn: day(3),
       storeName: '店',
       paymentMethod: 'cash',
-      items: [{ name: 'x', categoryId: 1, taxRate: null, baseAmount: 600, stockItemId: null, stockQuantity: null }],
+      items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 600, stockItemId: null, stockQuantity: null }],
       adjustments: [],
     })
-    await send('PATCH', `/api/expenses/${id}/items/1`, { categoryId: 2 })
+    await send('PATCH', `/api/expenses/${id}/items/1`, { itemCategoryId: 2 })
     await send('DELETE', `/api/expenses/${id}`)
   })
 
@@ -121,13 +121,13 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
     const { id } = await sendJson<{ id: number }>('POST', '/api/recurring', {
       clientRequestId: `r-${++seq}`,
       name: '家賃',
-      categoryId: 4,
+      itemCategoryId: 4,
       amount: 101500,
       paymentMethod: 'bank_transfer',
       dayOfMonth: 27,
     })
     const { today } = await sendJson<{ today: string }>('GET', '/api/recurring')
-    await send('PUT', `/api/recurring/${id}`, { name: '家賃', categoryId: 4, amount: 99000, paymentMethod: 'bank_transfer', dayOfMonth: 27, nextOn: today })
+    await send('PUT', `/api/recurring/${id}`, { name: '家賃', itemCategoryId: 4, amount: 99000, paymentMethod: 'bank_transfer', dayOfMonth: 27, nextOn: today })
     await send('DELETE', `/api/recurring/${id}`)
   })
 
@@ -138,21 +138,21 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
     await importCsv([{ date: day(12), amount: 500 }])
     await send('GET', '/api/statements')
     await send('GET', '/api/review')
-    const [ra] = (await statementRows()).map((r) => r.id)
-    await send('GET', `/api/review/search?charge=${ra}`)
-    await send('POST', '/api/review/link', { chargeId: ra, expenseId: a })
+    const [ra] = (await statementRowsInDb()).map((r) => r.id)
+    await send('GET', `/api/review/search?statementRow=${ra}`)
+    await send('POST', '/api/review/link', { statementRowId: ra, expenseId: a })
     // 金額不一致 → このまま(ack-diff)・別の買い物(reject)
     const b = await saveExpense(day(14), 1000)
     await importCsv([{ date: day(16), amount: 1001 }])
-    const rb = (await statementRows()).find((r) => r.amount === 1001)!.id
-    await send('POST', '/api/review/link', { chargeId: rb, expenseId: b })
+    const rb = (await statementRowsInDb()).find((r) => r.amount === 1001)!.id
+    await send('POST', '/api/review/link', { statementRowId: rb, expenseId: b })
     await send('POST', '/api/review/ack-diff', { expenseId: b })
-    await send('POST', '/api/review/reject', { chargeId: rb, expenseId: b })
+    await send('POST', '/api/review/reject', { statementRowId: rb, expenseId: b })
     // どれでもない → 明細未検出を確かめた(ack-no-statement)
     const c = await saveExpense(day(18), 700)
     await importCsv([{ date: day(20), amount: 700 }])
-    const rc = (await statementRows()).find((r) => r.amount === 700)!.id
-    await send('POST', '/api/review/none', { chargeId: rc })
+    const rc = (await statementRowsInDb()).find((r) => r.amount === 700)!.id
+    await send('POST', '/api/review/none', { statementRowId: rc })
     await send('POST', '/api/review/ack-no-statement', { expenseId: c })
   })
 
@@ -161,7 +161,7 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
       storeName: '店',
       purchasedOn: day(5),
       paymentMethod: 'cash',
-      items: [{ name: '牛乳', baseAmount: 200, taxRate: 8, categoryId: 1, stockItemId: null, stockQuantity: null }],
+      items: [{ name: '牛乳', baseAmount: 200, taxRate: 8, itemCategoryId: 1, stockItemId: null, stockQuantity: null }],
       adjustments: [],
       printedTotal: 216,
     }

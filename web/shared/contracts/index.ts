@@ -51,7 +51,7 @@ export const contracts = {
     response: json(
       z.strictObject({
         month: isoMonth,
-        categories: z.array(categoryAmount),
+        itemCategories: z.array(categoryAmount),
         draftCount: int,
         reviewCount: int,
         savings: savings.nullable(),
@@ -63,7 +63,7 @@ export const contracts = {
     query: input.expenseFormQuery,
     response: json(
       z.strictObject({
-        categories: z.array(categoryRow),
+        itemCategories: z.array(categoryRow),
         paymentMethods: z.array(z.strictObject({ code: z.string(), label: z.string(), cardCompatible: z.boolean() })),
         stockItems: z.array(z.strictObject({ id: int, name: z.string(), retired: z.boolean() })),
         receipt: receiptDetail.nullable(),
@@ -76,8 +76,8 @@ export const contracts = {
     query: input.monthQuery,
     response: json(
       z.strictObject({
-        expenses: z.array(z.strictObject({ ...expenseRowShape, categoryIds: z.array(int) })),
-        categories: z.array(categoryRow),
+        expenses: z.array(z.strictObject({ ...expenseRowShape, itemCategoryIds: z.array(int) })),
+        itemCategories: z.array(categoryRow),
         paymentMethods: z.array(z.strictObject({ code: z.string(), label: z.string(), statementExpected: z.boolean() })),
       }),
     ),
@@ -90,25 +90,25 @@ export const contracts = {
   'DELETE /api/expenses/:id': { response: empty },
 
   'GET /api/payment-methods': { response: json(z.strictObject({ paymentMethods: z.array(codeLabel) })) },
-  'GET /api/categories': {
+  'GET /api/item-categories': {
     response: json(
       z.strictObject({
-        categories: z.array(z.strictObject({ id: int, name: z.string(), sortOrder: int, kind: z.string(), retired: z.boolean(), systemRole })),
+        itemCategories: z.array(z.strictObject({ id: int, name: z.string(), sortOrder: int, kind: z.string(), retired: z.boolean(), systemRole })),
       }),
     ),
   },
-  'POST /api/categories': { body: input.createCategoryBody, response: json(idOnly) },
-  'PUT /api/categories/order': { body: input.categoryOrderBody, response: json(z.strictObject({ ids: z.array(int) })) },
-  'PATCH /api/categories/:id': { body: input.updateCategoryBody, response: json(idOnly) },
+  'POST /api/item-categories': { body: input.createCategoryBody, response: json(idOnly) },
+  'PUT /api/item-categories/order': { body: input.categoryOrderBody, response: json(z.strictObject({ ids: z.array(int) })) },
+  'PATCH /api/item-categories/:id': { body: input.updateCategoryBody, response: json(idOnly) },
   'GET /api/prefs': {
     query: input.monthQuery,
-    response: json(z.strictObject({ month: isoMonth, categories: z.array(z.strictObject({ ...categoryRow.shape, budget: int.nullable() })) })),
+    response: json(z.strictObject({ month: isoMonth, itemCategories: z.array(z.strictObject({ ...categoryRow.shape, budget: int.nullable() })) })),
   },
   'PUT /api/budgets': { body: input.budgetBody, response: json(ok) },
-  'GET /api/summary': { query: input.monthQuery, response: json(z.strictObject({ month: isoMonth, categories: z.array(categoryAmount) })) },
+  'GET /api/summary': { query: input.monthQuery, response: json(z.strictObject({ month: isoMonth, itemCategories: z.array(categoryAmount) })) },
   'GET /api/summary/totals': {
     query: input.totalsQuery,
-    response: json(z.strictObject({ year: int.nullable(), firstYear: int.nullable(), categories: z.array(categoryTotal) })),
+    response: json(z.strictObject({ year: int.nullable(), firstYear: int.nullable(), itemCategories: z.array(categoryTotal) })),
   },
   'GET /api/summary/trend': {
     query: input.trendQuery,
@@ -116,9 +116,9 @@ export const contracts = {
       z.strictObject({
         from: isoMonth,
         to: isoMonth,
-        points: z.array(z.strictObject({ month: isoMonth, categoryId: int, kind: z.string(), amount: int })),
+        points: z.array(z.strictObject({ month: isoMonth, itemCategoryId: int, kind: z.string(), amount: int })),
         lastMonth: z.array(categoryAmount),
-        categories: z.array(z.strictObject({ id: int, name: z.string(), kind: z.string() })),
+        itemCategories: z.array(z.strictObject({ id: int, name: z.string(), kind: z.string() })),
         savings: z.array(savingsMonth),
         savingsTotal: int,
       }),
@@ -157,9 +157,9 @@ export const contracts = {
     response: json(
       z.strictObject({
         items: z.array(
-          z.strictObject({ id: int, name: z.string(), categoryId: int, amount: int, paymentMethod: z.string(), dayOfMonth: int, nextOn: isoDate }),
+          z.strictObject({ id: int, name: z.string(), itemCategoryId: int, amount: int, paymentMethod: z.string(), dayOfMonth: int, nextOn: isoDate }),
         ),
-        categories: z.array(z.strictObject({ id: int, name: z.string() })),
+        itemCategories: z.array(z.strictObject({ id: int, name: z.string() })),
         paymentMethods: z.array(codeLabel),
         today: isoDate,
       }),
@@ -175,20 +175,20 @@ export const contracts = {
       z.strictObject({
         items: z.array(
           z.discriminatedUnion('type', [
-            z.strictObject({ type: z.literal('row_candidates'), charge: reviewCharge, candidates: z.array(reviewExpense) }),
-            z.strictObject({ type: z.literal('merge_candidates'), expense: reviewExpense, charges: z.array(reviewCharge) }),
+            z.strictObject({ type: z.literal('row_candidates'), statementRow: reviewCharge, candidates: z.array(reviewExpense) }),
+            z.strictObject({ type: z.literal('merge_candidates'), expense: reviewExpense, statementRows: z.array(reviewCharge) }),
             z.strictObject({ type: z.literal('no_statement'), expense: reviewExpense, duplicateSuspects: z.array(reviewCharge) }),
-            z.strictObject({ type: z.literal('diff'), expense: reviewExpense, diff: int, charges: z.array(reviewCharge) }),
+            z.strictObject({ type: z.literal('diff'), expense: reviewExpense, diff: int, statementRows: z.array(reviewCharge) }),
           ]),
         ),
         paymentMethods: z.array(codeLabel),
       }),
     ),
   },
-  // ?charge= なら支出の候補、?expense= なら明細データの候補(どちらか一方)
+  // ?statementRow= なら支出の候補、?expense= なら明細データの候補(どちらか一方)
   'GET /api/review/search': {
     query: input.reviewSearchQuery,
-    response: json(z.union([z.strictObject({ expenses: z.array(reviewExpense) }), z.strictObject({ charges: z.array(reviewCharge) })])),
+    response: json(z.union([z.strictObject({ expenses: z.array(reviewExpense) }), z.strictObject({ statementRows: z.array(reviewCharge) })])),
   },
   'POST /api/review/link': { body: input.reviewPairBody, response: json(ok) },
   'POST /api/review/reject': { body: input.reviewPairBody, response: json(ok) },
@@ -231,7 +231,7 @@ export const contracts = {
         rowsChanged: int,
         rowsMissing: int,
         linkedToPerson: int,
-        statementExpenses: int,
+        unregisteredExpenses: int,
         reviewCount: int,
       }),
     ),

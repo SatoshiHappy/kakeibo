@@ -172,13 +172,13 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     const list = await (await get(`/api/expenses?month=${prev.slice(0, 7)}`)).json<{ expenses: { id: number; recurring: boolean }[] }>()
     const made = list.expenses.filter((e) => e.recurring)
     expect(made).toHaveLength(1)
-    const detail = await (await get(`/api/expenses/${made[0]!.id}`)).json<{ charges: { amount: number }[] }>()
-    expect(detail.charges.map((c) => c.amount)).toEqual([3980])
+    const detail = await (await get(`/api/expenses/${made[0]!.id}`)).json<{ statementRows: { amount: number }[] }>()
+    expect(detail.statementRows.map((c) => c.amount)).toEqual([3980])
   })
 })
 
 describe('毎月決まった支出の口(§4.12)', () => {
-  const base = { name: '家賃', categoryId: 4, amount: 101500, paymentMethod: 'bank_transfer', dayOfMonth: 27 }
+  const base = { name: '家賃', itemCategoryId: 4, amount: 101500, paymentMethod: 'bank_transfer', dayOfMonth: 27 }
 
   it('登録すると一覧に出て、次に作る日は今日以後で最初のその日', async () => {
     const res = await request('/api/recurring', json('POST', { clientRequestId: `r-${++seq}`, ...base }))
@@ -196,12 +196,21 @@ describe('毎月決まった支出の口(§4.12)', () => {
         (
           await request(
             '/api/expenses',
-            json('POST', { clientRequestId: key, receiptId: null, spentOn: '2026-11-01', storeName: '店', paymentMethod: 'cash', items: [{ name: null, categoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }], adjustments: [] }),
+            json('POST', { clientRequestId: key, receiptId: null, occurredOn: '2026-11-01', storeName: '店', paymentMethod: 'cash', items: [{ name: null, itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }], adjustments: [] }),
           )
         ).status,
       ).toBe(400)
     }
-    expect((await request('/api/recurring', json('POST', { clientRequestId: 'my-recurring-1', ...base }))).status).toBe(201) // 途中に含むのはよい
+    // 同じ体で、前置きで始まらない鍵なら通る(400 が前置きのせいであることの確かめ。途中に含むのはよい)
+    expect((await request('/api/recurring', json('POST', { clientRequestId: 'my-recurring-1', ...base }))).status).toBe(201)
+    expect(
+      (
+        await request(
+          '/api/expenses',
+          json('POST', { clientRequestId: 'my-recurring-2', receiptId: null, occurredOn: '2026-11-01', storeName: '店', paymentMethod: 'cash', items: [{ name: null, itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }], adjustments: [] }),
+        )
+      ).status,
+    ).toBe(201)
   })
 
   it('同じ要求の再送は 2 つにならない(reused)', async () => {
@@ -215,8 +224,8 @@ describe('毎月決まった支出の口(§4.12)', () => {
   it('断る: 体が読めない・やめた費目・知らない支払い方法・今日より前の日(結果の優先順どおり)', async () => {
     const post = (b: object) => request('/api/recurring', json('POST', { clientRequestId: `r-${++seq}`, ...base, ...b }))
     expect((await post({ amount: 0 })).status).toBe(400)
-    expect((await request('/api/categories/7', json('PATCH', { retired: true }))).status).toBe(200)
-    expect(await (await post({ categoryId: 7, paymentMethod: 'nope' })).json()).toEqual({ error: 'invalid_category' })
+    expect((await request('/api/item-categories/7', json('PATCH', { retired: true }))).status).toBe(200)
+    expect(await (await post({ itemCategoryId: 7, paymentMethod: 'nope' })).json()).toEqual({ error: 'invalid_category' })
     expect(await (await post({ paymentMethod: 'nope', nextOn: '2000-01-01' })).json()).toEqual({ error: 'invalid_payment_method' })
     expect(await (await post({ nextOn: '2000-01-01' })).json()).toEqual({ error: 'past_date' })
   })
@@ -235,7 +244,7 @@ describe('毎月決まった支出の口(§4.12)', () => {
 
   it('止めていない登録が指す費目はやめられない(409 used_by_recurring)。止めればやめられる', async () => {
     const id = await seed({ day: 27, nextOn: '2030-01-27', category: 6 })
-    const retire = () => request('/api/categories/6', json('PATCH', { retired: true }))
+    const retire = () => request('/api/item-categories/6', json('PATCH', { retired: true }))
     const refused = await retire()
     expect(refused.status).toBe(409)
     expect(await refused.json()).toEqual({ error: 'used_by_recurring' })
@@ -259,14 +268,14 @@ describe('毎月決まった支出の口(§4.12)', () => {
   })
 
   it('費目の守り: やめた費目で登録はできない(DB でも止まる)。未分類を使う登録があっても、未分類をやめるのは system_category', async () => {
-    expect((await request('/api/categories/7', json('PATCH', { retired: true }))).status).toBe(200)
+    expect((await request('/api/item-categories/7', json('PATCH', { retired: true }))).status).toBe(200)
     await expect(seed({ day: 1, nextOn: '2030-01-01', category: 7 })).rejects.toThrow(/recurring expense category retired/)
     const ok = await seed({ day: 1, nextOn: '2030-01-01', category: 3 })
     await expect(setRecurringCategory(ok, 7)).rejects.toThrow(/recurring expense category retired/)
-    const { categories } = await (await get('/api/categories')).json<{ categories: { id: number; systemRole: string | null }[] }>()
-    const unc = categories.find((c) => c.systemRole === 'uncategorized')!.id
+    const { itemCategories } = await (await get('/api/item-categories')).json<{ itemCategories: { id: number; systemRole: string | null }[] }>()
+    const unc = itemCategories.find((c) => c.systemRole === 'uncategorized')!.id
     await seed({ day: 1, nextOn: '2030-01-01', category: unc })
-    const res = await request(`/api/categories/${unc}`, json('PATCH', { retired: true }))
+    const res = await request(`/api/item-categories/${unc}`, json('PATCH', { retired: true }))
     expect(await res.json()).toEqual({ error: 'system_category' })
   })
 
