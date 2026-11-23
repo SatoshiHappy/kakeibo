@@ -27,17 +27,17 @@ describe('表 A-1', () => {
     expect(run([R(1, '2026-10-10')], [P(10, '2026-10-12')])).toEqual([])
   })
   it('A-1 の 7 行: 紐づけられていない・候補 0 → 未登録の支出を作る', () => {
-    expect(run([R(1, '2026-10-10')], [])).toEqual([{ kind: 'create_statement_expense', rowId: 1 }])
+    expect(run([R(1, '2026-10-10')], [])).toEqual([{ kind: 'create_unregistered_expense', rowId: 1 }])
   })
   it('A-1 の 8 行: 未登録の支出あり・候補 0 → 何もしない', () => {
     expect(run([R(1, '2026-10-10', 1000, 99)], [])).toEqual([])
   })
   it('額が違えば候補にならない', () => {
-    expect(run([R(1, '2026-10-10', 1000)], [P(10, '2026-10-10', 999)])).toEqual([{ kind: 'create_statement_expense', rowId: 1 }])
+    expect(run([R(1, '2026-10-10', 1000)], [P(10, '2026-10-10', 999)])).toEqual([{ kind: 'create_unregistered_expense', rowId: 1 }])
   })
   it('拒否した組は候補にならない', () => {
     expect(run([R(1, '2026-10-10')], [P(10, '2026-10-10')], [{ rowId: 1, expenseId: 10 }])).toEqual([
-      { kind: 'create_statement_expense', rowId: 1 },
+      { kind: 'create_unregistered_expense', rowId: 1 },
     ])
   })
   it('マイナスの行も同じ規則(J4)', () => {
@@ -48,7 +48,7 @@ describe('表 A-1', () => {
     const out = run([R(1, '2026-10-10'), R(2, '2026-10-13')], [P(10, '2026-10-10')])
     expect(out).toEqual([
       { kind: 'link', rowId: 1, expenseId: 10, unregisteredExpenseId: null },
-      { kind: 'create_statement_expense', rowId: 2 },
+      { kind: 'create_unregistered_expense', rowId: 2 },
     ])
   })
 })
@@ -64,14 +64,14 @@ describe('日の差の境(突き合わせの日の幅 30 日。境は含む)', (
     [-29, 'none'],
     [30, 'none'],
     [-30, 'none'],
-    [31, 'create_statement_expense'],
-    [-31, 'create_statement_expense'],
+    [31, 'create_unregistered_expense'],
+    [-31, 'create_unregistered_expense'],
   ])('差 %i 日 → %s', (d, expected) => {
     const out = run([R(1, base)], [P(10, shift(d as number))])
     const kind = out[0]?.kind ?? 'none'
     expect(kind).toBe(expected)
   })
   it('方法が矛盾する支出は、1 日でもずれれば候補にならない(J3)', () => {
-    expect(run([R(1, base)], [P(10, shift(1), 1000, false)])).toEqual([{ kind: 'create_statement_expense', rowId: 1 }])
+    expect(run([R(1, base)], [P(10, shift(1), 1000, false)])).toEqual([{ kind: 'create_unregistered_expense', rowId: 1 }])
   })
 })

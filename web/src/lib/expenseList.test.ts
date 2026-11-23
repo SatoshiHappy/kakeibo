@@ -40,7 +40,7 @@ describe('表 W 一覧の行の印', () => {
     expect(rowMark(e({ statementRowCount: 1, diff: -20, paymentMethod: 'rakuten_card' }), methods)).toEqual({ row: 'W4', label: '差あり' })
     expect(rowMark(e({ statementRowCount: 1, diff: 5, paymentMethod: 'unknown' }), methods).row).toBe('W4')
   })
-  it('W5: 未登録の支出(購入・手数料)は「未登録」', () => {
+  it('W5: 明細データから作った支出(未登録の支出と手数料の支出)は「未登録」', () => {
     expect(rowMark(e({ origin: 'statement_purchase', statementRowCount: 1, diff: 0, paymentMethod: 'rakuten_card' }), methods)).toEqual({ row: 'W5', label: '未登録' })
     expect(rowMark(e({ origin: 'statement_fee', statementRowCount: 1, diff: 0 }), methods).row).toBe('W5')
   })

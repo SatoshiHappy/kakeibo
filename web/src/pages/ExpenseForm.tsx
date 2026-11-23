@@ -493,7 +493,7 @@ function Editor(props: {
   )
 }
 
-/** 表 V の V7: 未登録の支出は商品カテゴリだけ。選んだ時点で画面を変えて保存し、失敗したら戻して知らせる(基盤 §2.3) */
+/** 表 V の V7: 明細データから作った支出(未登録の支出と手数料の支出)は商品カテゴリだけ。選んだ時点で画面を変えて保存し、失敗したら戻して知らせる(基盤 §2.3) */
 function StatementEditor({ mode, data }: { mode: Mode; data: FormResponse }) {
   const e = data.expense!
   const [cats, setCats] = useState(() => e.items.map((i) => i.itemCategoryId))

@@ -61,7 +61,7 @@ export async function reconcileStatements(env: Env, dates: string[], overlay: Ov
   const rows: FreeRow[] = []
   for (const r of rowsRes) {
     if (excludedRows.has(r.id)) continue
-    rows.push({ id: r.id, occurredOn: r.occurred_on, amount: r.amount, unregisteredExpenseId: r.statement_expense_id })
+    rows.push({ id: r.id, occurredOn: r.occurred_on, amount: r.amount, unregisteredExpenseId: r.unregistered_expense_id })
     statementRowKeys.set(r.id, { key: { source: r.source, rowKey: r.row_key }, occurredOn: r.occurred_on, description: r.description, amount: r.amount })
   }
   for (const nr of overlay.newRows ?? []) {

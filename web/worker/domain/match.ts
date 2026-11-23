@@ -18,7 +18,7 @@ export type FreeExpense = {
 
 export type Decision =
   | { kind: 'link'; rowId: number; expenseId: number; unregisteredExpenseId: number | null }
-  | { kind: 'create_statement_expense'; rowId: number }
+  | { kind: 'create_unregistered_expense'; rowId: number }
 
 const DAY = 24 * 60 * 60 * 1000
 export const dayDiff = (a: string, b: string) => Math.round(Math.abs(Date.parse(a) - Date.parse(b)) / DAY)
@@ -97,7 +97,7 @@ export class Matcher {
     const creates: Decision[] = targets
       .filter((r) => !linkedRows.has(r.id) && r.unregisteredExpenseId === null)
       .filter((r) => this.candidates(r).filter((p) => !linkedExpenses.has(p.id)).length === 0) // 7 行
-      .map((r) => ({ kind: 'create_statement_expense', rowId: r.id }))
+      .map((r) => ({ kind: 'create_unregistered_expense', rowId: r.id }))
     return [...links, ...creates]
   }
 }

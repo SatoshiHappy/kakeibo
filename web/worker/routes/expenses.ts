@@ -81,7 +81,7 @@ export const expenses = new Hono<AppEnv>()
 expenses.get('/', async (c) => {
   const m = month.safeParse(c.req.query('month'))
   if (!m.success) return c.json({ error: 'invalid_month' }, 400)
-  // 一覧の画面(データと照合 §4.8)が 1 回で出せるよう、商品の商品カテゴリの並び・商品カテゴリ・決済方法を添える
+  // 一覧の画面(データと照合 §4.8)が 1 回で出せるよう、各商品の商品カテゴリの並び・商品カテゴリ・決済方法を添える
   const db = c.env.DB
   const [rows, items, itemCategories, methods] = await run(db, expensesInMonth(m.data), itemCategoriesInMonth(m.data), itemCategoriesWithRole(), methodsWithStatementExpected())
   const catIds = new Map<number, number[]>()

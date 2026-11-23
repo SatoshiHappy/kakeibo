@@ -217,7 +217,7 @@ export async function withFailingItems<T>(fn: () => Promise<T>) {
   }
 }
 
-/** 明細の取り込みが作った支出を消し、明細データの行を自由に戻す(口は未登録の支出を消させない) */
+/** 明細の取り込みが作った支出を消し、明細データの行を自由に戻す(口は明細データから作った支出を消させない) */
 export async function deleteStatementPurchases() {
   await env.DB.prepare("DELETE FROM entries WHERE origin = 'statement_purchase'").run()
 }

@@ -28,7 +28,7 @@ export const rejectionsInRange = read(
  */
 export const reconcileRows = read(
   `SELECT id, source, row_key, occurred_on, description, amount,
-          CASE WHEN entry_origin IN ${STANDS_FOR_ROW_ORIGINS} THEN entry_id END AS statement_expense_id
+          CASE WHEN entry_origin IN ${STANDS_FOR_ROW_ORIGINS} THEN entry_id END AS unregistered_expense_id
    FROM statement_rows
    WHERE amount IS NOT NULL AND occurred_on BETWEEN ? AND ?
      AND (entry_id IS NULL OR entry_origin IN ${STANDS_FOR_ROW_ORIGINS} OR entry_id = ?
@@ -40,7 +40,7 @@ export const reconcileRows = read(
     occurred_on: text,
     description: text,
     amount: int,
-    statement_expense_id: intOrNull,
+    unregistered_expense_id: intOrNull,
   }),
   (from: string, to: string, removedExpenseId: number, freedRowIds: number[]) => [from, to, removedExpenseId, JSON.stringify(freedRowIds)],
 )

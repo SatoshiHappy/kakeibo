@@ -33,7 +33,7 @@ export const KIND_CODES = Object.keys(KIND_RULES) as KindCode[]
 
 /**
  * 表 M に無い code の扱い(M0): 印をどれも立てず、名前は code のまま。
- * 口では起きない(itemCategories.kind は外部キーで category_kinds に限られ、category_kinds と KIND_CODES の一致をテストで確かめる)。
+ * 口では起きない(itemCategories.kind は外部キーで item_category_kinds に限られ、item_category_kinds と KIND_CODES の一致をテストで確かめる)。
  * 起きうるのは、新しい種類が出た後に端末に残った古い画面だけで、そのときは商品カテゴリの行・グラフに出さない(画面を止めない)。
  * 総計の画面には code の名前のまとまりで最後に出す(totalsOrder)。商品カテゴリの小窓はその code も選択肢に残し、種類を変えたときだけ種類を送るので、
  * 名前だけ直しても種類は変わらない(この形より前の画面は、選べない種類を最初の種類で送ってしまう)
