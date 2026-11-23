@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { secureHeaders } from 'hono/secure-headers'
-import { CONTRACT_VERSION, CONTRACT_VERSION_HEADER } from '../shared/contract-version'
+import { CONTRACT_VERSION, CONTRACT_VERSION_HEADER, SCREEN_MARK, SCREEN_MARK_HEADER } from '../shared/contract-version'
 import { authenticate } from './auth'
 import { mcpHandler } from './mcp'
 import { expenses } from './routes/expenses'
@@ -27,7 +27,7 @@ app.use('*', authenticate)
 // その画面が知る読み込み直しの道は 401 だけなので、401 で断って網から今の版を読ませる(表 K の K2)
 app.use('*', async (c, next) => {
   const version = c.req.header(CONTRACT_VERSION_HEADER)
-  if (version === undefined && c.req.header('X-Requested-With') === 'XMLHttpRequest') return c.json({ error: 'contract_mismatch' }, 401)
+  if (version === undefined && c.req.header(SCREEN_MARK_HEADER) === SCREEN_MARK) return c.json({ error: 'contract_mismatch' }, 401)
   if (version !== undefined && version !== CONTRACT_VERSION) return c.json({ error: 'contract_mismatch' }, 409)
   await next()
 })

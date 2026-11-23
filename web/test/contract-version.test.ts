@@ -1,6 +1,6 @@
 // 表 KV 口の版の照合(基盤 §3.2)。画面が送った契約の版が口と違えば 409 contract_mismatch、画面の印があって版が無ければ 401(書き込みの停止・入力の検査より先)
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CONTRACT_VERSION, CONTRACT_VERSION_HEADER } from '../shared/contract-version'
+import { CONTRACT_VERSION, CONTRACT_VERSION_HEADER, SCREEN_MARK, SCREEN_MARK_HEADER } from '../shared/contract-version'
 import type { Bindings } from '../worker/types'
 import { accessToken, request, serveTestCerts } from './helpers'
 import { addUser, clearTables, countRows, unretireCategories } from './db'
@@ -8,7 +8,7 @@ import { addUser, clearTables, countRows, unretireCategories } from './db'
 let token: string
 const OLD = `${CONTRACT_VERSION}-old`
 /** 画面の印(src/lib/api.ts が全部の呼び出しに付ける。版を送る前の画面も付けていた) */
-const XHR = { 'X-Requested-With': 'XMLHttpRequest' }
+const XHR = { [SCREEN_MARK_HEADER]: SCREEN_MARK }
 const expense = (key: string, version: string | null, body: Record<string, unknown> = {}) => ({
   method: 'POST',
   headers: {
@@ -32,6 +32,11 @@ beforeEach(async () => {
 describe('表 KV 口の版の照合', () => {
   it('KV の 1 行: 認証が通らなければ、版が違っても認証の結果。版は見ない(401・利用者の表に無い 403・CSRF の 403・公開鍵を取れない 500)', async () => {
     expect((await request('/api/me', { headers: { [CONTRACT_VERSION_HEADER]: OLD } })).status).toBe(401)
+    // 画面の印があって版の無い呼び出し(3 行の条件)でも、認証が通らなければ認証の結果(利用者の表に無い人は 403 のまま)
+    const unauth = await request('/api/me', { headers: XHR })
+    expect(unauth.status).toBe(401)
+    expect(await unauth.json()).not.toEqual({ error: 'contract_mismatch' })
+    expect((await request('/api/me', { headers: { 'cf-access-jwt-assertion': await accessToken({ email: 'stranger@example.com' }), ...XHR } })).status).toBe(403)
     const stranger = await request('/api/me', { headers: { 'cf-access-jwt-assertion': await accessToken({ email: 'stranger@example.com' }), [CONTRACT_VERSION_HEADER]: OLD } })
     expect(stranger.status).toBe(403)
     expect(await stranger.json()).toEqual({ error: 'forbidden' })

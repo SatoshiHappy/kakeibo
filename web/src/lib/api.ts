@@ -1,6 +1,6 @@
 // 画面の API 呼び出しは全部ここを通す。正本: docs/設計/基盤.md §3.2・表 K
 // 依存(fetch・sessionStorage・再読み込み)は差し替えられる形にして、表 K の各行を単体テストで通す
-import { CONTRACT_VERSION, CONTRACT_VERSION_HEADER } from '../../shared/contract-version'
+import { CONTRACT_VERSION, CONTRACT_VERSION_HEADER, SCREEN_MARK, SCREEN_MARK_HEADER } from '../../shared/contract-version'
 import type { Body, ContractKey, Params, Res } from '../../shared/contracts'
 import { withTimeout } from './timeout'
 
@@ -104,7 +104,7 @@ export function createApi(deps: ApiDeps) {
   }
 
   async function send(path: string, opts: RequestOptions): Promise<unknown> {
-    const headers: Record<string, string> = { 'X-Requested-With': 'XMLHttpRequest', [CONTRACT_VERSION_HEADER]: CONTRACT_VERSION }
+    const headers: Record<string, string> = { [SCREEN_MARK_HEADER]: SCREEN_MARK, [CONTRACT_VERSION_HEADER]: CONTRACT_VERSION }
     if (opts.json !== undefined) headers['Content-Type'] = 'application/json'
     let res: Response
     try {

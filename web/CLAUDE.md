@@ -35,7 +35,7 @@
 - 保存の後の読み直しは `refetchAfterSave`(`src/lib/query.ts`)で行う。`invalidateQueries` だけだと、最初の読み込みの途中に保存したとき保存の前の内容が出たままになる。
 - 口が断る誤り(名前の重なり・配る先の無い外税など)をその場で直させる入力(品物の小窓・確かめて保存)の保存は、応答を待ってから閉じる・移る(誤りは入力の中に出す。データと照合 §4.7)。
 - 入力の画面は `api.registerDraftSaver` で、401 の再読み込みの前に下書きを IndexedDB に残す関数を登録する(基盤 §3.2)。
-- 契約(`shared/contracts/`)の入力か応答の形を変えたら `shared/contract-version.ts` の `CONTRACT_VERSION` を上げる(開いたままの古い画面は口に 409 で断られて読み込み直す = 基盤の表 K の K7・表 KV。端末に残った古い形の応答も捨てる = `CACHE_VERSION` は同じ値)。
+- 契約(`shared/contracts/`)の入力か応答の形を変えたら `shared/contract-version.ts` の `CONTRACT_VERSION` を上げる(開いたままの古い画面は口に 409 で断られて読み込み直す = 基盤の表 K の K7・表 KV。版を送る前の画面は画面の印があって版が無いので 401 = 表 KV の 3 行。画面の印と版の見出しは `src/lib/api.ts` が全部の呼び出しに付ける。端末に残った古い形の応答も捨てる = `CACHE_VERSION` は同じ値)。
 - IndexedDB に Blob を入れない(WebKit の使い捨ての環境で入らない)。写真などは `ArrayBuffer` にして置く(`src/lib/trayStore.ts`)。
 - `public/sw.js` を変えたら、その中の `CACHE` の名前を上げる。`/api/*`・`/cdn-cgi/*` と、`_login` の付いた読み込み(表 K)は Service Worker に通させない(基盤 §2.3 の 1)。
 
