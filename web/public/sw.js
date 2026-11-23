@@ -56,12 +56,8 @@ self.addEventListener('fetch', (event) => {
 
   if (req.mode === 'navigate') {
     // ログイン・新しい版のための読み込み(表 K の K2・K7)は網から(古い画面を出し続けてログインし直せなくなる・古い版に戻るのを防ぐ)。
-    // 端末に置いた画面も裏で取り直す(置いたままだと、次にふつうに開いたときに古い版が先に出て、もう一度 K7 で読み込み直すため)。
-    // 読み込みそのものは Service Worker で答えない(Access のログインへの転送を、読み込みの応答に返せないため)
-    if (url.searchParams.has('_login')) {
-      event.waitUntil(refreshShell(new Request(SHELL)).catch(() => undefined))
-      return
-    }
+    // 端末に置いた画面は、読み込んだ画面が口に通った後に頼む(下の message。ログインの往復と並べて取りに行かない)
+    if (url.searchParams.has('_login')) return
     // 端末に置いた画面を先に出し、裏で取り直す
     event.respondWith(
       caches.match(SHELL).then((cached) => {
@@ -89,6 +85,11 @@ self.addEventListener('fetch', (event) => {
       ),
     )
   }
+})
+
+// 表 K の K7 で新しい版を読み込んだ画面が、口に通った後に頼む: 端末に置いた画面を取り直す(次にふつうに開いたときに古い版を出さない)
+self.addEventListener('message', (event) => {
+  if (event.data === 'refresh-shell') event.waitUntil(refreshShell(new Request(SHELL)).catch(() => undefined))
 })
 
 // 在庫の通知(データと照合 表 N の後の送り方。中身は worker/notify.ts の data)

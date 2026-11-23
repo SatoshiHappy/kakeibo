@@ -5,7 +5,7 @@ import { Link } from 'react-router'
 import { Icon } from '../components/Icon'
 import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
-import { ApiError, pathOf } from '../lib/api'
+import { ApiError, BAR_ERROR_TEXT, shownInBar, pathOf } from '../lib/api'
 import { jstToday, shortDate } from '../lib/format'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import { billingLabel, importErrorText, resultLines, type ImportResult } from '../lib/statementImport'
@@ -59,7 +59,9 @@ export function Import() {
       </button>
       {err && (
         <p className="ferrs" role="alert">
-          {err instanceof ApiError && err.status !== null
+          {shownInBar(err)
+            ? BAR_ERROR_TEXT
+            : err instanceof ApiError && err.status !== null
             ? importErrorText(err.code, typeof err.body?.check === 'string' ? err.body.check : undefined)
             : '通信できませんでした。通信のある所でもう一度選んでください。'}
         </p>

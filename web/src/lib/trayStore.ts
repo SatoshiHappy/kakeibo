@@ -207,6 +207,12 @@ async function drain() {
   for (;;) {
     const group = groupPhotos(state.photos).find((g) => g[0]!.queued)
     if (!group) return
+    // 帯が出ている間(K3 = ログインを確かめられない・K8 = 新しい版を読み込めない)は送らない(また断られるだけの写真を網に流さない)。帯の押す所の読み込み直しの後に続きから送る
+    const auth = api.authState()
+    if (auth === 'login_failed' || auth === 'update_failed') {
+      publish(state.photos)
+      return
+    }
     const form = new FormData()
     form.set('clientRequestId', await requestIdOf(group))
     group.forEach((p, i) => form.append('images', new File([p.blob], `${i + 1}.jpg`, { type: 'image/jpeg' })))

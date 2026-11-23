@@ -16,8 +16,9 @@ vi.mock('idb-keyval', () => ({
 }))
 vi.mock('./photo', () => ({ shrinkToJpeg: async () => new Blob([new Uint8Array([1])], { type: 'image/jpeg' }) }))
 const request = vi.fn()
+const authState = vi.fn(() => 'ok')
 vi.mock('./query', () => ({
-  api: { registerDraftSaver: () => undefined, request: (...a: unknown[]) => request(...a) },
+  api: { registerDraftSaver: () => undefined, request: (...a: unknown[]) => request(...a), authState: () => authState() },
   refetchAfterSave: vi.fn(async () => undefined),
 }))
 
@@ -43,6 +44,7 @@ const left = () => (stored ?? []).map((p) => `${p.id}${p.queued ? '(送信待ち
 
 beforeEach(() => {
   request.mockReset()
+  authState.mockReturnValue('ok')
 })
 
 /** 並びの写真の ID(各テストは並びを空にして終わる) */
@@ -100,6 +102,21 @@ describe('表 D 送信待ちのレシートを送った結果', () => {
     expect(left()).toEqual([expect.stringContaining('(送信待ち)'), expect.stringContaining('(送信待ち)')])
     expect(stalled()).toBe(true)
     respond({ id: 51 }, { id: 52 })
+    await store.resumeSending()
+    expect(left()).toEqual([])
+  })
+
+  it('帯が出ている間(ログインを確かめられない・新しい版を読み込めない)は送らず、送信待ちのまま。帯が消えたら続きから送る', async () => {
+    await store.addPhotos([new File([new Uint8Array([1])], 'a.jpg')])
+    for (const state of ['login_failed', 'update_failed']) {
+      authState.mockReturnValue(state)
+      await store.sendTray()
+      await store.idle()
+      expect(posts()).toBe(0)
+      expect(left()).toEqual([expect.stringContaining('(送信待ち)')])
+    }
+    authState.mockReturnValue('ok')
+    respond({ id: 61 })
     await store.resumeSending()
     expect(left()).toEqual([])
   })

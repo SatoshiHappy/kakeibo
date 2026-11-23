@@ -1,7 +1,7 @@
 // 表 K の各行(基盤 §3.2)
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CONTRACT_VERSION, CONTRACT_VERSION_HEADER } from '../../shared/contract-version'
-import { ApiError, createApi, DRAFT_SAVE_TIMEOUT_MS, pathOf, RELOAD_FLAG, UPDATE_FLAG, type ApiDeps } from './api'
+import { ApiError, createApi, DRAFT_SAVE_TIMEOUT_MS, pathOf, RELOAD_FLAG, shownInBar, UPDATE_FLAG, type ApiDeps } from './api'
 
 function setup(responses: (Response | Error)[], flag = false, updateFlag = false) {
   const store = new Map<string, string>([...(flag ? [[RELOAD_FLAG, '1'] as const] : []), ...(updateFlag ? [[UPDATE_FLAG, '1'] as const] : [])])
@@ -19,6 +19,7 @@ function setup(responses: (Response | Error)[], flag = false, updateFlag = false
       removeItem: (k) => void store.delete(k),
     },
     reload: vi.fn(),
+    onUpdated: vi.fn(),
   }
   return { api: createApi(deps), deps, store, calls }
 }
@@ -81,6 +82,21 @@ describe('表 K', () => {
     expect(deps.reload).toHaveBeenCalledTimes(1)
     expect(store.get(RELOAD_FLAG)).toBe('1')
     expect(store.get(UPDATE_FLAG)).toBe('1')
+  })
+  it('K1: 版の印がある(K7 で読み込み直した後の)最初の 2xx だけ、端末の画面を取り直させる', async () => {
+    const after = setup([json(200, {}), json(200, {})], false, true)
+    await after.api.request('GET /api/me')
+    await after.api.request('GET /api/me')
+    expect(after.deps.onUpdated).toHaveBeenCalledTimes(1)
+    const plain = setup([json(200, {})], true)
+    await plain.api.request('GET /api/me')
+    expect(plain.deps.onUpdated).not.toHaveBeenCalled()
+  })
+  it('帯が扱う誤り(401・409 contract_mismatch・利用者の表に無い 403)だけを shownInBar とする(CSRF の 403・ほかの 409 は違う)', async () => {
+    const { api } = setup([json(401, {}), json(409, { error: 'contract_mismatch' }), json(403, { error: 'forbidden' }), json(403, { error: 'csrf' }), json(409, { error: 'changed' })], true, true)
+    const errs = []
+    for (let i = 0; i < 5; i++) errs.push(await api.request('GET /api/me').catch((e: unknown) => e))
+    expect(errs.map(shownInBar)).toEqual([true, true, true, false, false])
   })
   it('K5: contract_mismatch でない 409(changed など)は誤りとして返し、再読み込みしない', async () => {
     const { api, deps } = setup([json(409, { error: 'changed' })])

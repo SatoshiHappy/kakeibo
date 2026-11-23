@@ -28,8 +28,10 @@ export class ApiError extends Error {
   }
 }
 
-/** 画面の上の帯か再読み込みが扱う誤り(K2・K3・K7・K8)。保存の誤りの文は「上の知らせのとおりに」にする(押し直しても直らない) */
-export const shownInBar = (e: unknown) => e instanceof ApiError && (e.code === 'unauthenticated' || e.code === 'contract_mismatch')
+/** 画面の上の帯か再読み込みが扱う誤り(K2・K3・K4 の利用者の表に無い・K7・K8)。押し直しても直らないので、保存の誤りは BAR_ERROR_TEXT にする */
+export const shownInBar = (e: unknown) =>
+  e instanceof ApiError && (e.code === 'unauthenticated' || e.code === 'contract_mismatch' || (e.code === 'forbidden' && e.body?.error === 'forbidden'))
+export const BAR_ERROR_TEXT = '保存できませんでした。画面の上の知らせのとおりにしてください。'
 
 /** login_failed = K3(ログインを確かめられない)・not_registered = K4(利用者の表に無い)・update_failed = K8(新しい版を読み込めない) */
 export type AuthState = 'ok' | 'login_failed' | 'not_registered' | 'update_failed'
@@ -38,6 +40,8 @@ export type ApiDeps = {
   fetch: (input: string, init: RequestInit) => Promise<Response>
   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
   reload: () => void
+  /** K7 で読み込み直した後の最初の K1(端末に置いた画面を新しい版に取り直させる) */
+  onUpdated?: () => void
 }
 
 type RequestOptions = {
@@ -85,7 +89,7 @@ export function createApi(deps: ApiDeps) {
     for (const l of listeners) l(s)
   }
 
-  /** 登録された下書きの保存を全部終えてから再読み込みする(K2・K7 と、K3・K8 の押す所の共通の道)。flag = 付ける印(null = 付けない) */
+  /** 登録された下書きの保存を全部終えてから、flag の印を付けて再読み込みする(K2・K7 と、K3・K8 の押す所の共通の道) */
   async function saveDraftsAndReload(flag: typeof RELOAD_FLAG | typeof UPDATE_FLAG) {
     if (reloading) return // 同時に複数の 401・409 が来ても、再読み込みは 1 回だけ
     reloading = true
@@ -116,7 +120,10 @@ export function createApi(deps: ApiDeps) {
     if (res.ok) {
       // K1
       deps.storage.removeItem(RELOAD_FLAG)
-      deps.storage.removeItem(UPDATE_FLAG)
+      if (deps.storage.getItem(UPDATE_FLAG) !== null) {
+        deps.storage.removeItem(UPDATE_FLAG)
+        deps.onUpdated?.() // K7 で読み込み直した後。Service Worker に端末の画面を取り直させる(ログインの済んだ後に)
+      }
       setState('ok')
       return res.status === 204 ? undefined : await res.json()
     }
@@ -129,7 +136,7 @@ export function createApi(deps: ApiDeps) {
       // K4: 利用者の表に無い人。画面の上に知らせる(どの画面でも同じ文。再読み込みしても変わらない)
       const body = (await res.json().catch(() => null)) as Record<string, unknown> | null
       if (body?.error === 'forbidden') setState('not_registered')
-      throw new ApiError(403, 'forbidden')
+      throw new ApiError(403, 'forbidden', body)
     }
     const body = (await res.json().catch(() => null)) as Record<string, unknown> | null
     if (res.status === 409 && body?.error === 'contract_mismatch') {

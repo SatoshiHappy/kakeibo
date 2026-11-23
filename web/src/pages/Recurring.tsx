@@ -4,7 +4,7 @@ import { useId, useRef, useState, type FormEvent } from 'react'
 import { Confirm } from '../components/Confirm'
 import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
-import { ApiError, shownInBar, pathOf } from '../lib/api'
+import { ApiError, BAR_ERROR_TEXT, shownInBar, pathOf } from '../lib/api'
 import { jstToday, yen } from '../lib/format'
 import { EditWaiting } from '../components/EditWaiting'
 import { useEditDialog } from '../components/useEditDialog'
@@ -21,7 +21,7 @@ type Draft = Omit<Recurring, 'id' | 'nextOn'> & { nextOn: string | null; baseNex
 const refetch = () => refetchAfterSave({ predicate: (x) => x.queryKey[0] === PATH })
 
 function errorText(e: unknown): string {
-  if (shownInBar(e)) return '保存できませんでした。画面の上の知らせのとおりにしてください。'
+  if (shownInBar(e)) return BAR_ERROR_TEXT
   if (!(e instanceof ApiError) || e.status === null) return '通信できませんでした。通信のある所でもう一度押してください。'
   switch (e.code) {
     case 'invalid_category':

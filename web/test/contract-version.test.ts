@@ -1,5 +1,5 @@
 // 表 KV 口の版の照合(基盤 §3.2)。画面が送った契約の版が口と違えば 409 contract_mismatch(書き込みの停止・入力の検査より先)
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CONTRACT_VERSION, CONTRACT_VERSION_HEADER } from '../shared/contract-version'
 import type { Bindings } from '../worker/types'
 import { accessToken, request, serveTestCerts } from './helpers'
@@ -16,6 +16,8 @@ const expense = (key: string, version: string | null, body: Record<string, unkno
   },
   body: JSON.stringify({ clientRequestId: key, receiptId: null, spentOn: '2026-11-01', storeName: '店', paymentMethod: 'cash', items: [{ name: null, categoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }], adjustments: [], ...body }),
 })
+
+afterEach(() => vi.restoreAllMocks())
 
 beforeEach(async () => {
   serveTestCerts()
@@ -47,7 +49,6 @@ describe('表 KV 口の版の照合', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const broken = await request('/api/me', { headers: { 'cf-access-jwt-assertion': await accessToken({ iss: down }), [CONTRACT_VERSION_HEADER]: OLD } }, { ACCESS_TEAM_DOMAIN: down as Bindings['ACCESS_TEAM_DOMAIN'] })
     expect(broken.status).toBe(500)
-    vi.restoreAllMocks()
   })
   it('KV の 2 行: 版の見出しが無い呼び出しは通す(画像の読み込み・外の AI の口・この仕組みの前の画面)', async () => {
     expect((await request('/api/me', { headers: { 'cf-access-jwt-assertion': token } })).status).toBe(200)

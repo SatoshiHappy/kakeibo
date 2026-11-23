@@ -21,6 +21,8 @@ export const api = createApi({
   storage: sessionStorage,
   // Service Worker を通さず網から読み、Access のログインへ(基盤 §2.3 の 1)
   reload: () => location.replace(loginReloadUrl(location.href)),
+  // 表 K の K7 の後: 端末に置いた画面を取り直させる(public/sw.js の message)
+  onUpdated: () => navigator.serviceWorker?.controller?.postMessage('refresh-shell'),
 })
 
 export const queryDefaults = {
