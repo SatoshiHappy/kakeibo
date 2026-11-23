@@ -176,7 +176,9 @@ describe('支出 1 : 明細の行 N(通販の分割発送)', () => {
     const [r] = await chargeIds()
     const ch = (await statementRowsInDb()).find((c) => c.id === r)
     expect(ch!.expense_id).toBe(a)
-    expect((await send('/api/review/link', 'POST', { statementRowId: r, expenseId: b })).status).toBe(409)
+    const res = await send('/api/review/link', 'POST', { statementRowId: r, expenseId: b })
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: 'statement_row_already_linked' }) // 画面(Review.tsx)が見る値
   })
 })
 

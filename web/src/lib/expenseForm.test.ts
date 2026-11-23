@@ -11,6 +11,7 @@ import {
   totals,
   type AiRead,
   fromStoredDraft,
+  loadStoredDraft,
   type ExpenseDraft,
   type FormResponse,
   type ReceiptDetail,
@@ -285,5 +286,13 @@ describe('端末に残した入力(段 7 の前の名前)', () => {
     expect(now.items[0]).not.toHaveProperty('categoryId')
     expect(fromStoredDraft(now)).toEqual(now)
     expect(fromStoredDraft({ ...old, items: [{ ...old.items[0], categoryId: null }] }).items[0]!.itemCategoryId).toBeNull()
+  })
+})
+
+describe('端末に残した入力を読む', () => {
+  it('残っていなければ null、あれば今の形。形が崩れていれば拒否の Promise(画面は誤りの道で受けて読み込み中のまま止まらない)', async () => {
+    await expect(loadStoredDraft(async () => undefined)).resolves.toBeNull()
+    await expect(loadStoredDraft(async () => ({ clientRequestId: 'k', storeName: '', spentOn: '2026-11-01', paymentMethod: '', items: [], adjustments: [] }))).resolves.toMatchObject({ occurredOn: '2026-11-01' })
+    await expect(loadStoredDraft(async () => ({ clientRequestId: 'k' }))).rejects.toThrow()
   })
 })

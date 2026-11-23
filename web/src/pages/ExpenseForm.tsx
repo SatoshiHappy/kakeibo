@@ -24,7 +24,7 @@ import {
   uncategorizedId,
   usableStored,
   type AdjustmentDraft,
-  fromStoredDraft,
+  loadStoredDraft,
   type ExpenseDraft,
   type FormResponse,
   type ItemDraft,
@@ -81,15 +81,13 @@ function useStoredDraft(key: string) {
   const [stored, setStored] = useState<ExpenseDraft | null | undefined>(undefined)
   useEffect(() => {
     let live = true
-    get<unknown>(key)
-      .then((d) => (d === undefined || d === null ? null : fromStoredDraft(d))) // 形の崩れた入力で投げても、下の誤りの道で読み込み中のまま止まらない
-      .then(
-        (d) => live && setStored(d),
-        (e: unknown) => {
-          console.error('stored_draft_unreadable', e)
-          if (live) setStored(null)
-        },
-      )
+    loadStoredDraft(() => get<unknown>(key)).then(
+      (d) => live && setStored(d),
+      (e: unknown) => {
+        console.error('stored_draft_unreadable', e)
+        if (live) setStored(null)
+      },
+    )
     return () => {
       live = false
     }

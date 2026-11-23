@@ -102,6 +102,11 @@ export function fromStoredDraft(stored: unknown): ExpenseDraft {
   }
 }
 
+/** 端末に残した入力を読み、今の形にする(残っていなければ null)。形が崩れていれば拒否の Promise にする(呼ぶ側の誤りの道で受けて、読み込み中のまま止めない) */
+export function loadStoredDraft(read: () => Promise<unknown>): Promise<ExpenseDraft | null> {
+  return read().then((d) => (d === undefined || d === null ? null : fromStoredDraft(d)))
+}
+
 export type Mode = { kind: 'receipt'; receiptId: number } | { kind: 'new' } | { kind: 'expense'; expenseId: number }
 
 /** 表 V の結果(V8 = 404 は口の結果なので画面が先に見る) */

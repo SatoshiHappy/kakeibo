@@ -27,8 +27,11 @@ describe('知らない鍵を断る', () => {
     expect(await countRows('entries')).toBe(0)
     expect((await request('/api/expenses', json('POST', expense()))).status).toBe(201)
   })
-  it('予算・確かめる一覧の口も前の名前(categoryId・chargeId)を断る', async () => {
-    expect((await request('/api/budgets', json('PUT', { categoryId: 1, fromMonth: '2026-11', amount: 100 }))).status).toBe(400)
-    expect((await request('/api/review/link', json('POST', { chargeId: 1, expenseId: 1 }))).status).toBe(400)
+  it('予算・確かめる一覧の口も、今の名前の体に足した前の名前の鍵(categoryId・chargeId)を断る', async () => {
+    // 今の名前の体に前の名前の鍵を 1 つ足しただけでも断る(足さなければ通る体)
+    expect((await request('/api/budgets', json('PUT', { itemCategoryId: 1, fromMonth: '2026-11', amount: 100, categoryId: 1 }))).status).toBe(400)
+    expect((await request('/api/budgets', json('PUT', { itemCategoryId: 1, fromMonth: '2026-11', amount: 100 }))).status).toBe(200)
+    expect((await request('/api/review/link', json('POST', { statementRowId: 1, expenseId: 1, chargeId: 1 }))).status).toBe(400)
+    expect((await request('/api/review/link', json('POST', { statementRowId: 1, expenseId: 1 }))).status).toBe(404) // 鍵が通れば相手が無いの 404
   })
 })

@@ -28,8 +28,9 @@ export function readDisplay(status: ReceiptRow['ai_status'], requestedAt: string
 
 /** 保存した AI の読み取りを今の口の名前にする(段 7 の前に読んだものは、商品の商品カテゴリが `categoryId`。保存した値は書き換えない) */
 export function aiResultOf(text: string) {
-  const r = JSON.parse(text) as { items: Record<string, unknown>[] }
-  return { ...r, items: r.items.map(({ categoryId, ...it }) => ('itemCategoryId' in it ? it : { ...it, itemCategoryId: categoryId })) }
+  const r = JSON.parse(text) as { items?: unknown }
+  if (!Array.isArray(r.items)) return r // 商品の無い形は契約の検査に任せる(500 で止まり、記録に残る)
+  return { ...r, items: (r.items as Record<string, unknown>[]).map(({ categoryId, ...it }) => ('itemCategoryId' in it ? it : { ...it, itemCategoryId: categoryId })) }
 }
 
 function present(row: ReceiptRow, images: { position: number; stored_at: string | null }[], now: Date) {
