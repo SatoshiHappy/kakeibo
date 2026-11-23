@@ -7,7 +7,7 @@ test('繰り返し入力を足して直し、止めると一覧から消える',
   await page.getByRole('link', { name: /繰り返し入力/ }).click()
   await expect(page.getByRole('heading', { name: '繰り返し入力' })).toBeVisible()
 
-  await page.getByRole('button', { name: '+ 足す' }).click()
+  await page.getByRole('button', { name: '繰り返し入力を足す' }).click()
   const dialog = page.getByRole('dialog', { name: '繰り返し入力を足す' })
   await dialog.getByLabel('名前').fill(name)
   await dialog.getByLabel('額(円)').fill('101500')

@@ -51,7 +51,7 @@ export function RecurringPage() {
         <p>楽天カードで払うものは楽天カードの明細から入るので、口座振替・現金などのものを登録します。</p>
         <p>最初に作る日を空にすると、今日以後で最初のその日に作ります。</p>
       </InfoTip>
-      <button className="textbtn" type="button" onClick={() => edit.open('new')}>
+      <button className="textbtn" type="button" onClick={() => edit.open('new')} aria-label="繰り返し入力を足す">
         + 足す
       </button>
     </>

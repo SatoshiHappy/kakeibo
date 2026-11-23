@@ -4,9 +4,9 @@ import { monthlyBudgetTotals, monthlySumsOfKinds } from '../db/reads/savings'
 import { run } from '../db/run'
 import { savingsMonths } from '../domain/savings'
 
-/** 毎月変わる商品カテゴリの予算の行と、今月の終わりまでの月ごとの毎月変わる支出・貯蓄から引く支出を並べて読む */
+/** 変動費の商品カテゴリの予算の行と、今月の終わりまでの月ごとの変動費・へそくりから引く支出を並べて読む */
 export async function readSavingsMonths(db: D1Database, thisMonth: string) {
-  // 毎月変わる支出の種類・貯蓄から引く種類(表 M)
+  // 変動費の種類・へそくりから引く種類(表 M)
   const monthly = kindsWith('monthly')
   const withdraw = kindsWith('withdraw')
   const [totals, sums] = await run(

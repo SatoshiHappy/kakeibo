@@ -1,6 +1,6 @@
 // へそくりの積み上げ。正本: docs/設計/データと照合.md §4.13・表 P・表 Z
-// 月のへそくり = 毎月変わる商品カテゴリの予算の計 − 毎月変わる支出(ホームの「残り」と同じ。表 H)
-// 累計 = 終わった月のへそくりの和 − 貯蓄から引く種類の支出の和(表 Z)
+// 月のへそくり = 変動費の商品カテゴリの予算の計 − 変動費(ホームの「残り」と同じ。表 H)
+// 累計 = 終わった月のへそくりの和 − へそくりから引く種類の支出の和(表 Z)
 import type { SavingsMonth } from '../../shared/savings'
 import { addMonths } from '../time'
 
@@ -16,9 +16,9 @@ export type Savings = {
 }
 
 /**
- * 月ごとのへそくり。数え始め = 予算を入れた最初の月(firstBudget)と、貯蓄から使った最初の月の早い方。今月で止める(P5・Z3)。
- * budgets = 月 → 毎月変わる商品カテゴリの効く予算の計(SQL の BUDGET_SQL と同じ部品で口が読む。無い月は 0)、
- * spent = 月ごとの毎月変わる支出、withdrawn = 月ごとの貯蓄から引く支出、thisMonth = 日本時間の今月
+ * 月ごとのへそくり。数え始め = 予算を入れた最初の月(firstBudget)と、へそくりから使った最初の月の早い方。今月で止める(P5・Z3)。
+ * budgets = 月 → 変動費の商品カテゴリの効く予算の計(SQL の BUDGET_SQL と同じ部品で口が読む。無い月は 0)、
+ * spent = 月ごとの変動費、withdrawn = 月ごとのへそくりから引く支出、thisMonth = 日本時間の今月
  */
 export function savingsMonths(firstBudget: string | null, budgets: Map<string, number>, spent: Map<string, number>, withdrawn: Map<string, number>, thisMonth: string): SavingsMonth[] {
   const starts = [firstBudget, ...withdrawn.keys()].filter((m): m is string => m !== null).sort()

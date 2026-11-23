@@ -752,7 +752,7 @@ function LinkedStatementRows({ statementRows, busy, pending, onUnlink }: { state
               </span>
             </span>
             <b className="num">{yen(c.amount)}</b>
-            <button className="textbtn" type="button" disabled={busy} onClick={() => setTarget(c.id)}>
+            <button className="textbtn" type="button" disabled={busy} onClick={() => setTarget(c.id)} aria-label={`${shortDate(c.occurredOn)} ${c.description} は別の買い物`}>
               別の買い物
             </button>
           </li>
