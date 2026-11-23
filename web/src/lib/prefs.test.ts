@@ -4,7 +4,7 @@ import { budgetTotal, kindOptions, moveId, parseBudget, type PrefItemCategory } 
 const c = (id: number, kind: string, budget: number | null, retired = false): PrefItemCategory => ({ id, name: `c${id}`, kind, retired, systemRole: null, budget })
 
 describe('予算の計', () => {
-  it('やめていない変動費の商品カテゴリの予算だけを足す(固定費・臨時・やめた商品カテゴリに残った予算は数えない)', () => {
+  it('やめていない変動費の商品カテゴリの予算だけを足す(固定費・特別費・やめた商品カテゴリに残った予算は数えない)', () => {
     expect(budgetTotal([c(1, 'variable', 65000), c(2, 'variable', null), c(4, 'fixed', 101500), c(14, 'extra', 3000), c(9, 'variable', 999, true)])).toBe(65000)
   })
 })

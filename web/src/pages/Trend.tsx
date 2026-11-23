@@ -1,4 +1,4 @@
-// 月ごとの推移(見本はモック 14 版の trend。臨時の印・額の札・凡例は 2026-11-20 のユーザー指示で外した = 表 G の G4 がモックより優先)。正本: データと照合 §4.1・表 G
+// 月ごとの推移(見本はモック 14 版の trend。特別費の印・額の札・凡例は 2026-11-20 のユーザー指示で外した = 表 G の G4 がモックより優先)。正本: データと照合 §4.1・表 G
 import { useState, type CSSProperties } from 'react'
 import { useSearchParams } from 'react-router'
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps, type TooltipValueType } from 'recharts'

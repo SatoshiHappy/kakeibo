@@ -100,7 +100,7 @@ describe('表 I 推移のへそくり', () => {
     expect(signedTicks(0, 3000)).toEqual([0, 1000, 2000, 3000])
     expect(signedTicks(-3000, 0)).toEqual([-3000, -2000, -1000, 0])
   })
-  it('I5: へそくりがあり貯蓄から使っていない → 予算・使った・へそくり', () => {
+  it('I5: へそくりがありへそくりから使っていない → 予算・使った・へそくり', () => {
     expect(savingsBreakdown(sm('2026-10', 0, { budget: 117000, spent: 103030, saved: 13970, estimated: true }))).toEqual({
       saved: { budget: 117000, spent: 103030, saved: 13970, estimated: true },
       withdrawn: null,
@@ -109,13 +109,13 @@ describe('表 I 推移のへそくり', () => {
   it('I6: へそくりがありへそくりから使った → 両方', () => {
     expect(savingsBreakdown(sm('2026-09', 0, { saved: -3400, withdrawn: 15000 }))).toMatchObject({ saved: { saved: -3400 }, withdrawn: 15000 })
   })
-  it('I7: 予算の計が 0 でへそくりから使った → 貯蓄からだけ', () => {
+  it('I7: 予算の計が 0 でへそくりから使った → へそくりから使った行だけ', () => {
     expect(savingsBreakdown(sm('2026-09', 0, { budget: 0, saved: null, withdrawn: 15000 }))).toEqual({ saved: null, withdrawn: 15000 })
   })
   it('I7: 返品が上回った月は withdrawn が負のまま渡る(画面は + で出す)', () => {
     expect(savingsBreakdown(sm('2026-09', 0, { budget: 0, saved: null, withdrawn: -2000 }))).toEqual({ saved: null, withdrawn: -2000 })
   })
-  it('I8: 予算の計が 0 で貯蓄から使っていない → 出さない', () => {
+  it('I8: 予算の計が 0 でへそくりから使っていない → 出さない', () => {
     expect(savingsBreakdown(sm('2026-09', 0, { budget: 0, saved: null }))).toBeNull()
   })
   it('I9: 点が無い月 → 出さない', () => {

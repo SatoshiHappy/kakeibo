@@ -116,7 +116,7 @@ export function cardOf(item: ReviewItem, methods: { code: string; label: string 
 export function confirmOf(a: Action): { title: string; body: string } | null {
   switch (a.kind) {
     case 'link':
-      return { title: '明細データと支出を紐づけますか?', body: '同じ買い物として記録し、カードで確認済みにします。間違えたときは、支出を直す画面の「この明細とは別の買い物」で外せます。' }
+      return { title: '明細データと支出を紐づけますか?', body: '同じ買い物として記録し、カードで確認済みにします。間違えたときは、支出を直す画面の「別の買い物」で外せます。' }
     case 'reject':
       return { title: '別の買い物にしますか?', body: 'この明細データと支出は紐づけず、この組をまた候補に出しません。明細データは「未登録」の支出になります。' }
     case 'none':

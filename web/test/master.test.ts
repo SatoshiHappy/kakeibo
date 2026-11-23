@@ -196,13 +196,13 @@ describe('集計と予算', () => {
 })
 
 describe('予算は変動費の商品カテゴリだけ(§4.11)', () => {
-  it('固定費・臨時の商品カテゴリへの予算は 409 budget_not_variable(額を消す null も)。無い商品カテゴリは 400 invalid_item_category が先', async () => {
+  it('固定費・特別費の商品カテゴリへの予算は 409 budget_not_variable(額を消す null も)。無い商品カテゴリは 400 invalid_item_category が先', async () => {
     const put = async (itemCategoryId: number, amount: number | null) => {
       const res = await request('/api/budgets', json('PUT', { itemCategoryId, fromMonth: '2026-11', amount }))
       return [res.status, (await res.json<{ error?: string; ok?: boolean }>()).error ?? 'ok']
     }
     expect(await put(4, 101500)).toEqual([409, 'budget_not_variable']) // 家賃(固定費)
-    expect(await put(14, 30000)).toEqual([409, 'budget_not_variable']) // 臨時
+    expect(await put(14, 30000)).toEqual([409, 'budget_not_variable']) // 特別費
     expect(await put(4, null)).toEqual([409, 'budget_not_variable'])
     expect(await put(9999, 100)).toEqual([400, 'invalid_item_category'])
     expect(await put(1, 30000)).toEqual([200, 'ok'])

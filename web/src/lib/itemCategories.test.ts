@@ -18,11 +18,11 @@ describe('表 H ホームの商品カテゴリの行', () => {
     expect(homeRows([cat(4, 'fixed', 0, null)]).fixed).toEqual({ amount: 0, names: ['商品カテゴリ4'] })
     expect(homeRows([cat(1, 'variable', 10, 100)]).fixed).toBeNull()
   })
-  it('H2: 臨時は出さない(合計にも入れない)', () => {
+  it('H2: 特別費は出さない(合計にも入れない)', () => {
     const r = homeRows([cat(14, 'extra', 30000, 50000)])
     expect(r).toMatchObject({ budgetRows: [], other: null, fixed: null, variableTotal: 0, budgetTotal: 0 })
   })
-  it('H2: 貯蓄からも出さない(合計にも入れない。へそくりの累計から引く = 表 Z)', () => {
+  it('H2: へそくりからも出さない(合計にも入れない。へそくりの累計から引く = 表 Z)', () => {
     const r = homeRows([cat(20, 'savings', 30000, null)])
     expect(r).toMatchObject({ budgetRows: [], other: null, fixed: null, variableTotal: 0, budgetTotal: 0 })
     expect(pieSlices([cat(20, 'savings', 30000, null)])).toEqual([{ key: 'other', name: 'ほか', value: 0, color: '--c7' }])
@@ -45,7 +45,7 @@ describe('表 H ホームの商品カテゴリの行', () => {
   it('H5: 予算の無い変動費の商品カテゴリで額が 0 は出さない(「ほか」の行も無い)', () => {
     expect(homeRows([cat(8, 'variable', 0, null)]).other).toBeNull()
   })
-  it('ホームの合計 = H3 と H4 の和(固定費・臨時は入れない)', () => {
+  it('ホームの合計 = H3 と H4 の和(固定費・特別費は入れない)', () => {
     const r = homeRows([cat(1, 'variable', 1000, 5000), cat(8, 'variable', 200, null), cat(4, 'fixed', 9000, null), cat(14, 'extra', 7000, null)])
     expect(r.variableTotal).toBe(1200)
   })
@@ -60,7 +60,7 @@ describe('表 G 円グラフ(その月)', () => {
       ['other', 35, '--c7'],
     ])
   })
-  it('G3・G4: 固定費と臨時は塊を出さない', () => {
+  it('G3・G4: 固定費と特別費は塊を出さない', () => {
     expect(pieSlices([cat(4, 'fixed', 100, null), cat(14, 'extra', 100, 10)])).toEqual([{ key: 'other', name: 'ほか', value: 0, color: '--c7' }])
   })
   it('負の額(返品が上回った月)は 0 として描く(J10)', () => {
@@ -79,7 +79,7 @@ describe('表 G 推移(月ごと)', () => {
       ['other', [0, 70, 0]],
     ])
   })
-  it('G3: 固定費は出さない。G4: 臨時もグラフに出さない(帯にも縦軸の最大にも入らない)', () => {
+  it('G3: 固定費は出さない。G4: 特別費もグラフに出さない(帯にも縦軸の最大にも入らない)', () => {
     const t = trend(months, [p('2026-09', 4, 'fixed', 90000), p('2026-10', 14, 'extra', 40000), p('2026-10', 1, 'variable', 800)], last)
     expect(t.bands.map((b) => [b.key, b.values])).toEqual([
       ['c1', [0, 800, 0]],

@@ -79,7 +79,7 @@ export function signedTicks(min: number, max: number): number[] {
   return Array.from({ length: hi - lo + 1 }, (_, i) => (lo + i) * step)
 }
 
-/** 表 I の I5〜I9: 内訳のへそくりの行(出さないものは null)。withdrawn は貯蓄から使った額(返品が上回れば負) */
+/** 表 I の I5〜I9: 内訳のへそくりの行(出さないものは null)。withdrawn はへそくりから使った額(返品が上回れば負) */
 export function savingsBreakdown(s: SavingsMonth | undefined) {
   if (!s) return null // I9
   const saved = s.saved !== null ? { budget: s.budget, spent: s.spent, saved: s.saved, estimated: s.estimated } : null // I5・I6

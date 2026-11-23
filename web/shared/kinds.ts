@@ -11,7 +11,7 @@ export type KindRule = {
   monthly: boolean
   /** ホームの「固定費」の 1 行と、一覧の絞り込み「固定費」に入れる(表 H の H1・§4.8) */
   fixedLine: boolean
-  /** 推移の月の表の「臨時」の列に足す(表 G の G4) */
+  /** 推移の月の表の「特別費」の列に足す(表 G の G4) */
   extraColumn: boolean
   /** へそくりの累計から引く(表 Z) */
   withdraw: boolean

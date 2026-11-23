@@ -8,7 +8,7 @@ export type SavingsMonth = {
   spent: number
   /** へそくり = budget − spent。予算の計が 0 の月は null(表 P の P2・P4) */
   saved: number | null
-  /** 貯蓄から引く種類の支出(表 Z。返品が上回れば負) */
+  /** へそくりから引く種類の支出(表 Z。返品が上回れば負) */
   withdrawn: number
   /** その月の終わりまでの累計。今月は見込み(今月のへそくりを足す) */
   cumulative: number

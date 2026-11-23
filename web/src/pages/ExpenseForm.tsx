@@ -392,7 +392,7 @@ function Editor(props: {
       <section className="panel" aria-labelledby="items-title">
         <h2 id="items-title">
           <span>商品({draft.items.length})</span>
-          <button className="textbtn" type="button" disabled={draft.items.length >= MAX_ITEMS} onClick={addItem}>
+          <button className="textbtn" type="button" disabled={draft.items.length >= MAX_ITEMS} onClick={addItem} aria-label="商品を足す">
             + 足す
           </button>
         </h2>
@@ -702,7 +702,7 @@ function Adjustments(props: {
         </div>
       ))}
       <div className="iacts">
-        <button className="textbtn" type="button" disabled={!props.canAdd} onClick={props.onAdd}>
+        <button className="textbtn" type="button" disabled={!props.canAdd} onClick={props.onAdd} aria-label="値引き・外税を足す">
           + 足す
         </button>
         <button className="sbtn" type="button" onClick={props.onClose}>
@@ -760,7 +760,7 @@ function LinkedStatementRows({ statementRows, busy, pending, onUnlink }: { state
       </ul>
       <Confirm
         open={target !== null}
-        title="この明細とは別の買い物にしますか?"
+        title="別の買い物にしますか?"
         body="この明細データとこの支出の紐づけを外し、また候補に出しません。明細データは「未登録」の支出になります。"
         action="別の買い物"
         busy={pending}
