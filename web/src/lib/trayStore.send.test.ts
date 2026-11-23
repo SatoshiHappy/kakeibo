@@ -91,6 +91,19 @@ describe('表 D 送信待ちのレシートを送った結果', () => {
     expect(left()).toEqual([])
   })
 
+  it('D5 口の版が違う(409 contract_mismatch)なら、送れなかったにせず送信待ちのまま止める(表 K の K7 の読み込み直しの後に続きから送る)', async () => {
+    await store.addPhotos([new File([new Uint8Array([1])], 'a.jpg'), new File([new Uint8Array([1])], 'b.jpg')])
+    respond(new ApiError(409, 'contract_mismatch'))
+    await store.sendTray()
+    await store.idle()
+    expect(posts()).toBe(1)
+    expect(left()).toEqual([expect.stringContaining('(送信待ち)'), expect.stringContaining('(送信待ち)')])
+    expect(stalled()).toBe(true)
+    respond({ id: 51 }, { id: 52 })
+    await store.resumeSending()
+    expect(left()).toEqual([])
+  })
+
   it('D4 口に断られたレシートは送信待ちを外して並びに戻し、知らせて、次のレシートへ進む', async () => {
     await store.addPhotos([new File([new Uint8Array([1])], 'a.jpg'), new File([new Uint8Array([1])], 'b.jpg')])
     const [first] = currentIds()

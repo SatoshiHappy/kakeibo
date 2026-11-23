@@ -217,8 +217,8 @@ async function drain() {
       ;({ id } = await postReceipt(form))
     } catch (e) {
       if (!(e instanceof ApiError)) throw e
-      // D2・D3: 送信待ちのまま止める
-      if (e.status === null || e.status === 401) {
+      // D2・D3・D5: 送信待ちのまま止める(D5 = 口の版が違う。表 K の K7 の読み込み直しに任せる)
+      if (e.status === null || e.status === 401 || e.code === 'contract_mismatch') {
         const message = e.cause instanceof Error ? `${e.cause.name}: ${e.cause.message}` : ''
         lastFailure = { status: e.status, code: e.code, message, ms: Date.now() - started, bytes: group.reduce((n, p) => n + p.blob.size, 0) }
         console.error('receipt_send_stalled', lastFailure)

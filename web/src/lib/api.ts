@@ -28,6 +28,9 @@ export class ApiError extends Error {
   }
 }
 
+/** 画面の上の帯か再読み込みが扱う誤り(K2・K3・K7・K8)。保存の誤りの文は「上の知らせのとおりに」にする(押し直しても直らない) */
+export const shownInBar = (e: unknown) => e instanceof ApiError && (e.code === 'unauthenticated' || e.code === 'contract_mismatch')
+
 /** login_failed = K3(ログインを確かめられない)・not_registered = K4(利用者の表に無い)・update_failed = K8(新しい版を読み込めない) */
 export type AuthState = 'ok' | 'login_failed' | 'not_registered' | 'update_failed'
 
@@ -83,7 +86,7 @@ export function createApi(deps: ApiDeps) {
   }
 
   /** 登録された下書きの保存を全部終えてから再読み込みする(K2・K7 と、K3・K8 の押す所の共通の道)。flag = 付ける印(null = 付けない) */
-  async function saveDraftsAndReload(flag: typeof RELOAD_FLAG | typeof UPDATE_FLAG | null) {
+  async function saveDraftsAndReload(flag: typeof RELOAD_FLAG | typeof UPDATE_FLAG) {
     if (reloading) return // 同時に複数の 401・409 が来ても、再読み込みは 1 回だけ
     reloading = true
     const results = await withTimeout(Promise.allSettled([...draftSavers].map((save) => save())), DRAFT_SAVE_TIMEOUT_MS, null)
@@ -92,7 +95,7 @@ export function createApi(deps: ApiDeps) {
       // 下書きを残せなくてもログインには進む(残せなかったことは記録する)
       if (r.status === 'rejected') console.error('draft_save_failed', r.reason instanceof Error ? r.reason.name : 'unknown')
     }
-    if (flag !== null) deps.storage.setItem(flag, '1')
+    deps.storage.setItem(flag, '1')
     deps.reload()
   }
 
@@ -164,16 +167,10 @@ export function createApi(deps: ApiDeps) {
       return () => listeners.delete(listener)
     },
     authState: () => state,
-    /** K3 の「ログインし直す」: ログインの印を消し、K2 と同じく下書きを残してから再読み込みする */
-    relogin: () => {
-      deps.storage.removeItem(RELOAD_FLAG)
-      return saveDraftsAndReload(null)
-    },
-    /** K8 の「読み込み直す」: 版の印を消し、K7 と同じく下書きを残してから再読み込みする */
-    reloadForUpdate: () => {
-      deps.storage.removeItem(UPDATE_FLAG)
-      return saveDraftsAndReload(null)
-    },
+    /** K3 の「ログインし直す」: K2 と同じく下書きを残してから、ログインの印を付けたまま再読み込みする(まだ通らなければ K3 に戻る = 押して 1 回だけ読み込む) */
+    relogin: () => saveDraftsAndReload(RELOAD_FLAG),
+    /** K8 の「読み込み直す」: K7 と同じく下書きを残してから、版の印を付けたまま再読み込みする(まだ違えば K8 に戻る) */
+    reloadForUpdate: () => saveDraftsAndReload(UPDATE_FLAG),
   }
 }
 

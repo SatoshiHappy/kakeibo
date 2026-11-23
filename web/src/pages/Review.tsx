@@ -5,7 +5,7 @@ import { Link, useNavigate } from 'react-router'
 import { Confirm } from '../components/Confirm'
 import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
-import { ApiError, pathOf } from '../lib/api'
+import { ApiError, shownInBar, pathOf } from '../lib/api'
 import { shortDate, yen } from '../lib/format'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import { cardOf, confirmOf, type Action, type Card, type ReviewResponse } from '../lib/review'
@@ -22,6 +22,7 @@ const refetchAll = () =>
   })
 
 function errorText(e: unknown) {
+  if (shownInBar(e)) return '保存できませんでした。画面の上の知らせのとおりにしてください。'
   if (!(e instanceof ApiError) || e.status === null) return '通信できませんでした。通信のある所でもう一度押してください。'
   if (e.code === 'charge_already_linked') return 'その明細はもう別の支出に結ばれています。先にそちらで外してください。'
   if (e.code === 'not_found' || e.code === 'not_free') return 'もう片づいた項目です。'

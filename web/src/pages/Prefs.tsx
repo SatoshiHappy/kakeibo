@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
-import { ApiError, pathOf } from '../lib/api'
+import { ApiError, shownInBar, pathOf } from '../lib/api'
 import { currentMonth, yen } from '../lib/format'
 import { EditWaiting } from '../components/EditWaiting'
 import { fetchedOf, useEditTarget, type Fetched } from '../lib/editView'
@@ -22,6 +22,7 @@ const refetchAll = () =>
   })
 
 function errorText(e: unknown) {
+  if (shownInBar(e)) return '保存できませんでした。画面の上の知らせのとおりにしてください。'
   if (!(e instanceof ApiError) || e.status === null) return '通信できませんでした。通信のある所でもう一度入れてください。'
   if (e.code === 'duplicate_name') return '同じ名前の費目があります。'
   if (e.code === 'system_category') return 'この費目はやめられません(未分類か、自動の規則が使っています)。'

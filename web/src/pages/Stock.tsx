@@ -4,7 +4,7 @@ import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Icon } from '../components/Icon'
 import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
-import { ApiError, pathOf } from '../lib/api'
+import { ApiError, shownInBar, pathOf } from '../lib/api'
 import { pushState, turnOffPush, turnOnPush, type PushState } from '../lib/push'
 import { EditWaiting } from '../components/EditWaiting'
 import { useEditDialog } from '../components/useEditDialog'
@@ -21,6 +21,7 @@ const refetchStock = () => refetchAfterSave({ predicate: (x) => x.queryKey[0] ==
 
 /** 口の誤り(表 U)を人に伝える文。どれでもなければ通信の失敗の文 */
 function errorText(e: unknown): string {
+  if (shownInBar(e)) return '保存できませんでした。画面の上の知らせのとおりにしてください。'
   if (!(e instanceof ApiError) || e.status === null) return '通信できませんでした。通信のある所でもう一度押してください。'
   switch (e.code) {
     case 'no_stock':

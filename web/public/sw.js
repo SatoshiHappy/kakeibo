@@ -1,6 +1,6 @@
 // Service Worker。正本: docs/設計/基盤.md §2.3 の 1(画面のファイルを端末に置く)・§7(在庫の通知を受け取る)
 // 本番のビルドだけで登録する(src/main.tsx)。版を変えたら CACHE の名前を上げる(古い置き場は activate で消す)
-const CACHE = 'kakeibo-shell-v3'
+const CACHE = 'kakeibo-shell-v4'
 const SHELL = '/' // 画面(SPA の HTML)は 1 つなので、この鍵に置く
 
 // 入れた時点で画面を 1 回取りに行って置く(初めて開いた直後から、網が無くても開けるように)。
@@ -55,8 +55,13 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/cdn-cgi/')) return
 
   if (req.mode === 'navigate') {
-    // ログインのための読み込み(表 K)は網から(古い画面を出し続けてログインし直せなくなるのを防ぐ)
-    if (url.searchParams.has('_login')) return
+    // ログイン・新しい版のための読み込み(表 K の K2・K7)は網から(古い画面を出し続けてログインし直せなくなる・古い版に戻るのを防ぐ)。
+    // 端末に置いた画面も裏で取り直す(置いたままだと、次にふつうに開いたときに古い版が先に出て、もう一度 K7 で読み込み直すため)。
+    // 読み込みそのものは Service Worker で答えない(Access のログインへの転送を、読み込みの応答に返せないため)
+    if (url.searchParams.has('_login')) {
+      event.waitUntil(refreshShell(new Request(SHELL)).catch(() => undefined))
+      return
+    }
     // 端末に置いた画面を先に出し、裏で取り直す
     event.respondWith(
       caches.match(SHELL).then((cached) => {

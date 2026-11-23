@@ -1,6 +1,7 @@
 // 表 KV 口の版の照合(基盤 §3.2)。画面が送った契約の版が口と違えば 409 contract_mismatch(書き込みの停止・入力の検査より先)
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CONTRACT_VERSION, CONTRACT_VERSION_HEADER } from '../shared/contract-version'
+import type { Bindings } from '../worker/types'
 import { accessToken, request, serveTestCerts } from './helpers'
 import { addUser, clearTables, countRows, unretireCategories } from './db'
 
@@ -25,9 +26,28 @@ beforeEach(async () => {
 })
 
 describe('表 KV 口の版の照合', () => {
-  it('KV の 1 行: 認証が通らなければ、版が違っても認証の結果(401)。版は見ない', async () => {
-    const res = await request('/api/me', { headers: { [CONTRACT_VERSION_HEADER]: OLD } })
-    expect(res.status).toBe(401)
+  it('KV の 1 行: 認証が通らなければ、版が違っても認証の結果。版は見ない(401・利用者の表に無い 403・CSRF の 403・公開鍵を取れない 500)', async () => {
+    expect((await request('/api/me', { headers: { [CONTRACT_VERSION_HEADER]: OLD } })).status).toBe(401)
+    const stranger = await request('/api/me', { headers: { 'cf-access-jwt-assertion': await accessToken({ email: 'stranger@example.com' }), [CONTRACT_VERSION_HEADER]: OLD } })
+    expect(stranger.status).toBe(403)
+    expect(await stranger.json()).toEqual({ error: 'forbidden' })
+    const csrf = await request('/api/me', {
+      method: 'POST',
+      headers: { 'cf-access-jwt-assertion': token, 'content-type': 'application/x-www-form-urlencoded', origin: 'https://evil.example.com', 'sec-fetch-site': 'cross-site', [CONTRACT_VERSION_HEADER]: OLD },
+      body: 'a=1',
+    })
+    expect(csrf.status).toBe(403)
+    // 公開鍵を取れない(鍵の控えはチームのドメインごとなので、控えの無いドメインで確かめる)
+    const down = 'https://down-kv.cloudflareaccess.example'
+    const realFetch = globalThis.fetch
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input)
+      return url === `${down}/cdn-cgi/access/certs` ? new Response('down', { status: 503 }) : realFetch(input, init)
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const broken = await request('/api/me', { headers: { 'cf-access-jwt-assertion': await accessToken({ iss: down }), [CONTRACT_VERSION_HEADER]: OLD } }, { ACCESS_TEAM_DOMAIN: down as Bindings['ACCESS_TEAM_DOMAIN'] })
+    expect(broken.status).toBe(500)
+    vi.restoreAllMocks()
   })
   it('KV の 2 行: 版の見出しが無い呼び出しは通す(画像の読み込み・外の AI の口・この仕組みの前の画面)', async () => {
     expect((await request('/api/me', { headers: { 'cf-access-jwt-assertion': token } })).status).toBe(200)

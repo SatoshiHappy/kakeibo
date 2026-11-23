@@ -50,7 +50,7 @@
 ## 費目の種類・入出金の出所
 - 種類で扱いが分かれる規則(ホームの合計・予算・グラフ・推移の臨時の列・固定費の 1 行・総計の並び)は、`shared/kinds.ts` の印(表 M)で分ける。`kind === 'variable'` のように種類の名前で分けない。SQL も `kindsWith(...)` を `json_each(?)` で渡す。
 - 出所で扱いが分かれる規則(人の支出か・未登録の支出か)は、`shared/origins.ts` の印で分ける(`origin === 'person'` と書かない)。SQL は `parts.ts` の `BY_PERSON_ORIGINS`・`STANDS_FOR_ROW_ORIGINS` を `origin IN ${...}` で埋める(印の表から作る定数)。その出所で作る・紐づける文は出所の値を書いてよい。
-- `shared/` は画面と口の両方が読む。置くのは依存を持たない計算と、`shared/contracts/` の口の契約(zod の schema)だけ(基盤 §8.1)。
+- `shared/` は画面と口の両方が読む。置くのは依存を持たない計算と、`shared/contracts/` の口の契約(zod の schema)と、契約の版の定数 `shared/contract-version.ts`(zod を持たない = 画面が値で読む)だけ(基盤 §8.1)。
 
 ## Worker の SQL
 - SQL を書くのは `worker/db/` だけ。D1 に流すのは `worker/db/run.ts` の `run`(と、それを使う `all`・`first`)だけで、何文でも 1 つの batch で流し、読む文の結果の行を schema に通す(lint の `no-restricted-properties` が `run.ts` の外の `.prepare`・`.batch`・`.exec` を落とす。基盤 §8.1)。

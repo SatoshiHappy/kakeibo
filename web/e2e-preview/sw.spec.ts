@@ -48,3 +48,15 @@ test('字体は同梱して使う時に端末に置き、画面を取り直し�
   await expect.poll(fonts).toEqual(expect.arrayContaining(before))
   expect(outside.filter((u) => /fonts\.(googleapis|gstatic)\.com/.test(u))).toEqual([])
 })
+
+test('K2・K7 の読み込み(_login=1)でも、端末に置いた画面を裏で取り直す(次にふつうに開いたときに古い版を出さない)', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByText('ログインを確かめられません')).toBeVisible({ timeout: 20_000 })
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  // 端末に古い版の画面が置いてある状態にする
+  await page.evaluate(async (name) => (await caches.open(name)).put('/', new Response('<!doctype html><title>old</title>', { headers: { 'content-type': 'text/html' } })), CACHE)
+  await page.goto('/settings?_login=1')
+  await expect
+    .poll(async () => page.evaluate(async (name) => (await (await (await caches.open(name)).match('/'))?.text()) ?? '', CACHE), { timeout: 20_000 })
+    .toContain('/assets/index-')
+})

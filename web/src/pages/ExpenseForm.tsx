@@ -8,7 +8,7 @@ import { useModal } from '../components/useModal'
 import { Icon } from '../components/Icon'
 import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
-import { ApiError, pathOf } from '../lib/api'
+import { ApiError, shownInBar, pathOf } from '../lib/api'
 import {
   adjustmentSummary,
   blankItem,
@@ -176,6 +176,7 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
 type Back = { to: string; label: string }
 
 function errorText(e: unknown): string {
+  if (shownInBar(e)) return '保存できませんでした。画面の上の知らせのとおりにしてください。'
   if (!(e instanceof ApiError) || e.status === null) return '通信できませんでした。通信のある所でもう一度押してください。'
   switch (e.code) {
     case 'no_distribution_target':

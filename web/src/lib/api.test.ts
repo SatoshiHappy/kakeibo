@@ -30,12 +30,14 @@ afterEach(() => {
 })
 
 describe('表 K', () => {
-  it('K1: 2xx は両方の印(ログイン・版)を消す。呼び出しごとに契約の版を見出しで送る', async () => {
-    const { api, store, calls } = setup([json(200, {})], true, true)
-    await api.request('GET /api/me')
+  it('K1: 2xx は応答を返し、両方の印(ログイン・版)を消す。X-Requested-With と契約の版の見出しを付ける', async () => {
+    const { api, store, calls } = setup([json(200, { a: 1 })], true, true)
+    expect(await api.request('GET /api/me')).toEqual({ a: 1 })
     expect(store.has(RELOAD_FLAG)).toBe(false)
     expect(store.has(UPDATE_FLAG)).toBe(false)
-    expect((calls[0]!.init.headers as Record<string, string>)[CONTRACT_VERSION_HEADER]).toBe(CONTRACT_VERSION)
+    const headers = calls[0]!.init.headers as Record<string, string>
+    expect(headers['X-Requested-With']).toBe('XMLHttpRequest')
+    expect(headers[CONTRACT_VERSION_HEADER]).toBe(CONTRACT_VERSION)
   })
   it('K7: 版の印が無い 409 contract_mismatch は、下書きを残し終えてから版の印を付けて再読み込み(ログインの印があっても)', async () => {
     for (const flag of [false, true]) {
@@ -53,7 +55,7 @@ describe('表 K', () => {
     await Promise.allSettled([api.request('GET /api/me'), api.request('GET /api/stock')])
     expect(deps.reload).toHaveBeenCalledTimes(1)
   })
-  it('K8: 版の印がある 409 contract_mismatch は再読み込みせず update_failed。読み込み直すで版の印を消し、下書きを残し終えてから再読み込み', async () => {
+  it('K8: 版の印がある 409 contract_mismatch は再読み込みせず update_failed。読み込み直すで、下書きを残し終えてから版の印を付けたまま 1 回だけ再読み込み', async () => {
     const { api, deps, store } = setup([json(409, { error: 'contract_mismatch' })], false, true)
     const seen: string[] = []
     api.onAuthState((s) => seen.push(s))
@@ -64,19 +66,26 @@ describe('表 K', () => {
     api.registerDraftSaver(async () => void order.push('saved'))
     vi.mocked(deps.reload).mockImplementation(() => void order.push('reload'))
     await api.reloadForUpdate()
-    expect(store.has(UPDATE_FLAG)).toBe(false)
+    expect(store.get(UPDATE_FLAG)).toBe('1')
     expect(order).toEqual(['saved', 'reload'])
+  })
+  it('K3・K8: 再読み込みを始めた後(下書きの保存を待つ間)に押しても、2 回目の再読み込みはせず印も消さない', async () => {
+    const { api, deps, store } = setup([json(409, { error: 'contract_mismatch' })], true)
+    let finish: (() => void) | undefined
+    api.registerDraftSaver(() => new Promise<void>((r) => (finish = r)))
+    const pending = api.request('GET /api/me').catch(() => undefined)
+    await vi.waitFor(() => expect(finish).toBeDefined()) // K7 が下書きの保存を待っている
+    await api.relogin()
+    finish!()
+    await pending
+    expect(deps.reload).toHaveBeenCalledTimes(1)
+    expect(store.get(RELOAD_FLAG)).toBe('1')
+    expect(store.get(UPDATE_FLAG)).toBe('1')
   })
   it('K5: contract_mismatch でない 409(changed など)は誤りとして返し、再読み込みしない', async () => {
     const { api, deps } = setup([json(409, { error: 'changed' })])
     await expect(api.request('GET /api/me')).rejects.toMatchObject({ status: 409, code: 'changed' })
     expect(deps.reload).not.toHaveBeenCalled()
-  })
-  it('K1: 2xx は応答を返し、印を消す。X-Requested-With を付ける', async () => {
-    const { api, store, calls } = setup([json(200, { a: 1 })], true)
-    expect(await api.request('GET /api/me')).toEqual({ a: 1 })
-    expect(store.has(RELOAD_FLAG)).toBe(false)
-    expect((calls[0]!.init.headers as Record<string, string>)['X-Requested-With']).toBe('XMLHttpRequest')
   })
   it('K1: 204 は undefined。JSON の体には Content-Type を付ける', async () => {
     const { api, calls } = setup([new Response(null, { status: 204 })])
@@ -114,7 +123,7 @@ describe('表 K', () => {
     expect(deps.reload).toHaveBeenCalledTimes(1)
     expect(console.error).toHaveBeenCalledWith('draft_save_timeout')
   })
-  it('K3: 印がある 401 は再読み込みせず login_failed。ログインし直すで印を消し、下書きを残し終えてから再読み込み', async () => {
+  it('K3: 印がある 401 は再読み込みせず login_failed。ログインし直すで、下書きを残し終えてから印を付けたまま 1 回だけ再読み込み', async () => {
     const { api, deps, store } = setup([json(401, {})], true)
     const seen: string[] = []
     api.onAuthState((s) => seen.push(s))
@@ -125,7 +134,7 @@ describe('表 K', () => {
     api.registerDraftSaver(async () => void order.push('saved'))
     vi.mocked(deps.reload).mockImplementation(() => void order.push('reload'))
     await api.relogin()
-    expect(store.has(RELOAD_FLAG)).toBe(false)
+    expect(store.get(RELOAD_FLAG)).toBe('1')
     expect(order).toEqual(['saved', 'reload'])
   })
   it('K4: 403 は再読み込みせず forbidden(印があってもなくても)', async () => {
