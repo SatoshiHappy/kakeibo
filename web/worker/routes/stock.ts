@@ -48,7 +48,7 @@ async function body<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
 
 /** 書けなかったときの理由(表 U の優先順 U1 → U2)。どちらでもなければ null */
 async function itemRefusal(c: Context<AppEnv>, id: number) {
-  const s = await first(c.env.DB, stockRetiredAt(id))
+  const s = await first(c.var.db, stockRetiredAt(id))
   if (!s) return c.json({ error: 'not_found' }, 404)
   if (s.retired_at !== null) return c.json({ error: 'retired' }, 409)
   return null
@@ -59,9 +59,9 @@ export const stock = new Hono<AppEnv>()
 stock.get('/', async (c) => {
   const now = new Date()
   const [items, latest] = await Promise.all([
-    stockOverview(c.env.DB, now),
+    stockOverview(c.var.db, now),
     // 品物ごとの最新の動き。U9 に当たる(使った・10 分以内)なら取り消せる
-    all(c.env.DB, latestMoves()),
+    all(c.var.db, latestMoves()),
   ])
   const cutoff = undoCutoff(now)
   const undoable = new Map(latest.filter((m) => m.kind === 'use' && m.moved_at >= cutoff).map((m) => [m.stock_item_id, m.id]))
@@ -80,7 +80,7 @@ stock.post('/', async (c) => {
   const parsed = await body(c, createStockBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const b = parsed.data
-  const db = c.env.DB
+  const db = c.var.db
   const user = c.get('user')
   const now = nowIso()
   try {
@@ -100,7 +100,7 @@ stock.patch('/:id{[0-9]+}', async (c) => {
   const b = parsed.data
   const id = Number(c.req.param('id'))
   try {
-    const [res] = await run(c.env.DB, updateStockItem(id, b, nowIso()))
+    const [res] = await run(c.var.db, updateStockItem(id, b, nowIso()))
     if (res.changes === 0) return c.json({ error: 'not_found' }, 404)
   } catch (e) {
     if (e instanceof Error && e.message.includes('UNIQUE constraint failed')) return c.json({ error: 'duplicate_name' }, 409)
@@ -112,7 +112,7 @@ stock.patch('/:id{[0-9]+}', async (c) => {
 // 「使った」(表 U の U1〜U4)。数が 1 以上かを同じ文で数える(§2.5)
 stock.post('/:id{[0-9]+}/use', async (c) => {
   const id = Number(c.req.param('id'))
-  const [res] = await run(c.env.DB, insertUse(id, c.get('user').id, nowIso()))
+  const [res] = await run(c.var.db, insertUse(id, c.get('user').id, nowIso()))
   if (res.changes === 1) return c.json({ moveId: res.lastRowId }, 201)
   return (await itemRefusal(c, id)) ?? c.json({ error: 'no_stock' }, 409)
 })
@@ -123,7 +123,7 @@ stock.post('/:id{[0-9]+}/count', async (c) => {
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const id = Number(c.req.param('id'))
   const c_ = parsed.data.count
-  const [res] = await run(c.env.DB, insertCount(id, c_, c.get('user').id, nowIso()))
+  const [res] = await run(c.var.db, insertCount(id, c_, c.get('user').id, nowIso()))
   if (res.changes === 1) return c.json({ moveId: res.lastRowId }, 201)
   return (await itemRefusal(c, id))!
 })
@@ -132,7 +132,7 @@ stock.post('/:id{[0-9]+}/count', async (c) => {
 stock.delete('/:id{[0-9]+}/moves/:moveId{[0-9]+}', async (c) => {
   const id = Number(c.req.param('id'))
   const moveId = Number(c.req.param('moveId'))
-  const db = c.env.DB
+  const db = c.var.db
   const cutoff = undoCutoff(new Date())
   const [res] = await run(db, deleteUse(id, moveId, cutoff))
   if (res.changes === 1) return c.body(null, 204)

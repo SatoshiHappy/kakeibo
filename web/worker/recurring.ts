@@ -34,8 +34,7 @@ export type RecurringRun = { created: number; skipped: number; failed: number }
 
 /** 表 Q: 止めていない登録の next_on が今日(日本時間)以前なら作る(Q1)。今日より後(Q2)・止めた(Q3)は作らない。
  * 作り切れなかった分(上限)は次の日の判定で続ける */
-export async function runRecurring(env: Bindings, now: Date): Promise<RecurringRun> {
-  const db = env.DB
+export async function runRecurring(env: Bindings, db: D1Database, now: Date): Promise<RecurringRun> {
   const today = jstDate(now)
   const results = await all(db, dueRecurring(today))
   const out: RecurringRun = { created: 0, skipped: 0, failed: 0 }
@@ -47,7 +46,7 @@ export async function runRecurring(env: Bindings, now: Date): Promise<RecurringR
     const q = live.reduce((a, b) => (b.on < a.on || (b.on === a.on && b.r.id < a.r.id) ? b : a))
     let result: CreateResult
     try {
-      result = await createOne(env, q.r, q, now)
+      result = await createOne(env, db, q.r, q, now)
     } catch (e) {
       // 1 つの登録の失敗で、ほかの登録と在庫の通知を止めない。batch ごと戻るので next_on も進んでいない(次の日にやり直す)
       console.error('recurring create failed', q.r.id, q.on, e)
@@ -72,15 +71,14 @@ type CreateResult = { kind: 'created' | 'exists'; updatedAt: string } | { kind: 
 /** 1 つ作る。1 つの batch で、先に next_on を進め(読んだ時の next_on・updated_at・止めていないときだけ)、
  * この batch が進めたときだけ支出を作る(進めていなければ refuseUnclaimedNext が updated_at を NULL にして batch ごと失敗させる = 何も書かない)。
  * その日の支出がもうある(UNIQUE)ときは作り直さず、next_on だけを進める */
-export async function createOne(env: Bindings, r: Row, cur: { on: string; updatedAt: string }, now: Date): Promise<CreateResult> {
-  const db = env.DB
+export async function createOne(env: Bindings, db: D1Database, r: Row, cur: { on: string; updatedAt: string }, now: Date): Promise<CreateResult> {
   const { on } = cur
   const next = nextAfter(on, r.day_of_month)
   const key = `${SERVER_KEY.recurring}${r.id}-${on}`
   const at = nowIso(now)
   const claim = claimNext(r.id, cur, next, at)
   // 人の支出と同じに突き合わせを掛ける(§1.17: 特別扱いしない)。書き込みは同じ batch に入れる(§3.0)
-  const matching = await reconcileStatements(env, [on], {
+  const matching = await reconcileStatements(db, env, [on], {
     expense: { id: -1, occurredOn: on, amount: r.amount, cardCompatible: r.card_compatible === 1, key },
   })
   try {

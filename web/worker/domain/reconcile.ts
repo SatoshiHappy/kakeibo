@@ -42,9 +42,8 @@ function nowIso() {
  * dates の各日の前後(突き合わせの日の幅)に入る自由な行に表 A-1 を掛ける文を返す。
  * 呼ぶ側は、操作の前と後の支出の日付と、操作で人の支出から外れた行の利用日を dates に入れる(§3.0 の掛け直す範囲)。
  */
-export async function reconcileStatements(env: Env, dates: string[], overlay: Overlay = {}): Promise<Write[]> {
+export async function reconcileStatements(db: D1Database, env: Pick<Env, 'MATCH_WINDOW_DAYS'>, dates: string[], overlay: Overlay = {}): Promise<Write[]> {
   if (dates.length === 0) return []
-  const db = env.DB
   const w = Number(env.MATCH_WINDOW_DAYS)
   const sorted = [...dates].sort()
   // 対象の行は ±w、その候補の支出と D(P) の行は ±2w の中にある

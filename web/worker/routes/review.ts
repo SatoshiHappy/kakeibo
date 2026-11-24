@@ -114,7 +114,7 @@ export async function reviewItems(db: D1Database, w: number) {
 export const review = new Hono<AppEnv>()
 
 review.get('/', async (c) => {
-  const db = c.env.DB
+  const db = c.var.db
   const [items, methods] = await Promise.all([
     reviewItems(db, Number(c.env.MATCH_WINDOW_DAYS)),
     all(db, methodLabels()),
@@ -126,7 +126,7 @@ review.get('/', async (c) => {
 review.get('/search', async (c) => {
   const q = reviewSearchQuery.safeParse({ statementRow: c.req.query('statementRow'), expense: c.req.query('expense') })
   if (!q.success) return c.json({ error: 'invalid_query' }, 400)
-  const db = c.env.DB
+  const db = c.var.db
   if (q.data.statementRow !== undefined) {
     const ch = await first(db, pricedStatementRow(q.data.statementRow))
     if (!ch) return c.json({ error: 'not_found' }, 404)
@@ -151,7 +151,7 @@ async function load(db: D1Database, statementRowId: number, expenseId?: number) 
 review.post('/link', async (c) => {
   const parsed = reviewPairBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
-  const db = c.env.DB
+  const db = c.var.db
   const { statementRow, expense } = await load(db, parsed.data.statementRowId, parsed.data.expenseId)
   if (!statementRow || !expense) return c.json({ error: 'not_found' }, 404)
   if (statementRow.amount === null) return c.json({ error: 'statement_row_without_amount' }, 409)
@@ -161,7 +161,7 @@ review.post('/link', async (c) => {
     linkToPerson(statementRow.id, expense.id, unregisteredExpenseId),
     ...(unregisteredExpenseId !== null ? [deleteOrphanUnregisteredExpense(unregisteredExpenseId)] : []),
   ]
-  const matching = await reconcileStatements(c.env, [statementRow.occurred_on, expense.occurred_on], {
+  const matching = await reconcileStatements(c.var.db, c.env, [statementRow.occurred_on, expense.occurred_on], {
     excludeRowIds: [statementRow.id],
     excludeExpenseIds: [expense.id],
   })
@@ -173,7 +173,7 @@ review.post('/link', async (c) => {
 review.post('/reject', async (c) => {
   const parsed = reviewPairBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
-  const db = c.env.DB
+  const db = c.var.db
   const user = c.get('user')
   const { statementRow, expense } = await load(db, parsed.data.statementRowId, parsed.data.expenseId)
   if (!statementRow || !expense) return c.json({ error: 'not_found' }, 404)
@@ -181,7 +181,7 @@ review.post('/reject', async (c) => {
   const writes = [insertRejection(statementRow.id, expense.id, user.id, nowIso()), ...(linked ? [unlink(statementRow.id, expense.id)] : [])]
   // 外したことで支出に行が 1 つも残らなければ、その支出も自由になる(評価に重ねる)
   const freedExpense = linked ? await first(db, expenseForRelease(expense.id)) : null
-  const matching = await reconcileStatements(c.env, [statementRow.occurred_on, expense.occurred_on], {
+  const matching = await reconcileStatements(c.var.db, c.env, [statementRow.occurred_on, expense.occurred_on], {
     freedRowIds: linked ? [statementRow.id] : [],
     extraRejections: [{ rowId: statementRow.id, expenseId: expense.id }],
     ...(freedExpense && freedExpense.n === 1
@@ -204,7 +204,7 @@ review.post('/reject', async (c) => {
 review.post('/none', async (c) => {
   const parsed = reviewNoneBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
-  const db = c.env.DB
+  const db = c.var.db
   const user = c.get('user')
   const { statementRow } = await load(db, parsed.data.statementRowId)
   if (!statementRow) return c.json({ error: 'not_found' }, 404)
@@ -220,7 +220,7 @@ review.post('/none', async (c) => {
   const cands = matcher.candidates({ id: statementRow.id, occurredOn: statementRow.occurred_on, amount: statementRow.amount, unregisteredExpenseId: null })
   const now = nowIso()
   const writes = cands.map((p) => insertRejection(statementRow.id, p.id, user.id, now))
-  const matching = await reconcileStatements(c.env, [statementRow.occurred_on], {
+  const matching = await reconcileStatements(c.var.db, c.env, [statementRow.occurred_on], {
     extraRejections: cands.map((p) => ({ rowId: statementRow.id, expenseId: p.id })),
   })
   await run(db, ...writes, ...matching)
@@ -232,7 +232,7 @@ review.post('/ack-no-statement', async (c) => {
   const parsed = reviewAckNoStatementBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   try {
-    await run(c.env.DB, insertNoStatementAck(parsed.data.expenseId, c.get('user').id, nowIso()))
+    await run(c.var.db, insertNoStatementAck(parsed.data.expenseId, c.get('user').id, nowIso()))
   } catch (e) {
     if (e instanceof Error && e.message.includes('FOREIGN KEY constraint failed')) return c.json({ error: 'not_found' }, 404)
     throw e
@@ -244,7 +244,7 @@ review.post('/ack-no-statement', async (c) => {
 review.post('/ack-diff', async (c) => {
   const parsed = reviewAckDiffBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
-  const db = c.env.DB
+  const db = c.var.db
   const row = await first(db, personExpenseDiff(parsed.data.expenseId))
   if (!row) return c.json({ error: 'not_found' }, 404)
   if (row.diff === null || row.diff === 0) return c.json({ error: 'no_diff' }, 409)

@@ -82,7 +82,7 @@ expenses.get('/', async (c) => {
   const m = month.safeParse(c.req.query('month'))
   if (!m.success) return c.json({ error: 'invalid_month' }, 400)
   // 一覧の画面(データと照合 §4.8)が 1 回で出せるよう、各商品の商品カテゴリの並び・商品カテゴリ・決済方法を添える
-  const db = c.env.DB
+  const db = c.var.db
   const [rows, items, itemCategories, methods] = await run(db, expensesInMonth(m.data), itemCategoriesInMonth(m.data), itemCategoriesWithRole(), methodsWithStatementExpected())
   const catIds = new Map<number, number[]>()
   for (const i of items) {
@@ -127,7 +127,7 @@ export async function expenseDetail(db: D1Database, id: number) {
 }
 
 expenses.get('/:id{[0-9]+}', async (c) => {
-  const detail = await expenseDetail(c.env.DB, Number(c.req.param('id')))
+  const detail = await expenseDetail(c.var.db, Number(c.req.param('id')))
   return detail ? c.json(detail) : c.json({ error: 'not_found' }, 404)
 })
 
@@ -137,7 +137,7 @@ expenses.post('/', async (c) => {
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const body = parsed.data
   if (body.occurredOn > jstDate()) return c.json({ error: 'future_date' }, 400)
-  const db = c.env.DB
+  const db = c.var.db
   const user = c.get('user')
 
   const existing = await first(db, expenseCreatedByRequest(body.clientRequestId))
@@ -168,7 +168,7 @@ expenses.post('/', async (c) => {
   const now = nowIso()
   const key = body.clientRequestId
   // 突き合わせの書き込みも同じ batch に入れる(§3.0)。新しい支出は自由なので評価に重ねる
-  const matching = await reconcileStatements(c.env, [body.occurredOn], {
+  const matching = await reconcileStatements(c.var.db, c.env, [body.occurredOn], {
     expense: { id: -1, occurredOn: body.occurredOn, amount: total(dist), cardCompatible: compatible, key },
   })
   try {
@@ -212,7 +212,7 @@ expenses.put('/:id{[0-9]+}', async (c) => {
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const body = parsed.data
   if (body.occurredOn > jstDate()) return c.json({ error: 'future_date' }, 400)
-  const db = c.env.DB
+  const db = c.var.db
   const id = Number(c.req.param('id'))
   const row = await first(db, expenseForEdit(id))
   if (!row) return c.json({ error: 'not_found' }, 404)
@@ -239,6 +239,7 @@ expenses.put('/:id{[0-9]+}', async (c) => {
   const key = row.client_request_id
   // 直す前と後の日付の周りを掛け直す(§3.0 の掛け直す範囲)。自由な支出なら直した後の値で評価に重ねる
   const matching = await reconcileStatements(
+    c.var.db,
     c.env,
     [row.occurred_on, body.occurredOn],
     linked!.n === 0
@@ -259,7 +260,7 @@ expenses.put('/:id{[0-9]+}', async (c) => {
 expenses.patch('/:id{[0-9]+}/items/:position{[0-9]+}', async (c) => {
   const parsed = await parse(c, itemCategoryBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
-  const db = c.env.DB
+  const db = c.var.db
   const id = Number(c.req.param('id'))
   const position = Number(c.req.param('position'))
   const item = await first(db, itemCategory(id, position))
@@ -274,14 +275,14 @@ expenses.patch('/:id{[0-9]+}/items/:position{[0-9]+}', async (c) => {
 
 // 人の支出を消す。紐づけられていた行は紐づけられていない状態に戻り、レシートは下書きに戻る(§2.2)
 expenses.delete('/:id{[0-9]+}', async (c) => {
-  const db = c.env.DB
+  const db = c.var.db
   const id = Number(c.req.param('id'))
   const row = await first(db, expenseForEdit(id))
   if (!row) return c.json({ error: 'not_found' }, 404)
   if (!ORIGIN_RULES[row.origin].byPerson) return c.json({ error: 'expense_from_statement_is_fixed' }, 409)
   const freed = await all(db, occurredOnOfExpenseStatementRows(id))
   // 消した支出の日付と、外れた行の利用日の周りを掛け直す。同じ batch で、消した後のデータとして評価する
-  const matching = await reconcileStatements(c.env, [row.occurred_on, ...freed.map((f) => f.occurred_on)], { removedExpenseId: id })
+  const matching = await reconcileStatements(c.var.db, c.env, [row.occurred_on, ...freed.map((f) => f.occurred_on)], { removedExpenseId: id })
   await run(db, deleteExpense(id), ...matching)
   return c.body(null, 204)
 })

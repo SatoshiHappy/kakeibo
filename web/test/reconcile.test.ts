@@ -3,7 +3,7 @@ import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { reconcileStatements } from '../worker/domain/reconcile'
 import { accessToken, request, serveTestCerts, statementCsv, type StatementLine, versionOf } from './helpers'
-import { addUser, clearTables, deleteUncategorizedRole, expenseRows, integrityCounts, runWrites, statementRowsInDb, withoutUncategorized, statementRawCells } from './db'
+import { addUser, clearTables, householdDb, deleteUncategorizedRole, expenseRows, integrityCounts, runWrites, statementRowsInDb, withoutUncategorized, statementRawCells } from './db'
 
 let token: string
 let seq = 0
@@ -397,7 +397,7 @@ describe('読んでから書くまでの割り込み', () => {
     expect(row).toMatchObject({ expense_id: personId, expense_origin: 'person' })
     const before = await expenseRows()
     // 人の支出から外れて自由になったと見て読む(候補の人の支出も外す)= 未登録の支出を作る文
-    const matching = await reconcileStatements(env, [day(12)], { freedRowIds: [row!.id], excludeExpenseIds: [personId] })
+    const matching = await reconcileStatements(householdDb(), env, [day(12)], { freedRowIds: [row!.id], excludeExpenseIds: [personId] })
     expect(matching.some((w) => w.sql.startsWith('INSERT INTO entries'))).toBe(true)
     // 実際には人の支出に紐づいたまま(= ほかの端末が先に紐づけた)で流す
     await runWrites(...matching)
@@ -411,7 +411,7 @@ describe('読んでから書くまでの割り込み', () => {
     expect(row!.expense_origin).toBe('statement_purchase')
     const { id, key } = await saveExpenseWithKey(day(10), 999) // 額が違うので、保存の時点では紐づかない
     // 直した後の値(額 1000)で突き合わせを読んで決める = 未登録の支出の明細データを、この支出に紐づける文
-    const matching = await reconcileStatements(env, [day(10)], { expense: { id, occurredOn: day(10), amount: 1000, cardCompatible: true, key } })
+    const matching = await reconcileStatements(householdDb(), env, [day(10)], { expense: { id, occurredOn: day(10), amount: 1000, cardCompatible: true, key } })
     expect(matching.some((w) => w.sql.includes("entry_origin = 'person'") && w.binds[0] === key)).toBe(true)
     expect((await request(`/api/expenses/${id}`, { method: 'DELETE', headers: auth() })).status).toBe(204)
     // 口では書く前の割り込みを起こせないので、決めた文を消した後に流す

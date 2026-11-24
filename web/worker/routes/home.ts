@@ -17,7 +17,7 @@ export const home = new Hono<AppEnv>()
 home.get('/', async (c) => {
   const m = month.safeParse(c.req.query('month'))
   if (!m.success) return c.json({ error: 'invalid_month' }, 400)
-  const db = c.env.DB
+  const db = c.var.db
   const thisMonth = jstDate().slice(0, 7)
   const [itemCategories, drafts, review, stock, saved] = await Promise.all([
     itemCategoryAmounts(db, { start: `${m.data}-01`, months: 1 }, m.data),

@@ -32,7 +32,7 @@ export const recurring = new Hono<AppEnv>()
 
 // 止めていない登録の一覧と、選べる商品カテゴリ・決済方法(画面は API 1 回。基盤 §2.3)
 recurring.get('/', async (c) => {
-  const db = c.env.DB
+  const db = c.var.db
   const [items, itemCategories, methods] = await run(db, activeRecurring(), activeItemCategories(), methodLabels())
   return c.json({
     items: items.map((r) => ({
@@ -54,7 +54,7 @@ recurring.post('/', async (c) => {
   const parsed = await body(c, createBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const b = parsed.data
-  const db = c.env.DB
+  const db = c.var.db
   const existing = await first(db, recurringIdByRequest(b.clientRequestId))
   if (existing) return c.json({ id: existing.id, reused: true }, 200)
   const nextOn = b.nextOn ?? firstOn(jstDate(), b.dayOfMonth)
@@ -80,7 +80,7 @@ recurring.put('/:id{[0-9]+}', async (c) => {
   const parsed = await body(c, updateBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const b = parsed.data
-  const db = c.env.DB
+  const db = c.var.db
   const id = Number(c.req.param('id'))
   const row = await first(db, recurringState(id))
   if (!row || row.ended_at !== null) return c.json({ error: 'not_found' }, 404)
@@ -103,7 +103,7 @@ recurring.put('/:id{[0-9]+}', async (c) => {
 
 // 止める(行は消さない。作った支出が指すため)
 recurring.delete('/:id{[0-9]+}', async (c) => {
-  const [res] = await run(c.env.DB, endRecurring(Number(c.req.param('id')), nowIso()))
+  const [res] = await run(c.var.db, endRecurring(Number(c.req.param('id')), nowIso()))
   if (res.changes === 0) return c.json({ error: 'not_found' }, 404)
   return c.body(null, 204)
 })

@@ -14,7 +14,7 @@ export const expenseForm = new Hono<AppEnv>()
 expenseForm.get('/', async (c) => {
   const q = expenseFormQuery.safeParse({ receipt: c.req.query('receipt'), expense: c.req.query('expense') })
   if (!q.success) return c.json({ error: 'invalid_query' }, 400)
-  const db = c.env.DB
+  const db = c.var.db
 
   const expense = q.data.expense === undefined ? null : await expenseDetail(db, q.data.expense)
   if (q.data.expense !== undefined && !expense) return c.json({ error: 'not_found' }, 404)

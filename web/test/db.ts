@@ -296,3 +296,6 @@ export async function queryPlan(sql: string): Promise<string[]> {
 export async function setStoredAiResult(receiptId: number, result: unknown) {
   await env.DB.prepare("UPDATE receipts SET ai_status = 'read', ai_result = ?, ai_model = 'test' WHERE id = ?").bind(JSON.stringify(result), receiptId).run()
 }
+
+/** 世帯の D1(テストは家族の世帯 1 つで走らせる)。口を通さず層の関数(毎日の判定・突き合わせ)を呼ぶテストが渡す */
+export const householdDb = () => env.DB

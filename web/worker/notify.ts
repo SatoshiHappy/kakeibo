@@ -29,9 +29,8 @@ export function alertLine(item: Pick<StockOverviewItem, 'name' | 'status'>) {
 }
 
 /** 表 N。書いてから送る(同じ判定が 2 回走っても 2 通にならない) */
-export async function runStockAlerts(env: Bindings, now: Date): Promise<AlertRun> {
+export async function runStockAlerts(env: Bindings, db: D1Database, now: Date): Promise<AlertRun> {
   const vapid = vapidKeys(env)
-  const db = env.DB
   const items = (await stockOverview(db, now)).filter((i) => i.status !== null) // やめた品物は掛けない
   const n1 = items.filter((i) => i.status!.state === 'soon' && !i.alerted)
   const n3 = items.filter((i) => i.status!.state === 'ok' && i.alerted)

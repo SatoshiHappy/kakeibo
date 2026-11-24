@@ -59,7 +59,7 @@ receipts.post('/', async (c) => {
   if (files.some((f) => f.type !== 'image/jpeg')) return c.json({ error: 'jpeg_only' }, 400)
   if (files.some((f) => f.size === 0 || f.size > MAX_IMAGE_BYTES)) return c.json({ error: 'invalid_image_size' }, 400)
 
-  const db = c.env.DB
+  const db = c.var.db
   const user = c.get('user')
   const now = nowIso()
   const existing = await first(db, receiptIdByRequest(clientRequestId))
@@ -88,7 +88,7 @@ receipts.post('/', async (c) => {
 
 receipts.get('/', async (c) => {
   // 下書き(どの支出からも指されないレシート)の一覧。撮る画面のカードに出す店名・印字の合計・写真の枚数を添える(データと照合 §4.6)
-  const results = await all(c.env.DB, drafts())
+  const results = await all(c.var.db, drafts())
   const now = new Date()
   return c.json({
     drafts: results.map((r) => ({
@@ -110,12 +110,12 @@ export async function receiptDetail(db: D1Database, id: number) {
 }
 
 receipts.get('/:id{[0-9]+}', async (c) => {
-  const detail = await receiptDetail(c.env.DB, Number(c.req.param('id')))
+  const detail = await receiptDetail(c.var.db, Number(c.req.param('id')))
   return detail ? c.json(detail) : c.json({ error: 'not_found' }, 404)
 })
 
 receipts.get('/:id{[0-9]+}/images/:position{[0-9]+}', async (c) => {
-  const img = await first(c.env.DB, storedImageKey(Number(c.req.param('id')), Number(c.req.param('position'))))
+  const img = await first(c.var.db, storedImageKey(Number(c.req.param('id')), Number(c.req.param('position'))))
   if (!img) return c.json({ error: 'not_found' }, 404)
   // 下書きを捨てた後の新しいレシートは同じ id になりうる(receipts は AUTOINCREMENT でない)ので、URL だけで端末に控えさせない。
   // 毎回 R2 の ETag で聞き直させ、同じ写真なら 304 で中身を送らない
@@ -128,7 +128,7 @@ receipts.get('/:id{[0-9]+}/images/:position{[0-9]+}', async (c) => {
 
 // 読み取り: 読み取り待ちならその回を読む。読めなかった(時間切れを含む)なら回を 1 増やして読み直す(§2.1)
 receipts.post('/:id{[0-9]+}/read', async (c) => {
-  const db = c.env.DB
+  const db = c.var.db
   const id = Number(c.req.param('id'))
   const row = await first(db, receiptRow(id))
   if (!row) return c.json({ error: 'not_found' }, 404)
@@ -173,7 +173,7 @@ receipts.post('/:id{[0-9]+}/read', async (c) => {
 // 下書きを捨てる: 保存されていないときだけ行を消し、消せたら R2 の画像を消す(§1.7)。
 // 行を先に消すのは、同時に走った保存が勝ったときに、保存した支出の写真を消さないため
 receipts.delete('/:id{[0-9]+}', async (c) => {
-  const db = c.env.DB
+  const db = c.var.db
   const id = Number(c.req.param('id'))
   const row = await first(db, receiptRow(id))
   if (!row) return c.json({ error: 'not_found' }, 404)

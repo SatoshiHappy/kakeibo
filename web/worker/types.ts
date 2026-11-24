@@ -21,5 +21,6 @@ export const writesFrozen = (env: Pick<Bindings, 'WRITES_FROZEN'>) => env.WRITES
 
 export type AppEnv = {
   Bindings: Bindings
-  Variables: { user: User }
+  // db = ログインした人の世帯の D1(auth.ts が選ぶ。基盤 §3.1)。口は env の D1 を直接使わない
+  Variables: { user: User; db: D1Database }
 }

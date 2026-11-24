@@ -50,7 +50,7 @@ statements.post('/', async (c) => {
     return c.json({ error: 'mismatch', check: 'C17', rowsInFile: rows.length, totalAmount }, 422)
   }
 
-  const db = c.env.DB
+  const db = c.var.db
   const user = c.get('user')
   const existing = await all(db, rowsOfBillingMonth(STATEMENT_SOURCE, billingMonth))
   const existingByKey = new Map(existing.map((e) => [e.row_key, e]))
@@ -102,6 +102,7 @@ statements.post('/', async (c) => {
   // 額が '-' の行は表 A-1 に掛けない(C12・C13)
   const priced = newRows.filter((r) => r.amount !== null)
   const matching = await reconcileStatements(
+    c.var.db,
     c.env,
     priced.map((r) => r.occurredOn),
     {
@@ -169,6 +170,6 @@ statements.post('/', async (c) => {
 
 // 取り込み済みの請求月(データと照合 §4.10)
 statements.get('/', async (c) => {
-  const results = await all(c.env.DB, importedMonths())
+  const results = await all(c.var.db, importedMonths())
   return c.json({ imports: results.map((r) => ({ billingMonth: r.billing_month, rows: r.rows, lastImportedAt: r.last })) })
 })

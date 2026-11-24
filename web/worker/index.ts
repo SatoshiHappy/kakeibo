@@ -13,7 +13,7 @@ export default {
     const now = new Date(controller.scheduledTime)
     // 互いの失敗で止めない(在庫の通知は毎月決まった支出の失敗に関わらず送る)
     ctx.waitUntil(
-      Promise.allSettled([runRecurring(env, now), runStockAlerts(env, now)]).then((rs) => {
+      Promise.allSettled([runRecurring(env, env.DB, now), runStockAlerts(env, env.DB, now)]).then((rs) => {
         for (const r of rs) if (r.status === 'rejected') console.error('scheduled job failed', r.reason)
       }),
     )

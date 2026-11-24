@@ -61,5 +61,6 @@ export const authenticate: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (!user) return c.json({ error: 'forbidden' }, 403)
 
   c.set('user', user)
+  c.set('db', c.env.DB)
   return csrfCheck(c, next)
 }
