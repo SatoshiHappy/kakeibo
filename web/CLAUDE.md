@@ -55,7 +55,7 @@
 ## 世帯(基盤 §3.3)
 - 世帯ごとに D1 を 1 つ持つ(`DB` = 家族・`DB_MOTHER` = 母)。一覧は `worker/households.ts` の `HOUSEHOLDS` だけ(wrangler の D1 の束縛と過不足があると型が落ちる。毎日の判定の時刻 = `triggers.crons` と同じ値。ずれは `test/households.test.ts` が落とす)。
 - 口は入口(`worker/auth.ts`)が選んだ `c.var.db` だけを使う。毎日の判定は `households.ts` が渡す D1 を使う。`env.DB` を読むと lint が落とす。D1 を使う層・突き合わせの関数は D1 を引数で受ける(`env` から取らない)。
-- 移行は全部の世帯の D1 に当てる(`npm run dev:setup`・本番の手順。テストは `test/apply-migrations.ts` が一覧の全部に当てる)。世帯を足すときは `npm run dev:setup` にも足す。
+- 移行は全部の世帯の D1 に当てる(`npm run dev:setup`・本番の手順。テストは `test/apply-migrations.ts` が一覧の全部に当てる)。世帯を足すときは `npm run dev:setup` にも足す。本番の写しの確かめ(`check:migrate`・`check:rows`)も世帯ごとに、`npm run backup:d1` が作る世帯ごとの写しを 1 つずつ渡して走らせる。
 
 ## Worker の SQL
 - SQL を書くのは `worker/db/` だけ。D1 に流すのは `worker/db/run.ts` の `run`(と、それを使う `all`・`first`)だけで、何文でも 1 つの batch で流し、読む文の結果の行を schema に通す(lint の `no-restricted-properties` が `run.ts` の外の `.prepare`・`.batch`・`.exec` を落とす。基盤 §8.1)。

@@ -35,26 +35,46 @@ export type HouseholdLookup =
   | { kind: 'conflict' } // 5 行
   | { kind: 'failed' } // 3 行
 
+/** 世帯の D1 の引きを待つ上限。答えないで止まる D1 も 3 行(500)にする(待ち続けると全部の世帯の要求が Worker の上限まで止まる) */
+export const LOOKUP_WAIT_MS = 3000
+
+/** p が ms までに終わらなければ誤りで終える */
+function within<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('household_lookup_timeout')), ms)
+  })
+  return Promise.race([p, late]).finally(() => clearTimeout(timer))
+}
+
+/** 記録に残す誤りの種類(上限切れ = timeout。ほかは誤りの名前) */
+function failureKind(reason: unknown) {
+  if (!(reason instanceof Error)) return 'unknown'
+  return reason.message === 'household_lookup_timeout' ? 'timeout' : reason.name
+}
+
 /**
  * §3.1 の 3〜5 行: 全部の世帯の利用者の表をメールで並列に引き、全部が答えてちょうど 1 つで見つかったときだけその世帯。
- * どれかが答えなければ、見つかった数によらず failed(重なった登録の人が、故障の有無で違う世帯に入らないように)
+ * どれかが答えなければ(誤り・LOOKUP_WAIT_MS までに答えない)、見つかった数によらず failed(重なった登録の人が、故障の有無で違う世帯に入らないように)
  */
 export async function lookupHousehold(env: Bindings, email: string): Promise<HouseholdLookup> {
   const list = households(env)
-  const results = await Promise.allSettled(list.map((h) => all(h.db, userByEmail(email))))
-  const failed = results.filter((r) => r.status === 'rejected')
-  if (failed.length > 0) {
-    for (const r of failed) console.error('household_lookup_failed', r.reason instanceof Error ? r.reason.name : 'unknown')
-    return { kind: 'failed' }
-  }
-  const found = list.flatMap((household, i) => {
-    const rows = (results[i] as PromiseFulfilledResult<User[]>).value
-    return rows.length > 0 ? [{ household, user: rows[0] }] : []
+  const results = await Promise.allSettled(list.map((h) => within(all(h.db, userByEmail(email)), LOOKUP_WAIT_MS)))
+  const found: { household: Household; user: User }[] = []
+  let failed = false
+  results.forEach((r, i) => {
+    const household = list[i]!
+    if (r.status === 'rejected') {
+      // どの世帯の D1 を直すかが分かるように、世帯の名前と誤りの種類を残す(中身は出さない)
+      console.error('household_lookup_failed', household.name, failureKind(r.reason))
+      failed = true
+    } else if (r.value.length > 0) found.push({ household, user: r.value[0]! })
   })
+  if (failed) return { kind: 'failed' }
   if (found.length === 0) return { kind: 'none' }
   if (found.length > 1) {
     console.error('household_conflict', found.map((f) => f.household.name).join(','))
     return { kind: 'conflict' }
   }
-  return { kind: 'found', ...found[0] }
+  return { kind: 'found', ...found[0]! }
 }

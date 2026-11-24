@@ -168,7 +168,7 @@ expenses.post('/', async (c) => {
   const now = nowIso()
   const key = body.clientRequestId
   // 突き合わせの書き込みも同じ batch に入れる(§3.0)。新しい支出は自由なので評価に重ねる
-  const matching = await reconcileStatements(c.var.db, c.env, [body.occurredOn], {
+  const matching = await reconcileStatements(db, c.env, [body.occurredOn], {
     expense: { id: -1, occurredOn: body.occurredOn, amount: total(dist), cardCompatible: compatible, key },
   })
   try {
@@ -239,7 +239,7 @@ expenses.put('/:id{[0-9]+}', async (c) => {
   const key = row.client_request_id
   // 直す前と後の日付の周りを掛け直す(§3.0 の掛け直す範囲)。自由な支出なら直した後の値で評価に重ねる
   const matching = await reconcileStatements(
-    c.var.db,
+    db,
     c.env,
     [row.occurred_on, body.occurredOn],
     linked!.n === 0
@@ -282,7 +282,7 @@ expenses.delete('/:id{[0-9]+}', async (c) => {
   if (!ORIGIN_RULES[row.origin].byPerson) return c.json({ error: 'expense_from_statement_is_fixed' }, 409)
   const freed = await all(db, occurredOnOfExpenseStatementRows(id))
   // 消した支出の日付と、外れた行の利用日の周りを掛け直す。同じ batch で、消した後のデータとして評価する
-  const matching = await reconcileStatements(c.var.db, c.env, [row.occurred_on, ...freed.map((f) => f.occurred_on)], { removedExpenseId: id })
+  const matching = await reconcileStatements(db, c.env, [row.occurred_on, ...freed.map((f) => f.occurred_on)], { removedExpenseId: id })
   await run(db, deleteExpense(id), ...matching)
   return c.body(null, 204)
 })

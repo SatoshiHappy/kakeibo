@@ -161,7 +161,7 @@ review.post('/link', async (c) => {
     linkToPerson(statementRow.id, expense.id, unregisteredExpenseId),
     ...(unregisteredExpenseId !== null ? [deleteOrphanUnregisteredExpense(unregisteredExpenseId)] : []),
   ]
-  const matching = await reconcileStatements(c.var.db, c.env, [statementRow.occurred_on, expense.occurred_on], {
+  const matching = await reconcileStatements(db, c.env, [statementRow.occurred_on, expense.occurred_on], {
     excludeRowIds: [statementRow.id],
     excludeExpenseIds: [expense.id],
   })
@@ -181,7 +181,7 @@ review.post('/reject', async (c) => {
   const writes = [insertRejection(statementRow.id, expense.id, user.id, nowIso()), ...(linked ? [unlink(statementRow.id, expense.id)] : [])]
   // 外したことで支出に行が 1 つも残らなければ、その支出も自由になる(評価に重ねる)
   const freedExpense = linked ? await first(db, expenseForRelease(expense.id)) : null
-  const matching = await reconcileStatements(c.var.db, c.env, [statementRow.occurred_on, expense.occurred_on], {
+  const matching = await reconcileStatements(db, c.env, [statementRow.occurred_on, expense.occurred_on], {
     freedRowIds: linked ? [statementRow.id] : [],
     extraRejections: [{ rowId: statementRow.id, expenseId: expense.id }],
     ...(freedExpense && freedExpense.n === 1
@@ -220,7 +220,7 @@ review.post('/none', async (c) => {
   const cands = matcher.candidates({ id: statementRow.id, occurredOn: statementRow.occurred_on, amount: statementRow.amount, unregisteredExpenseId: null })
   const now = nowIso()
   const writes = cands.map((p) => insertRejection(statementRow.id, p.id, user.id, now))
-  const matching = await reconcileStatements(c.var.db, c.env, [statementRow.occurred_on], {
+  const matching = await reconcileStatements(db, c.env, [statementRow.occurred_on], {
     extraRejections: cands.map((p) => ({ rowId: statementRow.id, expenseId: p.id })),
   })
   await run(db, ...writes, ...matching)

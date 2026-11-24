@@ -50,6 +50,24 @@
     },
     {
       "files": [
+        "worker/db/run.ts"
+      ],
+      "rules": {
+        "no-restricted-properties": [
+          "error",
+          {
+            "property": "DB",
+            "message": "世帯の D1 は入口が選んだ c.var.db か、worker/households.ts の households が渡すものだけを使う(基盤 §3.3。env.DB を読むと、ほかの世帯の要求が家族の D1 を読む)"
+          },
+          {
+            "property": "DB_MOTHER",
+            "message": "世帯の D1 は入口が選んだ c.var.db か、worker/households.ts の households が渡すものだけを使う(基盤 §3.3)"
+          }
+        ]
+      }
+    },
+    {
+      "files": [
         "test/**/*.ts"
       ],
       "excludeFiles": [
@@ -63,6 +81,11 @@
           {
             "object": "env",
             "property": "DB",
+            "message": "テストの本体は表を直接触らない。口(request)で準備・確かめをし、口で作れない状態だけ test/db.ts の関数を使う(基盤 §8.3 の段 1)"
+          },
+          {
+            "object": "env",
+            "property": "DB_MOTHER",
             "message": "テストの本体は表を直接触らない。口(request)で準備・確かめをし、口で作れない状態だけ test/db.ts の関数を使う(基盤 §8.3 の段 1)"
           }
         ]

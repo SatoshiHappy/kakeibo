@@ -2,10 +2,10 @@
 // 世帯の引きは認可の条件なので、家族の世帯・母の世帯・両方・どちらにも無いを展開して通す
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import wranglerConfig from '../wrangler.jsonc?raw'
-import { HOUSEHOLDS, householdForCron, households } from '../worker/households'
+import worker from '../worker/index'
+import { HOUSEHOLDS, householdForCron, households, LOOKUP_WAIT_MS } from '../worker/households'
 import type { Bindings } from '../worker/types'
-import { accessToken, request, serveTestCerts } from './helpers'
+import { accessToken, atTime, ORIGIN, request, serveTestCerts } from './helpers'
 import { addMotherUser, addUser, clearMotherHousehold, clearTables } from './db'
 
 const FAMILY = 'alice@example.com'
@@ -54,10 +54,16 @@ async function storeNames(email: string) {
   )
 }
 
-/** 引くと誤りで終わる D1(世帯の D1 が答えない・壊れた) */
+/** 引くと誤りで終わる D1(世帯の D1 が壊れた) */
 const brokenDb = {
   prepare: () => ({ bind: () => ({}) }),
   batch: () => Promise.reject(new Error('d1_down')),
+} as unknown as D1Database
+
+/** 引いても答えない D1(世帯の D1 が止まった) */
+const silentDb = {
+  prepare: () => ({ bind: () => ({}) }),
+  batch: () => new Promise(() => {}),
 } as unknown as D1Database
 
 describe('§3.1 の 7 行: 全部の世帯が答え、ちょうど 1 つで見つかった → その世帯の D1・その利用者として通す', () => {
@@ -109,7 +115,15 @@ describe('§3.1 の 3 行: どれかの世帯の D1 が答えない → 見つ�
     const res = await me(FAMILY, { DB_MOTHER: brokenDb })
     expect(res.status).toBe(500)
     expect(await res.json()).toEqual({ error: 'household_lookup_failed' })
-    expect(log).toHaveBeenCalledWith('household_lookup_failed', 'Error')
+    expect(log).toHaveBeenCalledWith('household_lookup_failed', 'mother', 'Error')
+  })
+  it(`母の世帯の D1 が ${LOOKUP_WAIT_MS} ms までに答えなければ、家族の世帯の人も 500(待ち続けない)`, async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const started = Date.now()
+    const res = await me(FAMILY, { DB_MOTHER: silentDb })
+    expect(res.status).toBe(500)
+    expect(Date.now() - started).toBeLessThan(LOOKUP_WAIT_MS + 2000)
+    expect(log).toHaveBeenCalledWith('household_lookup_failed', 'mother', 'timeout')
   })
   it('家族の世帯の D1 が誤りなら、どこにも無いメールも 403 でなく 500(引きの失敗が先)', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -118,11 +132,24 @@ describe('§3.1 の 3 行: どれかの世帯の D1 が答えない → 見つ�
   })
 })
 
+describe('§3.1 の 6 行: ちょうど 1 つの世帯で見つかったが、状態を変える要求で CSRF の検査に外れる → 403(どちらの世帯でも)', () => {
+  for (const email of [FAMILY, MOTHER]) {
+    it(`${email === FAMILY ? '家族' : '母'}の世帯の人の、よそのオリジンからのフォームの POST`, async () => {
+      const res = await request('/api/expenses', {
+        method: 'POST',
+        headers: { 'cf-access-jwt-assertion': await accessToken({ email }), 'content-type': 'application/x-www-form-urlencoded', origin: 'https://evil.example.com' },
+        body: 'a=1',
+      })
+      expect(res.status).toBe(403)
+    })
+  }
+})
+
 describe('世帯の一覧(基盤 §3.3)', () => {
   it('毎日の判定の時刻は世帯ごとに 1 つで、wrangler.jsonc の triggers.crons と同じ(D1 の呼び出しの上限を世帯ごとにする)', () => {
     const crons = Object.values(HOUSEHOLDS).map((h) => h.cron)
     expect(new Set(crons).size).toBe(crons.length)
-    const declared = JSON.parse(wranglerConfig.replace(/^\s*\/\/.*$/gm, '')).triggers.crons as string[]
+    const declared = (env as unknown as { TEST_CRONS: string[] }).TEST_CRONS
     expect([...declared].sort()).toEqual([...crons].sort())
   })
   it('毎日の判定の時刻から、その世帯の D1 を選ぶ。一覧に無い時刻は選ばない', () => {
@@ -131,5 +158,50 @@ describe('世帯の一覧(基盤 §3.3)', () => {
     expect(householdForCron(e, '0 0 * * *')).toEqual(family)
     expect(householdForCron(e, '5 0 * * *')).toEqual(mother)
     expect(householdForCron(e, '0 1 * * *')).toBeUndefined()
+  })
+})
+
+describe('世帯の外の入口も、その世帯の D1 だけを使う(基盤 §3.3)', () => {
+  const recurring = { name: '家賃', itemCategoryId: 4, amount: 50000, paymentMethod: 'bank_transfer', dayOfMonth: 20 }
+  const register = (email: string) =>
+    atTime('2026-11-20T00:00:00Z', async () =>
+      request('/api/recurring', { method: 'POST', headers: await as(email), body: JSON.stringify({ clientRequestId: `hr-${++seq}`, ...recurring }) }),
+    )
+  const countIn = async (email: string) =>
+    (await (await request('/api/expenses?month=2026-11', { headers: await as(email) })).json<{ expenses: unknown[] }>()).expenses.length
+
+  it('母の世帯の時刻の毎日の判定は、母の世帯の繰り返し入力だけを作る(家族の世帯の分は家族の時刻まで作らない)', async () => {
+    await clearTables('recurring_entries')
+    expect((await register(FAMILY)).status).toBe(201)
+    expect((await register(MOTHER)).status).toBe(201)
+    const waits: Promise<unknown>[] = []
+    const ctx = { waitUntil: (p: Promise<unknown>) => waits.push(p), passThroughOnException: () => {} } as unknown as ExecutionContext
+    await worker.scheduled({ cron: '5 0 * * *', scheduledTime: Date.parse('2026-11-20T00:05:00Z'), noRetry: () => {} } as ScheduledController, env as unknown as Bindings, ctx)
+    await Promise.all(waits)
+    expect(await countIn(MOTHER)).toBe(1)
+    expect(await countIn(FAMILY)).toBe(0)
+  })
+
+  it('一覧に無い時刻の毎日の判定は、どの世帯も回さない(記録だけ残す)', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const waits: Promise<unknown>[] = []
+    const ctx = { waitUntil: (p: Promise<unknown>) => waits.push(p), passThroughOnException: () => {} } as unknown as ExecutionContext
+    await worker.scheduled({ cron: '0 1 * * *', scheduledTime: Date.parse('2026-11-20T01:00:00Z'), noRetry: () => {} } as ScheduledController, env as unknown as Bindings, ctx)
+    expect(waits).toHaveLength(0)
+    expect(log).toHaveBeenCalledWith('scheduled_unknown_cron', '0 1 * * *')
+  })
+
+  it('外の AI の口(MCP)も、ログインした人の世帯の支出だけを読む', async () => {
+    await addExpense(FAMILY, '家族の店')
+    await addExpense(MOTHER, '母の店')
+    const res = await request('/api/mcp', {
+      method: 'POST',
+      headers: { ...(await as(MOTHER)), accept: 'application/json, text/event-stream', origin: ORIGIN },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_expenses', arguments: { month: '2026-11' } } }),
+    })
+    expect(res.status).toBe(200)
+    const text = (await res.json<{ result: { content: { text: string }[] } }>()).result.content[0]!.text
+    expect(text).toContain('母の店')
+    expect(text).not.toContain('家族の店')
   })
 })

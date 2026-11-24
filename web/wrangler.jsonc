@@ -21,10 +21,10 @@
       "migrations_dir": "migrations"
     },
     {
-      // 利用者の母の世帯の D1(基盤 §3.3。世帯の一覧は worker/households.ts)。database_id は本番に作ったときに入れる
+      // 利用者の母の世帯の D1(基盤 §3.3。世帯の一覧は worker/households.ts。2026-11-25 に `wrangler d1 create kakeibo-mother --location=apac` で作った)
       "binding": "DB_MOTHER",
       "database_name": "kakeibo-mother",
-      "database_id": "00000000-0000-0000-0000-000000000001",
+      "database_id": "6a687cb6-2558-4fdf-8188-b1f2c448fc7c",
       "preview_database_id": "00000000-0000-0000-0000-000000000001",
       "migrations_dir": "migrations"
     }

@@ -5,6 +5,7 @@
 //    D1 に流すと `no such table` で止まる(D1 は外部キーの検査を切れない)。全部の表を先に作り、行を入れ、索引とトリガーを最後に作る。
 // 3. 使い捨ての手元の D1 に戻し、書き出しと表ごとの行・定義が同じかを確かめる。違えば 1 で終わる。
 // 世帯ごとの D1(基盤 §3.3。wrangler.jsonc の d1_databases)を 1 つずつ、置き場の下の D1 の名前のディレクトリ(例: kakeibo/・kakeibo-mother/)に取る。
+// 画像は全部の世帯で置き場の下の r2/ に 1 つ(R2 のバケットが 1 つで、鍵は UUID なので重ならない。落とした鍵は落とし直さない)。1 つの世帯が失敗しても残りの世帯を取る(1 で終わる)。
 // 走らせ方: `npm run backup:d1 [置き場]`(既定の置き場 = ~/backups/kakeibo。リポジトリに入れない)
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -12,15 +13,15 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { unstable_readConfig } from 'wrangler'
 
 const root = new URL('..', import.meta.url).pathname
 const baseDir = process.argv[2] ?? join(homedir(), 'backups/kakeibo')
 const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
 
-/** wrangler.jsonc の D1 の名前(世帯ごとに 1 つ) */
+/** wrangler.jsonc の D1 の名前(世帯ごとに 1 つ。wrangler の読み方で読む) */
 function databaseNames() {
-  const config = JSON.parse(readFileSync(join(root, 'wrangler.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, ''))
-  return config.d1_databases.map((d) => d.database_name)
+  return unstable_readConfig({ config: join(root, 'wrangler.jsonc') }).d1_databases.map((d) => d.database_name)
 }
 
 function wrangler(args) {
@@ -72,8 +73,8 @@ function fingerprint(db) {
 }
 
 /** 書き出しの receipt_images が指す R2 の画像を落とし、大きさが表の byte_size と合うかを確かめる(既に落とした鍵は落とさない) */
-function backupImages(db, outDir) {
-  const imageDir = join(outDir, 'r2')
+function backupImages(db) {
+  const imageDir = join(baseDir, 'r2')
   const images = db.prepare('SELECT r2_key, byte_size FROM receipt_images WHERE stored_at IS NOT NULL ORDER BY id').all()
   let fetched = 0
   for (const { r2_key, byte_size } of images) {
@@ -141,7 +142,7 @@ function backupOne(name) {
     }
     console.log(`\n戻せることを確かめた: ${Object.keys(expected.rows).length} 表・定義 ${expected.schema.length} 個が一致`)
     console.log(`置き場: ${restorablePath}(戻すのはこちら)・${rawPath}(書き出しそのまま)`)
-    backupImages(original, outDir)
+    backupImages(original)
   } finally {
     rmSync(persist, { recursive: true, force: true })
   }
@@ -149,7 +150,14 @@ function backupOne(name) {
 
 function main() {
   mkdirSync(baseDir, { recursive: true, mode: 0o700 })
-  for (const name of databaseNames()) backupOne(name)
+  for (const name of databaseNames()) {
+    try {
+      backupOne(name)
+    } catch (e) {
+      console.error(`${name} の写しを取れなかった: ${e instanceof Error ? e.message : e}`)
+      process.exitCode = 1
+    }
+  }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) main()

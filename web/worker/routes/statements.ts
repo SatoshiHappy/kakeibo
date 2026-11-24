@@ -102,7 +102,7 @@ statements.post('/', async (c) => {
   // 額が '-' の行は表 A-1 に掛けない(C12・C13)
   const priced = newRows.filter((r) => r.amount !== null)
   const matching = await reconcileStatements(
-    c.var.db,
+    db,
     c.env,
     priced.map((r) => r.occurredOn),
     {
