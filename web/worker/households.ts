@@ -38,19 +38,22 @@ export type HouseholdLookup =
 /** 世帯の D1 の引きを待つ上限。答えないで止まる D1 も 3 行(500)にする(待ち続けると全部の世帯の要求が Worker の上限まで止まる) */
 export const LOOKUP_WAIT_MS = 3000
 
-/** p が ms までに終わらなければ誤りで終える */
+/** 世帯の D1 が LOOKUP_WAIT_MS までに答えなかった */
+class LookupTimeout extends Error {}
+
+/** p が ms までに終わらなければ LookupTimeout で終える */
 function within<T>(p: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('household_lookup_timeout')), ms)
+    timer = setTimeout(() => reject(new LookupTimeout()), ms)
   })
   return Promise.race([p, late]).finally(() => clearTimeout(timer))
 }
 
 /** 記録に残す誤りの種類(上限切れ = timeout。ほかは誤りの名前) */
 function failureKind(reason: unknown) {
-  if (!(reason instanceof Error)) return 'unknown'
-  return reason.message === 'household_lookup_timeout' ? 'timeout' : reason.name
+  if (reason instanceof LookupTimeout) return 'timeout'
+  return reason instanceof Error ? reason.name : 'unknown'
 }
 
 /**

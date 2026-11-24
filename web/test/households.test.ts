@@ -72,6 +72,10 @@ describe('§3.1 の 7 行: 全部の世帯が答え、ちょうど 1 つで見�
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ email: FAMILY, displayName: 'アリス' })
   })
+  it('読むだけの要求は GET も HEAD も通す(HEAD は GET の口で答える)', async () => {
+    const res = await request('/api/me', { method: 'HEAD', headers: await as(MOTHER) })
+    expect(res.status).toBe(200)
+  })
   it('母の世帯の人は母の世帯の利用者として扱う', async () => {
     const res = await me(MOTHER)
     expect(res.status).toBe(200)
@@ -122,8 +126,15 @@ describe('§3.1 の 3 行: どれかの世帯の D1 が答えない → 見つ�
     const started = Date.now()
     const res = await me(FAMILY, { DB_MOTHER: silentDb })
     expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({ error: 'household_lookup_failed' })
     expect(Date.now() - started).toBeLessThan(LOOKUP_WAIT_MS + 2000)
     expect(log).toHaveBeenCalledWith('household_lookup_failed', 'mother', 'timeout')
+  })
+  it('家族の世帯の D1 が答えなければ、どこにも無いメールも 403 でなく 500', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const res = await me('stranger@example.com', { DB: silentDb })
+    expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({ error: 'household_lookup_failed' })
   })
   it('家族の世帯の D1 が誤りなら、どこにも無いメールも 403 でなく 500(引きの失敗が先)', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -140,7 +151,13 @@ describe('§3.1 の 6 行: ちょうど 1 つの世帯で見つかったが、�
         headers: { 'cf-access-jwt-assertion': await accessToken({ email }), 'content-type': 'application/x-www-form-urlencoded', origin: 'https://evil.example.com' },
         body: 'a=1',
       })
+      // 6 行の 403(Hono の csrf の断り)。4 行の 403(`{ error: 'forbidden' }` = 世帯で見つからない)と分ける
       expect(res.status).toBe(403)
+      expect(await res.text()).toBe('Forbidden')
+    })
+    it(`${email === FAMILY ? '家族' : '母'}の世帯の人の、同じオリジンからの POST は入口を通る(体の誤りで 400)`, async () => {
+      const res = await request('/api/expenses', { method: 'POST', headers: { ...(await as(email)), origin: ORIGIN }, body: '{}' })
+      expect(res.status).toBe(400)
     })
   }
 })
