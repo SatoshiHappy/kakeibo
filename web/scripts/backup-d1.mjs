@@ -4,6 +4,7 @@
 //    後の移行で別の表を指す列を足した表(expenses → recurring_expenses)は、指す先の表が無いうちに行が入り、
 //    D1 に流すと `no such table` で止まる(D1 は外部キーの検査を切れない)。全部の表を先に作り、行を入れ、索引とトリガーを最後に作る。
 // 3. 使い捨ての手元の D1 に戻し、書き出しと表ごとの行・定義が同じかを確かめる。違えば 1 で終わる。
+// 世帯ごとの D1(基盤 §3.3。wrangler.jsonc の d1_databases)を 1 つずつ、置き場の下の D1 の名前のディレクトリ(例: kakeibo/・kakeibo-mother/)に取る。
 // 走らせ方: `npm run backup:d1 [置き場]`(既定の置き場 = ~/backups/kakeibo。リポジトリに入れない)
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -13,10 +14,14 @@ import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 const root = new URL('..', import.meta.url).pathname
-const outDir = process.argv[2] ?? join(homedir(), 'backups/kakeibo')
+const baseDir = process.argv[2] ?? join(homedir(), 'backups/kakeibo')
 const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-const rawPath = join(outDir, `d1_${stamp}_raw.sql`)
-const restorablePath = join(outDir, `d1_${stamp}.sql`)
+
+/** wrangler.jsonc の D1 の名前(世帯ごとに 1 つ) */
+function databaseNames() {
+  const config = JSON.parse(readFileSync(join(root, 'wrangler.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, ''))
+  return config.d1_databases.map((d) => d.database_name)
+}
 
 function wrangler(args) {
   return execFileSync('npx', ['wrangler', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
@@ -67,7 +72,7 @@ function fingerprint(db) {
 }
 
 /** 書き出しの receipt_images が指す R2 の画像を落とし、大きさが表の byte_size と合うかを確かめる(既に落とした鍵は落とさない) */
-function backupImages(db) {
+function backupImages(db, outDir) {
   const imageDir = join(outDir, 'r2')
   const images = db.prepare('SELECT r2_key, byte_size FROM receipt_images WHERE stored_at IS NOT NULL ORDER BY id').all()
   let fetched = 0
@@ -88,9 +93,14 @@ function backupImages(db) {
   console.log(`画像: ${images.length} 枚(今回 ${fetched} 枚を落とした)・置き場 ${imageDir}`)
 }
 
-function main() {
+/** 1 つの D1 を取り、戻せることを確かめ、画像を落とす */
+function backupOne(name) {
+  const outDir = join(baseDir, name)
+  const rawPath = join(outDir, `d1_${stamp}_raw.sql`)
+  const restorablePath = join(outDir, `d1_${stamp}.sql`)
+  console.log(`\n== ${name} ==`)
   mkdirSync(outDir, { recursive: true, mode: 0o700 })
-  wrangler(['d1', 'export', 'kakeibo', '--remote', '--output', rawPath, '-y'])
+  wrangler(['d1', 'export', name, '--remote', '--output', rawPath, '-y'])
   const raw = readFileSync(rawPath, 'utf8')
   writeFileSync(restorablePath, reorder(raw))
   chmodSync(rawPath, 0o600)
@@ -104,7 +114,7 @@ function main() {
   // 戻した先: 並べ替えた方を、使い捨ての手元の D1(開発の D1 とは別の置き場)に流す
   const persist = mkdtempSync(join(tmpdir(), 'kakeibo-restore-'))
   try {
-    wrangler(['d1', 'execute', 'kakeibo', '--local', '--persist-to', persist, '--file', restorablePath, '-y'])
+    wrangler(['d1', 'execute', name, '--local', '--persist-to', persist, '--file', restorablePath, '-y'])
     const dir = join(persist, 'v3/d1/miniflare-D1DatabaseObject')
     const files = readdirSync(dir).filter((f) => f.endsWith('.sqlite') && f !== 'metadata.sqlite')
     if (files.length !== 1) throw new Error(`戻した先の D1 のファイルが 1 つでない: ${files.join(', ')}`)
@@ -131,10 +141,15 @@ function main() {
     }
     console.log(`\n戻せることを確かめた: ${Object.keys(expected.rows).length} 表・定義 ${expected.schema.length} 個が一致`)
     console.log(`置き場: ${restorablePath}(戻すのはこちら)・${rawPath}(書き出しそのまま)`)
-    backupImages(original)
+    backupImages(original, outDir)
   } finally {
     rmSync(persist, { recursive: true, force: true })
   }
+}
+
+function main() {
+  mkdirSync(baseDir, { recursive: true, mode: 0o700 })
+  for (const name of databaseNames()) backupOne(name)
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) main()

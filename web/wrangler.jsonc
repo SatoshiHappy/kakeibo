@@ -19,6 +19,14 @@
       // 手元の D1 の置き場の鍵(wrangler は手元でこちらを先に使う)。本番の ID を書く前からの手元のデータを指し続ける
       "preview_database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
+    },
+    {
+      // 利用者の母の世帯の D1(基盤 §3.3。世帯の一覧は worker/households.ts)。database_id は本番に作ったときに入れる
+      "binding": "DB_MOTHER",
+      "database_name": "kakeibo-mother",
+      "database_id": "00000000-0000-0000-0000-000000000001",
+      "preview_database_id": "00000000-0000-0000-0000-000000000001",
+      "migrations_dir": "migrations"
     }
   ],
   "r2_buckets": [{ "binding": "RECEIPTS", "bucket_name": "kakeibo-receipts" }],
@@ -37,6 +45,7 @@
   },
   // 本番の記録(Workers Logs)。失敗の原因を後から読めるように残す(中身は記録しない = 基盤 §4)
   "observability": { "enabled": true },
-  // 在庫の通知の判定(データと照合 表 N)。毎日 9 時(日本時間)= 0 時(UTC)
-  "triggers": { "crons": ["0 0 * * *"] }
+  // 毎日の判定(繰り返し入力 = データと照合 表 Q・在庫の通知 = 表 N)。世帯ごとに 1 つ(worker/households.ts の cron と同じ値)。
+  // 家族 = 毎日 9 時(日本時間)= 0 時(UTC)、母 = 9 時 5 分
+  "triggers": { "crons": ["0 0 * * *", "5 0 * * *"] }
 }

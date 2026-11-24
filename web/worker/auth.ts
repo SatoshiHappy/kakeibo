@@ -1,10 +1,9 @@
 // API の入口の判定。正本: docs/設計/基盤.md §3.1・§3.2
-// 結果の優先順: JWT の検証(401)→ 利用者の表(403)→ CSRF の検査(403)→ 通す
+// 結果の優先順: JWT の検証(401・500)→ 世帯の引きの失敗(500)→ 見つかった数(403・500)→ CSRF の検査(403)→ 通す
 import type { MiddlewareHandler } from 'hono'
 import { csrf } from 'hono/csrf'
 import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from 'jose'
-import { first } from './db/run'
-import { userByEmail } from './db/users'
+import { lookupHousehold } from './households'
 import type { AppEnv } from './types'
 
 const jwksByTeamDomain = new Map<string, JWTVerifyGetKey>()
@@ -57,10 +56,13 @@ export const authenticate: MiddlewareHandler<AppEnv> = async (c, next) => {
   )
   if (!email) return c.json({ error: 'unauthenticated' }, 401)
 
-  const user = await first(c.env.DB, userByEmail(email))
-  if (!user) return c.json({ error: 'forbidden' }, 403)
+  // 3〜5 行(基盤 §3.3: ログインした人の世帯の D1 を選ぶ。口はこの D1 だけを使う)
+  const found = await lookupHousehold(c.env, email)
+  if (found.kind === 'failed') return c.json({ error: 'household_lookup_failed' }, 500)
+  if (found.kind === 'none') return c.json({ error: 'forbidden' }, 403)
+  if (found.kind === 'conflict') return c.json({ error: 'household_conflict' }, 500)
 
-  c.set('user', user)
-  c.set('db', c.env.DB)
+  c.set('user', found.user)
+  c.set('db', found.household.db)
   return csrfCheck(c, next)
 }

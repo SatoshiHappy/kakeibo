@@ -299,3 +299,17 @@ export async function setStoredAiResult(receiptId: number, result: unknown) {
 
 /** 世帯の D1(テストは家族の世帯 1 つで走らせる)。口を通さず層の関数(毎日の判定・突き合わせ)を呼ぶテストが渡す */
 export const householdDb = () => env.DB
+
+/** 母の世帯の D1 に利用者を入れる(基盤 §3.3。世帯をまたぐ振り分けのテストだけが使う) */
+export async function addMotherUser(email: string, displayName = email) {
+  await env.DB_MOTHER.prepare(
+    "INSERT INTO users (email, display_name, created_at) VALUES (?, ?, '2026-11-15T00:00:00Z') ON CONFLICT (email) DO NOTHING",
+  )
+    .bind(email, displayName)
+    .run()
+}
+
+/** 母の世帯の D1 を空にする(CLEAR_ORDER の表と利用者。子の表が先。CLEAR_ORDER の外の表に行を作るテストでは使えない) */
+export async function clearMotherHousehold() {
+  await env.DB_MOTHER.batch([...CLEAR_ORDER, 'users'].map((t) => env.DB_MOTHER.prepare(`DELETE FROM ${t}`)))
+}

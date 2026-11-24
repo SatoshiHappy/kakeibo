@@ -16,7 +16,7 @@ async function withToken(token: string | undefined, init: RequestInit = {}) {
   return request('/api/me', { ...init, headers })
 }
 
-describe('行 1: JWT の検証に失敗 → 401(利用者の表・CSRF はどれでも)', () => {
+describe('§3.1 の 1 行: JWT の検証に失敗 → 401(世帯の引き・CSRF はどれでも)', () => {
   it('ヘッダーが無い', async () => {
     expect((await withToken(undefined)).status).toBe(401)
   })
@@ -42,7 +42,7 @@ describe('行 1: JWT の検証に失敗 → 401(利用者の表・CSRF はどれ
   })
 })
 
-describe('行 2: JWT は正しいが利用者の表に無い → 403', () => {
+describe('§3.1 の 4 行: JWT は正しいがどの世帯の利用者の表にも無い → 403', () => {
   it('知らないメール', async () => {
     const res = await withToken(await accessToken({ email: 'stranger@example.com' }))
     expect(res.status).toBe(403)
@@ -62,7 +62,7 @@ describe('行 2: JWT は正しいが利用者の表に無い → 403', () => {
   })
 })
 
-describe('行 3: 利用者の表にあるが、状態を変える要求で CSRF の検査に外れる → 403', () => {
+describe('§3.1 の 6 行: 世帯の利用者の表にあるが、状態を変える要求で CSRF の検査に外れる → 403', () => {
   it('よそのオリジンからのフォームの POST', async () => {
     const res = await request('/api/me', {
       method: 'POST',
@@ -78,7 +78,7 @@ describe('行 3: 利用者の表にあるが、状態を変える要求で CSRF 
   })
 })
 
-describe('行 4: 利用者の表にあり、CSRF に合う(または読むだけ)→ 通す', () => {
+describe('§3.1 の 7 行: 世帯の利用者の表にあり、CSRF に合う(または読むだけ)→ 通す', () => {
   it('GET はその利用者として扱われる', async () => {
     const res = await withToken(await accessToken())
     expect(res.status).toBe(200)
@@ -111,7 +111,7 @@ describe('応答の見出し', () => {
   })
 })
 
-describe('公開鍵を取れない(基盤 §3.1)', () => {
+describe('§3.1 の 2 行: 公開鍵を取れない', () => {
   // 鍵の控えはチームのドメインごとなので、まだ控えの無いドメインで確かめる
   const down = 'https://down.cloudflareaccess.example'
   const call = async () => {
