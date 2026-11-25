@@ -7,7 +7,8 @@ import { contributionPayments, deleteLatestContributionPayment, insertContributi
 import { advances } from '../db/reads/contributions'
 import { run } from '../db/run'
 import { members } from '../db/users'
-import { contributionAt, nextContribution, nextMonth } from '../domain/contributions'
+import { contributionAt } from '../../shared/contributions'
+import { nextContribution, nextMonth } from '../domain/contributions'
 import { nowIso } from '../time'
 import type { AppEnv } from '../types'
 

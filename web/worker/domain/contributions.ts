@@ -1,20 +1,11 @@
 // 次に振り込む額(表 TR)。計算だけ(D1 を読まない)。口が読んだ行を渡す
+import { contributionAt, type ContributionAmount } from '../../shared/contributions'
 import { addMonths } from '../time'
 
 /** advancesTotal = 記録したときのその人の立て替えの和 */
 export type Payment = { month: string; due: number; paid: number; advancesTotal: number; createdAt: string }
 /** updatedAt = 立て替えを入れた・直した時刻(支出の版) */
 export type Advance = { expenseId: number; occurredOn: string; storeName: string; amount: number; updatedAt: string }
-/** 負担額の履歴の 1 行(fromMonth から効く。amount = null は「この月から対象でない」) */
-export type ContributionAmount = { fromMonth: string; amount: number | null }
-
-/** 月 month に効く負担額 = fromMonth が month 以前で最も新しい行の額(行が無ければ null。データと照合 §1.20) */
-export function contributionAt(amounts: ContributionAmount[], month: string): number | null {
-  let hit: ContributionAmount | null = null
-  for (const a of amounts) if (a.fromMonth <= month && (hit === null || a.fromMonth > hit.fromMonth)) hit = a
-  return hit?.amount ?? null
-}
-
 /**
  * 次の月(表 TR)= 起点の月以後で、効く負担額が NULL でない最初の月。起点 = 最後の記録の次の月(記録が無ければ履歴の最初の月)。
  * そういう月が無ければ null(TR1)。負担額が「なし」の期間の月は記録の対象でないので飛ばす

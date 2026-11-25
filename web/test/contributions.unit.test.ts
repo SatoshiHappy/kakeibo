@@ -1,6 +1,7 @@
 // 次に振り込む額(表 TR)。正本: docs/設計/データと照合.md 表 TR
 import { describe, expect, it } from 'vitest'
-import { contributionAt, nextContribution, nextMonth, type Advance, type Payment } from '../worker/domain/contributions'
+import { contributionAt, effectiveAmountRow } from '../shared/contributions'
+import { nextContribution, nextMonth, type Advance, type Payment } from '../worker/domain/contributions'
 
 const adv = (id: number, amount: number, updatedAt: string): Advance => ({ expenseId: id, occurredOn: '2026-11-01', storeName: `店${id}`, amount, updatedAt })
 const pay = (month: string, due: number, paid: number, advancesTotal: number, createdAt: string): Payment => ({ month, due, paid, advancesTotal, createdAt })
@@ -101,5 +102,17 @@ describe('月に効く負担額(データと照合 §1.20)', () => {
     ]
     expect(nextMonth([p('2026-10')], gap)).toBe('2026-11')
     expect(nextMonth([p('2027-02')], gap)).toBe('2027-03')
+  })
+})
+
+describe('月に効く行(画面の負担額の画面も使う。データと照合 §4.16)', () => {
+  it('効く行そのもの(額と効き始めた月)。境の月そのものはその行、前の月は前の行、無ければ null', () => {
+    const rows = [
+      { fromMonth: '2027-04', amount: 200000 },
+      { fromMonth: '2026-11', amount: 180000 },
+    ]
+    expect(effectiveAmountRow(rows, '2027-03')).toEqual({ fromMonth: '2026-11', amount: 180000 })
+    expect(effectiveAmountRow(rows, '2027-04')).toEqual({ fromMonth: '2027-04', amount: 200000 })
+    expect(effectiveAmountRow(rows, '2026-10')).toBeNull()
   })
 })

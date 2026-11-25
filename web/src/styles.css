@@ -163,7 +163,6 @@ ul.plain.tgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr))
 ul.plain.drafts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .draft { display: flex; flex-direction: column; gap: 4px; color: var(--fg); min-width: 0; }
 .draft .tag { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: var(--r-xs); align-self: flex-start; }
-.lrow .tag { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: var(--r-xs); margin-left: 6px; }
 .tag.ok { background: var(--soft); color: var(--primary); }
 .tag.wait { background: var(--done-bg); color: var(--muted); }
 .tag.ng { background: var(--ng-bg); color: var(--danger); }
@@ -405,3 +404,7 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 .fldhead { display: flex; align-items: center; gap: 2px; }
 .adjhead { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 700; color: var(--muted); }
 .rowbtn .rowsub { display: block; font-size: 11px; line-height: 1.2; }
+/* 振込の画面(データと照合 §4.15): 振り込む額を大きく・振り込んだは幅いっぱい・内訳の小窓の小見出し */
+.lrow .big { font-size: 20px; font-weight: 700; }
+.pbtn.wide { width: 100%; }
+.sheet .subhead { font-size: 12px; font-weight: 700; color: var(--muted); margin: 16px 0 4px; }

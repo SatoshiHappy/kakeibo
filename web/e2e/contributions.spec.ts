@@ -32,27 +32,31 @@ test('財布を選んだ支出は振込の画面で負担額から引かれ、�
     await page.getByRole('navigation', { name: '画面の切り替え' }).getByRole('link', { name: /振込/ }).click()
     const panel = page.getByRole('region', { name: me.displayName })
     await panel.getByRole('link', { name: /負担額を入れる/ }).click()
-    // 負担額の画面(設定から開く): 「変える」の小窓で、いつから(初めの値は今月)と額を入れると、履歴に「今」の行で出る(後始末は同じ月を「なし」に置き換える)
+    // 負担額の画面(設定から開く): 上の月の帯の月(初めは今月)に、家族の全員の負担額を並べて入れる(後始末は同じ月を「なし」に置き換える)
     await expect(page).toHaveURL(/\/contribution-amounts$/)
-    const amounts = page.getByRole('region', { name: me.displayName })
-    await amounts.getByRole('button', { name: `${me.displayName}の負担額を変える` }).click()
-    const change = page.getByRole('dialog', { name: `${me.displayName}の負担額を変える` })
-    thisMonth = await change.getByLabel('いつから').inputValue()
-    await change.getByLabel(/毎月の負担額/).fill('1,000')
-    await change.getByRole('button', { name: '保存' }).click()
-    await expect(change).toBeHidden()
-    const history = amounts.getByRole('list', { name: `${me.displayName}の負担額の履歴` })
-    const label = `${Number(thisMonth.slice(0, 4))}年${Number(thisMonth.slice(5, 7))}月から`
-    const row = history.getByRole('listitem').filter({ hasText: label })
-    await expect(row).toContainText('¥1,000')
-    await expect(row).toContainText('今')
+    thisMonth = await page.evaluate(() => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit' }).format(new Date()))
+    const yearMonth = `${Number(thisMonth.slice(0, 4))}年${Number(thisMonth.slice(5, 7))}月`
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(yearMonth)
+    const input = page.getByRole('region', { name: `${yearMonth}の負担額` }).getByLabel(new RegExp(me.displayName))
+    await input.fill('1,000')
+    await input.blur()
+    await expect(page.getByRole('region', { name: `${yearMonth}の負担額` })).toContainText('この月から')
+    // 次の月へ移ると、前の月の額が続いて見える
+    await page.getByRole('button', { name: '次の月' }).click()
+    await expect(page.getByRole('region', { name: /の負担額/ }).getByLabel(new RegExp(me.displayName))).toHaveValue('1,000')
+    await expect(page.getByRole('region', { name: /の負担額/ })).toContainText(`${yearMonth}から`)
     await page.getByRole('link', { name: '設定に戻る' }).click()
     await page.getByRole('navigation', { name: '画面の切り替え' }).getByRole('link', { name: /振込/ }).click()
     await expect(panel.getByText(/月分の振込/)).toBeVisible()
     const before = (await (await page.request.get('/api/contributions')).json()) as { members: { userId: number; next: { amount: number } | null }[] }
     const amount = before.members.find((m) => m.userId === me.id)!.next!.amount
     expect(amount).toBeLessThanOrEqual(700) // ほかの財布の支出があればさらに引かれる
-    await expect(panel.getByRole('link', { name: new RegExp(store) })).toBeVisible()
+    // 立て替えは合計だけを出し、押すと内訳と明細の小窓
+    await panel.getByRole('button', { name: /の立て替え/ }).click()
+    const detail = page.getByRole('dialog', { name: /月分の内訳/ })
+    await expect(detail.getByRole('link', { name: new RegExp(store) })).toBeVisible()
+    await detail.getByRole('button', { name: '閉じる' }).click()
+    await expect(detail).toBeHidden()
 
     // 振り込んだ額を記録する(初めの値は出した額)
     await panel.getByRole('button', { name: '振り込んだ' }).click()

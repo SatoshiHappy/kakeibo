@@ -1,6 +1,6 @@
 // 振込(下のタブの 4 つ目)。正本: データと照合 §4.15・表 TR・表 TD
 import { useMutation } from '@tanstack/react-query'
-import { useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { Confirm } from '../components/Confirm'
 import { InfoTip } from '../components/InfoTip'
@@ -68,6 +68,7 @@ export function Contributions() {
 function MemberPanel({ m }: { m: Member }) {
   const titleId = useId()
   const [recording, setRecording] = useState(false)
+  const [detail, setDetail] = useState(false)
   const [undoing, setUndoing] = useState<{ month: string; createdAt: string } | null>(null)
   const [undoError, setUndoError] = useState<string | null>(null)
   const undo = useMutation({
@@ -98,46 +99,22 @@ function MemberPanel({ m }: { m: Member }) {
             <span className="mi">
               <b>{monthNumber(m.next.month)} 月分の振込</b>
             </span>
-            <b className="num">{yen(view.shown)}</b>
+            <b className="num big">{yen(view.shown)}</b>
           </div>
-          <ul className="plain">
-            <li className="lrow sub">
-              <span>負担額</span>
-              <span className="num">{yen(m.contribution ?? 0)}</span>
-            </li>
-            {m.next.carried !== 0 && (
-              <li className="lrow sub">
-                <span>前の振込からの繰り越し</span>
-                <span className="num">{signedYen(m.next.carried)}</span>
-              </li>
-            )}
-            {m.next.advanceChange !== 0 && (
-              <li className="lrow sub">
-                <span>立て替え</span>
-                <span className="num">{signedYen(-m.next.advanceChange)}</span>
-              </li>
-            )}
-          </ul>
-          {m.next.advances.length > 0 && (
-            <ul className="plain" aria-label={`${m.name}の前の振込の後に入れた・直した立て替え`}>
-              {m.next.advances.map((a) => (
-                <li key={a.expenseId}>
-                  <Link className="lrow sub" to={`/expenses/${a.expenseId}`}>
-                    <span>
-                      {shortDate(a.occurredOn)} {a.storeName || '店名なし'}
-                    </span>
-                    <span className="num">{yen(a.amount)}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
+          {/* 立て替えの合計だけを出し、内訳と明細は押して開く(2026-11-26 ユーザー指摘) */}
+          <button className="lrow recur" type="button" onClick={() => setDetail(true)} aria-label={`${m.name}の立て替え ${yen(m.next.advanceChange)}。内訳と明細を開く`}>
+            <span className="mi">立て替え</span>
+            <span className="sub">
+              <span className="num">{yen(m.next.advanceChange)}</span> ›
+            </span>
+          </button>
           {view.carry !== null && <p className="note">引く額が負担額より {yen(view.carry)} 多いので、この月は 0 円で「振り込んだ」を記録すると、次の月の振込から引きます。</p>}
-          <div className="row2 pad">
-            <button className="pbtn" type="button" onClick={() => (setUndoError(null), setRecording(true))}>
+          <div className="pad">
+            <button className="pbtn wide" type="button" onClick={() => (setUndoError(null), setRecording(true))}>
               振り込んだ
             </button>
           </div>
+          <DetailDialog open={detail} m={m} next={m.next} shown={view.shown} onClose={() => setDetail(false)} />
           <RecordDialog open={recording} m={m} month={m.next.month} initialPaid={view.initialPaid} onClose={() => setRecording(false)} />
         </>
       )}
@@ -174,6 +151,70 @@ function MemberPanel({ m }: { m: Member }) {
         onClose={() => setUndoing(null)}
       />
     </section>
+  )
+}
+
+/** 次に振り込む額の内訳と、前の振込の後に入れた・直した立て替えの明細(表 TR)。見るだけの小窓 */
+function DetailDialog({ open, m, next, shown, onClose }: { open: boolean; m: Member; next: NonNullable<Member['next']>; shown: number; onClose: () => void }) {
+  const ref = useModal(open)
+  const titleId = useId()
+  const closeRef = useRef<HTMLButtonElement>(null)
+  // 開いたときは閉じるに置く(showModal は最初の押せる所 = 明細の行に置いて枠を出すため、開いた後に移す)
+  useEffect(() => {
+    if (open) closeRef.current?.focus()
+  }, [open])
+  return (
+    <dialog ref={ref} className="sheet" aria-labelledby={titleId} onClose={onClose}>
+      {open && (
+        <div>
+          <h2 id={titleId}>
+            {m.name}の {monthNumber(next.month)} 月分の内訳
+          </h2>
+          <ul className="plain" aria-label="内訳">
+            <li className="lrow sub">
+              <span>負担額</span>
+              <span className="num">{yen(m.contribution ?? 0)}</span>
+            </li>
+            {next.carried !== 0 && (
+              <li className="lrow sub">
+                <span>前の振込からの繰り越し</span>
+                <span className="num">{signedYen(next.carried)}</span>
+              </li>
+            )}
+            <li className="lrow sub">
+              <span>立て替え</span>
+              <span className="num">{signedYen(-next.advanceChange)}</span>
+            </li>
+            <li className="lrow">
+              <b>振り込む額</b>
+              <b className="num">{yen(shown)}</b>
+            </li>
+          </ul>
+          <h3 className="subhead">前の振込の後に入れた・直した立て替え</h3>
+          {next.advances.length > 0 ? (
+            <ul className="plain" aria-label="立て替えの明細">
+              {next.advances.map((a) => (
+                <li key={a.expenseId}>
+                  <Link className="lrow sub" to={`/expenses/${a.expenseId}`}>
+                    <span>
+                      {shortDate(a.occurredOn)} {a.storeName || '店名なし'}
+                    </span>
+                    <span className="num">{yen(a.amount)} ›</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="note">ありません</p>
+          )}
+          <div className="sheet-actions one">
+            <button ref={closeRef} className="sbtn" type="button" onClick={onClose}>
+              閉じる
+            </button>
+          </div>
+        </div>
+      )}
+    </dialog>
   )
 }
 
