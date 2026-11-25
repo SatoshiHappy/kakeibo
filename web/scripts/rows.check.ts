@@ -25,7 +25,7 @@ import * as readsStatements from '../worker/db/reads/statements'
 import * as receiptImages from '../worker/db/receipt_images'
 import * as receiptsRows from '../worker/db/receipts'
 import * as recurringRows from '../worker/db/recurring_entries'
-import { BY_PERSON_ORIGINS } from '../worker/db/parts'
+import { ADVANCE_OWNER_SQL, BY_PERSON_ORIGINS } from '../worker/db/parts'
 import { allStatements, run, type Read } from '../worker/db/run'
 import * as stockItems from '../worker/db/stock_items'
 import * as stockMoves from '../worker/db/stock_moves'
@@ -102,7 +102,6 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   if (!months.includes(thisMonth)) months.push(thisMonth)
   const years = [...new Set(months.map((m) => m.slice(0, 4)))]
   const expenseIds = q<{ id: number }>('SELECT id FROM entries ORDER BY id').map((r) => r.id)
-  const personIds = q<{ id: number }>(`SELECT id FROM entries WHERE origin IN ${BY_PERSON_ORIGINS} ORDER BY id`).map((r) => r.id)
   const receiptIds = q<{ id: number }>('SELECT id FROM receipts ORDER BY id').map((r) => r.id)
   const statementRowIds = q<{ id: number }>('SELECT id FROM statement_rows WHERE amount IS NOT NULL ORDER BY id').map((r) => r.id)
   for (const m of months) {
@@ -123,7 +122,9 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
     await get(`/expense-form?receipt=${id}`)
   }
   for (const id of statementRowIds) await get(`/review/search?statementRow=${id}`)
-  for (const id of personIds) await get(`/review/search?expense=${id}`)
+  // 支出から明細データを探すのは立て替えでない支出だけ(立て替えは 404 = 表 PF の PF7)
+  const searchableIds = q<{ id: number }>(`SELECT e.id FROM entries e WHERE e.origin IN ${BY_PERSON_ORIGINS} AND ${ADVANCE_OWNER_SQL} IS NULL ORDER BY e.id`).map((r) => r.id)
+  for (const id of searchableIds) await get(`/review/search?expense=${id}`)
   for (const path of ['/receipts', '/review', '/stock', '/recurring', '/statements', '/payment-methods', '/item-categories', '/contributions']) await get(path)
 
   // 2. 書く口だけが使う読む文を、写しの値で直接流す
