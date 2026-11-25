@@ -72,10 +72,12 @@ describe('§3.1 の 7 行: 全部の世帯が答え、ちょうど 1 つで見�
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ email: FAMILY, displayName: 'アリス' })
   })
-  it('読むだけの要求は GET も HEAD も通す(HEAD は GET の口で答える)', async () => {
-    const res = await request('/api/me', { method: 'HEAD', headers: await as(MOTHER) })
-    expect(res.status).toBe(200)
-  })
+  for (const email of [FAMILY, MOTHER]) {
+    it(`読むだけの要求は HEAD も通す(HEAD は GET の口で答える。${email === FAMILY ? '家族' : '母'}の世帯)`, async () => {
+      const res = await request('/api/me', { method: 'HEAD', headers: await as(email) })
+      expect(res.status).toBe(200)
+    })
+  }
   it('母の世帯の人は母の世帯の利用者として扱う', async () => {
     const res = await me(MOTHER)
     expect(res.status).toBe(200)
@@ -130,16 +132,21 @@ describe('§3.1 の 3 行: どれかの世帯の D1 が答えない → 見つ�
     expect(Date.now() - started).toBeLessThan(LOOKUP_WAIT_MS + 2000)
     expect(log).toHaveBeenCalledWith('household_lookup_failed', 'mother', 'timeout')
   })
-  it('家族の世帯の D1 が答えなければ、どこにも無いメールも 403 でなく 500', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
+  it(`家族の世帯の D1 が ${LOOKUP_WAIT_MS} ms までに答えなければ、どこにも無いメールも 403 でなく 500`, async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const started = Date.now()
     const res = await me('stranger@example.com', { DB: silentDb })
     expect(res.status).toBe(500)
     expect(await res.json()).toEqual({ error: 'household_lookup_failed' })
+    expect(Date.now() - started).toBeLessThan(LOOKUP_WAIT_MS + 2000)
+    expect(log).toHaveBeenCalledWith('household_lookup_failed', 'family', 'timeout')
   })
   it('家族の世帯の D1 が誤りなら、どこにも無いメールも 403 でなく 500(引きの失敗が先)', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     const res = await me('stranger@example.com', { DB: brokenDb })
     expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({ error: 'household_lookup_failed' })
+    expect(log).toHaveBeenCalledWith('household_lookup_failed', 'family', 'Error')
   })
 })
 
@@ -155,8 +162,12 @@ describe('§3.1 の 6 行: ちょうど 1 つの世帯で見つかったが、�
       expect(res.status).toBe(403)
       expect(await res.text()).toBe('Forbidden')
     })
-    it(`${email === FAMILY ? '家族' : '母'}の世帯の人の、同じオリジンからの POST は入口を通る(体の誤りで 400)`, async () => {
-      const res = await request('/api/expenses', { method: 'POST', headers: { ...(await as(email)), origin: ORIGIN }, body: '{}' })
+    it(`${email === FAMILY ? '家族' : '母'}の世帯の人の、同じオリジンからのフォームの POST は入口を通る(7 行。体の誤りで 400)`, async () => {
+      const res = await request('/api/expenses', {
+        method: 'POST',
+        headers: { 'cf-access-jwt-assertion': await accessToken({ email }), 'content-type': 'application/x-www-form-urlencoded', origin: ORIGIN },
+        body: 'a=1',
+      })
       expect(res.status).toBe(400)
     })
   }
@@ -168,6 +179,16 @@ describe('世帯の一覧(基盤 §3.3)', () => {
     expect(new Set(crons).size).toBe(crons.length)
     const declared = (env as unknown as { TEST_CRONS: string[] }).TEST_CRONS
     expect([...declared].sort()).toEqual([...crons].sort())
+  })
+  it('lint の D1 の束縛の禁止(worker・run.ts・テスト)は、どれも世帯の一覧の束縛を全部持つ', () => {
+    const restrictions = (env as unknown as { TEST_LINT_RESTRICTIONS: { files: string[]; properties: string[] }[] }).TEST_LINT_RESTRICTIONS
+    const bindings = Object.keys(HOUSEHOLDS).sort()
+    const scopes = [['worker/**/*.ts'], ['worker/db/run.ts'], ['test/**/*.ts']]
+    for (const files of scopes) {
+      const r = restrictions.find((x) => JSON.stringify(x.files) === JSON.stringify(files))
+      expect(r, files.join(',')).toBeDefined()
+      expect(r!.properties.filter((p) => p.startsWith('DB')).sort(), files.join(',')).toEqual(bindings)
+    }
   })
   it('毎日の判定の時刻から、その世帯の D1 を選ぶ。一覧に無い時刻は選ばない', () => {
     const e = env as unknown as Bindings
