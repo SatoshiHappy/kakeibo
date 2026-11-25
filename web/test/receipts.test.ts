@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { models } from '../worker/ai/model'
 import { readDisplay } from '../worker/routes/receipts'
 import { accessToken, atTime, request, serveTestCerts } from './helpers'
-import { addUser, receiptAi, receiptImageKeys, setReceiptAttempt, setStoredAiResult } from './db'
+import { deleteUnsavedReceipt, restartRead } from '../worker/db/receipts'
+import { addUser, receiptAi, receiptImageKeys, runWrites, setReceiptAttempt, setStoredAiResult, withInterrupt } from './db'
 
 type Gen = ConstructorParameters<typeof MockLanguageModelV4>[0] extends infer O
   ? O extends { doGenerate?: infer G }
@@ -236,6 +237,34 @@ describe('読み取り', () => {
     expect((await post(`/api/receipts/${id}/read`)).status).toBe(200)
     expect(await receiptAi(id)).toMatchObject({ status: 'waiting', result: null })
   })
+  it('読む間に捨てて同じ id で作り直したレシートには、前のレシートの読みを書かない(404)', async () => {
+    const { id } = await (await upload()).json<{ id: number }>()
+    let again = 0
+    // 一番大きい id のレシートを捨てると、次のレシートは同じ id になる(AUTOINCREMENT でない)
+    ai.doGenerate = async () => {
+      expect((await request(`/api/receipts/${id}`, { method: 'DELETE', headers: auth() })).status).toBe(204)
+      again = (await (await upload()).json<{ id: number }>()).id
+      return textResult(JSON.stringify(goodRead))
+    }
+    expect((await post(`/api/receipts/${id}/read`)).status).toBe(404)
+    expect(again).toBe(id)
+    expect(await receiptAi(id)).toMatchObject({ status: 'waiting', attempt: 1, result: null })
+  })
+  it('読み直しの始めが 0 行(読んだ後にほかの人が読み直した)なら 409 conflict', async () => {
+    ai.doGenerate = textResult('broken')
+    const { id } = await (await upload()).json<{ id: number }>()
+    await post(`/api/receipts/${id}/read`)
+    const res = await withInterrupt('BEFORE UPDATE OF ai_attempt ON receipts BEGIN SELECT RAISE(IGNORE); END', () => post(`/api/receipts/${id}/read`))
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: 'conflict' })
+  })
+  it('送信の ID が違う(読んだ後に作り直した別の)レシートは読み直さない', async () => {
+    ai.doGenerate = textResult('broken')
+    const { id } = await (await upload()).json<{ id: number }>()
+    await post(`/api/receipts/${id}/read`)
+    await runWrites(restartRead({ id, clientRequestId: 'r-other' }, 1, '2026-11-26T00:00:00Z'))
+    expect(await receiptAi(id)).toMatchObject({ status: 'failed', attempt: 1 })
+  })
 })
 
 describe('下書きを捨てる', () => {
@@ -246,6 +275,11 @@ describe('下書きを捨てる', () => {
     expect(res.status).toBe(204)
     expect(await env.RECEIPTS.get(key!)).toBeNull()
     expect((await get(`/api/receipts/${id}`)).status).toBe(404)
+  })
+  it('送信の ID が違う(読んだ後に作り直した別の)レシートは消さない', async () => {
+    const { id } = await (await upload()).json<{ id: number }>()
+    await runWrites(deleteUnsavedReceipt({ id, clientRequestId: 'r-other' }))
+    expect((await get(`/api/receipts/${id}`)).status).toBe(200)
   })
 })
 

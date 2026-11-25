@@ -189,8 +189,8 @@ export async function recurringNextOn(recurringId: number) {
 }
 
 /** 登録の次に作る日を書き換える(Cron が進めた・作った日に戻した状態。口は今日より前を断る) */
-export async function setRecurringNextOn(recurringId: number, nextOn: string) {
-  await env.DB.prepare('UPDATE recurring_entries SET next_on = ? WHERE id = ?').bind(nextOn, recurringId).run()
+export async function setRecurringNextOn(recurringId: number, nextOn: string, updatedAt?: string) {
+  await env.DB.prepare('UPDATE recurring_entries SET next_on = ?, updated_at = COALESCE(?, updated_at) WHERE id = ?').bind(nextOn, updatedAt ?? null, recurringId).run()
 }
 
 /** 登録を止めた時刻を書く(Cron が読んだ後に止められた状態。口では同時に起こせない) */
@@ -314,4 +314,23 @@ export async function addMotherUser(email: string, displayName = email) {
 /** 母の世帯の D1 を空にする(CLEAR_ORDER の表と利用者。子の表が先。CLEAR_ORDER の外の表に行を作るテストでは使えない) */
 export async function clearMotherHousehold() {
   await env.DB_MOTHER.batch([...CLEAR_ORDER, 'assets', 'users'].map((t) => env.DB_MOTHER.prepare(`DELETE FROM ${t}`)))
+}
+
+/** 明細データの自然な鍵(取り込み先と行の鍵。読む口に出ない。層の書く文を runWrites で直接流すテストが使う) */
+export async function statementRowKey(statementRowId: number) {
+  const r = (await env.DB.prepare('SELECT source, row_key FROM statement_rows WHERE id = ?').bind(statementRowId).first<{ source: string; row_key: string }>())!
+  return { source: r.source, rowKey: r.row_key }
+}
+
+/**
+ * 口が読んでから書くまでの割り込みを作る: テストの間だけトリガー(本文 body。例 = `BEFORE UPDATE OF entry_id ON statement_rows … BEGIN SELECT RAISE(IGNORE); END`)を置き、
+ * fn の後に必ず外す(口では書く前の割り込みを起こせない。データと照合の表 VR の書く時の照らしを口から通すため)
+ */
+export async function withInterrupt<T>(trigger: string, fn: () => Promise<T>): Promise<T> {
+  await env.DB.prepare(`CREATE TRIGGER test_interrupt ${trigger}`).run()
+  try {
+    return await fn()
+  } finally {
+    await env.DB.prepare('DROP TRIGGER IF EXISTS test_interrupt').run()
+  }
 }

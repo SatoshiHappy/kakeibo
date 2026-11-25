@@ -203,8 +203,9 @@ describe('画面の API と同じ規則が掛かる', () => {
     const list = await callTool('list_expenses', { month: prevMonth })
     const st = (list.body!.expenses as { id: number; origin: string }[]).find((e) => e.origin === 'statement_purchase')!
     expect(await callTool('update_expense', { id: st.id, ...expense(), clientRequestId: undefined, baseUpdatedAt: 'x' })).toMatchObject({ isError: true, status: 409 })
-    expect(await callTool('delete_expense', { id: st.id })).toMatchObject({ isError: true, status: 409 })
-    expect(await callTool('set_item_category', { id: st.id, position: 1, itemCategoryId: 16 })).toMatchObject({ isError: false, status: 200 })
+    const version = ((await callTool('get_expense', { id: st.id })).body as { updatedAt: string }).updatedAt
+    expect(await callTool('delete_expense', { id: st.id, baseUpdatedAt: version })).toMatchObject({ isError: true, status: 409 })
+    expect(await callTool('set_item_category', { id: st.id, position: 1, itemCategoryId: 16, baseUpdatedAt: version })).toMatchObject({ isError: false, status: 200 })
     expect((await callTool('get_expense', { id: st.id })).body).toMatchObject({ items: [{ position: 1, itemCategoryId: 16 }] })
   })
 
@@ -214,8 +215,9 @@ describe('画面の API と同じ規則が掛かる', () => {
     const { clientRequestId: _omit, ...rest } = expense({ storeName: '八百屋' })
     const { updatedAt } = (await callTool('get_expense', { id })).body as { updatedAt: string }
     expect(await callTool('update_expense', { id, ...rest, baseUpdatedAt: updatedAt })).toMatchObject({ isError: false, status: 200 })
-    expect((await callTool('get_expense', { id })).body).toMatchObject({ storeName: '八百屋' })
-    expect(await callTool('delete_expense', { id })).toMatchObject({ isError: false, status: 204 })
+    const after = (await callTool('get_expense', { id })).body as { storeName: string; updatedAt: string }
+    expect(after).toMatchObject({ storeName: '八百屋' })
+    expect(await callTool('delete_expense', { id, baseUpdatedAt: after.updatedAt })).toMatchObject({ isError: false, status: 204 })
     expect((await callTool('get_expense', { id })).status).toBe(404)
   })
 })

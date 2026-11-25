@@ -110,6 +110,11 @@ export async function versionOf(id: number, token: string) {
   return (await res.json<{ updatedAt: string }>()).updatedAt
 }
 
+/** 支出を消す口のパス(今の版を baseUpdatedAt に付ける。表 VR の VR3) */
+export async function deletePathOf(id: number, token: string) {
+  return `/api/expenses/${id}?${new URLSearchParams({ baseUpdatedAt: await versionOf(id, token) })}`
+}
+
 /** 明細の CSV の 1 行(楽天カードの形)。shop・fee・payment は省けば既定 */
 export type StatementLine = { date: string; shop?: string; amount: number | '-'; fee?: number; payment?: string }
 

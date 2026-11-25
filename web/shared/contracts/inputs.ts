@@ -82,9 +82,11 @@ const expenseContentOf = (create: boolean) =>
     items: z.array(itemOf(create)).min(1).max(200),
     adjustments: z.array(adjustmentSchema).max(20).describe('レシート全体にかかる値引き・外税。無ければ []'),
   })
+/** 読んだ記録の版(updatedAt)。今の版と違えば口が 409 changed で断る(データと照合の表 VR・§4.7) */
+const baseUpdatedAt = z.string().min(1)
 /** 直す(PUT・MCP の update_expense)。baseUpdatedAt = 直し始めた時の支出の版(読んだ支出の updatedAt)。今の版と違えば 409 changed */
 export const expenseBody = expenseContentOf(false).extend({
-  baseUpdatedAt: z.string().min(1).describe('直し始めた時に読んだ支出の updatedAt(ほかの人が後から直していたら保存を断る)'),
+  baseUpdatedAt: baseUpdatedAt.describe('直し始めた時に読んだ支出の updatedAt(ほかの人が後から直していたら保存を断る)'),
 })
 /** 作る・直すの両方にある中身(商品と値引き・外税) */
 export type ExpenseContent = z.infer<ReturnType<typeof expenseContentOf>>
@@ -93,7 +95,13 @@ export const createBody = expenseContentOf(true).extend({
   clientRequestId: clientRequestId.describe('この支出を表す一意の文字列(UUID など)。送り直すときは同じ値。recurring-・import-・stmt-fee-・stmt-purchase- で始めない(口が作る鍵の前置き)'),
   receiptId: z.number().int().nullable(),
 })
-export const itemCategoryBody = z.strictObject({ itemCategoryId: z.number().int().describe('商品カテゴリの id(やめた商品カテゴリは、この支出の商品にすでに付いているものだけ使える)') })
+/** 商品カテゴリだけ直す(PATCH・MCP の set_item_category)。baseUpdatedAt は直す口と同じ(表 VR の VR8) */
+export const itemCategoryBody = z.strictObject({
+  itemCategoryId: z.number().int().describe('商品カテゴリの id(やめた商品カテゴリは、この支出の商品にすでに付いているものだけ使える)'),
+  baseUpdatedAt: baseUpdatedAt.describe('読んだ支出の updatedAt(ほかの人が後から直していたら断る。続けて直すときは前の応答の updatedAt)'),
+})
+/** 消す(DELETE・MCP の delete_expense)。baseUpdatedAt は直す口と同じ(表 VR の VR3) */
+export const deleteExpenseQuery = z.strictObject({ baseUpdatedAt: baseUpdatedAt.describe('読んだ支出の updatedAt(ほかの人が後から直していたら断る)') })
 
 // ---- 入力の画面(§4.7)
 
@@ -150,8 +158,8 @@ const recurringFields = {
   dayOfMonth: z.number().int().min(1).max(31),
 }
 export const createRecurringBody = z.strictObject({ clientRequestId: clientRequestId, ...recurringFields, nextOn: realDate.nullable().default(null) })
-// baseNextOn: 小窓を開いた時の次に作る日。nextOn がそれと同じなら日は直していないので、今の next_on を残す(開いている間に Cron が進めても戻さない)
-export const updateRecurringBody = z.strictObject({ ...recurringFields, nextOn: realDate, baseNextOn: realDate.optional() })
+// baseUpdatedAt: 小窓を開いた時の登録の版。全体を置き換える直しなので、開いた後にほかの人・毎日の判定が書いていたら 409 changed(データと照合の表 VR の VR14)
+export const updateRecurringBody = z.strictObject({ ...recurringFields, nextOn: realDate, baseUpdatedAt })
 
 // ---- 負担額と振込の記録(§1.19・表 TD)
 

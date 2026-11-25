@@ -8,9 +8,10 @@ const order: string[] = []
 vi.mock('./photo', () => ({ shrinkToJpeg: () => new Promise<Blob>((r) => (finishShrink = r)) }))
 vi.mock('idb-keyval', () => ({
   get: async () => undefined,
-  set: () =>
+  update: (_k: string, fn: (old: undefined) => unknown) =>
     new Promise<void>((r) => {
       finishSet = () => {
+        fn(undefined)
         order.push('set')
         r()
       }

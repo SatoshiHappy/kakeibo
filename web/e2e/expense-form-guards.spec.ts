@@ -3,6 +3,7 @@
 // - 支出を直す画面は、端末に残った古い応答でなく、開いた後に取った値から始める
 // - 手で入力している途中に読み取りが終わっても、入力を置き換えない
 import { expect, test, type Page } from '@playwright/test'
+import { deleteExpense } from './expenses'
 
 const originOf = (page: Page) => new URL(page.url()).origin
 
@@ -32,7 +33,7 @@ test('保存の応答が届かなかった後に額を直して押し直すと�
     const e = (await (await page.request.get(`/api/expenses/${savedId}`)).json()) as { amount: number }
     expect(e.amount).toBe(280)
   } finally {
-    await page.request.delete(`/api/expenses/${savedId}`, { headers: { origin: originOf(page) } })
+    await deleteExpense(page, savedId!, originOf(page))
   }
 })
 
@@ -63,7 +64,7 @@ test('支出を直す画面は、ほかの端末で直された後の保存を�
     await page.goto(`/expenses/${id}`)
     await expect(page.locator('.savebar .big')).toHaveText('¥200')
   } finally {
-    await page.request.delete(`/api/expenses/${id}`, { headers: { origin } })
+    await deleteExpense(page, id, origin)
   }
 })
 

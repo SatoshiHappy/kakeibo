@@ -1,8 +1,9 @@
 // 入出金(entries)。今の口が作るのは支出だけ。正本: docs/設計/データと照合.md §1.6・§2.2〜§2.4
+import { isRefusedLink } from './statement_rows'
 import { z } from 'zod'
 import type { OriginCode } from '../../shared/origins'
 import { int, intOrNull, origin, text, textOrNull } from './columns'
-import { BY_PERSON_ORIGINS, ROW_BY_KEY, rowKeyBinds, STANDS_FOR_ROW_ORIGINS, type RowKey } from './parts'
+import { BUMP_VERSION_SQL, BY_PERSON_ORIGINS, ROW_BY_KEY, rowKeyBinds, STANDS_FOR_ROW_ORIGINS, type RowKey } from './parts'
 import { read, write } from './run'
 
 /** 送り直しの確かめ: その要求が作った支出と、作った時の版 */
@@ -52,11 +53,9 @@ export const insertExpense = write(
   ],
 )
 
-/** 版(updated_at)を必ず進める式(時刻は秒までなので、同じ秒の 2 回目の直しは 1 秒足す。同じ版のまま後の直しが通らないように)。? に今の時刻を 2 回 */
-const BUMP_VERSION = `CASE WHEN ? > updated_at THEN ? ELSE strftime('%Y-%m-%dT%H:%M:%SZ', updated_at, '+1 second') END`
 
 const claimRow = write(
-  `UPDATE entries SET occurred_on = ?, store_name = ?, payment_method = ?, from_asset_id = ?, updated_at = ${BUMP_VERSION} WHERE id = ? AND updated_at = ?`,
+  `UPDATE entries SET occurred_on = ?, store_name = ?, payment_method = ?, from_asset_id = ?, updated_at = ${BUMP_VERSION_SQL} WHERE id = ? AND updated_at = ?`,
   (id: number, body: EditedHead, now: string) => [
     body.occurredOn,
     body.storeName,
@@ -69,7 +68,11 @@ const claimRow = write(
   ],
 )
 type EditedHead = { occurredOn: string; storeName: string; paymentMethod: string; fromAssetId: number | null; baseUpdatedAt: string }
-const refuseUnclaimed = write('UPDATE entries SET updated_at = CASE WHEN changes() = 1 THEN updated_at END WHERE id = ?', (id: number) => [id])
+/**
+ * 直前の文が 1 行を変えていなければ、支出 id の行の updated_at を NULL にして NOT NULL で batch ごと断る(読んだ版で書けなかった = 表 VR)。
+ * 支出の行が無ければ(直前の文が消した・ほかの端末が消した)何もしない。changes() は同じ batch の直前の文の数
+ */
+export const refuseUnclaimed = write('UPDATE entries SET updated_at = CASE WHEN changes() = 1 THEN updated_at END WHERE id = ?', (id: number) => [id])
 
 /**
  * 直す batch の先頭の 2 文: 読んだ版(baseUpdatedAt)のときだけ支出の行を書き換えて版を進め、進めなかったら(読んだ後にほかの直しが入った)
@@ -88,14 +91,30 @@ export const isRefusedEdit = (e: unknown) => e instanceof Error && /NOT NULL con
 /** batch が、立て替えの支出に明細データを紐づけようとして断られた誤りか(トリガー。表 PF の PF7。読んでから書くまでの間の割り込み) */
 export const isWalletWithStatement = (e: unknown) => e instanceof Error && e.message.includes('wallet_with_statement')
 
+/**
+ * 支出を書き換える・紐づける batch が、口が読んだ後の変化で断られた誤りか(表 VR の読み直しの規則。口は対象を読み直し、無ければ 404、あれば 409 changed)。
+ * 読んだ版でない・書く時に支出が無い(isRefusedEdit)・明細データの紐づけ先が変わった(isRefusedLink)・立て替えにされた(PF7)・消された支出を指した(外部キー)
+ */
+export const isChangedAfterRead = (e: unknown) =>
+  isRefusedEdit(e) || isRefusedLink(e) || isWalletWithStatement(e) || (e instanceof Error && e.message.includes('FOREIGN KEY constraint failed'))
+
 /** 作る batch が、同じ要求の ID(client_request_id)の入出金がもうあって断られた誤りか(送り直し・同じ日の繰り返し入力) */
 export const isDuplicateEntryRequest = (e: unknown) => e instanceof Error && e.message.includes('UNIQUE constraint failed: entries.client_request_id')
 
 /** 作る batch が、同じレシートの支出がもうあって断られた誤りか(同じ下書きの 2 回目の保存) */
 export const isReceiptAlreadySaved = (e: unknown) => e instanceof Error && e.message.includes('UNIQUE constraint failed: entries.receipt_id')
 
-/** 版だけを進める */
-export const bumpVersion = write(`UPDATE entries SET updated_at = ${BUMP_VERSION} WHERE id = ?`, (id: number, now: string) => [now, now, id])
+const claimVersionOnly = write(`UPDATE entries SET updated_at = ${BUMP_VERSION_SQL} WHERE id = ? AND updated_at = ?`, (id: number, baseUpdatedAt: string, now: string) => [
+  now,
+  now,
+  id,
+  baseUpdatedAt,
+])
+
+/** 読んだ版(baseUpdatedAt)のときだけ版を進め、進めなかったら batch ごと断る(商品カテゴリだけ直す batch の先頭の 2 文。表 VR の VR10) */
+export function claimVersionOf(id: number, baseUpdatedAt: string, now: string) {
+  return [claimVersionOnly(id, baseUpdatedAt, now), refuseUnclaimed(id)] as const
+}
 
 /** 直す・消す前の確かめ(出所・日付・版・自然な鍵)。支出だけ(収入・資金移動の id は支出の口から見えない) */
 export const expenseForEdit = read(
@@ -104,7 +123,13 @@ export const expenseForEdit = read(
   (id: number) => [id],
 )
 
-export const deleteExpense = write('DELETE FROM entries WHERE id = ?', (id: number) => [id])
+/** 読んだ版(baseUpdatedAt)のときだけ消す(消せなかったら続く refuseUnclaimed が batch ごと断る = 表 VR の VR4) */
+const deleteExpenseAt = write('DELETE FROM entries WHERE id = ? AND updated_at = ?', (id: number, baseUpdatedAt: string) => [id, baseUpdatedAt])
+
+/** 消す batch の先頭の 2 文 */
+export function deleteExpense(id: number, baseUpdatedAt: string) {
+  return [deleteExpenseAt(id, baseUpdatedAt), refuseUnclaimed(id)] as const
+}
 
 /** 人の支出 1 件の id と日付(人の操作の前の確かめ) */
 export const personExpense = read(

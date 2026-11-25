@@ -1,12 +1,12 @@
 // 商品カテゴリ・予算・決済方法・集計の口。正本: docs/仕様/要求.md の集計・docs/設計/データと照合.md §1.3・§1.4・§4
 import { Hono } from 'hono'
-import { kindRule } from '../../shared/kinds'
+import { kindRule, kindsWith } from '../../shared/kinds'
 import { jstDate, nowIso } from '../time'
 import { budgetBody, itemCategoryOrderBody, createItemCategoryBody, month, totalsQuery, trendQuery, updateItemCategoryBody } from '../../shared/contracts/inputs'
 import type { AppEnv } from '../types'
 import { savings as savingsOf } from '../domain/savings'
 import { readSavingsMonths } from './savings'
-import { clearBudgetFrom, upsertBudget } from '../db/budgets'
+import { clearBudgetOnChange, upsertBudget } from '../db/budgets'
 import { itemCategoryIds, itemCategoryNames, itemCategoryState, insertItemCategory, setSortOrder, updateItemCategory } from '../db/item_categories'
 import { kindExists } from '../db/item_category_kinds'
 import { firstOccurredOn } from '../db/entries'
@@ -64,13 +64,15 @@ master.patch('/item-categories/:id{[0-9]+}', async (c) => {
   const id = Number(c.req.param('id'))
   const b = parsed.data
   if (b.kind !== undefined && !(await first(db, kindExists(b.kind)))) return c.json({ error: 'invalid_kind' }, 400)
-  const before = await first(db, itemCategoryState(id))
-  if (!before) return c.json({ error: 'not_found' }, 404)
   // やめる・種類を変える = その月(日本時間)から予算なし(§1.4 の「この月から予算なし」の行を書く)。前の月は当時の予算のまま。戻しても予算は戻らない
-  // (種類を変えたときも書くのは、予算は変動費の商品カテゴリだけが持ち、固定費・特別費から戻したときに前の予算が出てこないように。§4.11)
-  const retiring = (b.retired === true && before.retired_at === null) || (b.kind !== undefined && b.kind !== before.kind)
+  // (種類を変えたときも書くのは、予算は変動費の商品カテゴリだけが持ち、固定費・特別費から戻したときに前の予算が出てこないように。§4.11)。
+  // 書くかは書く時の状態で決めるので、書き換える文の前に置く
   try {
-    const [res] = await run(db, updateItemCategory(id, b, nowIso()), ...(retiring ? [clearBudgetFrom(id, jstDate().slice(0, 7))] : []))
+    const [, res] = await run(
+      db,
+      clearBudgetOnChange(id, jstDate().slice(0, 7), { retire: b.retired === true, kind: b.kind ?? null }),
+      updateItemCategory(id, b, nowIso()),
+    )
     if (res.changes === 0) return c.json({ error: 'not_found' }, 404)
   } catch (e) {
     const msg = e instanceof Error ? e.message : ''
@@ -98,12 +100,14 @@ master.put('/budgets', async (c) => {
   const parsed = budgetBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const b = parsed.data
-  // 予算は変動費の種類(表 M の monthly)だけ(固定費・特別費は比べない。§4.11・2026-11-17 ユーザー回答)。結果の優先順: 体 → 商品カテゴリが無い → 種類
+  // 予算は変動費の種類(表 M の monthly)だけ(固定費・特別費は比べない。§4.11・2026-11-17 ユーザー回答)・やめた商品カテゴリは持たない(やめた月から予算なし = §1.4)。
+  // 表 VR の VR25〜VR28。結果の優先順: 体 → 商品カテゴリが無い → やめた → 種類 → 書く時の照らし
   const cat = await first(c.var.db, itemCategoryState(b.itemCategoryId))
   if (!cat) return c.json({ error: 'invalid_item_category' }, 400)
+  if (cat.retired_at !== null) return c.json({ error: 'retired_item_category' }, 409)
   if (!kindRule(cat.kind).monthly) return c.json({ error: 'budget_not_variable' }, 409)
-  // 種類は読んだ後に変わりうるが、変わっても予算の行が残るだけ(固定費・特別費の予算はどこでも使わない)
-  await run(c.var.db, upsertBudget(b.itemCategoryId, b.fromMonth, b.amount))
+  const [res] = await run(c.var.db, upsertBudget(b.itemCategoryId, b.fromMonth, b.amount, kindsWith('monthly')))
+  if (res.changes === 0) return c.json({ error: 'changed' }, 409)
   return c.json({ ok: true })
 })
 

@@ -1,5 +1,6 @@
 // 一覧(データと照合 §4.8・表 W)。ほかの E2E とぶつからない昔の月(2020-01)に支出を作って確かめ、終わったら消す
 import { expect, test, type APIRequestContext } from '@playwright/test'
+import { deleteExpense } from './expenses'
 
 const MONTH = '2020-01'
 
@@ -55,7 +56,7 @@ test('月の支出を日ごとに並べ、絞り込みと印(表 W)が出て、�
     await expect(page).toHaveURL(new RegExp(`/expenses/${ids[1]}$`))
     await expect(page.getByRole('heading', { name: '支出を直す' })).toBeVisible()
   } finally {
-    for (const id of ids) await page.request.delete(`/api/expenses/${id}`, { headers: { origin } })
+    for (const id of ids) await deleteExpense(page, id, origin)
   }
 })
 

@@ -1,7 +1,7 @@
 // 在庫の口。設計書 §2.5・表 S(一覧に出ること)・表 U の各行と境の値(n = −1・0・1、取り消しの経過 10 分ちょうど・10 分 1 秒)
 import { beforeEach, describe, expect, it } from 'vitest'
 import { undoCutoff } from '../worker/domain/stock'
-import { accessToken, atTime, request, serveTestCerts, versionOf } from './helpers'
+import { accessToken, atTime, deletePathOf, request, serveTestCerts, versionOf } from './helpers'
 import { addUser, clearTables } from './db'
 
 let token: string
@@ -104,7 +104,7 @@ describe('数は商品と動きから導く(§2.5)', () => {
     )
     expect(put.status).toBe(200)
     expect((await find(id)).quantity).toBe(2)
-    expect((await request(`/api/expenses/${expenseId}`, json('DELETE'))).status).toBe(204)
+    expect((await request(await deletePathOf(expenseId, token), json('DELETE'))).status).toBe(204)
     expect((await find(id)).quantity).toBe(1)
   })
   it('品物か個数の片方だけ・個数 0 は 400。無い品物・やめた品物は invalid_stock_item', async () => {
@@ -177,7 +177,7 @@ describe('表 U 在庫の操作', () => {
     const id = await register(0)
     const { id: expenseId } = await (await buy(id, 1)).json<{ id: number }>()
     expect((await use(id)).status).toBe(201)
-    await request(`/api/expenses/${expenseId}`, json('DELETE'))
+    await request(await deletePathOf(expenseId, token), json('DELETE'))
     expect((await find(id)).quantity).toBe(-1)
     expect((await use(id)).status).toBe(409)
   })

@@ -19,7 +19,7 @@ const NEW_PAID_FROM = encodePaidFrom({ paymentMethod: 'household_other', fromAss
 const PATH = pathOf('GET /api/recurring')
 type RecurringResponse = Res<'GET /api/recurring'>
 type Recurring = RecurringResponse['items'][number]
-type Draft = Omit<Recurring, 'id' | 'nextOn'> & { nextOn: string | null; baseNextOn?: string }
+type Draft = Omit<Recurring, 'id' | 'nextOn' | 'updatedAt'> & { nextOn: string | null }
 
 /** 保存の後に読み直す(一覧と、作った支出が出る画面) */
 const refetch = () => refetchAfterSave({ predicate: (x) => x.queryKey[0] === PATH })
@@ -36,6 +36,8 @@ function errorText(e: unknown): string {
       return '次に作る日は今日以後にしてください。'
     case 'not_found':
       return 'この登録はもう止められています(ほかの端末で止めたなど)。'
+    case 'changed':
+      return 'この登録は、開いた後にほかの人か毎日の自動の作成が先に直しました。閉じて開き直してから直してください。'
     default:
       return '保存できませんでした。もう一度押してください。'
   }
@@ -118,14 +120,14 @@ function RecurringDialog({
     setError(null)
     requestId.current = crypto.randomUUID() // 開くたびに 1 つ。押し直しても登録が 2 つにならない
   })
-  // 入力を作った時の登録(表 E の E6)。送る版(baseNextOn)と日の比べもこの値でする
+  // 入力を作った時の登録(表 E の E6)。送る版(baseUpdatedAt。データと照合の表 VR の VR14)もこの値
   const item = view.kind === 'edit' ? view.item : null
 
   const save = useMutation({
     mutationFn: async (v: Draft) => {
       if (item === null) return api.request('POST /api/recurring', {}, { clientRequestId: requestId.current, ...v })
       // 直すときの次に作る日は入力に必ずある(作るときだけ省ける)
-      return api.request('PUT /api/recurring/:id', { id: item.id }, { ...v, nextOn: v.nextOn!, baseNextOn: item.nextOn })
+      return api.request('PUT /api/recurring/:id', { id: item.id }, { ...v, nextOn: v.nextOn!, baseUpdatedAt: item.updatedAt })
     },
     onSuccess: () => onClose(),
     onError: (e) => setError(errorText(e)),

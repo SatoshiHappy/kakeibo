@@ -3,7 +3,7 @@
 // そのため評価は「読んだデータに、今回の操作が書くものを重ねた写し」で行う(overlay)。
 // 書く文は明細データ・支出を自然な鍵で指す(同じ batch で入るものも既にあるものも同じ文。基盤 §8.1)
 import { SERVER_KEY } from '../../shared/server-keys'
-import { linkKeyToPerson, linkToUnregisteredExpense } from '../db/statement_rows'
+import { isStaleAutoLink, linkKeyToPerson, linkToUnregisteredExpense, refuseStaleAutoLink } from '../db/statement_rows'
 import { deleteOrphanUnregisteredExpense, deleteUnlinkedCreated, insertExpense } from '../db/entries'
 import { insertItem } from '../db/items'
 import type { RowKey } from '../db/parts'
@@ -17,8 +17,11 @@ type Env = { MATCH_WINDOW_DAYS: string }
 export type Overlay = {
   /** 同じ batch で入る新しい明細データ(id は負の仮の番号。key は自然な鍵、description は相手の名前) */
   newRows?: (FreeRow & { key: RowKey; description: string })[]
-  /** 同じ batch で入る・直される人の支出(自由なときだけ渡す。id は新しいなら負の仮の番号。key は client_request_id) */
-  expense?: FreeExpense & { key: string }
+  /**
+   * 同じ batch で入る・直される・自由になる人の支出(自由なときだけ渡す。id は新しいなら負の仮の番号。key は client_request_id)。
+   * version = 書く時に照らす版(表 VR の VR22): 同じ batch で作る・版を進める支出は null、読んだだけの支出(紐づけを外して自由になる)は読んだ版
+   */
+  expense?: FreeExpense & { key: string; version: string | null }
   /** 同じ batch で消える人の支出(紐づいていた明細データは自由になる) */
   removedExpenseId?: number
   /** 同じ batch で人の支出から外れる明細データ(自由になる) */
@@ -68,17 +71,18 @@ export async function reconcileStatements(db: D1Database, env: Env, dates: strin
     statementRowKeys.set(nr.id, { key: nr.key, occurredOn: nr.occurredOn, description: nr.description, amount: nr.amount })
   }
   const excludedExpenses = new Set(overlay.excludeExpenseIds ?? [])
-  const expenseKeys = new Map<number, string>()
+  // 支出の自然な鍵と、読んだ版(同じ batch で作る・直す支出は null = 版を照らさない)
+  const expenseKeys = new Map<number, { key: string; version: string | null }>()
   const expenses: FreeExpense[] = []
   for (const e of expensesRes) {
     if (e.id === removed || e.id === overlay.expense?.id || excludedExpenses.has(e.id)) continue
     expenses.push({ id: e.id, occurredOn: e.occurred_on, amount: e.amount, cardCompatible: e.card_compatible === 1 })
-    expenseKeys.set(e.id, e.client_request_id)
+    expenseKeys.set(e.id, { key: e.client_request_id, version: e.updated_at })
   }
   if (overlay.expense) {
-    const { key, ...e } = overlay.expense
+    const { key, version, ...e } = overlay.expense
     expenses.push(e)
-    expenseKeys.set(e.id, key)
+    expenseKeys.set(e.id, { key, version })
   }
   const rejections = rejectionsRes
     .map((r) => ({ rowId: r.statement_row_id, expenseId: r.entry_id }))
@@ -102,8 +106,9 @@ export async function reconcileStatements(db: D1Database, env: Env, dates: strin
     const statementRow = keyOf(statementRowKeys, d.rowId, '明細データ')
     const r = statementRow.key
     if (d.kind === 'link') {
-      // 読んだときの値を WHERE に入れる(書き込みの守り)。消える支出に紐づいていた明細データは、同じ batch の前の文で NULL になっている
-      statements.push(linkKeyToPerson(keyOf(expenseKeys, d.expenseId, '支出'), r, d.unregisteredExpenseId))
+      // 読んだときの値を WHERE に入れる(書き込みの守り)。消える支出に紐づいていた明細データは、同じ batch の前の文で NULL になっている。
+      // 支出の側が読んだときのままでなく書けなかったら、次の文が batch ごと断る(表 VR の VR22)
+      statements.push(linkKeyToPerson(keyOf(expenseKeys, d.expenseId, '支出'), r, d.unregisteredExpenseId), refuseStaleAutoLink(r, d.unregisteredExpenseId))
       // まとめる(§2.4): 明細データが人の支出に移ったら未登録の支出を消す
       if (d.unregisteredExpenseId !== null) statements.push(deleteOrphanUnregisteredExpense(d.unregisteredExpenseId))
     } else {
@@ -134,4 +139,19 @@ export async function reconcileStatements(db: D1Database, env: Env, dates: strin
   // この batch で作った未登録の支出のうち、どの明細データからも指されないものを消す(他の人が先に同じ明細データを紐づけたとき)
   if (createdKeys.length > 0) statements.push(deleteUnlinkedCreated(createdKeys))
   return statements
+}
+
+/**
+ * 突き合わせを掛ける口の本体 body を走らせ、自動の紐づけが読んだ後の変化で断られたら(表 VR の VR22。利用者の入力が古いのではない)
+ * body を 1 回だけ呼び直す(対象を読む・確かめる・突き合わせを読んで評価する・batch の全部)。2 回目も断られたら onStale(VR23)
+ */
+export async function retryOnStaleAutoLink<T>(body: (attempt: number) => Promise<T>, onStale: () => T): Promise<T> {
+  for (let i = 0; i < 2; i++) {
+    try {
+      return await body(i)
+    } catch (e) {
+      if (!isStaleAutoLink(e)) throw e
+    }
+  }
+  return onStale()
 }

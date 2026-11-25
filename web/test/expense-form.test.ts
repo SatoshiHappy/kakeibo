@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { claimVersion, isRefusedEdit } from '../worker/db/entries'
 import { deleteItems, insertItem } from '../worker/db/items'
 import { jstDate } from '../worker/time'
-import { accessToken, request, serveTestCerts, uploadReceipt, versionOf } from './helpers'
+import { accessToken, deletePathOf, request, serveTestCerts, uploadReceipt, versionOf } from './helpers'
 import { addUser, clearTables, countRows, createdAtOf, runWrites, setExpenseVersion, unretireItemCategories } from './db'
 
 let token: string
@@ -187,7 +187,7 @@ describe('保存の口の検査(§1.6)', () => {
     const { id } = await (await post(b)).json<{ id: number }>()
     const opened = await versionOf(id, token)
     const before = await countRows('items')
-    expect((await request(`/api/expenses/${id}`, { method: 'DELETE', headers: headers() })).status).toBe(204)
+    expect((await request(await deletePathOf(id, token), { method: 'DELETE', headers: headers() })).status).toBe(204)
     // 直す口が作る文(版の守り・商品の消しと入れ直し)を、消した後に流す
     const write = runWrites(
       ...claimVersion(id, { occurredOn: '2026-10-03', storeName: '消された後の直し', paymentMethod: 'household_other', fromAssetId: null, baseUpdatedAt: opened }, '2026-11-17T00:00:00Z'),
@@ -230,8 +230,8 @@ describe('保存の口の検査(§1.6)', () => {
     )
     const { id } = await created.json<{ id: number }>()
     await retireItemCategory(3)
-    const patch = (position: number, itemCategoryId: number) =>
-      request(`/api/expenses/${id}/items/${position}`, { method: 'PATCH', headers: headers(), body: JSON.stringify({ itemCategoryId }) })
+    const patch = async (position: number, itemCategoryId: number) =>
+      request(`/api/expenses/${id}/items/${position}`, { method: 'PATCH', headers: headers(), body: JSON.stringify({ itemCategoryId, baseUpdatedAt: await versionOf(id, token) }) })
     expect((await patch(1, 3)).status).toBe(200)
     expect((await patch(2, 4)).status).toBe(200)
     await retireItemCategory(4)

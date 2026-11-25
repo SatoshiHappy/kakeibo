@@ -1,5 +1,6 @@
 // 支払元と振込(データと照合 表 PF・表 TR・表 TD・§4.15)
 import { expect, test } from '@playwright/test'
+import { deleteExpense } from './expenses'
 
 test('財布を選んだ支出は振込の画面で負担額から引かれ、振り込んだ額を記録・取り消しできる', async ({ page }, info) => {
   // 開発の利用者 1 人の負担額と振込の記録を書くので、2 つの幅で同時に走らせない
@@ -72,7 +73,7 @@ test('財布を選んだ支出は振込の画面で負担額から引かれ、�
     await page.getByRole('dialog', { name: /振込の記録を取り消しますか/ }).getByRole('button', { name: '取り消す' }).click()
     await expect(records).toHaveCount(0)
   } finally {
-    if (expenseId !== null) await page.request.delete(`/api/expenses/${expenseId}`, { headers: { origin } })
+    if (expenseId !== null) await deleteExpense(page, expenseId, origin)
     if (thisMonth !== null) await putAmount(thisMonth, null)
   }
 })

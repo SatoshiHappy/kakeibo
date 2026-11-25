@@ -8,7 +8,7 @@ import { models } from '../worker/ai/model'
 import { app } from '../worker/app'
 import { jstDate } from '../worker/time'
 import { addUser, clearTables, statementRowsInDb } from './db'
-import { accessToken, calledContracts, request, serveTestCerts, statementCsv, uploadReceipt, versionOf } from './helpers'
+import { accessToken, calledContracts, deletePathOf, request, serveTestCerts, statementCsv, uploadReceipt, versionOf } from './helpers'
 
 let token: string
 let seq = 0
@@ -97,8 +97,8 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
       items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 600, stockItemId: null, stockQuantity: null }],
       adjustments: [],
     })
-    await send('PATCH', `/api/expenses/${id}/items/1`, { itemCategoryId: 2 })
-    await send('DELETE', `/api/expenses/${id}`)
+    await send('PATCH', `/api/expenses/${id}/items/1`, { itemCategoryId: 2, baseUpdatedAt: await versionOf(id, token) })
+    await send('DELETE', await deletePathOf(id, token))
   })
 
   it('在庫', async () => {
@@ -126,8 +126,9 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
       paymentMethod: 'household_other', fromAssetId: null,
       dayOfMonth: 27,
     })
-    const { today } = await sendJson<{ today: string }>('GET', '/api/recurring')
-    await send('PUT', `/api/recurring/${id}`, { name: '家賃', itemCategoryId: 4, amount: 99000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 27, nextOn: today })
+    const { today, items } = await sendJson<{ today: string; items: { id: number; updatedAt: string }[] }>('GET', '/api/recurring')
+    const baseUpdatedAt = items.find((i) => i.id === id)!.updatedAt
+    await send('PUT', `/api/recurring/${id}`, { name: '家賃', itemCategoryId: 4, amount: 99000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 27, nextOn: today, baseUpdatedAt })
     await send('DELETE', `/api/recurring/${id}`)
   })
 

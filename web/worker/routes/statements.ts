@@ -1,8 +1,9 @@
 // 明細の取り込みの口。正本: docs/設計/データと照合.md 表 C・§1.8・§1.9・§2.3
 import { SERVER_KEY } from '../../shared/server-keys'
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { z } from 'zod'
-import { reconcileStatements } from '../domain/reconcile'
+import { reconcileStatements, retryOnStaleAutoLink } from '../domain/reconcile'
+import { changed } from '../domain/refused'
 import { parseStatementCsv, rowKeyOf, STATEMENT_PAYMENT_METHOD, STATEMENT_SOURCE } from '../domain/statement-csv'
 import { reviewItems } from './review'
 import { jstDate, nowIso } from '../time'
@@ -30,7 +31,9 @@ function expectedOf(form: FormData): z.infer<typeof expectedSchema> | null | 'in
 
 export const statements = new Hono<AppEnv>()
 
-statements.post('/', async (c) => {
+// 取り込み。自動の紐づけが読んだ後の変化で断られたら 1 回やり直す(表 VR の VR22・VR23)
+statements.post('/', (c) => retryOnStaleAutoLink(() => importStatement(c), () => changed(c)))
+async function importStatement(c: Context<AppEnv>) {
   const form = await c.req.formData()
   const file = form.get('file')
   if (!(file instanceof File) || file.size === 0 || file.size > MAX_FILE_BYTES) return c.json({ error: 'invalid_file' }, 400)
@@ -167,7 +170,7 @@ statements.post('/', async (c) => {
     },
     201,
   )
-})
+}
 
 // 取り込み済みの請求月(データと照合 §4.10)
 statements.get('/', async (c) => {

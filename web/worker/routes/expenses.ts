@@ -3,14 +3,15 @@ import { Hono, type Context } from 'hono'
 import { ORIGIN_RULES } from '../../shared/origins'
 import { z } from 'zod'
 import { distribute, NoDistributionTarget } from '../domain/distribute'
-import { reconcileStatements } from '../domain/reconcile'
+import { reconcileStatements, retryOnStaleAutoLink } from '../domain/reconcile'
+import { changed, refusedResponse } from '../domain/refused'
 import { jstDate, nowIso } from '../time'
-import { createBody, expenseBody, itemCategoryBody, month, type ExpenseContent } from '../../shared/contracts/inputs'
+import { createBody, deleteExpenseQuery, expenseBody, itemCategoryBody, month, type ExpenseContent } from '../../shared/contracts/inputs'
 import type { AppEnv } from '../types'
 import { statementRowsOfExpense, countStatementRowsOfExpense, occurredOnOfExpenseStatementRows } from '../db/statement_rows'
 import { itemCategoryRetirements } from '../db/item_categories'
 import { adjustmentsOfExpense, deleteAdjustments, insertAdjustment } from '../db/entry_adjustments'
-import { bumpVersion, claimVersion, deleteExpense, expenseCreatedByRequest, expenseForEdit, insertExpense, isDuplicateEntryRequest, isReceiptAlreadySaved, isRefusedEdit, isWalletWithStatement } from '../db/entries'
+import { claimVersion, claimVersionOf, deleteExpense, expenseCreatedByRequest, expenseForEdit, insertExpense, isChangedAfterRead, isDuplicateEntryRequest, isReceiptAlreadySaved } from '../db/entries'
 import { deleteItems, insertItem, itemCategory, itemRefsOfExpense, itemsOfExpense, setItemCategory } from '../db/items'
 import { methodsWithStatementExpected } from '../db/payment_methods'
 import { wallets } from '../db/assets'
@@ -138,8 +139,9 @@ expenses.get('/:id{[0-9]+}', async (c) => {
   return detail ? c.json(detail) : c.json({ error: 'not_found' }, 404)
 })
 
-// 下書きから保存 / 手入力で保存(§2.2)
-expenses.post('/', async (c) => {
+// 下書きから保存 / 手入力で保存(§2.2)。自動の紐づけが読んだ後の変化で断られたら 1 回やり直す(表 VR の VR22・VR23)
+expenses.post('/', (c) => retryOnStaleAutoLink(() => createExpense(c), () => changed(c)))
+async function createExpense(c: Context<AppEnv>) {
   const parsed = await parse(c, createBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const body = parsed.data
@@ -180,7 +182,7 @@ expenses.post('/', async (c) => {
     body.paymentMethod === WALLET
       ? []
       : await reconcileStatements(db, c.env, [body.occurredOn], {
-          expense: { id: -1, occurredOn: body.occurredOn, amount: total(dist), cardCompatible: compatible, key },
+          expense: { id: -1, occurredOn: body.occurredOn, amount: total(dist), cardCompatible: compatible, key, version: null },
         })
   try {
     await run(
@@ -216,10 +218,11 @@ expenses.post('/', async (c) => {
   }
   const created = (await first(db, expenseCreatedByRequest(body.clientRequestId)))!
   return c.json({ id: created.id }, 201)
-})
+}
 
 // 人の支出を直す(日付・店・支払元・商品・調整)。紐づけは今のまま(§2.2)
-expenses.put('/:id{[0-9]+}', async (c) => {
+expenses.put('/:id{[0-9]+}', (c) => retryOnStaleAutoLink(() => updateExpense(c), () => changed(c)))
+async function updateExpense(c: Context<AppEnv>) {
   const parsed = await parse(c, expenseBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const body = parsed.data
@@ -260,19 +263,18 @@ expenses.put('/:id{[0-9]+}', async (c) => {
     body.paymentMethod === WALLET
       ? { excludeExpenseIds: [id] }
       : linked!.n === 0
-        ? { expense: { id, occurredOn: body.occurredOn, amount: total(dist), cardCompatible: compatible, key } }
+        ? { expense: { id, occurredOn: body.occurredOn, amount: total(dist), cardCompatible: compatible, key, version: null } }
         : {},
   )
   try {
     await run(db, ...claimVersion(id, body, nowIso()), deleteItems(id), deleteAdjustments(id), ...itemWrites(key, body, dist), ...matching)
   } catch (e) {
-    // 読んだ後に、この支出かほかの支出の支払元と紐づけが割り込みで変わった(トリガー。表 PF の PF7)。読み直せば口の確かめが正しく断る
-    if (isRefusedEdit(e) || isWalletWithStatement(e)) return c.json({ error: 'changed' }, 409)
-    if (e instanceof Error && e.message.includes('FOREIGN KEY constraint failed')) return c.json({ error: 'invalid_reference' }, 400)
+    // 読んだ後に、この支出が直された・消された、この支出かほかの支出の支払元と紐づけが変わった(表 PF の PF7)= 表 VR の読み直しの規則
+    if (isChangedAfterRead(e)) return refusedResponse(c, expenseForEdit(id))
     throw e
   }
   return c.json({ id })
-})
+}
 
 // 商品カテゴリだけを直す(未登録の支出・手数料の支出で直せるのはここだけ。§6 の J6)
 expenses.patch('/:id{[0-9]+}/items/:position{[0-9]+}', async (c) => {
@@ -281,26 +283,47 @@ expenses.patch('/:id{[0-9]+}/items/:position{[0-9]+}', async (c) => {
   const db = c.var.db
   const id = Number(c.req.param('id'))
   const position = Number(c.req.param('position'))
-  const item = await first(db, itemCategory(id, position))
-  if (!item) return c.json({ error: 'not_found' }, 404)
+  const [[item], [row], onExpense] = await run(db, itemCategory(id, position), expenseForEdit(id), itemRefsOfExpense(id))
+  if (!item || !row) return c.json({ error: 'not_found' }, 404) // 表 VR の VR7
+  // 開いた後にほかの人が直した・消して同じ id で作り直した(表 VR の VR8)。書く batch でももう一度確かめる(VR10)
+  if (row.updated_at !== parsed.data.baseUpdatedAt) return c.json({ error: 'changed' }, 409)
   // やめた商品カテゴリは、この支出の商品にすでに付いているものなら使える(PUT と同じ支出の単位。§1.6)
-  const onExpense = await all(db, itemRefsOfExpense(id))
   if (!(await validItemCategoryIds(db, [parsed.data.itemCategoryId], new Set(onExpense.map((r) => r.category_id))))) return c.json({ error: 'invalid_item_category' }, 400)
-  const now = nowIso() // 版の式は同じ時刻を 2 回受ける
-  await run(db, setItemCategory(id, position, parsed.data.itemCategoryId), bumpVersion(id, now))
-  return c.json({ id })
+  let after: { updated_at: string } | undefined
+  try {
+    ;[, , , [after]] = await run(db, ...claimVersionOf(id, parsed.data.baseUpdatedAt, nowIso()), setItemCategory(id, position, parsed.data.itemCategoryId), expenseForEdit(id))
+  } catch (e) {
+    if (isChangedAfterRead(e)) return refusedResponse(c, expenseForEdit(id)) // VR10
+    throw e
+  }
+  // 書く時に支出が無かった(版を進める文・直す文が 0 行で通った)= VR11
+  if (!after) return c.json({ error: 'not_found' }, 404)
+  return c.json({ id, updatedAt: after.updated_at })
 })
 
 // 人の支出を消す。紐づけられていた行は紐づけられていない状態に戻り、レシートは下書きに戻る(§2.2)
-expenses.delete('/:id{[0-9]+}', async (c) => {
+// 表 VR の VR1〜VR6
+expenses.delete('/:id{[0-9]+}', (c) => retryOnStaleAutoLink((attempt) => deleteOne(c, attempt), () => changed(c)))
+/** attempt = 何回目か(0 から)。やり直しのときに支出が無ければ、書く時にもう無かったのと同じ 204(VR5) */
+async function deleteOne(c: Context<AppEnv>, attempt: number) {
+  const q = deleteExpenseQuery.safeParse(c.req.query())
+  if (!q.success) return c.json({ error: 'invalid_query' }, 400)
   const db = c.var.db
   const id = Number(c.req.param('id'))
   const row = await first(db, expenseForEdit(id))
-  if (!row) return c.json({ error: 'not_found' }, 404)
+  if (!row) return attempt > 0 ? c.body(null, 204) : c.json({ error: 'not_found' }, 404) // VR1(やり直しで無いのは VR5)
   if (!ORIGIN_RULES[row.origin].byPerson) return c.json({ error: 'expense_from_statement_is_fixed' }, 409)
+  // 開いた後にほかの人が直した・消して同じ id で作り直した(id は使い回されうる)。書く batch でも読んだ版の行だけを消す
+  if (row.updated_at !== q.data.baseUpdatedAt) return c.json({ error: 'changed' }, 409)
   const freed = await all(db, occurredOnOfExpenseStatementRows(id))
   // 消した支出の日付と、外れた行の利用日の周りを掛け直す。同じ batch で、消した後のデータとして評価する
   const matching = await reconcileStatements(db, c.env, [row.occurred_on, ...freed.map((f) => f.occurred_on)], { removedExpenseId: id })
-  await run(db, deleteExpense(id), ...matching)
+  try {
+    // 書く時にもう無ければ消す文は 0 行で通り、204(VR5)
+    await run(db, ...deleteExpense(id, q.data.baseUpdatedAt), ...matching)
+  } catch (e) {
+    if (isChangedAfterRead(e)) return refusedResponse(c, expenseForEdit(id), () => c.body(null, 204)) // VR4・VR5
+    throw e
+  }
   return c.body(null, 204)
-})
+}

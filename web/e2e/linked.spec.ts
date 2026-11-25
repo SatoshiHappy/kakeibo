@@ -1,5 +1,6 @@
 // 自動で紐づけられた明細を、支出を直す画面で外す(要求「突き合わせ」の「人は外せる」・データと照合 §4.7。2026-11-17 ユーザー回答)
 import { expect, test } from '@playwright/test'
+import { deleteExpense } from './expenses'
 
 test('同じ日・同じ額で自動で紐づけられた明細を、直す画面の「別の買い物」で外せる(確かめの小窓つき)', async ({ page }) => {
   await page.goto('/list')
@@ -48,6 +49,6 @@ test('同じ日・同じ額で自動で紐づけられた明細を、直す画�
     await page.getByRole('button', { name: '保存', exact: true }).click()
     await expect(page).toHaveURL(/\/list$/)
   } finally {
-    await page.request.delete(`/api/expenses/${id}`, { headers: { origin } })
+    await deleteExpense(page, id, origin)
   }
 })

@@ -3,7 +3,7 @@ import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createOne, dateIn, firstOn, MAX_TOTAL_PER_RUN, nextAfter, runRecurring } from '../worker/recurring'
 import type { Bindings } from '../worker/types'
-import { accessToken, request, serveTestCerts, statementCsv } from './helpers'
+import { accessToken, deletePathOf, request, serveTestCerts, statementCsv } from './helpers'
 import { addUser, clearTables, householdDb, deleteStatementPurchases, endRecurring, FAILING_ITEM_NAME, recurringExpenseCount, recurringMade, recurringNextOn, renameRecurring, seedRecurring, setRecurringItemCategory, setRecurringNextOn, unretireItemCategories, withFailingItems } from './db'
 
 let token: string
@@ -14,10 +14,13 @@ const json = (method: string, body?: unknown) => ({
   ...(body === undefined ? {} : { body: JSON.stringify(body) }),
 })
 const get = (path: string) => request(path, { headers: { 'cf-access-jwt-assertion': token } })
+/** 一覧の口が返す登録の版(直す口に送る baseUpdatedAt) */
+const versionOfRecurring = async (id: number) =>
+  (await (await get('/api/recurring')).json<{ items: { id: number; updatedAt: string }[] }>()).items.find((i) => i.id === id)!.updatedAt
 /** 登録から作った支出を、人が一覧から消す(口で) */
 async function deleteMade(month: string) {
   const { expenses } = await (await get(`/api/expenses?month=${month}`)).json<{ expenses: { id: number; recurring: boolean }[] }>()
-  for (const e of expenses.filter((x) => x.recurring)) expect((await request(`/api/expenses/${e.id}`, json('DELETE'))).status).toBe(204)
+  for (const e of expenses.filter((x) => x.recurring)) expect((await request(await deletePathOf(e.id, token), json('DELETE'))).status).toBe(204)
 }
 /** 日本時間のその日の 9 時(Cron の 0 時 UTC) */
 const at = (date: string) => new Date(`${date}T00:00:00Z`)
@@ -253,11 +256,11 @@ describe('毎月決まった支出の口(§4.12)', () => {
     const res = await request('/api/recurring', json('POST', { clientRequestId: `r-${++seq}`, ...base }))
     const { id } = await res.json<{ id: number }>()
     const today = (await (await get('/api/recurring')).json<{ today: string }>()).today
-    expect((await request(`/api/recurring/${id}`, json('PUT', { ...base, amount: 99000, nextOn: today }))).status).toBe(200)
+    expect((await request(`/api/recurring/${id}`, json('PUT', { ...base, amount: 99000, nextOn: today, baseUpdatedAt: await versionOfRecurring(id) }))).status).toBe(200)
     expect((await (await get('/api/recurring')).json<{ items: { id: number; amount: number }[] }>()).items.find((i) => i.id === id)).toMatchObject({ amount: 99000 })
     expect((await request(`/api/recurring/${id}`, json('DELETE'))).status).toBe(204)
     expect((await (await get('/api/recurring')).json<{ items: unknown[] }>()).items).toEqual([])
-    expect(await (await request(`/api/recurring/${id}`, json('PUT', { ...base, nextOn: today }))).json()).toEqual({ error: 'not_found' })
+    expect(await (await request(`/api/recurring/${id}`, json('PUT', { ...base, nextOn: today, baseUpdatedAt: '2000-01-01T00:00:00Z' }))).json()).toEqual({ error: 'not_found' })
     expect((await request(`/api/recurring/${id}`, json('DELETE'))).status).toBe(404)
   })
 
@@ -273,16 +276,18 @@ describe('毎月決まった支出の口(§4.12)', () => {
 
   it('直すとき、次に作る日を変えなければ過ぎた日のままでよい(額だけ直せる)。変えて今日より前なら past_date', async () => {
     const id = await seed({ day: 27, nextOn: '2026-08-27' })
-    const put = (b: object) => request(`/api/recurring/${id}`, json('PUT', { ...base, ...b }))
+    const put = async (b: object) => request(`/api/recurring/${id}`, json('PUT', { ...base, baseUpdatedAt: await versionOfRecurring(id), ...b }))
     expect((await put({ amount: 90000, nextOn: '2026-08-27' })).status).toBe(200)
     expect(await (await put({ nextOn: '2026-08-28' })).json()).toEqual({ error: 'past_date' })
   })
 
-  it('直す小窓を開いている間に次に作る日が進んでも、日を直していなければ進んだ日を残す(戻さない)', async () => {
+  it('VR14 直す小窓を開いている間に毎日の判定が次に作る日を進めた(版が進んだ)ら、409 changed で戻さない', async () => {
     const id = await seed({ day: 27, nextOn: '2026-08-27' })
-    await setRecurringNextOn(id, '2026-09-27') // Cron が進めた
-    const res = await request(`/api/recurring/${id}`, json('PUT', { ...base, amount: 95000, nextOn: '2026-08-27', baseNextOn: '2026-08-27' }))
-    expect(res.status).toBe(200)
+    const opened = await versionOfRecurring(id)
+    await setRecurringNextOn(id, '2026-09-27', '2030-01-01T00:00:00Z') // Cron が進めた(版も進む)
+    const res = await request(`/api/recurring/${id}`, json('PUT', { ...base, amount: 95000, nextOn: '2026-08-27', baseUpdatedAt: opened }))
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: 'changed' })
     expect(await nextOn(id)).toBe('2026-09-27')
   })
 

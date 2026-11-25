@@ -7,7 +7,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { KIND_CODES, KIND_RULES, kindsWith } from '../shared/kinds'
-import { createBody, expectedFields, expenseBody, itemCategoryBody, month } from '../shared/contracts/inputs'
+import { createBody, deleteExpenseQuery, expectedFields, expenseBody, itemCategoryBody, month } from '../shared/contracts/inputs'
 import type { AppEnv } from './types'
 
 const expenseFields = expenseBody.shape
@@ -98,16 +98,23 @@ function buildServer(call: ReturnType<typeof caller>) {
   server.registerTool(
     'set_item_category',
     {
-      description: '商品 1 つの商品カテゴリを直す。どの支出(明細データから作った未分類の支出を含む)にも使える。',
+      description:
+        '商品 1 つの商品カテゴリを直す。どの支出(明細データから作った未分類の支出を含む)にも使える。先に支出を読み、その updatedAt を baseUpdatedAt に渡す(後からほかの人が直していたら 409 changed で断られるので、読み直してやり直す)。続けて同じ支出を直すときは、前の応答の updatedAt を渡す。',
       inputSchema: { id: z.number().int().describe('支出の id'), position: z.number().int().describe('商品の位置(1 から)'), ...itemCategoryBody.shape },
-      annotations: { idempotentHint: true },
+      // 書くたびに版が進むので、同じ呼び出しの送り直しは 409 changed になる(冪等ではない)
+      annotations: { idempotentHint: false },
     },
-    ({ id, position, itemCategoryId }) => call(`/expenses/${id}/items/${position}`, { method: 'PATCH', json: { itemCategoryId } }),
+    ({ id, position, ...body }) => call(`/expenses/${id}/items/${position}`, { method: 'PATCH', json: body }),
   )
   server.registerTool(
     'delete_expense',
-    { description: '人が入れた支出を取り消す。紐づけていた明細データは紐づけていない状態に戻る。', inputSchema: { id: z.number().int() }, annotations: { destructiveHint: true } },
-    ({ id }) => call(`/expenses/${id}`, { method: 'DELETE' }),
+    {
+      description:
+        '人が入れた支出を取り消す。紐づけていた明細データは紐づけていない状態に戻る。先に支出を読み、その updatedAt を baseUpdatedAt に渡す(後からほかの人が直していたら 409 changed で断られるので、読み直して確かめる)。',
+      inputSchema: { id: z.number().int(), ...deleteExpenseQuery.shape },
+      annotations: { destructiveHint: true },
+    },
+    ({ id, baseUpdatedAt }) => call(`/expenses/${id}?${new URLSearchParams({ baseUpdatedAt })}`, { method: 'DELETE' }),
   )
   server.registerTool(
     'import_statement_csv',

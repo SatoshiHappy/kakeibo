@@ -19,6 +19,13 @@ export const QUANTITY_SQL = `(COALESCE((SELECT SUM(i.stock_quantity) FROM items 
  */
 export const ADVANCE_OWNER_SQL = `(SELECT a.owner_id FROM assets a WHERE a.id = e.from_asset_id AND a.kind = 'wallet')`
 
+/**
+ * 明細データの相手になる「自由な人の支出」`e`(データと照合 §3.0 の自由な支出 P。立て替えは相手にしない = 表 PF の PF7)。
+ * 突き合わせが読む文と、自動の紐づけを書く時の照らし(表 VR の VR22)が同じ条件を使う。`e` は entries の別名
+ */
+export const FREE_PERSON_EXPENSE_SQL = `e.kind = 'expense' AND e.origin IN ${BY_PERSON_ORIGINS} AND ${ADVANCE_OWNER_SQL} IS NULL
+  AND NOT EXISTS (SELECT 1 FROM statement_rows c WHERE c.entry_id = e.id)`
+
 // 額の部品(基盤 §8.4 の E3: 商品の額を足すのはこの部品だけ。文の検査のテストが部品の外の足し算を落とす)
 
 /** 商品の額の和(cond で商品を絞る)。支出の額とその内訳は、この 1 つの式から作る(足し方を変えるときはここだけ) */
@@ -65,3 +72,9 @@ export const ROW_BY_KEY = '(SELECT id FROM statement_rows WHERE source = ? AND r
 export type RowKey = { source: string; rowKey: string }
 /** ROW_BY_KEY の 2 つの値。明細データを指さないとき(null)は両方 NULL(ROW_BY_KEY が NULL になる) */
 export const rowKeyBinds = (k: RowKey | null) => [k?.source ?? null, k?.rowKey ?? null]
+
+/**
+ * 版(updated_at)を必ず進める式。時刻は秒までなので、同じ秒の 2 回目の直しは 1 秒足す(同じ版のまま後の直しが通らないように)。
+ * ? に今の時刻を 2 回。版を書く文(支出・繰り返し入力)は全部この式を使う(データと照合の表 VR)
+ */
+export const BUMP_VERSION_SQL = `CASE WHEN ? > updated_at THEN ? ELSE strftime('%Y-%m-%dT%H:%M:%SZ', updated_at, '+1 second') END`

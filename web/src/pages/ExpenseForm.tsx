@@ -2,6 +2,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { del, get, set } from 'idb-keyval'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { shownCategories, type PendingCategory } from '../lib/categoryEdits'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { Confirm } from '../components/Confirm'
 import { useModal } from '../components/useModal'
@@ -277,12 +278,13 @@ function Editor(props: {
   const remove = useMutation({
     mutationFn: () =>
       mode.kind === 'expense'
-        ? api.request('DELETE /api/expenses/:id', { id: mode.expenseId })
+        ? api.request('DELETE /api/expenses/:id', { id: mode.expenseId, baseUpdatedAt: draft.baseUpdatedAt ?? '' })
         : api.request('DELETE /api/receipts/:id', { id: (mode as { receiptId: number }).receiptId }),
     onSuccess: leave,
     onError: (e) => {
       setConfirm(null)
-      setErrors([errorText(e)])
+      // 消す口の 409 changed は、開いた後にほかの人が直した(表 VR の VR3・VR4)。直す保存の文言でなく、消していないことを知らせる
+      setErrors([e instanceof ApiError && e.code === 'changed' ? 'この支出は開いた後にほかの人が直したので、消していません。開き直して、今の内容を確かめてから消してください。' : errorText(e)])
     },
   })
   // 紐づけた明細を外す(J5)。保存と同時に走らないよう busy に入れる(口が紐づけの数を読んでから書くまでの間に外れないように)。
@@ -499,20 +501,53 @@ function Editor(props: {
 /** 表 V の V7: 明細データから作った支出(未登録の支出と手数料の支出)は商品カテゴリだけ。選んだ時点で画面を変えて保存し、失敗したら戻して知らせる(基盤 §2.3) */
 function StatementEditor({ mode, data }: { mode: Mode; data: FormResponse }) {
   const e = data.expense!
-  const [cats, setCats] = useState(() => e.items.map((i) => i.itemCategoryId))
+  // 出すのは口の値に送っている途中の値を重ねたもの(選んだ時点で出す = 基盤 §2.3)。送り終えたら読み直してから途中の値を外す
+  const [pending, setPending] = useState<(PendingCategory & { gen: number })[]>([])
+  const cats = shownCategories(
+    e.items.map((i) => i.itemCategoryId),
+    pending,
+  )
   const [error, setError] = useState<string | null>(null)
+  const qc = useQueryClient()
+  // 送るのは 1 つずつ。送る版は、直せたら口が返す進めた後の版(続けて直す 2 つ目を自分の直しで断らせない = 表 VR の VR12)。
+  // それ以外(まだ直していない・最後の直しの読み直しが済んだ・断られた後)は、読み直した口の今の版(端末の控えの値)
+  const version = useRef<string | null>(null)
+  const sending = useRef<Promise<unknown>>(Promise.resolve())
+  // 断られたら上げる。上げる前に選んで待っていた直しは送らずに一緒に取りやめる(ほかの人の直しを見ないまま上書きしない)。
+  // 断られた後の読み直しも送る順番の中で済ませるので、その間に選んだ直しは読み直した版で送る
+  const generation = useRef(0)
+  const seq = useRef(0)
   const change = async (index: number, itemCategoryId: number) => {
-    const before = cats
-    setCats((c) => c.map((x, i) => (i === index ? itemCategoryId : x)))
+    const gen = generation.current
+    const mine = { seq: ++seq.current, gen, index, itemCategoryId }
+    setPending((p) => [...p, mine])
     setError(null)
+    const send = sending.current.then(async () => {
+      if (generation.current !== gen) return 'cancelled' as const
+      try {
+        const base = version.current ?? qc.getQueryData<FormResponse>([formKey(mode)])?.expense?.updatedAt ?? e.updatedAt
+        const r = await api.request('PATCH /api/expenses/:id/items/:position', { id: e.id, position: e.items[index]!.position }, { itemCategoryId, baseUpdatedAt: base })
+        version.current = r.updatedAt
+        return 'saved' as const
+      } catch (err) {
+        generation.current += 1
+        version.current = null
+        await refetchAfterSave({ queryKey: [formKey(mode)] })
+        setPending((p) => p.filter((x) => x.gen !== gen))
+        throw err
+      }
+    })
+    sending.current = send.catch(() => undefined)
     try {
-      await api.request('PATCH /api/expenses/:id/items/:position', { id: e.id, position: e.items[index]!.position }, { itemCategoryId })
+      if ((await send) === 'cancelled') return
+      await refetchAfterSave({ queryKey: [formKey(mode)] })
+      setPending((p) => p.filter((x) => x.seq !== mine.seq))
+      // 最後に選んだ直しの読み直しが済んだら、次は口の今の版で送る(その間にほかの人が直していれば、読み直した版がそれを含む)
+      if (seq.current === mine.seq) version.current = null
     } catch (err) {
-      setCats(before)
       setError(errorText(err))
     } finally {
       void refetchLists()
-      void refetchAfterSave({ queryKey: [formKey(mode)] })
     }
   }
   return (

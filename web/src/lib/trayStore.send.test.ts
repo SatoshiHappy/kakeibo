@@ -9,9 +9,9 @@ let stored: Stored[] | undefined
 let failWrites = false
 vi.mock('idb-keyval', () => ({
   get: async () => stored,
-  set: async (_k: string, v: Stored[]) => {
+  update: async (_k: string, fn: (old: Stored[] | undefined) => Stored[]) => {
     if (failWrites) throw new Error('quota')
-    stored = v
+    stored = fn(stored)
   },
 }))
 vi.mock('./photo', () => ({ shrinkToJpeg: async () => new Blob([new Uint8Array([1])], { type: 'image/jpeg' }) }))

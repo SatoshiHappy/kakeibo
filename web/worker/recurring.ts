@@ -3,7 +3,8 @@ import { WALLET } from './domain/paidFrom'
 import { insertExpense, isDuplicateEntryRequest } from './db/entries'
 import { insertItem } from './db/items'
 import { dueRecurring, type DueRecurringRow as Row } from './db/reads/recurring'
-import { claimNext, isRefusedNext, refuseUnclaimedNext } from './db/recurring_entries'
+import { claimNext, isRefusedNext, recurringVersion, refuseUnclaimedNext } from './db/recurring_entries'
+import { isStaleAutoLink } from './db/statement_rows'
 import { all, run } from './db/run'
 import { reconcileStatements } from './domain/reconcile'
 import { SERVER_KEY } from '../shared/server-keys'
@@ -69,6 +70,13 @@ export async function runRecurring(env: Bindings, db: D1Database, now: Date): Pr
 
 type CreateResult = { kind: 'created' | 'exists'; updatedAt: string } | { kind: 'changed' }
 
+/** batch の最後に読んだ登録の版(登録は消さないので、いつも 1 行ある) */
+function versionOf(rows: unknown): string {
+  const [row] = rows as { updated_at: string }[]
+  if (!row) throw new Error('recurring: 登録の版が読めない')
+  return row.updated_at
+}
+
 /** 1 つ作る。1 つの batch で、先に next_on を進め(読んだ時の next_on・updated_at・止めていないときだけ)、
  * この batch が進めたときだけ支出を作る(進めていなければ refuseUnclaimedNext が updated_at を NULL にして batch ごと失敗させる = 何も書かない)。
  * その日の支出がもうある(UNIQUE)ときは作り直さず、next_on だけを進める */
@@ -83,9 +91,9 @@ export async function createOne(env: Bindings, db: D1Database, r: Row, cur: { on
   const matching =
     r.payment_method === WALLET
       ? []
-      : await reconcileStatements(db, env, [on], { expense: { id: -1, occurredOn: on, amount: r.amount, cardCompatible: r.card_compatible === 1, key } })
+      : await reconcileStatements(db, env, [on], { expense: { id: -1, occurredOn: on, amount: r.amount, cardCompatible: r.card_compatible === 1, key, version: null } })
   try {
-    await run(
+    const written = await run(
       db,
       claim,
       // claim の直後に置く(changes() = 直前の claim が進めた行の数。同じ batch = 同じ接続の続き)。同じ時刻の判定が 2 回走っても、進めた方だけが作る
@@ -116,14 +124,17 @@ export async function createOne(env: Bindings, db: D1Database, r: Row, cur: { on
         stockQuantity: null,
       }),
       ...matching,
+      // 進めた版(同じ秒なら 1 秒進む)を読み、次の月の claim に渡す(判定の時刻を渡すと、追いつく 2 回目以後が版の違いで断られる)
+      recurringVersion(r.id),
     )
-    return { kind: 'created', updatedAt: at }
+    return { kind: 'created', updatedAt: versionOf(written.at(-1)) }
   } catch (e) {
-    if (isRefusedNext(e)) return { kind: 'changed' }
+    // 読んだ後に直された・止められた・ほかの判定が進めた、か、自動の紐づけが読んだ後の変化で断られた(表 VR の VR23。毎日の判定はやり直さず次の日に読み直す)
+    if (isRefusedNext(e) || isStaleAutoLink(e)) return { kind: 'changed' }
     if (isDuplicateEntryRequest(e)) {
       // その日の支出がもうある(次に作る日を作った日に戻した・同時に走った)。作り直さず進める(止まらない)
-      const [res] = await run(db, claim)
-      return res.changes === 1 ? { kind: 'exists', updatedAt: at } : { kind: 'changed' }
+      const [res, version] = await run(db, claim, recurringVersion(r.id))
+      return res.changes === 1 ? { kind: 'exists', updatedAt: versionOf(version) } : { kind: 'changed' }
     }
     throw e
   }

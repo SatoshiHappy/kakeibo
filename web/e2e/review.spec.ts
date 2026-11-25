@@ -2,6 +2,7 @@
 // 楽天カードの支出を 1 つ作ると L3(明細に無い)に出る。元に戻せる操作(探す小窓・確認済み)だけを通し、終わったら支出を消す。
 // 手元の D1 に前からある明細に頼らない(CI の空の D1 でも通る)
 import { expect, test, type Page } from '@playwright/test'
+import { deleteExpense } from './expenses'
 
 /** 4 か月前の 5 日の 1 行の明細(請求月は 3 か月前)と、同じ期間の 20 日 */
 function statement(amount: number) {
@@ -71,6 +72,6 @@ test('L3 のカード: 探す小窓で明細データが並び、「確認済み
     await page.reload()
     await expect(page.getByRole('region', { name: 'カードで払いましたか?' }).filter({ hasText: store })).toHaveCount(0)
   } finally {
-    expect((await page.request.delete(`/api/expenses/${id}`, { headers: { origin } })).status()).toBe(204)
+    expect((await deleteExpense(page, id, origin)).status()).toBe(204)
   }
 })

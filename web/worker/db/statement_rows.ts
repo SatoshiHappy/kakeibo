@@ -2,7 +2,7 @@
 // 楽天カードだけの列(請求月・利用者)を NULL 不可で読む文は、取り込み先が楽天カードだけの間の形(取り込み先を足すときに口の形と一緒に直す)
 import { z } from 'zod'
 import { int, intOrNull, originOrNull, text, textOrNull } from './columns'
-import { ROW_BY_KEY, ENTRY_BY_KEY, IMPORT_BY_KEY, rowKeyBinds, type RowKey } from './parts'
+import { ROW_BY_KEY, ENTRY_BY_KEY, FREE_PERSON_EXPENSE_SQL, IMPORT_BY_KEY, rowKeyBinds, type RowKey } from './parts'
 import { read, write } from './run'
 
 /** 支出に紐づいた明細データ(支出 1 件の詳しい形) */
@@ -36,11 +36,23 @@ export const statementRowForAction = read(
   (id: number) => [id],
 )
 
-/** 明細データを人の支出に紐づける(読んだ時の紐づけ先 unregisteredExpenseId のときだけ) */
+/** 明細データを人の支出に紐づける(読んだ時の紐づけ先 unregisteredExpenseId のときだけ。支出が消されていたら外部キーで断る) */
 export const linkToPerson = write(
   "UPDATE statement_rows SET entry_id = ?, entry_origin = 'person' WHERE id = ? AND entry_id IS ?",
   (statementRowId: number, expenseId: number, unregisteredExpenseId: number | null) => [expenseId, statementRowId, unregisteredExpenseId],
 )
+
+/**
+ * linkToPerson の直後に置き、明細データがその支出に紐づいていなければ(読んだ後に紐づけ先が変わった)row_key を NULL にして
+ * NOT NULL で batch ごと断る(表 VR の VR17。明細データは消さないので、断る相手の行がいつもある)
+ */
+export const refuseUnlinked = write('UPDATE statement_rows SET row_key = NULL WHERE id = ? AND entry_id IS NOT ?', (statementRowId: number, expenseId: number) => [
+  statementRowId,
+  expenseId,
+])
+
+/** 手で紐づける batch が refuseUnlinked で断られた誤りか */
+export const isRefusedLink = (e: unknown) => e instanceof Error && e.message.includes('NOT NULL constraint failed: statement_rows.row_key')
 
 /** 明細データを人の支出 expenseId から外す(紐づいているときだけ) */
 export const unlink = write('UPDATE statement_rows SET entry_id = NULL, entry_origin = NULL WHERE id = ? AND entry_id = ?', (statementRowId: number, expenseId: number) => [
@@ -93,15 +105,36 @@ export const insertStatementRow = write(
 )
 
 /**
- * 突き合わせが決めた紐づけ: 明細データ r を人の支出(鍵 expenseKey)に紐づける(読んだ時の紐づけ先のときだけ = 書き込みの守り)。
- * 読んだ後にほかの端末が支出を消していたら、無い id 0(id は 1 から)を書いて外部キーで batch ごと断る
- * (何もしないで通すと、同じ batch で入る明細データがどの支出にも紐づかず合計から抜けるため。口は外部キーの誤りを今までどおり返す)
+ * 突き合わせが決めた紐づけ: 明細データ r を人の支出(鍵 expense.key)に紐づける(表 VR の VR21〜VR24)。書くのは次の全部が読んだときのままのときだけ:
+ * r の紐づけ先が unregisteredExpenseId(VR21 の書き込みの守り)・支出があり、版が expense.version(null = 同じ batch で作る・版を進める支出なので照らさない)・
+ * 自由(FREE_PERSON_EXPENSE_SQL)・その組が「別の買い物」でない。書けなかったときに断るかは、直後の refuseStaleAutoLink が決める。
+ * 支出は自然な鍵で引くが、版と自由の条件を同じ行に掛けるので ENTRY_BY_KEY でなく別名 e の FROM にする(FREE_PERSON_EXPENSE_SQL は e を見る)
  */
 export const linkKeyToPerson = write(
-  `UPDATE statement_rows SET entry_id = COALESCE(${ENTRY_BY_KEY}, 0), entry_origin = 'person'
-   WHERE id = ${ROW_BY_KEY} AND entry_id IS ?`,
-  (expenseKey: string, r: RowKey, unregisteredExpenseId: number | null) => [expenseKey, ...rowKeyBinds(r), unregisteredExpenseId],
+  `UPDATE statement_rows SET entry_id = m.id, entry_origin = 'person'
+   FROM (SELECT e.id FROM entries e WHERE e.client_request_id = ? AND (? IS NULL OR e.updated_at = ?) AND ${FREE_PERSON_EXPENSE_SQL}) AS m
+   WHERE statement_rows.id = ${ROW_BY_KEY} AND statement_rows.entry_id IS ?
+     AND NOT EXISTS (SELECT 1 FROM match_rejections mr WHERE mr.entry_id = m.id AND mr.statement_row_id = statement_rows.id)`,
+  (expense: { key: string; version: string | null }, r: RowKey, unregisteredExpenseId: number | null) => [
+    expense.key,
+    expense.version,
+    expense.version,
+    ...rowKeyBinds(r),
+    unregisteredExpenseId,
+  ],
 )
+
+/**
+ * linkKeyToPerson の直後に置き、r の紐づけ先がまだ読んだときのまま(= 支出の側が読んだときのままでなく、紐づけなかった)なら
+ * source を NULL にして NOT NULL で batch ごと断る(VR22)。r の紐づけ先が変わっていた(VR21)・紐づけた(VR24)ときは何もしない
+ */
+export const refuseStaleAutoLink = write(`UPDATE statement_rows SET source = NULL WHERE id = ${ROW_BY_KEY} AND entry_id IS ?`, (r: RowKey, unregisteredExpenseId: number | null) => [
+  ...rowKeyBinds(r),
+  unregisteredExpenseId,
+])
+
+/** 突き合わせの batch が refuseStaleAutoLink で断られた誤りか(利用者の口は口の本体を 1 回やり直す = VR22) */
+export const isStaleAutoLink = (e: unknown) => e instanceof Error && e.message.includes('NOT NULL constraint failed: statement_rows.source')
 
 /**
  * 明細データ r を、同じ batch で作った未登録の支出(鍵 expenseKey)に紐づける(r が紐づいていないときだけ)。

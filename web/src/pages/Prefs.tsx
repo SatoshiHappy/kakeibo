@@ -27,6 +27,8 @@ function errorText(e: unknown) {
   if (e.code === 'duplicate_name') return '同じ名前の商品カテゴリがあります。'
   if (e.code === 'system_category') return 'この商品カテゴリはやめられません(未分類か、自動の規則が使っています)。'
   if (e.code === 'budget_not_variable') return 'この商品カテゴリは予算を持たない種類になったので、予算を入れられません。読み直してください。'
+  if (e.code === 'retired_item_category') return 'この商品カテゴリはやめているので、予算を入れられません。読み直しました。'
+  if (e.code === 'changed') return '商品カテゴリが開いた後に変わりました(やめた・種類を変えたなど)。読み直したので、確かめてください。'
   if (e.code === 'used_by_recurring') return '繰り返し入力がこの商品カテゴリを使っています。先に設定の「繰り返し入力」で止めるか、商品カテゴリを変えてください。'
   return '保存できませんでした。もう一度入れてください。'
 }
@@ -242,11 +244,14 @@ function ItemCategoryDialog({
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
-    // 直すときは、種類を変えたときだけ送る(選べない種類の商品カテゴリの名前だけを直しても種類を変えない。表 M の M0)
+    // 直すときは、変えた値だけを送る(選べない種類の商品カテゴリの名前だけを直しても種類を変えない = 表 M の M0。
+    // ほかの人が同時に直したもう一方の値を、開いた時の値で戻さない = データと照合の表 VR の規則)
     const kind = String(f.get('kind'))
     const name = String(f.get('name')).trim()
-    if (target === null) send.mutate({ id: null, body: { name, kind } })
-    else send.mutate({ id: target.id, body: { name, ...(kind !== target.kind ? { kind } : {}) } })
+    if (target === null) return send.mutate({ id: null, body: { name, kind } })
+    const body = { ...(name !== target.name ? { name } : {}), ...(kind !== target.kind ? { kind } : {}) }
+    if (Object.keys(body).length === 0) return close()
+    send.mutate({ id: target.id, body })
   }
 
   return (

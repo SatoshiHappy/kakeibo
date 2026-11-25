@@ -91,8 +91,8 @@ export const contracts = {
   // 201 = 作った / 200 = 同じ clientRequestId の送り直し(作った時の版を返す)
   'POST /api/expenses': { body: input.createBody, response: json(z.union([idOnly, z.strictObject({ id: int, reused: z.literal(true), updatedAt: isoTime })])) },
   'PUT /api/expenses/:id': { body: input.expenseBody, response: json(idOnly) },
-  'PATCH /api/expenses/:id/items/:position': { body: input.itemCategoryBody, response: json(idOnly) },
-  'DELETE /api/expenses/:id': { response: empty },
+  'PATCH /api/expenses/:id/items/:position': { body: input.itemCategoryBody, response: json(z.strictObject({ id: int, updatedAt: isoTime })) },
+  'DELETE /api/expenses/:id': { query: input.deleteExpenseQuery, response: empty },
 
   'GET /api/payment-methods': { response: json(z.strictObject({ paymentMethods: z.array(codeLabel), paidFrom: z.array(paidFromOption) })) },
   'GET /api/item-categories': {
@@ -171,6 +171,7 @@ export const contracts = {
             fromAssetId: int.nullable(),
             dayOfMonth: int,
             nextOn: isoDate,
+            updatedAt: isoTime,
           }),
         ),
         itemCategories: z.array(z.strictObject({ id: int, name: z.string() })),

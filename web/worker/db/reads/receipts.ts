@@ -7,6 +7,7 @@ const aiStatus = z.enum(['waiting', 'read', 'failed'])
 
 const receiptRowSchema = z.strictObject({
   id: int,
+  client_request_id: text,
   uploaded_at: text,
   ai_status: aiStatus,
   ai_attempt: int,
@@ -20,7 +21,7 @@ export type ReceiptRow = z.output<typeof receiptRowSchema>
 
 /** レシート 1 枚と、それを指す支出 */
 export const receiptRow = read(
-  `SELECT r.id, r.uploaded_at, r.ai_status, r.ai_attempt, r.ai_requested_at, r.ai_result, r.ai_error_kind, r.ai_model, e.id AS entry_id
+  `SELECT r.id, r.client_request_id, r.uploaded_at, r.ai_status, r.ai_attempt, r.ai_requested_at, r.ai_result, r.ai_error_kind, r.ai_model, e.id AS entry_id
    FROM receipts r LEFT JOIN entries e ON e.receipt_id = r.id WHERE r.id = ?`,
   receiptRowSchema,
   (id: number) => [id],

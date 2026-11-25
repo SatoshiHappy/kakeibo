@@ -1,15 +1,16 @@
 // 確かめる一覧と、一覧での人の操作。正本: docs/設計/データと照合.md 表 A-2・表 A-3・表 L・§2.2〜§2.4
 import { WALLET } from '../domain/paidFrom'
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { originHas } from '../../shared/origins'
 import { dayDiff, Matcher, type FreeExpense, type FreeRow } from '../domain/match'
-import { reconcileStatements } from '../domain/reconcile'
+import { reconcileStatements, retryOnStaleAutoLink } from '../domain/reconcile'
+import { changed, refusedResponse } from '../domain/refused'
 import { nowIso } from '../time'
 import type { AppEnv } from '../types'
 import { reviewAckDiffBody, reviewAckNoStatementBody, reviewNoneBody, reviewPairBody, reviewSearchQuery } from '../../shared/contracts/inputs'
-import { statementRowForAction, linkToPerson, pricedStatementRow, pricedStatementRows, unlink } from '../db/statement_rows'
+import { statementRowForAction, linkToPerson, pricedStatementRow, pricedStatementRows, refuseUnlinked, unlink } from '../db/statement_rows'
 import { upsertDiffAck } from '../db/diff_acks'
-import { deleteOrphanUnregisteredExpense, isWalletWithStatement, personExpense } from '../db/entries'
+import { deleteOrphanUnregisteredExpense, isChangedAfterRead, personExpense } from '../db/entries'
 import { allRejections, insertRejection, rejectedExpensesOf } from '../db/match_rejections'
 import { insertNoStatementAck } from '../db/no_statement_acks'
 import { methodLabels } from '../db/payment_methods'
@@ -148,8 +149,11 @@ async function load(db: D1Database, statementRowId: number, expenseId?: number) 
   return { statementRow, expense }
 }
 
-// 行を人の支出に紐づける(候補を選ぶ・支出を探して足す・まとめる候補を選ぶ)。額が違ってもよい(差は表 A-3)
-review.post('/link', async (c) => {
+
+// 明細データを人の支出に紐づける(候補を選ぶ・支出を探して足す・まとめる候補を選ぶ)。額が違ってもよい(差は表 A-3)。
+// 自動の紐づけが読んだ後の変化で断られたら 1 回やり直す(表 VR の VR22・VR23)
+review.post('/link', (c) => retryOnStaleAutoLink(() => link(c), () => changed(c)))
+async function link(c: Context<AppEnv>) {
   const parsed = reviewPairBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const db = c.var.db
@@ -162,6 +166,8 @@ review.post('/link', async (c) => {
   const unregisteredExpenseId = originHas(statementRow.entry_origin, 'standsForRow') ? statementRow.entry_id : null
   const writes = [
     linkToPerson(statementRow.id, expense.id, unregisteredExpenseId),
+    // 読んだ後に明細データの紐づけ先が変わっていた(0 行)なら batch ごと断る(表 VR の VR17。後の掛け直しを読んだときの紐づけで書かない)
+    refuseUnlinked(statementRow.id, expense.id),
     ...(unregisteredExpenseId !== null ? [deleteOrphanUnregisteredExpense(unregisteredExpenseId)] : []),
   ]
   const matching = await reconcileStatements(db, c.env, [statementRow.occurred_on, expense.occurred_on], {
@@ -171,15 +177,16 @@ review.post('/link', async (c) => {
   try {
     await run(db, ...writes, ...matching)
   } catch (e) {
-    // 読んだ後に、この支出かほかの支出の支払元と紐づけが割り込みで変わった(トリガー。表 PF の PF7)。読み直せば口の確かめが正しく断る
-    if (isWalletWithStatement(e)) return c.json({ error: 'changed' }, 409)
+    // 読んだ後に、明細データの紐づけ先が変わった・支出が消された・この支出かほかの支出の支払元と紐づけが変わった(表 PF の PF7)= VR17・VR18
+    if (isChangedAfterRead(e)) return refusedResponse(c, personExpense(expense.id))
     throw e
   }
   return c.json({ ok: true })
-})
+}
 
 // 「別の買い物」: 組を拒否に入れ、紐づけられていれば外す(§2.2)
-review.post('/reject', async (c) => {
+review.post('/reject', (c) => retryOnStaleAutoLink(() => reject(c), () => changed(c)))
+async function reject(c: Context<AppEnv>) {
   const parsed = reviewPairBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const db = c.var.db
@@ -201,16 +208,24 @@ review.post('/reject', async (c) => {
             amount: freedExpense.amount,
             cardCompatible: freedExpense.card_compatible === 1,
             key: freedExpense.client_request_id,
+            // 読んだだけの支出なので、書く時に読んだ版かを照らす(表 VR の VR22)
+            version: freedExpense.updated_at,
           },
         }
       : {}),
   })
-  await run(db, ...writes, ...matching)
+  try {
+    await run(db, ...writes, ...matching)
+  } catch (e) {
+    if (isChangedAfterRead(e)) return refusedResponse(c, personExpense(expense.id)) // VR20
+    throw e
+  }
   return c.json({ ok: true })
-})
+}
 
 // 「どれでもない」: 今の候補を全部拒否に入れ、表 A-1(7 行 → 未登録の支出)を掛ける(§2.3)
-review.post('/none', async (c) => {
+review.post('/none', (c) => retryOnStaleAutoLink(() => none(c), () => changed(c)))
+async function none(c: Context<AppEnv>) {
   const parsed = reviewNoneBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const db = c.var.db
@@ -232,9 +247,15 @@ review.post('/none', async (c) => {
   const matching = await reconcileStatements(db, c.env, [statementRow.occurred_on], {
     extraRejections: cands.map((p) => ({ rowId: statementRow.id, expenseId: p.id })),
   })
-  await run(db, ...writes, ...matching)
+  try {
+    await run(db, ...writes, ...matching)
+  } catch (e) {
+    // 読んだ後に候補の支出が消された(拒否の行の外部キー)など。明細データは消さないので、読み直しの規則では 409 changed(VR20)
+    if (isChangedAfterRead(e)) return changed(c)
+    throw e
+  }
   return c.json({ ok: true })
-})
+}
 
 // 「明細に無い」を確認済みにする(表 A-2 の 5 行)
 review.post('/ack-no-statement', async (c) => {

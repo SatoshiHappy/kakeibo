@@ -276,8 +276,9 @@ function StockDialog({ view, onClose, onRetire }: { view: EditView<StockItem>; o
   const save = useMutation({
     mutationFn: async (v: { name: string; count: number; notifyDays: number }) => {
       if (item === null) return api.request('POST /api/stock', {}, v)
-      if (v.name !== item.name || v.notifyDays !== item.notifyDays)
-        await api.request('PATCH /api/stock/:id', { id: item.id }, { name: v.name, notifyDays: v.notifyDays })
+      // 変えた値だけを送る(ほかの人が同時に直したもう一方の値を、開いた時の値で戻さない = データと照合の表 VR の規則)
+      const changes = { ...(v.name !== item.name ? { name: v.name } : {}), ...(v.notifyDays !== item.notifyDays ? { notifyDays: v.notifyDays } : {}) }
+      if (Object.keys(changes).length > 0) await api.request('PATCH /api/stock/:id', { id: item.id }, changes)
       if (v.count !== item.quantity) await api.request('POST /api/stock/:id/count', { id: item.id }, { count: v.count })
     },
     onSuccess: () => onClose(),

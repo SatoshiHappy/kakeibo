@@ -17,27 +17,35 @@ export const insertReceipt = write(
 /** 初めて保存した時刻を入れる(入っていれば前の値を保つ) */
 export const markFirstSaved = write('UPDATE receipts SET first_saved_at = COALESCE(first_saved_at, ?) WHERE id = ?', (id: number, at: string) => [at, id])
 
+// 読んだレシートを書き換える文は、id に加えて送信の ID(client_request_id)も条件にする。
+// id は使い回されうる(AUTOINCREMENT でない)ので、読んだ後に消して作り直した別のレシートを書き換えない(データと照合 §2.1)
+/** 読んだレシートの自然な鍵(id と送信の ID の組) */
+export type ReceiptRef = { id: number; clientRequestId: string }
+
 /** 読み直し: 回 attempt のときだけ回を 1 増やして読み取り待ちに戻す */
 export const restartRead = write(
   `UPDATE receipts SET ai_status = 'waiting', ai_attempt = ai_attempt + 1, ai_requested_at = ?,
      ai_result = NULL, ai_error_kind = NULL
-   WHERE id = ? AND ai_attempt = ?`,
-  (id: number, attempt: number, at: string) => [at, id, attempt],
+   WHERE id = ? AND client_request_id = ? AND ai_attempt = ?`,
+  (r: ReceiptRef, attempt: number, at: string) => [at, r.id, r.clientRequestId, attempt],
 )
 
 /** 回 attempt の読み取り待ちのときだけ、読めた結果を書く */
 export const writeReadResult = write(
   `UPDATE receipts SET ai_status = 'read', ai_result = ?, ai_model = ?
-   WHERE id = ? AND ai_attempt = ? AND ai_status = 'waiting'`,
-  (id: number, attempt: number, resultJson: string, model: string) => [resultJson, model, id, attempt],
+   WHERE id = ? AND client_request_id = ? AND ai_attempt = ? AND ai_status = 'waiting'`,
+  (r: ReceiptRef, attempt: number, resultJson: string, model: string) => [resultJson, model, r.id, r.clientRequestId, attempt],
 )
 
 /** 回 attempt の読み取り待ちのときだけ、読めなかった種類を書く */
 export const writeReadFailure = write(
   `UPDATE receipts SET ai_status = 'failed', ai_error_kind = ?, ai_model = ?
-   WHERE id = ? AND ai_attempt = ? AND ai_status = 'waiting'`,
-  (id: number, attempt: number, kind: string, model: string) => [kind, model, id, attempt],
+   WHERE id = ? AND client_request_id = ? AND ai_attempt = ? AND ai_status = 'waiting'`,
+  (r: ReceiptRef, attempt: number, kind: string, model: string) => [kind, model, r.id, r.clientRequestId, attempt],
 )
 
 /** どの支出からも指されていないときだけ消す */
-export const deleteUnsavedReceipt = write('DELETE FROM receipts WHERE id = ? AND NOT EXISTS (SELECT 1 FROM entries WHERE receipt_id = ?)', (id: number) => [id, id])
+export const deleteUnsavedReceipt = write(
+  'DELETE FROM receipts WHERE id = ? AND client_request_id = ? AND NOT EXISTS (SELECT 1 FROM entries WHERE receipt_id = ?)',
+  (r: ReceiptRef) => [r.id, r.clientRequestId, r.id],
+)

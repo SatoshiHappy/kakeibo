@@ -1,7 +1,7 @@
 // 要確認の口の読み(2 つ以上の表に触れるもの)。正本: docs/設計/データと照合.md 表 A-2・表 A-3・表 L・§4.9
 import { z } from 'zod'
 import { flag, int, intOrNull, text } from '../columns'
-import { ADVANCE_OWNER_SQL, AMOUNT_SQL, BY_PERSON_ORIGINS, DIFF_SQL, STANDS_FOR_ROW_ORIGINS } from '../parts'
+import { ADVANCE_OWNER_SQL, AMOUNT_SQL, BY_PERSON_ORIGINS, DIFF_SQL, FREE_PERSON_EXPENSE_SQL, STANDS_FOR_ROW_ORIGINS } from '../parts'
 import { read } from '../run'
 
 /** 人の支出と、額・紐づいた明細データの数と和・片付けた印(立て替えは明細データの相手にしないので除く = 表 PF の PF7) */
@@ -66,10 +66,10 @@ export const searchStatementRowsForExpense = read(
 
 /** 支出 1 件の自然な鍵・日付・カードと合うか・額・紐づいた明細データの数 */
 export const expenseForRelease = read(
-  `SELECT e.id, e.client_request_id, e.occurred_on, pm.card_compatible, ${AMOUNT_SQL} AS amount,
+  `SELECT e.id, e.client_request_id, e.updated_at, e.occurred_on, pm.card_compatible, ${AMOUNT_SQL} AS amount,
           (SELECT count(*) FROM statement_rows WHERE entry_id = e.id) AS n
    FROM entries e JOIN payment_methods pm ON pm.code = e.payment_method WHERE e.id = ? AND e.kind = 'expense'`,
-  z.strictObject({ id: int, client_request_id: text, occurred_on: text, card_compatible: int, amount: int, n: int }),
+  z.strictObject({ id: int, client_request_id: text, updated_at: text, occurred_on: text, card_compatible: int, amount: int, n: int }),
   (id: number) => [id],
 )
 
@@ -77,7 +77,7 @@ export const expenseForRelease = read(
 export const freePersonExpenses = read(
   `SELECT e.id, e.occurred_on, pm.card_compatible, ${AMOUNT_SQL} AS amount
    FROM entries e JOIN payment_methods pm ON pm.code = e.payment_method
-   WHERE e.kind = 'expense' AND e.origin IN ${BY_PERSON_ORIGINS} AND ${ADVANCE_OWNER_SQL} IS NULL AND NOT EXISTS (SELECT 1 FROM statement_rows c WHERE c.entry_id = e.id)`,
+   WHERE ${FREE_PERSON_EXPENSE_SQL}`,
   z.strictObject({ id: int, occurred_on: text, card_compatible: int, amount: int }),
 )
 

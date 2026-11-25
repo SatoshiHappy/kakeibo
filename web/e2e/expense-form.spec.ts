@@ -1,6 +1,7 @@
 // 確かめて保存(基盤 §6 の主な流れ「レシートを確かめて保存」・データと照合 §4.7・表 V)。
 // 手元の Worker は AI の鍵を持たないので、読み取りは「読めなかった」(V3)になる。そこから手で入れて保存し、直し、消す
 import { expect, test, type Page } from '@playwright/test'
+import { deleteExpense } from './expenses'
 
 async function jpeg(page: Page) {
   const data = await page.evaluate(() => {
@@ -96,5 +97,5 @@ test('手で入力して保存すると撮るに戻る', async ({ page }) => {
   await page.getByRole('button', { name: '保存', exact: true }).click()
   const { id } = (await (await posted).json()) as { id: number }
   await expect(page).toHaveURL(/\/capture$/)
-  expect((await page.request.delete(`/api/expenses/${id}`, { headers: { origin: new URL(page.url()).origin } })).status()).toBe(204)
+  expect((await deleteExpense(page, id, new URL(page.url()).origin)).status()).toBe(204)
 })

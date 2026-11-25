@@ -2,7 +2,7 @@
 import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { reconcileStatements } from '../worker/domain/reconcile'
-import { accessToken, request, serveTestCerts, statementCsv, type StatementLine, versionOf } from './helpers'
+import { accessToken, deletePathOf, request, serveTestCerts, statementCsv, type StatementLine, versionOf } from './helpers'
 import { addUser, clearTables, householdDb, deleteUncategorizedRole, expenseRows, integrityCounts, runWrites, statementRowsInDb, withoutUncategorized, statementRawCells } from './db'
 
 let token: string
@@ -186,7 +186,7 @@ describe('人の支出を消す・直す(§2.2)', () => {
   it('紐づけられた支出を消すと、行は未登録の支出に戻る(候補が無くなる → 7 行)', async () => {
     const p = await saveExpense(day(10), 1200)
     await importCsv([{ date: day(10), amount: 1200 }])
-    const res = await request(`/api/expenses/${p}`, { method: 'DELETE', headers: auth() })
+    const res = await request(await deletePathOf(p, token), { method: 'DELETE', headers: auth() })
     expect(res.status).toBe(204)
     const [ch] = await statementRows()
     expect(ch.expense_origin).toBe('statement_purchase')
@@ -214,7 +214,7 @@ describe('人の支出を消す・直す(§2.2)', () => {
   it('未登録の支出は消せない', async () => {
     await importCsv([{ date: day(10), amount: 1200 }])
     const [e] = await expenseRows()
-    expect((await request(`/api/expenses/${e.id}`, { method: 'DELETE', headers: auth() })).status).toBe(409)
+    expect((await request(await deletePathOf(e.id, token), { method: 'DELETE', headers: auth() })).status).toBe(409)
   })
 })
 
@@ -336,7 +336,7 @@ describe('手数料の支出の商品カテゴリ(表 F)', () => {
     expect((await request(`/api/expenses/${p}/items/1`, {
       method: 'PATCH',
       headers: { ...auth(), 'content-type': 'application/json' },
-      body: JSON.stringify({ itemCategoryId: 1 }),
+      body: JSON.stringify({ itemCategoryId: 1, baseUpdatedAt: await versionOf(p, token) }),
     })).status).toBe(200)
     expect(await feeItemCategories()).toEqual({ A: 3 })
   })
@@ -352,7 +352,7 @@ describe('整合の問い合わせ(§3.0。どれも 0 件)', () => {
       { date: day(7), amount: 300, shop: 'C' },
       { date: day(8), amount: '-', fee: 10, shop: 'D' },
     ])
-    await request(`/api/expenses/${a}`, { method: 'DELETE', headers: auth() })
+    await request(await deletePathOf(a, token), { method: 'DELETE', headers: auth() })
     expect(await integrityCounts()).toEqual({ orphanStatementPurchases: 0, expensesWithoutItems: 0 })
   })
 })
@@ -405,17 +405,17 @@ describe('読んでから書くまでの割り込み', () => {
     const [after] = await statementRows()
     expect(after).toMatchObject({ expense_id: personId, expense_origin: 'person' })
   })
-  it('突き合わせが紐づけると決めた人の支出が、書く前にほかの端末で消されたら、batch ごと外部キーで断る(何も書かない)', async () => {
+  it('突き合わせが紐づけると決めた人の支出が、書く前にほかの端末で消されたら、batch ごと断る(何も書かない。表 VR の VR22)', async () => {
     await importCsv([{ date: day(10), amount: 1000 }])
     const [row] = await statementRows()
     expect(row!.expense_origin).toBe('statement_purchase')
     const { id, key } = await saveExpenseWithKey(day(10), 999) // 額が違うので、保存の時点では紐づかない
     // 直した後の値(額 1000)で突き合わせを読んで決める = 未登録の支出の明細データを、この支出に紐づける文
-    const matching = await reconcileStatements(householdDb(), env, [day(10)], { expense: { id, occurredOn: day(10), amount: 1000, cardCompatible: true, key } })
+    const matching = await reconcileStatements(householdDb(), env, [day(10)], { expense: { id, occurredOn: day(10), amount: 1000, cardCompatible: true, key, version: null } })
     expect(matching.some((w) => w.sql.includes("entry_origin = 'person'") && w.binds[0] === key)).toBe(true)
-    expect((await request(`/api/expenses/${id}`, { method: 'DELETE', headers: auth() })).status).toBe(204)
+    expect((await request(await deletePathOf(id, token), { method: 'DELETE', headers: auth() })).status).toBe(204)
     // 口では書く前の割り込みを起こせないので、決めた文を消した後に流す
-    await expect(runWrites(...matching)).rejects.toThrow('FOREIGN KEY constraint failed')
+    await expect(runWrites(...matching)).rejects.toThrow('NOT NULL constraint failed: statement_rows.source')
     const [after] = await statementRows()
     expect(after).toMatchObject({ expense_id: row!.expense_id, expense_origin: 'statement_purchase' })
   })

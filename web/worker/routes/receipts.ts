@@ -130,9 +130,10 @@ receipts.get('/:id{[0-9]+}/images/:position{[0-9]+}', async (c) => {
 receipts.post('/:id{[0-9]+}/read', async (c) => {
   const db = c.var.db
   const id = Number(c.req.param('id'))
-  const row = await first(db, receiptRow(id))
+  // 行と画像は 1 つの batch で読む(間に消して作り直した別のレシートの画像を混ぜない)
+  const [[row], images] = await run(db, receiptRow(id), imagesOf(id))
   if (!row) return c.json({ error: 'not_found' }, 404)
-  const images = await all(db, imagesOf(id))
+  const ref = { id, clientRequestId: row.client_request_id }
   if (images.some((i) => i.stored_at === null)) return c.json({ error: 'images_not_stored' }, 409)
 
   const display = readDisplay(row.ai_status, row.ai_requested_at, new Date())
@@ -140,8 +141,12 @@ receipts.post('/:id{[0-9]+}/read', async (c) => {
 
   let attempt = row.ai_attempt
   if (display === 'failed' || display === 'timed_out') {
-    const [res] = await run(db, restartRead(id, attempt, nowIso()))
-    if (res.changes === 0) return c.json({ error: 'conflict' }, 409)
+    const [res] = await run(db, restartRead(ref, attempt, nowIso()))
+    if (res.changes === 0) {
+      // 読み直しの規則(データと照合の表 VR): 捨てられていた(作り直した別のレシートを含む)なら 404、あれば同時の読み直し 409 conflict
+      const [now] = await all(db, receiptRow(id)).then((rows) => rows.filter((r) => r.client_request_id === row.client_request_id))
+      return now ? c.json({ error: 'conflict' }, 409) : c.json({ error: 'not_found' }, 404)
+    }
     attempt += 1
   }
 
@@ -160,14 +165,16 @@ receipts.post('/:id{[0-9]+}/read', async (c) => {
   }
 
   const outcome = await readReceipt(c.env, bytes, itemCategories, stockItems)
-  // 今の回の応答だけを書く(遅れた前の回・2 回目の同時の読み取りは 0 行)
+  // 今の回の応答だけを書く(遅れた前の回・2 回目の同時の読み取り・読む間に消して作り直した別のレシートは 0 行)
   if (outcome.ok) {
-    await run(db, writeReadResult(id, attempt, JSON.stringify(outcome.result), outcome.model))
+    await run(db, writeReadResult(ref, attempt, JSON.stringify(outcome.result), outcome.model))
   } else {
-    await run(db, writeReadFailure(id, attempt, outcome.kind, outcome.model))
+    await run(db, writeReadFailure(ref, attempt, outcome.kind, outcome.model))
   }
-  const after = await first(db, receiptRow(id))
-  return c.json(present(after!, images, new Date()))
+  const [[after], afterImages] = await run(db, receiptRow(id), imagesOf(id))
+  // 読む間に捨てられた(作り直した別のレシートを含む)なら、頼んだレシートはもう無い
+  if (!after || after.client_request_id !== row.client_request_id) return c.json({ error: 'not_found' }, 404)
+  return c.json(present(after, afterImages, new Date()))
 })
 
 // 下書きを捨てる: 保存されていないときだけ行を消し、消せたら R2 の画像を消す(§1.7)。
@@ -175,11 +182,10 @@ receipts.post('/:id{[0-9]+}/read', async (c) => {
 receipts.delete('/:id{[0-9]+}', async (c) => {
   const db = c.var.db
   const id = Number(c.req.param('id'))
-  const row = await first(db, receiptRow(id))
+  const [[row], images] = await run(db, receiptRow(id), imagesOf(id))
   if (!row) return c.json({ error: 'not_found' }, 404)
   if (row.entry_id !== null) return c.json({ error: 'saved_receipt' }, 409)
-  const images = await all(db, imagesOf(id))
-  const [res] = await run(db, deleteUnsavedReceipt(id))
+  const [res] = await run(db, deleteUnsavedReceipt({ id, clientRequestId: row.client_request_id }))
   if (res.changes === 0) return c.json({ error: 'saved_receipt' }, 409)
   if (images.length > 0) await c.env.RECEIPTS.delete(images.map((i) => i.r2_key))
   return c.body(null, 204)

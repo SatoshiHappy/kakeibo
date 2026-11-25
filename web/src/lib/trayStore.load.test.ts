@@ -5,7 +5,7 @@ vi.mock('idb-keyval', () => ({
   get: async () => {
     throw new Error('idb_unavailable')
   },
-  set: async () => undefined,
+  update: async () => undefined,
 }))
 vi.mock('./photo', () => ({ shrinkToJpeg: async () => new Blob() }))
 const request = vi.fn()
