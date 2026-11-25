@@ -22,9 +22,9 @@ function errorText(e: unknown): string {
   if (!(e instanceof ApiError) || e.status === null) return '通信できませんでした。通信のある所でもう一度押してください。'
   switch (e.code) {
     case 'month_mismatch':
-      return 'ほかの端末で記録が変わっていました。読み直したので、月と額を確かめてもう一度押してください。'
+      return 'ほかの端末で記録か負担額が変わっていました。読み直したので、月と額を確かめてもう一度押してください。'
     case 'no_contribution':
-      return '負担額が入っていません。先に負担額を入れてください。'
+      return '負担額がありません。設定の「負担額」で入れてください。'
     case 'not_latest':
       return '取り消せるのは最後の月の記録だけです。'
     case 'not_found':
@@ -132,7 +132,7 @@ function MemberPanel({ m }: { m: Member }) {
               ))}
             </ul>
           )}
-          {view.carry !== null && <p className="note">立て替えが {yen(view.carry)} 多いので、この月は 0 円で「振り込んだ」を記録すると、次の月の振込から引きます。</p>}
+          {view.carry !== null && <p className="note">引く額が負担額より {yen(view.carry)} 多いので、この月は 0 円で「振り込んだ」を記録すると、次の月の振込から引きます。</p>}
           <div className="row2 pad">
             <button className="pbtn" type="button" onClick={() => (setUndoError(null), setRecording(true))}>
               振り込んだ

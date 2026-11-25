@@ -10,6 +10,11 @@ test('財布を選んだ支出は振込の画面で負担額から引かれ、�
   const store = `E2E 立て替え ${crypto.randomUUID().slice(0, 6)}`
   let expenseId: number | null = null
   let thisMonth: string | null = null
+  const putAmount = (fromMonth: string, contribution: number | null) =>
+    page.request.put(`/api/contributions/${me.id}`, { headers: { origin, 'content-type': 'application/json' }, data: { fromMonth, contribution } })
+  // 手元の D1 に前に入れた負担額があれば、なしにしてから始める(履歴の行は消せない = データと照合 §1.20)
+  const start = (await (await page.request.get('/api/contributions')).json()) as { members: { userId: number; amounts: { fromMonth: string; amount: number | null }[] }[] }
+  for (const a of start.members.find((m) => m.userId === me.id)!.amounts) if (a.amount !== null) await putAmount(a.fromMonth, null)
   try {
     // 手入力: 支払元は楽天カードから始まり、自分の財布を選べる
     await page.goto('/expenses/new')
@@ -35,8 +40,8 @@ test('財布を選んだ支出は振込の画面で負担額から引かれ、�
     await form.getByLabel('毎月の負担額(円)').fill('1,000')
     await form.getByRole('button', { name: '保存' }).click()
     const history = amounts.getByRole('list', { name: `${me.displayName}の負担額の履歴` })
-    await expect(history.getByRole('listitem').first()).toContainText('¥1,000')
-    await expect(history.getByRole('listitem').first()).toContainText(`${Number(thisMonth.slice(5, 7))}月から`)
+    const label = `${Number(thisMonth.slice(0, 4))}年${Number(thisMonth.slice(5, 7))}月から`
+    await expect(history.getByRole('listitem').filter({ hasText: label })).toContainText('¥1,000')
     await page.getByRole('link', { name: '設定に戻る' }).click()
     await page.getByRole('navigation', { name: '画面の切り替え' }).getByRole('link', { name: /振込/ }).click()
     await expect(panel.getByText(/月分の振込/)).toBeVisible()
@@ -61,6 +66,6 @@ test('財布を選んだ支出は振込の画面で負担額から引かれ、�
     await expect(records).toHaveCount(0)
   } finally {
     if (expenseId !== null) await page.request.delete(`/api/expenses/${expenseId}`, { headers: { origin } })
-    if (thisMonth !== null) await page.request.put(`/api/contributions/${me.id}`, { headers: { origin, 'content-type': 'application/json' }, data: { fromMonth: thisMonth, contribution: null } })
+    if (thisMonth !== null) await putAmount(thisMonth, null)
   }
 })

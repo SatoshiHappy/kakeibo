@@ -15,26 +15,33 @@ export function contributionAt(amounts: ContributionAmount[], month: string): nu
   return hit?.amount ?? null
 }
 
-/** 次の月 = その人の記録の最後の月の次の月(記録が無ければ今月 thisMonth = 日本時間) */
-export function nextMonth(payments: Payment[], thisMonth: string): string {
+/**
+ * 次の月(表 TR)= 起点の月以後で、効く負担額が NULL でない最初の月。起点 = 最後の記録の次の月(記録が無ければ履歴の最初の月)。
+ * そういう月が無ければ null(TR1)。負担額が「なし」の期間の月は記録の対象でないので飛ばす
+ */
+export function nextMonth(payments: Payment[], amounts: ContributionAmount[]): string | null {
   const last = latest(payments)
-  return last === null ? thisMonth : addMonths(last.month, 1)
+  const start = last === null ? null : addMonths(last.month, 1)
+  if (start !== null && contributionAt(amounts, start) !== null) return start
+  // 起点に効く額が無い・なし → 起点より後(記録が無ければ全部)の、額のある行の最も古い月
+  let found: string | null = null
+  for (const a of amounts) if (a.amount !== null && (start === null || a.fromMonth > start) && (found === null || a.fromMonth < found)) found = a.fromMonth
+  return found
 }
 
 const latest = (payments: Payment[]) => payments.reduce<Payment | null>((a, p) => (a === null || p.month > a.month ? p : a), null)
 
 /**
- * 表 TR。次の月に効く負担額(contribution)が NULL なら null(TR1)。payments はその人の記録(順は問わない)、advances はその人の今の立て替えの全部。
+ * 表 TR の 2〜4 行。month = 次の月(nextMonth)、contribution = その月に効く負担額。payments はその人の記録(順は問わない)、advances はその人の今の立て替えの全部。
  * 次に振り込む額 = 負担額 + 記録の差の和(due − paid) − 立て替えの和 = 負担額 + carried − advanceChange
  */
-export function nextContribution(contribution: number | null, payments: Payment[], advances: Advance[], thisMonth: string) {
-  if (contribution === null) return null
+export function nextContribution(month: string, contribution: number, payments: Payment[], advances: Advance[]) {
   const last = latest(payments)
   const recordDiff = payments.reduce((s, p) => s + p.due - p.paid, 0)
   const advanceTotal = advances.reduce((s, a) => s + a.amount, 0)
   const atLast = last?.advancesTotal ?? 0
   return {
-    month: nextMonth(payments, thisMonth),
+    month,
     amount: contribution + recordDiff - advanceTotal,
     // 前の振込から繰り越す額(正 = 足りなかった分、負 = 多く振り込んだ・引ききれなかった立て替え)
     carried: recordDiff - atLast,

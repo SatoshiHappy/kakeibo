@@ -30,8 +30,8 @@ type Members = {
     payments: { month: string; due: number; paid: number; createdAt: string }[]
   }[]
 }
-/** 負担額の履歴の行を、どの次の月にも効く昔の月から入れる */
-const LONG_AGO = '2000-01'
+/** 負担額の履歴の行を今月から入れる(記録が無ければ次の月 = 今月) */
+const START = thisMonth
 const me = async (token: string) => (await (await send(token, 'GET', '/api/me')).json<{ id: number; displayName: string }>())
 const options = async (token: string) => (await (await send(token, 'GET', '/api/expense-form')).json<Options>())
 const walletOf = async (token: string) => {
@@ -182,19 +182,19 @@ describe('表 TR・表 TD 振込', () => {
   it('TR1: 負担額が無ければ次の振込を出さない。TD9・TD10: 負担額を入れる・消す(無い人は 404)', async () => {
     const id = (await me(alice)).id
     expect((await memberOf(id)).next).toBeNull()
-    expect((await send(alice, 'PUT', '/api/contributions/999999', { fromMonth: LONG_AGO, contribution: 1 })).status).toBe(404)
-    expect((await send(alice, 'PUT', `/api/contributions/${id}`, { fromMonth: LONG_AGO, contribution: -1 })).status).toBe(400)
-    expect((await send(alice, 'PUT', `/api/contributions/${id}`, { fromMonth: LONG_AGO, contribution: 180000 })).status).toBe(200)
+    expect((await send(alice, 'PUT', '/api/contributions/999999', { fromMonth: START, contribution: 1 })).status).toBe(404)
+    expect((await send(alice, 'PUT', `/api/contributions/${id}`, { fromMonth: START, contribution: -1 })).status).toBe(400)
+    expect((await send(alice, 'PUT', `/api/contributions/${id}`, { fromMonth: START, contribution: 180000 })).status).toBe(200)
     expect((await memberOf(id)).contribution).toBe(180000)
   })
   it('TD10: 負担額は月から効く履歴。同じ月は置き換え、次の月に効く額が表 TR の負担額になり、記録の due はその月に効く額', async () => {
     const id = (await me(alice)).id
-    const m0 = thisMonth // 記録が無いので次の月 = 今月
+    const m0 = thisMonth
     const m1 = addMonths(m0, 1)
-    // 次の月の後から効く額だけ → 次の月にはまだ効かない(TR1)
+    // 記録が無ければ次の月は負担額のある最初の月
     await send(alice, 'PUT', `/api/contributions/${id}`, { fromMonth: m1, contribution: 2000 })
-    expect((await memberOf(id)).next).toBeNull()
-    // 次の月ちょうどから効く額 → 効く。同じ月の 2 回目は置き換え
+    expect((await memberOf(id)).next).toMatchObject({ month: m1, amount: 2000 })
+    // それより前の月から効く額を足すと、次の月はその月。同じ月の 2 回目は置き換え
     await send(alice, 'PUT', `/api/contributions/${id}`, { fromMonth: m0, contribution: 999 })
     await send(alice, 'PUT', `/api/contributions/${id}`, { fromMonth: m0, contribution: 1000 })
     const m = await memberOf(id)
@@ -217,11 +217,14 @@ describe('表 TR・表 TD 振込', () => {
     const after = await memberOf(id)
     expect(after.payments.map((p) => p.due)).toEqual([2000, 1000])
     expect(after.next).toBeNull()
+    // なしの期間の後に額があれば、なしの月を飛ばしてその月から
+    await send(alice, 'PUT', `/api/contributions/${id}`, { fromMonth: addMonths(m0, 4), contribution: 3000 })
+    expect((await memberOf(id)).next).toMatchObject({ month: addMonths(m0, 4), amount: 3000 })
     expect((await send(alice, 'PUT', `/api/contributions/${id}`, { fromMonth: '2026-13', contribution: 1 })).status).toBe(400)
   })
   it('TR2・TD4: 立て替えを引いた額を出し、記録すると次の月分。後から入れた立て替え・振り込んだ差も次に入る。相手の分も記録できる', async () => {
     const id = (await me(bob)).id
-    await send(alice, 'PUT', `/api/contributions/${id}`, { fromMonth: LONG_AGO, contribution: 120000 })
+    await send(alice, 'PUT', `/api/contributions/${id}`, { fromMonth: START, contribution: 120000 })
     // アリスが、ボブの財布で払ったレシートを入れる
     await createId(alice, expenseBody('wallet', await walletOf(bob), 3000))
     await createId(alice, expenseBody('rakuten_card', null, 5000)) // 家計の分は引かない
@@ -241,7 +244,7 @@ describe('表 TR・表 TD 振込', () => {
   })
   it('TR3・TR4: 立て替えが負担額と同じなら 0、多ければ負(画面が 0 円と繰り越しを出す)', async () => {
     const id = (await me(alice)).id
-    await send(alice, 'PUT', `/api/contributions/${id}`, { fromMonth: LONG_AGO, contribution: 1000 })
+    await send(alice, 'PUT', `/api/contributions/${id}`, { fromMonth: START, contribution: 1000 })
     await createId(alice, expenseBody('wallet', await walletOf(alice), 1000))
     expect((await memberOf(id)).next!.amount).toBe(0)
     await createId(alice, expenseBody('wallet', await walletOf(alice), 500))
@@ -251,7 +254,7 @@ describe('表 TR・表 TD 振込', () => {
     const id = (await me(alice)).id
     expect((await send(alice, 'POST', '/api/contributions/999999/payments', { month: '2026-11', paid: 1 })).status).toBe(404)
     expect(await (await send(alice, 'POST', `/api/contributions/${id}/payments`, { month: '2026-11', paid: 1 })).json()).toEqual({ error: 'no_contribution' })
-    await send(alice, 'PUT', `/api/contributions/${id}`, { fromMonth: LONG_AGO, contribution: 1000 })
+    await send(alice, 'PUT', `/api/contributions/${id}`, { fromMonth: START, contribution: 1000 })
     const month = (await memberOf(id)).next!.month
     const other = month === '2030-01' ? '2030-02' : '2030-01'
     expect(await (await send(alice, 'POST', `/api/contributions/${id}/payments`, { month: other, paid: 1 })).json()).toEqual({ error: 'month_mismatch' })
@@ -261,7 +264,7 @@ describe('表 TR・表 TD 振込', () => {
   })
   it('TD5・TD6・TD7・TD8: 取り消せるのは最後の月の、見た版の記録だけ(無い 404・入れ直した別の記録は changed・最後でない 409)', async () => {
     const id = (await me(alice)).id
-    await send(alice, 'PUT', `/api/contributions/${id}`, { fromMonth: LONG_AGO, contribution: 1000 })
+    await send(alice, 'PUT', `/api/contributions/${id}`, { fromMonth: START, contribution: 1000 })
     const m1 = (await memberOf(id)).next!.month
     await atTime(later(10), () => send(alice, 'POST', `/api/contributions/${id}/payments`, { month: m1, paid: 1000 }))
     const m2 = (await memberOf(id)).next!.month

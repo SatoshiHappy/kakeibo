@@ -8,7 +8,7 @@ import { advances } from '../db/reads/contributions'
 import { run } from '../db/run'
 import { members } from '../db/users'
 import { contributionAt, nextContribution, nextMonth } from '../domain/contributions'
-import { jstDate, nowIso } from '../time'
+import { nowIso } from '../time'
 import type { AppEnv } from '../types'
 
 async function parse<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
@@ -19,21 +19,21 @@ async function parse<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
 /** 全部の人の表 TR の行 */
 async function view(db: D1Database) {
   const [people, payments, advanceRows, amountRows] = await run(db, members(), contributionPayments(), advances(), contributionAmounts())
-  const thisMonth = jstDate().slice(0, 7)
   return people.map((p) => {
     const amounts = amountRows.filter((r) => r.user_id === p.id).map((r) => ({ fromMonth: r.from_month, amount: r.amount }))
     const mine = payments.filter((r) => r.user_id === p.id).map((r) => ({ month: r.month, due: r.due, paid: r.paid, advancesTotal: r.advances_total, createdAt: r.created_at }))
     const myAdvances = advanceRows
       .filter((a) => a.owner_id === p.id)
       .map((a) => ({ expenseId: a.id, occurredOn: a.occurred_on, storeName: a.store_name, amount: a.amount, updatedAt: a.updated_at }))
-    // 表 TR の負担額 = 次の月に効く負担額(§1.20)
-    const contribution = contributionAt(amounts, nextMonth(mine, thisMonth))
+    // 表 TR の負担額 = 次の月に効く負担額(§1.20)。次の月が無ければ TR1
+    const month = nextMonth(mine, amounts)
+    const contribution = month === null ? null : contributionAt(amounts, month)
     return {
       userId: p.id,
       name: p.display_name,
       contribution,
       amounts,
-      next: nextContribution(contribution, mine, myAdvances, thisMonth),
+      next: month === null || contribution === null ? null : nextContribution(month, contribution, mine, myAdvances),
       payments: mine.map((r) => ({ month: r.month, due: r.due, paid: r.paid, createdAt: r.createdAt })),
     }
   })

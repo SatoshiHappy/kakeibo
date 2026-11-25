@@ -58,7 +58,7 @@ export function ContributionAmounts() {
         </div>
       )}
       {q.data ? (
-        q.data.members.map((m) => <MemberAmounts key={m.userId} m={m} onSave={(fromMonth, contribution) => save.mutate({ userId: m.userId, fromMonth, contribution })} onInvalid={setError} />)
+        q.data.members.map((m) => <MemberAmounts key={m.userId} m={m} onSave={(fromMonth, contribution, saved) => save.mutate({ userId: m.userId, fromMonth, contribution }, { onSuccess: saved })} onInvalid={setError} />)
       ) : (
         <p className="note">{q.isError ? '読み込めませんでした。通信のある所で開き直してください。' : '読み込み中…'}</p>
       )}
@@ -66,7 +66,16 @@ export function ContributionAmounts() {
   )
 }
 
-function MemberAmounts({ m, onSave, onInvalid }: { m: Member; onSave: (fromMonth: string, contribution: number | null) => void; onInvalid: (text: string) => void }) {
+function MemberAmounts({
+  m,
+  onSave,
+  onInvalid,
+}: {
+  m: Member
+  /** saved = 保存が通ったとき(入力欄を空にする。断られたら入れた値を残して押し直せるように) */
+  onSave: (fromMonth: string, contribution: number | null, saved: () => void) => void
+  onInvalid: (text: string) => void
+}) {
   const titleId = useId()
   const thisMonth = currentMonth()
   const submit = (e: FormEvent<HTMLFormElement>) => {
@@ -75,8 +84,7 @@ function MemberAmounts({ m, onSave, onInvalid }: { m: Member; onSave: (fromMonth
     const data = new FormData(form)
     const amount = parseBudget(String(data.get('amount') ?? ''))
     if (amount === undefined) return onInvalid(`${m.name}: 負担額は 0 以上の数で入れてください(空ならその月から対象にしない)。`)
-    onSave(String(data.get('fromMonth')), amount)
-    form.reset()
+    onSave(String(data.get('fromMonth')), amount, () => form.reset())
   }
   return (
     <section className="panel" aria-labelledby={titleId}>
