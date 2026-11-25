@@ -30,3 +30,9 @@ export function monthChoices(thisMonth: string, amounts: Pick<Member['amounts'][
 export function withAmount(amounts: Member['amounts'], fromMonth: string, amount: number | null): Member['amounts'] {
   return [...amounts.filter((a) => a.fromMonth !== fromMonth), { fromMonth, amount }].sort((a, b) => (a.fromMonth < b.fromMonth ? 1 : -1))
 }
+
+/** 負担額の画面の履歴の行の印(§4.16): 今月に効く行 = 今、それより後の月の行 = 予定、前の行 = 前 */
+export function amountRows(amounts: Member['amounts'], thisMonth: string): (Member['amounts'][number] & { when: 'future' | 'current' | 'past' })[] {
+  const current = amounts.reduce<string | null>((c, a) => (a.fromMonth <= thisMonth && (c === null || a.fromMonth > c) ? a.fromMonth : c), null)
+  return amounts.map((a) => ({ ...a, when: a.fromMonth > thisMonth ? 'future' : a.fromMonth === current ? 'current' : 'past' }))
+}

@@ -2,8 +2,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useId, useState, type FormEvent } from 'react'
 import { Screen, TopBar } from '../components/Shell'
+import { useModal } from '../components/useModal'
 import { ApiError, BAR_ERROR_TEXT, shownInBar, pathOf } from '../lib/api'
-import { monthChoices, withAmount, type Member } from '../lib/contributions'
+import { amountRows, monthChoices, withAmount, type Member } from '../lib/contributions'
 import { currentMonth, monthLabel, yen } from '../lib/format'
 import { parseBudget } from '../lib/prefs'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
@@ -58,7 +59,7 @@ export function ContributionAmounts() {
         </div>
       )}
       {q.data ? (
-        q.data.members.map((m) => <MemberAmounts key={m.userId} m={m} onSave={(fromMonth, contribution, saved) => save.mutate({ userId: m.userId, fromMonth, contribution }, { onSuccess: saved })} onInvalid={setError} />)
+        q.data.members.map((m) => <MemberAmounts key={m.userId} m={m} onSave={(fromMonth, contribution) => save.mutate({ userId: m.userId, fromMonth, contribution })} />)
       ) : (
         <p className="note">{q.isError ? '読み込めませんでした。通信のある所で開き直してください。' : '読み込み中…'}</p>
       )}
@@ -66,46 +67,75 @@ export function ContributionAmounts() {
   )
 }
 
-function MemberAmounts({
-  m,
-  onSave,
-  onInvalid,
-}: {
-  m: Member
-  /** saved = 保存が通ったとき(入力欄を空にする。断られたら入れた値を残して押し直せるように) */
-  onSave: (fromMonth: string, contribution: number | null, saved: () => void) => void
-  onInvalid: (text: string) => void
-}) {
+function MemberAmounts({ m, onSave }: { m: Member; onSave: (fromMonth: string, contribution: number | null) => void }) {
   const titleId = useId()
+  const [changing, setChanging] = useState(false)
   const thisMonth = currentMonth()
-  const submit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    const form = e.currentTarget
-    const data = new FormData(form)
-    const amount = parseBudget(String(data.get('amount') ?? ''))
-    if (amount === undefined) return onInvalid(`${m.name}: 負担額は 0 以上の数で入れてください(空ならその月から対象にしない)。`)
-    onSave(String(data.get('fromMonth')), amount, () => form.reset())
-  }
+  const rows = amountRows(m.amounts, thisMonth)
   return (
     <section className="panel" aria-labelledby={titleId}>
-      <h2 id={titleId}>
-        <span>{m.name}</span>
+      <h2>
+        <span id={titleId}>{m.name}</span>
+        <button className="textbtn" type="button" onClick={() => setChanging(true)} aria-label={`${m.name}の負担額を変える`}>
+          変える
+        </button>
       </h2>
-      {m.amounts.length > 0 ? (
+      {rows.length > 0 ? (
         <ul className="plain" aria-label={`${m.name}の負担額の履歴`}>
-          {m.amounts.map((a) => (
-            <li key={a.fromMonth} className="lrow sub">
-              <span>{monthLabel(a.fromMonth)}から</span>
-              <span className="num">{a.amount === null ? 'なし' : yen(a.amount)}</span>
+          {rows.map((a) => (
+            <li key={a.fromMonth} className={a.when === 'past' ? 'lrow sub' : 'lrow'}>
+              <span className="mi">
+                {monthLabel(a.fromMonth)}から
+                {a.when === 'current' && <span className="tag ok">今</span>}
+                {a.when === 'future' && <span className="tag wait">予定</span>}
+              </span>
+              {a.when === 'current' ? <b className="num">{a.amount === null ? 'なし' : yen(a.amount)}</b> : <span className="num">{a.amount === null ? 'なし' : yen(a.amount)}</span>}
             </li>
           ))}
         </ul>
       ) : (
         <p className="note">負担額がありません</p>
       )}
-      <form onSubmit={submit} aria-label={`${m.name}の負担額を足す`}>
-        <div className="frow2">
-          <label className="frow">
+      <ChangeDialog open={changing} m={m} thisMonth={thisMonth} onSave={onSave} onClose={() => setChanging(false)} />
+    </section>
+  )
+}
+
+/** 負担額を変える小窓(いつから・毎月の額)。口が断るのは人がいないときだけなので、押した時点で履歴に出して閉じる(基盤 §2.3) */
+function ChangeDialog({
+  open,
+  m,
+  thisMonth,
+  onSave,
+  onClose,
+}: {
+  open: boolean
+  m: Member
+  thisMonth: string
+  onSave: (fromMonth: string, contribution: number | null) => void
+  onClose: () => void
+}) {
+  const ref = useModal(open)
+  const titleId = useId()
+  const [error, setError] = useState<string | null>(null)
+  const close = () => {
+    setError(null)
+    onClose()
+  }
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const data = new FormData(e.currentTarget)
+    const amount = parseBudget(String(data.get('amount') ?? ''))
+    if (amount === undefined) return setError('負担額は 0 以上の数で入れてください(空ならその月から対象にしない)。')
+    onSave(String(data.get('fromMonth')), amount)
+    close()
+  }
+  return (
+    <dialog ref={ref} className="sheet" aria-labelledby={titleId} onClose={close}>
+      {open && (
+        <form onSubmit={submit}>
+          <h2 id={titleId}>{m.name}の負担額を変える</h2>
+          <label className="fld">
             <span>いつから</span>
             <select name="fromMonth" defaultValue={thisMonth}>
               {monthChoices(thisMonth, m.amounts).map((month) => (
@@ -115,17 +145,25 @@ function MemberAmounts({
               ))}
             </select>
           </label>
-          <label className="frow">
-            <span>毎月</span>
-            <input name="amount" inputMode="numeric" placeholder="なし" aria-label="毎月の負担額(円)" />
+          <label className="fld">
+            <span>毎月の負担額(円)</span>
+            <input name="amount" inputMode="numeric" autoFocus placeholder="なし" />
           </label>
-        </div>
-        <div className="row2 pad">
-          <button className="pbtn" type="submit">
-            保存
-          </button>
-        </div>
-      </form>
-    </section>
+          {error && (
+            <p className="ferr" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="sheet-actions">
+            <button className="sbtn" type="button" onClick={close}>
+              やめる
+            </button>
+            <button className="pbtn" type="submit">
+              保存
+            </button>
+          </div>
+        </form>
+      )}
+    </dialog>
   )
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { monthChoices, monthNumber, nextView, withAmount } from './contributions'
+import { amountRows, monthChoices, monthNumber, nextView, withAmount } from './contributions'
 
 describe('表 TR の出し方(画面)', () => {
   it('TR2・TR3: 0 以上ならその額を出し、「振り込んだ」の初めの値もその額', () => {
@@ -32,5 +32,16 @@ describe('負担額の画面(§4.16)', () => {
       { fromMonth: '2027-04', amount: 200000 },
       { fromMonth: '2026-11', amount: null },
     ])
+  })
+  it('履歴の印は、今月に効く行が今・後の月が予定・前の行が前(境の月そのものは今)', () => {
+    const rows = [
+      { fromMonth: '2027-04', amount: 200000 },
+      { fromMonth: '2026-11', amount: 180000 },
+      { fromMonth: '2026-01', amount: 150000 },
+    ]
+    expect(amountRows(rows, '2026-11').map((r) => r.when)).toEqual(['future', 'current', 'past'])
+    expect(amountRows(rows, '2026-10').map((r) => r.when)).toEqual(['future', 'future', 'current'])
+    expect(amountRows(rows, '2027-04').map((r) => r.when)).toEqual(['current', 'past', 'past'])
+    expect(amountRows(rows.slice(0, 1), '2026-11').map((r) => r.when)).toEqual(['future'])
   })
 })
