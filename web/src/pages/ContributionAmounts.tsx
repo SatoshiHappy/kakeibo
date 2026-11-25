@@ -3,19 +3,18 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { InfoTip } from '../components/InfoTip'
-import { MonthBar, Screen, useMonthParam } from '../components/Shell'
-import { effectiveAmountRow } from '../../shared/contributions'
+import { Icon } from '../components/Icon'
+import { Screen, TopBar, useMonthParam } from '../components/Shell'
+import { CONTRIBUTION_MAX, effectiveAmountRow } from '../../shared/contributions'
 import { ApiError, BAR_ERROR_TEXT, shownInBar, pathOf } from '../lib/api'
-import { withAmount, type Member } from '../lib/contributions'
-import { monthLabel } from '../lib/format'
+import { amountSource, withAmount, type Member } from '../lib/contributions'
+import { monthLabel, shiftMonth } from '../lib/format'
 import { parseBudget } from '../lib/prefs'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import type { Res } from '../../shared/contracts'
 
 const PATH = pathOf('GET /api/contributions')
 type Response = Res<'GET /api/contributions'>
-/** 口が受ける負担額の上限(shared/contracts の contributionBody と同じ) */
-const MAX = 100_000_000
 /** 先の月の負担額も入れられるように、月の帯は 12 か月先まで進める */
 const AHEAD = 12
 
@@ -25,6 +24,8 @@ function errorText(e: unknown): string {
   if (e.code === 'not_found') return 'この人はもういません。読み直してください。'
   return '保存できませんでした。もう一度入れてください。'
 }
+
+const sourceText = (s: ReturnType<typeof amountSource>) => (s.kind === 'none' ? 'まだ入れていない' : s.kind === 'this' ? 'この月から' : `${monthLabel(s.fromMonth)}から`)
 
 export function ContributionAmounts() {
   const nav = useMonthParam(AHEAD)
@@ -56,9 +57,15 @@ export function ContributionAmounts() {
     onSettled: () => refetchAfterSave({ predicate: (x) => x.queryKey[0] === PATH }),
   })
 
+  const goMonth = (m: string) => {
+    // iPhone の Safari は押してもフォーカスが動かないので、入力欄を作り直す前に離れさせて保存する
+    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
+    nav.go(m)
+  }
+
   const onBlur = (m: Member, current: number | null, value: string) => {
     const amount = parseBudget(value)
-    if (amount === undefined || (amount !== null && amount > MAX)) return setError(`${m.name}: 負担額は 0 から 1 億までの数で入れてください(空ならこの月から対象にしない)。`)
+    if (amount === undefined || (amount !== null && amount > CONTRIBUTION_MAX)) return setError(`${m.name}: 負担額は 0 から 1 億までの数で入れてください(空ならこの月から対象にしない)。`)
     if (amount !== current) save.mutate({ userId: m.userId, fromMonth: month, contribution: amount })
   }
 
@@ -67,17 +74,10 @@ export function ContributionAmounts() {
       label="負担額"
       tabs={false}
       top={
-        <MonthBar
-          nav={nav}
+        <TopBar
+          title="負担額"
           left={{ to: '/settings', label: '設定に戻る' }}
-          layout="twoLine"
-          title={
-            <>
-              <span className="sub">負担額</span>
-              {monthLabel(month)}
-            </>
-          }
-          aside={
+          right={
             <InfoTip label="負担額の説明">
               <p>入れた額はこの月から効き、次に額を変えた月の前まで続きます。前の月はそのままです。</p>
               <p>空にすると、この月から振込の対象にしません。</p>
@@ -86,6 +86,16 @@ export function ContributionAmounts() {
         />
       }
     >
+      {/* 月の切り替え(題の帯の戻ると並べない)。移る前に入力欄を離れさせ、入れかけの額をその月で保存する */}
+      <div className="monthsw">
+        <button className="iconbtn" type="button" aria-label="前の月" onClick={() => goMonth(shiftMonth(month, -1))}>
+          <Icon name="back" />
+        </button>
+        <b>{monthLabel(month)}</b>
+        <button className="iconbtn" type="button" aria-label="次の月" disabled={month >= nav.latest} onClick={() => goMonth(shiftMonth(month, 1))}>
+          <Icon name="next" />
+        </button>
+      </div>
       {error && (
         <div className="errline" role="alert">
           <span>{error}</span>
@@ -107,7 +117,7 @@ export function ContributionAmounts() {
                     {m.name}
                     <br />
                     {/* この月の額がどの月から続いているか */}
-                    <span className="sub">{row === null ? 'まだ入れていない' : row.fromMonth === month ? 'この月から' : `${monthLabel(row.fromMonth)}から`}</span>
+                    <span className="sub">{sourceText(amountSource(row, month))}</span>
                   </label>
                 </span>
                 <span className="yen">

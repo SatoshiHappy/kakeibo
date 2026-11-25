@@ -18,3 +18,12 @@ export function withAmount(amounts: Member['amounts'], fromMonth: string, amount
   return [...amounts.filter((a) => a.fromMonth !== fromMonth), { fromMonth, amount }].sort((a, b) => (a.fromMonth < b.fromMonth ? 1 : -1))
 }
 
+
+/**
+ * 負担額の画面の各行の「どの月から続いている額か」(§4.16)。row = その月に効く行(shared/contributions の effectiveAmountRow)。
+ * none = まだ入れていない・this = この月に入れた額・from = 前の月(fromMonth)から続く額
+ */
+export function amountSource(row: { fromMonth: string } | null, month: string): { kind: 'none' } | { kind: 'this' } | { kind: 'from'; fromMonth: string } {
+  if (row === null) return { kind: 'none' }
+  return row.fromMonth === month ? { kind: 'this' } : { kind: 'from', fromMonth: row.fromMonth }
+}

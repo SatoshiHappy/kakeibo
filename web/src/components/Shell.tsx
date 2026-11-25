@@ -95,17 +95,12 @@ export function useMonthParam(ahead = 0): MonthNav {
   return { month, thisMonth, latest, go, params }
 }
 
-/** 月を 1 か月ずつ送る上の帯。‹ と › は両端で、› は今月で止まる。題と aside は ‹ と › の間に並ぶ(aside は › の手前)。
+/** 月を 1 か月ずつ送る上の帯。‹ と › は両端で、› は進める最後の月(nav.latest。ふつうは今月)で止まる。題と aside は ‹ と › の間に並ぶ(aside は › の手前)。
  *  layout = 題の形(center = 1 行で真ん中・twoLine = 左に寄せた 2 段) */
-export function MonthBar({ nav, title, layout, aside, left }: { nav: MonthNav; title: ReactNode; layout: 'center' | 'twoLine'; aside?: ReactNode; left?: TopBarLeft }) {
+export function MonthBar({ nav, title, layout, aside }: { nav: MonthNav; title: ReactNode; layout: 'center' | 'twoLine'; aside?: ReactNode }) {
   const { month, latest, go } = nav
   return (
     <header className="bar-top">
-      {left && (
-        <Link className="iconbtn" to={left.to} aria-label={left.label}>
-          <Icon name="back" />
-        </Link>
-      )}
       <button className="iconbtn" type="button" aria-label="前の月" onClick={() => go(shiftMonth(month, -1))}>
         <Icon name="back" />
       </button>

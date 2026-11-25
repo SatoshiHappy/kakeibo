@@ -14,7 +14,7 @@ import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 
 const PATH = pathOf('GET /api/contributions')
 /** 正は +、負は −(内訳の行) */
-const signedYen = (n: number) => (n > 0 ? `+${yen(n)}` : `−${yen(-n)}`)
+const signedYen = (n: number) => (n > 0 ? `+${yen(n)}` : n < 0 ? `−${yen(-n)}` : yen(0))
 const refetch = () => refetchAfterSave({ predicate: (x) => x.queryKey[0] === PATH })
 
 function errorText(e: unknown): string {
@@ -101,8 +101,8 @@ function MemberPanel({ m }: { m: Member }) {
             </span>
             <b className="num big">{yen(view.shown)}</b>
           </div>
-          {/* 立て替えの合計だけを出し、内訳と明細は押して開く(2026-11-26 ユーザー指摘) */}
-          <button className="lrow recur" type="button" onClick={() => setDetail(true)} aria-label={`${m.name}の立て替え ${yen(m.next.advanceChange)}。内訳と明細を開く`}>
+          {/* 立て替えの合計だけを出し、内訳と立て替えの一覧は押して開く(2026-11-26 ユーザー指摘) */}
+          <button className="lrow recur" type="button" onClick={() => setDetail(true)} aria-label={`${m.name}の立て替え ${yen(m.next.advanceChange)}。内訳と立て替えの一覧を開く`}>
             <span className="mi">立て替え</span>
             <span className="sub">
               <span className="num">{yen(m.next.advanceChange)}</span> ›
@@ -154,12 +154,12 @@ function MemberPanel({ m }: { m: Member }) {
   )
 }
 
-/** 次に振り込む額の内訳と、前の振込の後に入れた・直した立て替えの明細(表 TR)。見るだけの小窓 */
+/** 次に振り込む額の内訳と、前の振込の後に入れた・直した立て替えの一覧(表 TR)。見るだけの小窓 */
 function DetailDialog({ open, m, next, shown, onClose }: { open: boolean; m: Member; next: NonNullable<Member['next']>; shown: number; onClose: () => void }) {
   const ref = useModal(open)
   const titleId = useId()
   const closeRef = useRef<HTMLButtonElement>(null)
-  // 開いたときは閉じるに置く(showModal は最初の押せる所 = 明細の行に置いて枠を出すため、開いた後に移す)
+  // 開いたときは閉じるに置く(showModal は最初の押せる所 = 立て替えの行に置いて枠を出すため、開いた後に移す)
   useEffect(() => {
     if (open) closeRef.current?.focus()
   }, [open])
@@ -192,7 +192,7 @@ function DetailDialog({ open, m, next, shown, onClose }: { open: boolean; m: Mem
           </ul>
           <h3 className="subhead">前の振込の後に入れた・直した立て替え</h3>
           {next.advances.length > 0 ? (
-            <ul className="plain" aria-label="立て替えの明細">
+            <ul className="plain" aria-label="立て替えの一覧">
               {next.advances.map((a) => (
                 <li key={a.expenseId}>
                   <Link className="lrow sub" to={`/expenses/${a.expenseId}`}>

@@ -36,7 +36,6 @@ test('財布を選んだ支出は振込の画面で負担額から引かれ、�
     await expect(page).toHaveURL(/\/contribution-amounts$/)
     thisMonth = await page.evaluate(() => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit' }).format(new Date()))
     const yearMonth = `${Number(thisMonth.slice(0, 4))}年${Number(thisMonth.slice(5, 7))}月`
-    await expect(page.getByRole('heading', { level: 1 })).toContainText(yearMonth)
     const input = page.getByRole('region', { name: `${yearMonth}の負担額` }).getByLabel(new RegExp(me.displayName))
     await input.fill('1,000')
     await input.blur()
@@ -51,7 +50,7 @@ test('財布を選んだ支出は振込の画面で負担額から引かれ、�
     const before = (await (await page.request.get('/api/contributions')).json()) as { members: { userId: number; next: { amount: number } | null }[] }
     const amount = before.members.find((m) => m.userId === me.id)!.next!.amount
     expect(amount).toBeLessThanOrEqual(700) // ほかの財布の支出があればさらに引かれる
-    // 立て替えは合計だけを出し、押すと内訳と明細の小窓
+    // 立て替えは合計だけを出し、押すと内訳と立て替えの一覧の小窓
     await panel.getByRole('button', { name: /の立て替え/ }).click()
     const detail = page.getByRole('dialog', { name: /月分の内訳/ })
     await expect(detail.getByRole('link', { name: new RegExp(store) })).toBeVisible()

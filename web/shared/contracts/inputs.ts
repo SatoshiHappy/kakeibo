@@ -1,5 +1,6 @@
 // 口の入力(問い合わせと体)の型。画面の API・Worker・外の AI の道具(worker/mcp.ts)が同じ型を使う(基盤 §8.1・§5)。
 // 中身は段 2 で Worker の口から動かしたまま(検査の規則は変えない)。説明(describe)は MCP の道具の説明になるので、正本(データと照合 §1.6・§5)の定義どおりに書く
+import { CONTRIBUTION_MAX } from '../contributions'
 import { z } from 'zod'
 import { isRealDate } from '../dates'
 import { KIND_CODES, KIND_RULES } from '../kinds'
@@ -154,7 +155,7 @@ export const updateRecurringBody = z.strictObject({ ...recurringFields, nextOn: 
 
 // ---- 負担額と振込の記録(§1.19・表 TD)
 
-export const contributionBody = z.strictObject({ fromMonth: month, contribution: z.number().int().min(0).max(100_000_000).nullable() })
+export const contributionBody = z.strictObject({ fromMonth: month, contribution: z.number().int().min(0).max(CONTRIBUTION_MAX).nullable() })
 export const contributionPaymentBody = z.strictObject({ month, paid: z.number().int().min(0).max(100_000_000) })
 /** 取り消す記録の版(画面が見た記録の createdAt。消して入れ直した別の記録を消さない) */
 export const contributionPaymentDeleteQuery = z.strictObject({ createdAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/) })

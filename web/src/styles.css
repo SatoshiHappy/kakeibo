@@ -408,3 +408,6 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 .lrow .big { font-size: 20px; font-weight: 700; }
 .pbtn.wide { width: 100%; }
 .sheet .subhead { font-size: 12px; font-weight: 700; color: var(--muted); margin: 16px 0 4px; }
+/* 負担額の画面の月の切り替え(題の帯の下。§4.16) */
+.monthsw { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.monthsw b { font-size: 17px; }
