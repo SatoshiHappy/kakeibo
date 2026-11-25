@@ -9,6 +9,7 @@ test('財布を選んだ支出は振込の画面で負担額から引かれ、�
   const wallet = `${me.displayName}の財布`
   const store = `E2E 立て替え ${crypto.randomUUID().slice(0, 6)}`
   let expenseId: number | null = null
+  let thisMonth: string | null = null
   try {
     // 手入力: 支払元は楽天カードから始まり、自分の財布を選べる
     await page.goto('/expenses/new')
@@ -22,11 +23,22 @@ test('財布を選んだ支出は振込の画面で負担額から引かれ、�
     expenseId = ((await (await posted).json()) as { id: number }).id
     await expect(page).toHaveURL(/\/capture$/)
 
-    // 振込のタブ: 負担額を入れると、立て替えを引いた額が出る
+    // 振込のタブ: 負担額が無ければ負担額の画面へのリンクだけ
     await page.getByRole('navigation', { name: '画面の切り替え' }).getByRole('link', { name: /振込/ }).click()
     const panel = page.getByRole('region', { name: me.displayName })
-    await panel.getByLabel('負担額(毎月)').fill('1,000')
-    await panel.getByLabel('負担額(毎月)').blur()
+    await panel.getByRole('link', { name: /負担額を入れる/ }).click()
+    // 負担額の画面(設定から開く): いつからの初めの値は今月。入れると履歴に出る(後始末は同じ月を「なし」に置き換える)
+    await expect(page).toHaveURL(/\/contribution-amounts$/)
+    const amounts = page.getByRole('region', { name: me.displayName })
+    const form = amounts.getByRole('form', { name: `${me.displayName}の負担額を足す` })
+    thisMonth = await form.getByLabel('いつから').inputValue()
+    await form.getByLabel('毎月の負担額(円)').fill('1,000')
+    await form.getByRole('button', { name: '保存' }).click()
+    const history = amounts.getByRole('list', { name: `${me.displayName}の負担額の履歴` })
+    await expect(history.getByRole('listitem').first()).toContainText('¥1,000')
+    await expect(history.getByRole('listitem').first()).toContainText(`${Number(thisMonth.slice(5, 7))}月から`)
+    await page.getByRole('link', { name: '設定に戻る' }).click()
+    await page.getByRole('navigation', { name: '画面の切り替え' }).getByRole('link', { name: /振込/ }).click()
     await expect(panel.getByText(/月分の振込/)).toBeVisible()
     const before = (await (await page.request.get('/api/contributions')).json()) as { members: { userId: number; next: { amount: number } | null }[] }
     const amount = before.members.find((m) => m.userId === me.id)!.next!.amount
@@ -49,6 +61,6 @@ test('財布を選んだ支出は振込の画面で負担額から引かれ、�
     await expect(records).toHaveCount(0)
   } finally {
     if (expenseId !== null) await page.request.delete(`/api/expenses/${expenseId}`, { headers: { origin } })
-    await page.request.put(`/api/contributions/${me.id}`, { headers: { origin, 'content-type': 'application/json' }, data: { contribution: null } })
+    if (thisMonth !== null) await page.request.put(`/api/contributions/${me.id}`, { headers: { origin, 'content-type': 'application/json' }, data: { fromMonth: thisMonth, contribution: null } })
   }
 })

@@ -31,6 +31,7 @@ import * as stockItems from '../worker/db/stock_items'
 import * as stockMoves from '../worker/db/stock_moves'
 import * as users from '../worker/db/users'
 import * as assets from '../worker/db/assets'
+import * as contributionAmounts from '../worker/db/contribution_amounts'
 import * as contributionPayments from '../worker/db/contribution_payments'
 import * as readsContributions from '../worker/db/reads/contributions'
 import { contributions } from '../worker/routes/contributions'
@@ -136,7 +137,7 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   for (const k of q<{ code: string }>('SELECT code FROM item_category_kinds')) direct.push(itemCategoryKinds.kindExists(k.code))
   for (const p of q<{ code: string }>('SELECT code FROM payment_methods')) direct.push(paymentMethods.cardCompatibleOf(p.code), paymentMethods.methodExists(p.code), paymentMethods.methodForPaidFrom(p.code))
   for (const a of [...q<{ id: number }>('SELECT id FROM assets'), { id: 0 }]) direct.push(assets.assetForPaidFrom(a.id))
-  direct.push(contributionPayments.contributionPayments(), readsContributions.advances(), users.members())
+  direct.push(contributionPayments.contributionPayments(), contributionAmounts.contributionAmounts(), readsContributions.advances(), users.members())
   direct.push(itemCategories.itemCategoryRetirements(), itemCategories.itemCategoryIds(), stockItems.stockRetirements(), stockItems.activeStockItems())
   direct.push(itemCategories.activeItemCategoriesExceptKinds(['savings']), pushSubscriptions.listSubscriptions(), expenseRows.firstOccurredOn(), readsReview.freePersonExpenses())
   for (const c of q<{ id: number }>('SELECT id FROM item_categories')) direct.push(itemCategories.itemCategoryState(c.id))

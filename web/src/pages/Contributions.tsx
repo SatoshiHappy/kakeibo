@@ -1,5 +1,5 @@
 // 振込(下のタブの 4 つ目)。正本: データと照合 §4.15・表 TR・表 TD
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { Confirm } from '../components/Confirm'
@@ -10,12 +10,9 @@ import { ApiError, BAR_ERROR_TEXT, shownInBar, pathOf } from '../lib/api'
 import { monthNumber, nextView, type Member } from '../lib/contributions'
 import { parseYen } from '../lib/expenseForm'
 import { shortDate, yen } from '../lib/format'
-import { parseBudget } from '../lib/prefs'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
-import type { Res } from '../../shared/contracts'
 
 const PATH = pathOf('GET /api/contributions')
-type Response = Res<'GET /api/contributions'>
 /** 正は +、負は −(内訳の行) */
 const signedYen = (n: number) => (n > 0 ? `+${yen(n)}` : `−${yen(-n)}`)
 const refetch = () => refetchAfterSave({ predicate: (x) => x.queryKey[0] === PATH })
@@ -41,32 +38,6 @@ function errorText(e: unknown): string {
 
 export function Contributions() {
   const q = useApiQuery('GET /api/contributions', {})
-  const qc = useQueryClient()
-  const [error, setError] = useState<string | null>(null)
-
-  // 負担額は入力欄を離れたら保存(予算と同じ)。押した時点で画面に出し、失敗したら戻して知らせる(基盤 §2.3)
-  const saveContribution = useMutation({
-    scope: { id: 'contribution' },
-    mutationFn: ({ userId, contribution }: { userId: number; contribution: number | null }) =>
-      api.request('PUT /api/contributions/:userId', { userId }, { contribution }),
-    onMutate: async ({ userId, contribution }) => {
-      setError(null)
-      await qc.cancelQueries({ queryKey: [PATH] })
-      const before = qc.getQueryData<Response>([PATH])
-      if (before) qc.setQueryData<Response>([PATH], { members: before.members.map((m) => (m.userId === userId ? { ...m, contribution } : m)) })
-      return { before }
-    },
-    onError: (e, _v, ctx) => {
-      if (ctx?.before) qc.setQueryData([PATH], ctx.before)
-      setError(errorText(e))
-    },
-    onSettled: refetch,
-  })
-  const onBlur = (m: Member, value: string) => {
-    const amount = parseBudget(value)
-    if (amount === undefined) return setError(`${m.name}: 負担額は 0 以上の数で入れてください(空なら振込の対象にしない)。`)
-    if (amount !== m.contribution) saveContribution.mutate({ userId: m.userId, contribution: amount })
-  }
 
   return (
     <Screen
@@ -79,21 +50,14 @@ export function Contributions() {
             <InfoTip label="振込の説明">
               <p>負担額から、自分の財布で立て替えた分を引いた額が、次に家計の口座へ振り込む額です。</p>
               <p>振り込んだら「振り込んだ」で実際の額を記録します。多く・少なく振り込んだ差と、後から入れた立て替えは次の額に入ります。</p>
+              <p>負担額は設定の「負担額」で、何月から効くかを付けて入れます。</p>
             </InfoTip>
           }
         />
       }
     >
-      {error && (
-        <div className="errline" role="alert">
-          <span>{error}</span>
-          <button className="textbtn" type="button" onClick={() => setError(null)}>
-            閉じる
-          </button>
-        </div>
-      )}
       {q.data ? (
-        q.data.members.map((m) => <MemberPanel key={m.userId} m={m} onBlur={onBlur} />)
+        q.data.members.map((m) => <MemberPanel key={m.userId} m={m} />)
       ) : (
         <p className="note">{q.isError ? '読み込めませんでした。通信のある所で開き直してください。' : '読み込み中…'}</p>
       )}
@@ -101,9 +65,8 @@ export function Contributions() {
   )
 }
 
-function MemberPanel({ m, onBlur }: { m: Member; onBlur: (m: Member, value: string) => void }) {
+function MemberPanel({ m }: { m: Member }) {
   const titleId = useId()
-  const inputId = useId()
   const [recording, setRecording] = useState(false)
   const [undoing, setUndoing] = useState<{ month: string; createdAt: string } | null>(null)
   const [undoError, setUndoError] = useState<string | null>(null)
@@ -123,23 +86,12 @@ function MemberPanel({ m, onBlur }: { m: Member; onBlur: (m: Member, value: stri
       <h2 id={titleId}>
         <span>{m.name}</span>
       </h2>
-      <div className="lrow contrib">
-        <label htmlFor={inputId} className="mi">
-          負担額(毎月)
-        </label>
-        <span className="yen">
-          <span aria-hidden="true">¥</span>
-          {/* key: 保存の失敗で戻したとき・読み直したときに入力欄を今の額から作り直す */}
-          <input
-            key={`${m.userId}:${m.contribution}`}
-            id={inputId}
-            inputMode="numeric"
-            defaultValue={m.contribution === null ? '' : m.contribution.toLocaleString('en-US')}
-            placeholder="なし"
-            onBlur={(e) => onBlur(m, e.currentTarget.value)}
-          />
-        </span>
-      </div>
+      {m.next === null && (
+        <Link className="lrow" to="/contribution-amounts">
+          <span className="mi">負担額がありません</span>
+          <span className="sub">負担額を入れる ›</span>
+        </Link>
+      )}
       {m.next && view && (
         <>
           <div className="lrow">

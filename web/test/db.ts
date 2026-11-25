@@ -21,6 +21,7 @@ const CLEAR_ORDER = [
   'recurring_entries',
   'budgets',
   'contribution_payments',
+  'contribution_amounts',
 ] as const
 type Table = (typeof CLEAR_ORDER)[number]
 

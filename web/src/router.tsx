@@ -10,6 +10,7 @@ import { Placeholder } from './pages/Placeholder'
 import { Prefs } from './pages/Prefs'
 import { Review } from './pages/Review'
 import { Settings } from './pages/Settings'
+import { ContributionAmounts } from './pages/ContributionAmounts'
 import { Contributions } from './pages/Contributions'
 import { Stock } from './pages/Stock'
 import { Totals } from './pages/Totals'
@@ -37,5 +38,6 @@ export const createRouter = () =>
   { path: '/totals', element: <Totals /> },
   { path: '/import', element: <Import /> },
   { path: '/prefs', element: <Prefs /> },
+  { path: '/contribution-amounts', element: <ContributionAmounts /> },
   { path: '*', element: <Placeholder title="見つかりません" tabs /> },
 ])

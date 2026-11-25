@@ -530,7 +530,17 @@ describe('人の財布と支払元(§1.18・表 PF の「起きない」)', () =
     await expect(insert('2030-01', 5)).rejects.toThrow(/UNIQUE constraint failed/)
     await expect(insert('2030-02', -1)).rejects.toThrow(/CHECK constraint failed/)
     await expect(insert('2030-13', 1)).rejects.toThrow(/CHECK constraint failed/)
-    await expect(db.prepare('UPDATE users SET contribution = -1 WHERE id = ?').bind(userId).run()).rejects.toThrow(/CHECK constraint failed/)
     await db.prepare('DELETE FROM contribution_payments WHERE user_id = ?').bind(userId).run()
+  })
+  it('負担額の履歴は人ごと・月ごとに 1 つ。額は 0 以上か NULL・月は本当の月・人は利用者', async () => {
+    const insert = (user: number, month: string, amount: number | null) =>
+      db.prepare('INSERT INTO contribution_amounts (user_id, from_month, amount) VALUES (?, ?, ?)').bind(user, month, amount).run()
+    await insert(userId, '2030-01', 0)
+    await insert(userId, '2030-02', null)
+    await expect(insert(userId, '2030-01', 5)).rejects.toThrow(/UNIQUE constraint failed|PRIMARY KEY/)
+    await expect(insert(userId, '2030-03', -1)).rejects.toThrow(/CHECK constraint failed/)
+    await expect(insert(userId, '2030-13', 1)).rejects.toThrow(/CHECK constraint failed/)
+    await expect(insert(999999, '2030-04', 1)).rejects.toThrow(/FOREIGN KEY constraint failed/)
+    await db.prepare('DELETE FROM contribution_amounts WHERE user_id = ?').bind(userId).run()
   })
 })

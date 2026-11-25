@@ -194,8 +194,10 @@ export const contracts = {
           z.strictObject({
             userId: int,
             name: z.string(),
+            // 次の月に効く負担額(§1.20)。NULL の人(表 TR の 1 行)は next も null
             contribution: int.nullable(),
-            // 負担額が NULL の人(表 TR の 1 行)は null
+            // 負担額の履歴(新しい月の順。負担額の画面 §4.16)
+            amounts: z.array(z.strictObject({ fromMonth: isoMonth, amount: int.nullable() })),
             next: z
               .strictObject({
                 month: isoMonth,

@@ -133,14 +133,14 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
 
   it('振込(負担額・振込の記録)', async () => {
     const { id } = await sendJson<{ id: number }>('GET', '/api/me')
-    await send('PUT', `/api/contributions/${id}`, { contribution: 1000 })
+    await send('PUT', `/api/contributions/${id}`, { fromMonth: thisMonth, contribution: 1000 })
     const { members } = await sendJson<{ members: { userId: number; next: { month: string } | null }[] }>('GET', '/api/contributions')
     const month = members.find((x) => x.userId === id)!.next!.month
     await send('POST', `/api/contributions/${id}/payments`, { month, paid: 1000 })
     const after = await sendJson<{ members: { userId: number; payments: { month: string; createdAt: string }[] }[] }>('GET', '/api/contributions')
     const p = after.members.find((x) => x.userId === id)!.payments[0]!
     await send('DELETE', `/api/contributions/${id}/payments/${p.month}?createdAt=${encodeURIComponent(p.createdAt)}`)
-    await send('PUT', `/api/contributions/${id}`, { contribution: null })
+    await send('PUT', `/api/contributions/${id}`, { fromMonth: thisMonth, contribution: null })
   })
 
   it('金融機関の明細の取り込みと要確認', async () => {

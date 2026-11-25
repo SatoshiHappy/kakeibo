@@ -1,6 +1,6 @@
 // 次に振り込む額(表 TR)。正本: docs/設計/データと照合.md 表 TR
 import { describe, expect, it } from 'vitest'
-import { nextContribution, type Advance, type Payment } from '../worker/domain/contributions'
+import { contributionAt, nextContribution, nextMonth, type Advance, type Payment } from '../worker/domain/contributions'
 
 const adv = (id: number, amount: number, updatedAt: string): Advance => ({ expenseId: id, occurredOn: '2026-11-01', storeName: `店${id}`, amount, updatedAt })
 const pay = (month: string, due: number, paid: number, advancesTotal: number, createdAt: string): Payment => ({ month, due, paid, advancesTotal, createdAt })
@@ -52,5 +52,26 @@ describe('表 TR 振込の画面の人ごとの行', () => {
     const n = nextContribution(1000, [pay('2026-11', 1000, 0, 1500, '2026-11-25T00:00:00Z')], [adv(1, 1500, '2026-11-01T00:00:00Z')], '2026-12')!
     expect(n).toMatchObject({ month: '2026-12', amount: 500, carried: -500, advanceChange: 0 })
     sums(1000, n)
+  })
+})
+
+describe('月に効く負担額(データと照合 §1.20)', () => {
+  const amounts = [
+    { fromMonth: '2026-11', amount: 180000 },
+    { fromMonth: '2027-04', amount: 200000 },
+    { fromMonth: '2027-10', amount: null },
+  ]
+  it('fromMonth が月以前で最も新しい行の額。境の月そのものから効き、前の月は前の額(並びは問わない)', () => {
+    expect(contributionAt(amounts, '2026-10')).toBeNull()
+    expect(contributionAt(amounts, '2026-11')).toBe(180000)
+    expect(contributionAt(amounts, '2027-03')).toBe(180000)
+    expect(contributionAt([...amounts].reverse(), '2027-04')).toBe(200000)
+    expect(contributionAt(amounts, '2027-05')).toBe(200000)
+    expect(contributionAt(amounts, '2027-10')).toBeNull() // この月から対象でない
+    expect(contributionAt([], '2026-11')).toBeNull()
+  })
+  it('次の月は記録の最後の月の次(年をまたぐ)。記録が無ければ今月', () => {
+    expect(nextMonth([], '2026-11')).toBe('2026-11')
+    expect(nextMonth([pay('2026-11', 1, 1, 0, 'x'), pay('2026-12', 1, 1, 0, 'y')], '2026-11')).toBe('2027-01')
   })
 })

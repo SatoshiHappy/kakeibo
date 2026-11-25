@@ -12,18 +12,18 @@ export const contributionPayments = read(
 
 /**
  * 記録する(表 TD の 4)。読んだときの最後の月(lastMonth。記録が無ければ '')のままのときだけ入れる(ほかの端末が先に記録・取り消しをしたら 0 行)。
- * due は今の負担額を、advances_total は今の立て替えの和を同じ文で写す(負担額が NULL なら NOT NULL で断る = 表 TD の TD2 と同じ扱い)
+ * due は口が計算したその月に効く負担額(§1.20)。advances_total は今の立て替えの和を同じ文で写す
  */
 export const insertContributionPayment = write(
   `INSERT INTO contribution_payments (user_id, month, due, paid, advances_total, registered_by, created_at)
-   SELECT ?, ?, (SELECT contribution FROM users WHERE id = ?), ?,
+   SELECT ?, ?, ?, ?,
           (SELECT COALESCE(SUM(${AMOUNT_SQL}), 0) FROM entries e WHERE e.kind = 'expense' AND ${ADVANCE_OWNER_SQL} = ?),
           ?, ?
    WHERE COALESCE((SELECT MAX(month) FROM contribution_payments WHERE user_id = ?), '') = ?`,
-  (userId: number, month: string, paid: number, lastMonth: string, registeredBy: number, now: string) => [
+  (userId: number, month: string, due: number, paid: number, lastMonth: string, registeredBy: number, now: string) => [
     userId,
     month,
-    userId,
+    due,
     paid,
     userId,
     registeredBy,

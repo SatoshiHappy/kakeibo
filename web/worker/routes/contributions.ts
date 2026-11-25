@@ -2,11 +2,12 @@
 import { Hono, type Context } from 'hono'
 import type { z } from 'zod'
 import { contributionBody, contributionPaymentBody, contributionPaymentDeleteQuery, month as monthSchema } from '../../shared/contracts/inputs'
+import { contributionAmounts, upsertContributionAmount } from '../db/contribution_amounts'
 import { contributionPayments, deleteLatestContributionPayment, insertContributionPayment } from '../db/contribution_payments'
 import { advances } from '../db/reads/contributions'
 import { run } from '../db/run'
-import { members, setContribution } from '../db/users'
-import { nextContribution } from '../domain/contributions'
+import { members } from '../db/users'
+import { contributionAt, nextContribution, nextMonth } from '../domain/contributions'
 import { jstDate, nowIso } from '../time'
 import type { AppEnv } from '../types'
 
@@ -17,18 +18,22 @@ async function parse<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
 
 /** 全部の人の表 TR の行 */
 async function view(db: D1Database) {
-  const [people, payments, advanceRows] = await run(db, members(), contributionPayments(), advances())
+  const [people, payments, advanceRows, amountRows] = await run(db, members(), contributionPayments(), advances(), contributionAmounts())
   const thisMonth = jstDate().slice(0, 7)
   return people.map((p) => {
+    const amounts = amountRows.filter((r) => r.user_id === p.id).map((r) => ({ fromMonth: r.from_month, amount: r.amount }))
     const mine = payments.filter((r) => r.user_id === p.id).map((r) => ({ month: r.month, due: r.due, paid: r.paid, advancesTotal: r.advances_total, createdAt: r.created_at }))
     const myAdvances = advanceRows
       .filter((a) => a.owner_id === p.id)
       .map((a) => ({ expenseId: a.id, occurredOn: a.occurred_on, storeName: a.store_name, amount: a.amount, updatedAt: a.updated_at }))
+    // 表 TR の負担額 = 次の月に効く負担額(§1.20)
+    const contribution = contributionAt(amounts, nextMonth(mine, thisMonth))
     return {
       userId: p.id,
       name: p.display_name,
-      contribution: p.contribution,
-      next: nextContribution(p.contribution, mine, myAdvances, thisMonth),
+      contribution,
+      amounts,
+      next: nextContribution(contribution, mine, myAdvances, thisMonth),
       payments: mine.map((r) => ({ month: r.month, due: r.due, paid: r.paid, createdAt: r.createdAt })),
     }
   })
@@ -40,11 +45,11 @@ contributions.get('/', async (c) => c.json({ members: await view(c.var.db) }))
 
 const userIdOf = (c: Context<AppEnv>) => Number(c.req.param('userId'))
 
-// 表 TD の 8・9
+// 表 TD の 9・10
 contributions.put('/:userId{[0-9]+}', async (c) => {
   const parsed = await parse(c, contributionBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
-  const [res] = await run(c.var.db, setContribution(userIdOf(c), parsed.data.contribution))
+  const [res] = await run(c.var.db, upsertContributionAmount(userIdOf(c), parsed.data.fromMonth, parsed.data.contribution))
   if (res.changes === 0) return c.json({ error: 'not_found' }, 404)
   return c.json({ ok: true as const })
 })
@@ -57,16 +62,16 @@ contributions.post('/:userId{[0-9]+}/payments', async (c) => {
   const userId = userIdOf(c)
   const member = (await view(db)).find((m) => m.userId === userId)
   if (!member) return c.json({ error: 'not_found' }, 404)
-  if (member.next === null) return c.json({ error: 'no_contribution' }, 409)
+  if (member.next === null || member.contribution === null) return c.json({ error: 'no_contribution' }, 409)
   if (parsed.data.month !== member.next.month) return c.json({ error: 'month_mismatch' }, 409)
   const lastMonth = member.payments[0]?.month ?? ''
   let changes: number
   try {
-    const [res] = await run(db, insertContributionPayment(userId, parsed.data.month, parsed.data.paid, lastMonth, c.get('user').id, nowIso()))
+    // due = その月(次の月)に効く負担額 = 表 TR の負担額(§1.20)
+    const [res] = await run(db, insertContributionPayment(userId, parsed.data.month, member.contribution, parsed.data.paid, lastMonth, c.get('user').id, nowIso()))
     changes = res.changes
   } catch (e) {
-    // 読んだ後に負担額が消された(due が NULL)・同じ月が先に入った
-    if (e instanceof Error && e.message.includes('NOT NULL constraint failed: contribution_payments.due')) return c.json({ error: 'no_contribution' }, 409)
+    // 同じ月が先に入った
     if (e instanceof Error && e.message.includes('UNIQUE constraint failed: contribution_payments')) return c.json({ error: 'month_mismatch' }, 409)
     throw e
   }
