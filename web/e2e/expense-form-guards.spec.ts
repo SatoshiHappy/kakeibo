@@ -10,7 +10,7 @@ test('保存の応答が届かなかった後に額を直して押し直すと�
   await page.goto('/expenses/new')
   const item = page.getByRole('group', { name: '商品 1' })
   await page.getByLabel('日付').fill('2020-03-10')
-  await page.getByLabel('決済方法').selectOption('cash')
+  await page.getByLabel('支払元').selectOption({ label: 'その他の家計' })
   await item.getByLabel('額(値引のあと)').fill('300')
   // 1 回目: 口には届いて保存されるが、応答は画面に届かない
   let savedId: number | null = null
@@ -42,7 +42,7 @@ test('支出を直す画面は、ほかの端末で直された後の保存を�
   const body = (baseAmount: number) => ({
     occurredOn: '2020-03-11',
     storeName: 'E2E 古い応答',
-    paymentMethod: 'cash',
+    paymentMethod: 'household_other', fromAssetId: null,
     items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount, stockItemId: null, stockQuantity: null }],
     adjustments: [],
   })
@@ -79,7 +79,7 @@ test('手で入力している途中に読み取りが終わっても入力は�
       ? {
           storeName: 'AI の店',
           purchasedOn: '2026-11-15',
-          paymentMethod: 'cash',
+          paymentMethod: 'household_other', fromAssetId: null,
           items: [{ name: '牛乳', baseAmount: 238, taxRate: 8, itemCategoryId: 1, stockItemId: null, stockQuantity: null }],
           adjustments: [],
           printedTotal: 238,

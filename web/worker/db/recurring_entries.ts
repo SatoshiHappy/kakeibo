@@ -1,13 +1,13 @@
 // 繰り返し入力の登録(recurring_entries)。正本: docs/設計/データと照合.md §1.17・表 Q
 import { z } from 'zod'
-import { int, text, textOrNull } from './columns'
+import { int, intOrNull, text, textOrNull } from './columns'
 import { read, write } from './run'
 
 /** 止めていない支出の登録の一覧(今の画面が扱うのは支出の繰り返し入力だけ) */
 export const activeRecurring = read(
-  `SELECT id, name, category_id, amount, payment_method, day_of_month, next_on
+  `SELECT id, name, category_id, amount, payment_method, from_asset_id, day_of_month, next_on
    FROM recurring_entries WHERE kind = 'expense' AND ended_at IS NULL ORDER BY day_of_month, id`,
-  z.strictObject({ id: int, name: text, category_id: int, amount: int, payment_method: text, day_of_month: int, next_on: text }),
+  z.strictObject({ id: int, name: text, category_id: int, amount: int, payment_method: text, from_asset_id: intOrNull, day_of_month: int, next_on: text }),
 )
 
 export const recurringIdByRequest = read('SELECT id FROM recurring_entries WHERE client_request_id = ?', z.strictObject({ id: int }), (clientRequestId: string) => [
@@ -17,33 +17,43 @@ export const recurringIdByRequest = read('SELECT id FROM recurring_entries WHERE
 /** 登録の batch が、同じ要求の ID の登録がもうあって断られた誤りか(送り直し) */
 export const isDuplicateRecurringRequest = (e: unknown) => e instanceof Error && e.message.includes('UNIQUE constraint failed: recurring_entries.client_request_id')
 
+type RecurringContent = { name: string; itemCategoryId: number; amount: number; paymentMethod: string; fromAssetId: number | null; dayOfMonth: number }
+
 /** 支出の繰り返し入力を登録する */
 export const insertRecurring = write(
-  `INSERT INTO recurring_entries (client_request_id, kind, name, category_id, amount, payment_method, day_of_month, next_on, created_by, created_at, updated_at)
-   VALUES (?, 'expense', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  (
-    b: { clientRequestId: string; name: string; itemCategoryId: number; amount: number; paymentMethod: string; dayOfMonth: number },
-    nextOn: string,
-    createdBy: number,
-    now: string,
-  ) => [b.clientRequestId, b.name, b.itemCategoryId, b.amount, b.paymentMethod, b.dayOfMonth, nextOn, createdBy, now, now],
+  `INSERT INTO recurring_entries (client_request_id, kind, name, category_id, amount, payment_method, from_asset_id, day_of_month, next_on, created_by, created_at, updated_at)
+   VALUES (?, 'expense', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  (b: { clientRequestId: string } & RecurringContent, nextOn: string, createdBy: number, now: string) => [
+    b.clientRequestId,
+    b.name,
+    b.itemCategoryId,
+    b.amount,
+    b.paymentMethod,
+    b.fromAssetId,
+    b.dayOfMonth,
+    nextOn,
+    createdBy,
+    now,
+    now,
+  ],
 )
 
 export const recurringState = read(
-  'SELECT ended_at, next_on FROM recurring_entries WHERE id = ?',
-  z.strictObject({ ended_at: textOrNull, next_on: text }),
+  'SELECT ended_at, next_on, payment_method, from_asset_id FROM recurring_entries WHERE id = ?',
+  z.strictObject({ ended_at: textOrNull, next_on: text, payment_method: textOrNull, from_asset_id: intOrNull }),
   (id: number) => [id],
 )
 
 /** 止めていない登録を直す。nextOn が null なら next_on は書かない */
 export const updateRecurring = write(
-  `UPDATE recurring_entries SET name = ?, category_id = ?, amount = ?, payment_method = ?, day_of_month = ?, next_on = COALESCE(?, next_on), updated_at = ?
+  `UPDATE recurring_entries SET name = ?, category_id = ?, amount = ?, payment_method = ?, from_asset_id = ?, day_of_month = ?, next_on = COALESCE(?, next_on), updated_at = ?
    WHERE id = ? AND ended_at IS NULL`,
-  (id: number, b: { name: string; itemCategoryId: number; amount: number; paymentMethod: string; dayOfMonth: number }, nextOn: string | null, now: string) => [
+  (id: number, b: RecurringContent, nextOn: string | null, now: string) => [
     b.name,
     b.itemCategoryId,
     b.amount,
     b.paymentMethod,
+    b.fromAssetId,
     b.dayOfMonth,
     nextOn,
     now,

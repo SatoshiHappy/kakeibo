@@ -7,12 +7,12 @@ import { api } from '../lib/query'
 import { hasRejected, isStalled, useTray } from '../lib/trayStore'
 import { Icon, type IconName } from './Icon'
 
-// 5 つ目の「設定」に、たまに使う機能と設定をしまう(基盤 §2.2。2026-11-17 ユーザーがモックの案 10 を採用)
+// 5 つ目の「設定」に、たまに使う機能と設定をしまう(基盤 §2.2。2026-11-17 ユーザーがモックの案 10 を採用。在庫は 2026-11-25 に設定へ移し、振込を置いた)
 const TABS: { to: string; icon: IconName; label: string }[] = [
   { to: '/', icon: 'home', label: 'ホーム' },
   { to: '/capture', icon: 'camera', label: '撮る' },
   { to: '/list', icon: 'list', label: '一覧' },
-  { to: '/stock', icon: 'box', label: '在庫' },
+  { to: '/contributions', icon: 'yen', label: '振込' },
   { to: '/settings', icon: 'gear', label: '設定' },
 ]
 
@@ -30,7 +30,6 @@ export function TabBar() {
   const counts = useBadgeCounts()
   const badge: Record<string, { n: number; label: string }> = {
     '/capture': { n: counts.draft, label: '下書き' },
-    '/stock': { n: counts.stock, label: '在庫アラート' },
     '/settings': { n: counts.review, label: '要確認' },
   }
   const tray = useTray()

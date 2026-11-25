@@ -17,6 +17,8 @@ import {
   isoTime,
   moveId,
   ok,
+  paidFromOption,
+  walletName,
   readDisplay,
   receiptDetail,
   reviewStatementRow,
@@ -65,6 +67,8 @@ export const contracts = {
       z.strictObject({
         itemCategories: z.array(itemCategoryRow),
         paymentMethods: z.array(z.strictObject({ code: z.string(), label: z.string(), cardCompatible: z.boolean() })),
+        paidFrom: z.array(paidFromOption),
+        wallets: z.array(walletName),
         stockItems: z.array(z.strictObject({ id: int, name: z.string(), retired: z.boolean() })),
         receipt: receiptDetail.nullable(),
         expense: expenseDetail.nullable(),
@@ -79,6 +83,7 @@ export const contracts = {
         expenses: z.array(z.strictObject({ ...expenseRowShape, itemCategoryIds: z.array(int) })),
         itemCategories: z.array(itemCategoryRow),
         paymentMethods: z.array(z.strictObject({ code: z.string(), label: z.string(), statementExpected: z.boolean() })),
+        wallets: z.array(walletName),
       }),
     ),
   },
@@ -89,7 +94,7 @@ export const contracts = {
   'PATCH /api/expenses/:id/items/:position': { body: input.itemCategoryBody, response: json(idOnly) },
   'DELETE /api/expenses/:id': { response: empty },
 
-  'GET /api/payment-methods': { response: json(z.strictObject({ paymentMethods: z.array(codeLabel) })) },
+  'GET /api/payment-methods': { response: json(z.strictObject({ paymentMethods: z.array(codeLabel), paidFrom: z.array(paidFromOption) })) },
   'GET /api/item-categories': {
     response: json(
       z.strictObject({
@@ -157,10 +162,21 @@ export const contracts = {
     response: json(
       z.strictObject({
         items: z.array(
-          z.strictObject({ id: int, name: z.string(), itemCategoryId: int, amount: int, paymentMethod: z.string(), dayOfMonth: int, nextOn: isoDate }),
+          z.strictObject({
+            id: int,
+            name: z.string(),
+            itemCategoryId: int,
+            amount: int,
+            paymentMethod: z.string(),
+            fromAssetId: int.nullable(),
+            dayOfMonth: int,
+            nextOn: isoDate,
+          }),
         ),
         itemCategories: z.array(z.strictObject({ id: int, name: z.string() })),
         paymentMethods: z.array(codeLabel),
+        paidFrom: z.array(paidFromOption),
+        wallets: z.array(walletName),
         today: isoDate,
       }),
     ),
@@ -169,6 +185,35 @@ export const contracts = {
   'POST /api/recurring': { body: input.createRecurringBody, response: json(z.union([idOnly, z.strictObject({ id: int, reused: z.literal(true) })])) },
   'PUT /api/recurring/:id': { body: input.updateRecurringBody, response: json(idOnly) },
   'DELETE /api/recurring/:id': { response: empty },
+
+  // 振込の画面(§4.15・表 TR・表 TD)
+  'GET /api/contributions': {
+    response: json(
+      z.strictObject({
+        members: z.array(
+          z.strictObject({
+            userId: int,
+            name: z.string(),
+            contribution: int.nullable(),
+            // 負担額が NULL の人(表 TR の 1 行)は null
+            next: z
+              .strictObject({
+                month: isoMonth,
+                amount: int,
+                carried: int,
+                advanceChange: int,
+                advances: z.array(z.strictObject({ expenseId: int, occurredOn: isoDate, storeName: z.string(), amount: int })),
+              })
+              .nullable(),
+            payments: z.array(z.strictObject({ month: isoMonth, due: int, paid: int, createdAt: isoTime })),
+          }),
+        ),
+      }),
+    ),
+  },
+  'PUT /api/contributions/:userId': { body: input.contributionBody, response: json(ok) },
+  'POST /api/contributions/:userId/payments': { body: input.contributionPaymentBody, response: json(ok) },
+  'DELETE /api/contributions/:userId/payments/:month': { query: input.contributionPaymentDeleteQuery, response: empty },
 
   'GET /api/review': {
     response: json(

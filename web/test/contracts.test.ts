@@ -86,14 +86,14 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
   })
 
   it('支出', async () => {
-    const id = await saveExpense(day(3), 500, 'cash')
+    const id = await saveExpense(day(3), 500, 'household_other')
     await send('GET', `/api/expenses?month=${prevMonth}`)
     await send('GET', `/api/expenses/${id}`)
     await send('PUT', `/api/expenses/${id}`, {
       baseUpdatedAt: await versionOf(id, token),
       occurredOn: day(3),
       storeName: '店',
-      paymentMethod: 'cash',
+      paymentMethod: 'household_other', fromAssetId: null,
       items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 600, stockItemId: null, stockQuantity: null }],
       adjustments: [],
     })
@@ -123,12 +123,24 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
       name: '家賃',
       itemCategoryId: 4,
       amount: 101500,
-      paymentMethod: 'bank_transfer',
+      paymentMethod: 'household_other', fromAssetId: null,
       dayOfMonth: 27,
     })
     const { today } = await sendJson<{ today: string }>('GET', '/api/recurring')
-    await send('PUT', `/api/recurring/${id}`, { name: '家賃', itemCategoryId: 4, amount: 99000, paymentMethod: 'bank_transfer', dayOfMonth: 27, nextOn: today })
+    await send('PUT', `/api/recurring/${id}`, { name: '家賃', itemCategoryId: 4, amount: 99000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 27, nextOn: today })
     await send('DELETE', `/api/recurring/${id}`)
+  })
+
+  it('振込(負担額・振込の記録)', async () => {
+    const { id } = await sendJson<{ id: number }>('GET', '/api/me')
+    await send('PUT', `/api/contributions/${id}`, { contribution: 1000 })
+    const { members } = await sendJson<{ members: { userId: number; next: { month: string } | null }[] }>('GET', '/api/contributions')
+    const month = members.find((x) => x.userId === id)!.next!.month
+    await send('POST', `/api/contributions/${id}/payments`, { month, paid: 1000 })
+    const after = await sendJson<{ members: { userId: number; payments: { month: string; createdAt: string }[] }[] }>('GET', '/api/contributions')
+    const p = after.members.find((x) => x.userId === id)!.payments[0]!
+    await send('DELETE', `/api/contributions/${id}/payments/${p.month}?createdAt=${encodeURIComponent(p.createdAt)}`)
+    await send('PUT', `/api/contributions/${id}`, { contribution: null })
   })
 
   it('金融機関の明細の取り込みと要確認', async () => {
@@ -160,7 +172,7 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
     const read = {
       storeName: '店',
       purchasedOn: day(5),
-      paymentMethod: 'cash',
+      paymentMethod: 'household_other', fromAssetId: null,
       items: [{ name: '牛乳', baseAmount: 200, taxRate: 8, itemCategoryId: 1, stockItemId: null, stockQuantity: null }],
       adjustments: [],
       printedTotal: 216,

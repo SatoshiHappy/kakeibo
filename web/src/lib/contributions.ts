@@ -1,0 +1,14 @@
+// 振込の画面の計算(DOM を使わない)。正本: データと照合 表 TR
+import type { Res } from '../../shared/contracts'
+
+export type Member = Res<'GET /api/contributions'>['members'][number]
+type Next = NonNullable<Member['next']>
+
+/** 表 TR の 2〜4 行: 出す額・次の月へ繰り越す額(立て替えが多いとき)・「振り込んだ」の初めの値 */
+export function nextView(next: Pick<Next, 'amount'>): { shown: number; carry: number | null; initialPaid: number } {
+  if (next.amount < 0) return { shown: 0, carry: -next.amount, initialPaid: 0 } // 4
+  return { shown: next.amount, carry: null, initialPaid: next.amount } // 2・3
+}
+
+/** 'YYYY-MM' → 「12 月分」の月の数 */
+export const monthNumber = (month: string) => Number(month.slice(5, 7))

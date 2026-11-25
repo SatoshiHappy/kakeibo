@@ -11,6 +11,10 @@ import { useEditDialog } from '../components/useEditDialog'
 import { fetchedOf, useEditTarget, type EditView } from '../lib/editView'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import type { Res } from '../../shared/contracts'
+import { decodePaidFrom, encodePaidFrom, optionsWithCurrent } from '../lib/paidFrom'
+
+/** 足すときの初めの支払元: 楽天カードの支払いは明細から入るので、明細と突き合わせない家計のお金(口座振替など) */
+const NEW_PAID_FROM = encodePaidFrom({ paymentMethod: 'household_other', fromAssetId: null })
 
 const PATH = pathOf('GET /api/recurring')
 type RecurringResponse = Res<'GET /api/recurring'>
@@ -27,7 +31,7 @@ function errorText(e: unknown): string {
     case 'invalid_item_category':
       return 'この商品カテゴリはやめています。ほかの商品カテゴリを選んでください。'
     case 'invalid_payment_method':
-      return 'この決済方法は使えません。'
+      return 'この支払元は使えません。選び直してください。'
     case 'past_date':
       return '次に作る日は今日以後にしてください。'
     case 'not_found':
@@ -48,7 +52,7 @@ export function RecurringPage() {
     <>
       <InfoTip label="繰り返し入力の説明">
         <p>毎月その日の朝に支出を自動で作ります(一覧に「自動」の印)。その月に無い日は月末に作ります。額が変わった月は、作られた支出を一覧から開いて直してください。</p>
-        <p>楽天カードで払うものは楽天カードの明細から入るので、口座振替・現金などのものを登録します。</p>
+        <p>楽天カードで払うものは楽天カードの明細から入るので、その他の家計(口座振替など)や財布から払うものを登録します。</p>
         <p>最初に作る日を空にすると、今日以後で最初のその日に作ります。</p>
       </InfoTip>
       <button className="textbtn" type="button" onClick={() => edit.open('new')} aria-label="繰り返し入力を足す">
@@ -163,7 +167,7 @@ function RecurringDialog({
       name: String(f.get('name')).trim(),
       amount: Number(f.get('amount')),
       itemCategoryId: Number(f.get('itemCategoryId')),
-      paymentMethod: String(f.get('paymentMethod')),
+      ...decodePaidFrom(String(f.get('paidFrom'))),
       dayOfMonth: Number(f.get('dayOfMonth')),
       nextOn,
     })
@@ -195,10 +199,10 @@ function RecurringDialog({
             </select>
           </label>
           <label className="fld">
-            <span>決済方法</span>
-            <select name="paymentMethod" required defaultValue={item?.paymentMethod ?? 'bank_transfer'}>
-              {data.paymentMethods.map((p) => (
-                <option key={p.code} value={p.code}>
+            <span>支払元</span>
+            <select name="paidFrom" required defaultValue={item ? encodePaidFrom(item) : NEW_PAID_FROM}>
+              {(item ? optionsWithCurrent(data.paidFrom, item, data.paymentMethods, data.wallets) : data.paidFrom).map((p) => (
+                <option key={encodePaidFrom(p)} value={encodePaidFrom(p)}>
                   {p.label}
                 </option>
               ))}

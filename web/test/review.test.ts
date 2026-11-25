@@ -95,7 +95,7 @@ describe('表 A-2(自由な支出 P の側)', () => {
     expect((await list()).filter((i) => i.type === 'no_statement')).toEqual([])
   })
   it('A-2 の 6 行: 現金の支出は出さない', async () => {
-    await saveExpense(day(20), 100, 'cash')
+    await saveExpense(day(20), 100, 'household_other')
     await importCsv([{ date: day(1), amount: 999 }])
     expect((await list()).filter((i) => i.type === 'no_statement')).toEqual([])
   })
@@ -140,7 +140,7 @@ describe('表 A-3(差あり)', () => {
       baseUpdatedAt: await versionOf(p, token),
       occurredOn: day(10),
       storeName: '店',
-      paymentMethod: 'rakuten_card',
+      paymentMethod: 'rakuten_card', fromAssetId: null,
       items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 1002, stockItemId: null, stockQuantity: null }],
       adjustments: [],
     })
@@ -189,6 +189,7 @@ async function editExpense(id: number, occurredOn: string, amount: number, payme
     occurredOn,
     storeName: '店',
     paymentMethod,
+    fromAssetId: null,
     items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: amount, stockItemId: null, stockQuantity: null }],
     adjustments: [],
   })
@@ -243,7 +244,7 @@ describe('表 B(未登録の支出のある行と、保存・直した人の支�
   })
   it('B5: 日の差 1〜30 日で方法が矛盾する(現金)なら関係しない', async () => {
     await importCsv([{ date: day(10), amount: 600 }])
-    const p = await saveExpense(day(11), 600, 'cash')
+    const p = await saveExpense(day(11), 600, 'household_other')
     expect(await mergeFor(p)).toBeUndefined()
     expect((await statementRowsInDb())[0]!.expense_origin).toBe('statement_purchase')
   })
@@ -255,7 +256,7 @@ describe('表 B(未登録の支出のある行と、保存・直した人の支�
   })
   it('B9: 同じ日・同じ額で方法が矛盾する(現金)なら、自動でまとめずまとめる候補に出す', async () => {
     await importCsv([{ date: day(10), amount: 1200 }])
-    const p = await saveExpense(day(10), 1200, 'cash')
+    const p = await saveExpense(day(10), 1200, 'household_other')
     expect((await statementRowsInDb())[0]!.expense_origin).toBe('statement_purchase')
     expect(await mergeFor(p)).toBeDefined()
   })
@@ -283,7 +284,7 @@ describe('探して足す(データと照合 §4.9)', () => {
       { date: day(11), amount: 2000, shop: 'B' },
     ])
     const [a, b] = await statementRowIds()
-    const p = await saveExpense(day(15), 1900, 'cash')
+    const p = await saveExpense(day(15), 1900, 'household_other')
     const found = await search(`expense=${p}`)
     expect(found.statementRows!.map((c) => c.id)).toEqual([b, a])
   })

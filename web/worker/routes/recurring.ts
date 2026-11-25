@@ -6,7 +6,9 @@ import { createRecurringBody as createBody, updateRecurringBody as updateBody } 
 import { jstDate, nowIso } from '../time'
 import type { AppEnv } from '../types'
 import { activeItemCategories, itemCategoryState } from '../db/item_categories'
-import { methodExists, methodLabels } from '../db/payment_methods'
+import { methodLabels } from '../db/payment_methods'
+import { checkPaidFrom, paidFromChoices } from './paidFrom'
+import type { PaidFrom } from '../domain/paidFrom'
 import { activeRecurring, endRecurring, insertRecurring, isDuplicateRecurringRequest, recurringIdByRequest, recurringState, updateRecurring } from '../db/recurring_entries'
 import { first, run } from '../db/run'
 
@@ -15,13 +17,12 @@ async function body<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
   return schema.safeParse(json)
 }
 
-/** 結果の優先順(§4.12)の 3 つ目以降: やめた商品カテゴリ → 知らない決済方法 → 今日より前の日(直すときは次に作る日を変えたときだけ) */
-async function refusal(db: D1Database, b: { itemCategoryId: number; paymentMethod: string; nextOn: string }, currentNextOn: string | null) {
-  const [cat, pm] = await run(db, itemCategoryState(b.itemCategoryId), methodExists(b.paymentMethod))
-  const itemCategory = cat[0]
+/** 結果の優先順(§4.12)の 3 つ目以降: やめた商品カテゴリ → 支払元(表 PF) → 今日より前の日(直すときは次に作る日を変えたときだけ) */
+async function refusal(db: D1Database, b: PaidFrom & { itemCategoryId: number; nextOn: string }, current: (PaidFrom & { nextOn: string }) | null) {
+  const itemCategory = await first(db, itemCategoryState(b.itemCategoryId))
   if (!itemCategory || itemCategory.retired_at !== null) return 'invalid_item_category'
-  if (pm.length === 0) return 'invalid_payment_method'
-  if (b.nextOn !== currentNextOn && b.nextOn < jstDate()) return 'past_date'
+  if ((await checkPaidFrom(db, b, current)) === null) return 'invalid_payment_method'
+  if (b.nextOn !== current?.nextOn && b.nextOn < jstDate()) return 'past_date'
   return null
 }
 
@@ -33,7 +34,10 @@ export const recurring = new Hono<AppEnv>()
 // 止めていない登録の一覧と、選べる商品カテゴリ・決済方法(画面は API 1 回。基盤 §2.3)
 recurring.get('/', async (c) => {
   const db = c.var.db
-  const [items, itemCategories, methods] = await run(db, activeRecurring(), activeItemCategories(), methodLabels())
+  const [[items, itemCategories, methods], choices] = await Promise.all([
+    run(db, activeRecurring(), activeItemCategories(), methodLabels()),
+    paidFromChoices(db, c.get('user').id),
+  ])
   return c.json({
     items: items.map((r) => ({
       id: r.id,
@@ -41,11 +45,13 @@ recurring.get('/', async (c) => {
       itemCategoryId: r.category_id,
       amount: r.amount,
       paymentMethod: r.payment_method,
+      fromAssetId: r.from_asset_id,
       dayOfMonth: r.day_of_month,
       nextOn: r.next_on,
     })),
     itemCategories,
     paymentMethods: methods,
+    ...choices,
     today: jstDate(),
   })
 })
@@ -86,7 +92,8 @@ recurring.put('/:id{[0-9]+}', async (c) => {
   if (!row || row.ended_at !== null) return c.json({ error: 'not_found' }, 404)
   const unchanged = b.baseNextOn !== undefined && b.nextOn === b.baseNextOn
   const nextOn = unchanged ? row.next_on : b.nextOn
-  const refused = await refusal(db, { ...b, nextOn }, row.next_on)
+  // 今の組(表 PF の 5)。支出の繰り返し入力は決済方法を必ず持つ(CHECK)
+  const refused = await refusal(db, { ...b, nextOn }, { paymentMethod: row.payment_method ?? '', fromAssetId: row.from_asset_id, nextOn: row.next_on })
   if (refused) return c.json({ error: refused }, 400)
   let changes: number
   try {

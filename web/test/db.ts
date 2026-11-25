@@ -20,6 +20,7 @@ const CLEAR_ORDER = [
   'stock_items',
   'recurring_entries',
   'budgets',
+  'contribution_payments',
 ] as const
 type Table = (typeof CLEAR_ORDER)[number]
 
@@ -311,5 +312,5 @@ export async function addMotherUser(email: string, displayName = email) {
 
 /** 母の世帯の D1 を空にする(CLEAR_ORDER の表と利用者。子の表が先。CLEAR_ORDER の外の表に行を作るテストでは使えない) */
 export async function clearMotherHousehold() {
-  await env.DB_MOTHER.batch([...CLEAR_ORDER, 'users'].map((t) => env.DB_MOTHER.prepare(`DELETE FROM ${t}`)))
+  await env.DB_MOTHER.batch([...CLEAR_ORDER, 'assets', 'users'].map((t) => env.DB_MOTHER.prepare(`DELETE FROM ${t}`)))
 }

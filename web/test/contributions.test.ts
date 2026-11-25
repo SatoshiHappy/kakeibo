@@ -1,0 +1,211 @@
+// 支払元(表 PF)・振込の画面(表 TR)・振込の記録の口(表 TD)を口で確かめる。正本: docs/設計/データと照合.md
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { addUser, clearTables } from './db'
+import { jstDate } from '../worker/time'
+import { accessToken, atTime, request, serveTestCerts, statementCsv, versionOf } from './helpers'
+
+const thisMonth = jstDate().slice(0, 7)
+const [y, m] = thisMonth.split('-').map(Number) as [number, number]
+const prevDay = `${new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7)}-10`
+/** 今から n 分後(トークンの期限 1 時間の内。振込の記録と立て替えの時刻の前後を作る) */
+const later = (minutes: number) => new Date(Date.now() + minutes * 60_000)
+
+let alice: string
+let bob: string
+let seq = 0
+const send = (token: string, method: string, path: string, body?: unknown) =>
+  request(path, {
+    method,
+    headers: { 'cf-access-jwt-assertion': token, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+type Options = { paidFrom: { paymentMethod: string; fromAssetId: number | null; label: string }[]; wallets: { id: number; name: string }[] }
+type Members = {
+  members: {
+    userId: number
+    name: string
+    contribution: number | null
+    next: { month: string; amount: number; carried: number; advanceChange: number; advances: { expenseId: number; amount: number }[] } | null
+    payments: { month: string; due: number; paid: number; createdAt: string }[]
+  }[]
+}
+const me = async (token: string) => (await (await send(token, 'GET', '/api/me')).json<{ id: number; displayName: string }>())
+const options = async (token: string) => (await (await send(token, 'GET', '/api/expense-form')).json<Options>())
+const walletOf = async (token: string) => {
+  const name = (await me(token)).displayName
+  return (await options(token)).wallets.find((w) => w.name === `${name}の財布`)!.id
+}
+const expenseBody = (paymentMethod: string, fromAssetId: number | null | undefined, amount = 1000, occurredOn = '2026-11-10') => ({
+  clientRequestId: `pf-${++seq}`,
+  receiptId: null,
+  occurredOn,
+  storeName: '店',
+  paymentMethod,
+  ...(fromAssetId === undefined ? {} : { fromAssetId }),
+  items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: amount }],
+  adjustments: [],
+})
+const create = (token: string, body: unknown) => send(token, 'POST', '/api/expenses', body)
+const createId = async (token: string, body: unknown) => {
+  const res = await create(token, body)
+  expect(res.status).toBe(201)
+  return (await res.json<{ id: number }>()).id
+}
+const putBody = async (id: number, paymentMethod: string, fromAssetId: number | null, amount = 1000) => ({
+  baseUpdatedAt: await versionOf(id, alice),
+  occurredOn: '2026-11-10',
+  storeName: '店',
+  paymentMethod,
+  fromAssetId,
+  items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: amount, stockItemId: null, stockQuantity: null }],
+  adjustments: [],
+})
+const members = async () => (await (await send(alice, 'GET', '/api/contributions')).json<Members>()).members
+const memberOf = async (userId: number) => (await members()).find((m) => m.userId === userId)!
+
+beforeAll(async () => {
+  serveTestCerts()
+  await addUser('alice@example.com', 'アリス')
+  await addUser('bob@example.com', 'ボブ')
+  alice = await accessToken()
+  bob = await accessToken({ email: 'bob@example.com' })
+})
+beforeEach(async () => {
+  await clearTables('match_rejections', 'entries', 'statement_rows', 'statement_imports', 'receipt_images', 'receipts', 'recurring_entries', 'contribution_payments')
+  for (const m of await members()) await send(alice, 'PUT', `/api/contributions/${m.userId}`, { contribution: null })
+})
+
+describe('表 PF 支出の支払元(口)', () => {
+  it('PF1: 楽天カード・その他の家計は出る資産なしで書ける。作る口は fromAssetId を省ける', async () => {
+    await createId(alice, expenseBody('rakuten_card', undefined))
+    await createId(alice, expenseBody('household_other', null))
+  })
+  it('PF2: 楽天カードに出る資産を付けると 400', async () => {
+    const res = await create(alice, expenseBody('rakuten_card', await walletOf(alice)))
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'invalid_payment_method' })
+  })
+  it('PF3: 財布は人の財布なら書け、ほかの人の財布も選べる。直す画面は今の組を返す', async () => {
+    const id = await createId(alice, expenseBody('wallet', await walletOf(bob)))
+    const e = await (await send(alice, 'GET', `/api/expenses/${id}`)).json<{ paymentMethod: string; fromAssetId: number }>()
+    expect(e).toMatchObject({ paymentMethod: 'wallet', fromAssetId: await walletOf(bob) })
+  })
+  it('PF4: 財布で出る資産が空・無い資産なら 400', async () => {
+    expect((await create(alice, expenseBody('wallet', null))).status).toBe(400)
+    expect((await create(alice, expenseBody('wallet', 999999))).status).toBe(400)
+  })
+  it('PF5: 選べない値(現金など)は作れない。直すときは今の組のままなら書け、別の選べない値には変えられない', async () => {
+    expect((await create(alice, expenseBody('cash', null))).status).toBe(400)
+    // 過去の支出(選べない値)は口で作れないので、選べる値で作ってから直す道は無い。今の組の守りは単体テスト(PF5)と、繰り返し入力で確かめる
+    const id = await createId(alice, expenseBody('household_other', null))
+    expect((await send(alice, 'PUT', `/api/expenses/${id}`, await putBody(id, 'cash', null))).status).toBe(400)
+    expect((await send(alice, 'PUT', `/api/expenses/${id}`, await putBody(id, 'household_other', null))).status).toBe(200)
+  })
+  it('PF6: 無いコードは 400。直す口は fromAssetId を省けない', async () => {
+    expect((await create(alice, expenseBody('bitcoin', null))).status).toBe(400)
+    const id = await createId(alice, expenseBody('rakuten_card', null))
+    const { fromAssetId: _, ...noAsset } = await putBody(id, 'rakuten_card', null)
+    expect(await (await send(alice, 'PUT', `/api/expenses/${id}`, noAsset)).json()).toEqual({ error: 'invalid_body' })
+  })
+  it('PF7: 明細データを紐づけた支出は財布にできず、財布の支出には明細データを紐づけられない(409)', async () => {
+    const form = new FormData()
+    form.set('file', new File([statementCsv([{ date: prevDay, amount: 1000 }], thisMonth)], 'a.csv'))
+    // カードの支出は同じ日・同じ額で自動で紐づく
+    const card = await createId(alice, expenseBody('rakuten_card', null, 1000, prevDay))
+    expect((await request('/api/statements', { method: 'POST', headers: { 'cf-access-jwt-assertion': alice }, body: form })).status).toBe(201)
+    const res = await send(alice, 'PUT', `/api/expenses/${card}`, { ...(await putBody(card, 'wallet', await walletOf(alice))), occurredOn: prevDay })
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: 'wallet_with_statement' })
+    // 財布の支出に、その明細データを紐づけようとすると断る(先に外してから)
+    const rowId = (await (await send(alice, 'GET', `/api/expenses/${card}`)).json<{ statementRows: { id: number }[] }>()).statementRows[0]!.id
+    expect((await send(alice, 'POST', '/api/review/reject', { statementRowId: rowId, expenseId: card })).status).toBe(200)
+    const wallet = await createId(alice, expenseBody('wallet', await walletOf(alice), 1000, prevDay))
+    const link = await send(alice, 'POST', '/api/review/link', { statementRowId: rowId, expenseId: wallet })
+    expect(link.status).toBe(409)
+    expect(await link.json()).toEqual({ error: 'wallet_with_statement' })
+  })
+  it('繰り返し入力も同じ規則(PF3・PF4)で、作った支出に出る資産を写す', async () => {
+    const w = await walletOf(alice)
+    const base = { name: 'サブスク', itemCategoryId: 1, amount: 500, dayOfMonth: 1 }
+    expect((await send(alice, 'POST', '/api/recurring', { clientRequestId: `r-${++seq}`, ...base, paymentMethod: 'wallet', fromAssetId: null })).status).toBe(400)
+    const created = await send(alice, 'POST', '/api/recurring', { clientRequestId: `r-${++seq}`, ...base, paymentMethod: 'wallet', fromAssetId: w })
+    expect(created.status).toBe(201)
+    const list = await (await send(alice, 'GET', '/api/recurring')).json<{ items: { fromAssetId: number | null }[] } & Options>()
+    expect(list.items[0]!.fromAssetId).toBe(w)
+    expect(list.paidFrom.map((o) => o.paymentMethod)).toContain('household_other')
+  })
+  it('外の AI の道具の一覧も同じ支払元の選択肢を返す', async () => {
+    const body = await (await send(alice, 'GET', '/api/payment-methods')).json<Options & { paymentMethods: { code: string }[] }>()
+    expect(body.paidFrom).toEqual((await options(alice)).paidFrom)
+    expect(body.paymentMethods.map((p) => p.code)).toContain('cash')
+  })
+})
+
+describe('表 TR・表 TD 振込', () => {
+  it('TR1: 負担額が無ければ次の振込を出さない。TD9・TD10: 負担額を入れる・消す(無い人は 404)', async () => {
+    const id = (await me(alice)).id
+    expect((await memberOf(id)).next).toBeNull()
+    expect((await send(alice, 'PUT', '/api/contributions/999999', { contribution: 1 })).status).toBe(404)
+    expect((await send(alice, 'PUT', `/api/contributions/${id}`, { contribution: -1 })).status).toBe(400)
+    expect((await send(alice, 'PUT', `/api/contributions/${id}`, { contribution: 180000 })).status).toBe(200)
+    expect((await memberOf(id)).contribution).toBe(180000)
+  })
+  it('TR2・TD4: 立て替えを引いた額を出し、記録すると次の月分。後から入れた立て替え・振り込んだ差も次に入る。相手の分も記録できる', async () => {
+    const id = (await me(bob)).id
+    await send(alice, 'PUT', `/api/contributions/${id}`, { contribution: 120000 })
+    // アリスが、ボブの財布で払ったレシートを入れる
+    await createId(alice, expenseBody('wallet', await walletOf(bob), 3000))
+    await createId(alice, expenseBody('rakuten_card', null, 5000)) // 家計の分は引かない
+    const first = (await memberOf(id)).next!
+    expect(first).toMatchObject({ amount: 117000, carried: 0, advanceChange: 3000 })
+    expect(first.advances.map((a) => a.amount)).toEqual([3000])
+    const rec = await atTime(later(10), () => send(alice, 'POST', `/api/contributions/${id}/payments`, { month: first.month, paid: 116000 }))
+    expect(rec.status).toBe(200)
+    const bobWallet = await walletOf(bob)
+    await atTime(later(20), () => createId(alice, expenseBody('wallet', bobWallet, 700)))
+    const next = (await memberOf(id)).next!
+    expect(next.month > first.month).toBe(true)
+    // 120,000 + (120,000 − 116,000) − 3,700。繰り越し = 出した 117,000 より 1,000 少なく振り込んだ分
+    expect(next).toMatchObject({ amount: 120300, carried: 1000, advanceChange: 700 })
+    expect(next.advances.map((a) => a.amount)).toEqual([700])
+    expect((await memberOf(id)).payments).toMatchObject([{ month: first.month, due: 120000, paid: 116000 }])
+  })
+  it('TR3・TR4: 立て替えが負担額と同じなら 0、多ければ負(画面が 0 円と繰り越しを出す)', async () => {
+    const id = (await me(alice)).id
+    await send(alice, 'PUT', `/api/contributions/${id}`, { contribution: 1000 })
+    await createId(alice, expenseBody('wallet', await walletOf(alice), 1000))
+    expect((await memberOf(id)).next!.amount).toBe(0)
+    await createId(alice, expenseBody('wallet', await walletOf(alice), 500))
+    expect((await memberOf(id)).next!.amount).toBe(-500)
+  })
+  it('TD1・TD2・TD3: 無い人は 404・負担額が無ければ 409・次の月でなければ 409。同じ月の 2 回目も 409', async () => {
+    const id = (await me(alice)).id
+    expect((await send(alice, 'POST', '/api/contributions/999999/payments', { month: '2026-11', paid: 1 })).status).toBe(404)
+    expect(await (await send(alice, 'POST', `/api/contributions/${id}/payments`, { month: '2026-11', paid: 1 })).json()).toEqual({ error: 'no_contribution' })
+    await send(alice, 'PUT', `/api/contributions/${id}`, { contribution: 1000 })
+    const month = (await memberOf(id)).next!.month
+    const other = month === '2030-01' ? '2030-02' : '2030-01'
+    expect(await (await send(alice, 'POST', `/api/contributions/${id}/payments`, { month: other, paid: 1 })).json()).toEqual({ error: 'month_mismatch' })
+    expect((await send(alice, 'POST', `/api/contributions/${id}/payments`, { month, paid: -1 })).status).toBe(400)
+    expect((await send(alice, 'POST', `/api/contributions/${id}/payments`, { month, paid: 0 })).status).toBe(200)
+    expect(await (await send(alice, 'POST', `/api/contributions/${id}/payments`, { month, paid: 0 })).json()).toEqual({ error: 'month_mismatch' })
+  })
+  it('TD5・TD6・TD7・TD8: 取り消せるのは最後の月の、見た版の記録だけ(無い 404・入れ直した別の記録は changed・最後でない 409)', async () => {
+    const id = (await me(alice)).id
+    await send(alice, 'PUT', `/api/contributions/${id}`, { contribution: 1000 })
+    const m1 = (await memberOf(id)).next!.month
+    await atTime(later(10), () => send(alice, 'POST', `/api/contributions/${id}/payments`, { month: m1, paid: 1000 }))
+    const m2 = (await memberOf(id)).next!.month
+    await atTime(later(20), () => send(alice, 'POST', `/api/contributions/${id}/payments`, { month: m2, paid: 900 }))
+    const [p2, p1] = (await memberOf(id)).payments
+    const del = (month: string, createdAt: string) => send(alice, 'DELETE', `/api/contributions/${id}/payments/${month}?createdAt=${encodeURIComponent(createdAt)}`)
+    expect((await del('2099-01', p1!.createdAt)).status).toBe(404)
+    expect(await (await del(p1!.month, p1!.createdAt)).json()).toEqual({ error: 'not_latest' })
+    expect((await send(alice, 'DELETE', `/api/contributions/${id}/payments/${p2!.month}`)).status).toBe(400) // 版が無い
+    // ほかの端末が取り消して入れ直した後の、古い画面の取り消し
+    expect((await del(p2!.month, p2!.createdAt)).status).toBe(204)
+    await atTime(later(30), () => send(bob, 'POST', `/api/contributions/${id}/payments`, { month: m2, paid: 1000 }))
+    expect(await (await del(p2!.month, p2!.createdAt)).json()).toEqual({ error: 'changed' })
+    expect((await memberOf(id)).payments.map((p) => p.paid)).toEqual([1000, 1000])
+  })
+})

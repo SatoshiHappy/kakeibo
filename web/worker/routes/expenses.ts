@@ -12,7 +12,10 @@ import { itemCategoryRetirements } from '../db/item_categories'
 import { adjustmentsOfExpense, deleteAdjustments, insertAdjustment } from '../db/entry_adjustments'
 import { bumpVersion, claimVersion, deleteExpense, expenseCreatedByRequest, expenseForEdit, insertExpense, isDuplicateEntryRequest, isReceiptAlreadySaved, isRefusedEdit } from '../db/entries'
 import { deleteItems, insertItem, itemCategory, itemRefsOfExpense, itemsOfExpense, setItemCategory } from '../db/items'
-import { cardCompatibleOf, methodsWithStatementExpected } from '../db/payment_methods'
+import { methodsWithStatementExpected } from '../db/payment_methods'
+import { wallets } from '../db/assets'
+import { checkPaidFrom } from './paidFrom'
+import { WALLET } from '../domain/paidFrom'
 import { markFirstSaved } from '../db/receipts'
 import { itemCategoriesWithRole, expenseRow, expensesInMonth, itemCategoriesInMonth, receiptForSave, type ExpenseRow } from '../db/reads/expenses'
 import { all, first, run } from '../db/run'
@@ -43,11 +46,6 @@ function itemWrites(expenseKey: string, body: ExpenseContent, dist: Map<number, 
   return [...body.items.map((it, i) => insertItem(expenseKey, { ...it, position: i + 1, amount: dist.get(i + 1)! })), ...body.adjustments.map((a) => insertAdjustment(expenseKey, a))]
 }
 
-async function cardCompatible(db: D1Database, code: string) {
-  const pm = await first(db, cardCompatibleOf(code))
-  return pm ? pm.card_compatible === 1 : null
-}
-
 const total = (dist: Map<number, number>) => [...dist.values()].reduce((a, b) => a + b, 0)
 
 async function parse<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
@@ -63,6 +61,7 @@ function presentRow(r: ExpenseRow) {
     occurredOn: r.occurred_on,
     storeName: r.store_name,
     paymentMethod: r.payment_method,
+    fromAssetId: r.from_asset_id,
     registeredBy: r.registered_by_name,
     amount: r.amount,
     statementRowCount: r.charge_count,
@@ -83,7 +82,14 @@ expenses.get('/', async (c) => {
   if (!m.success) return c.json({ error: 'invalid_month' }, 400)
   // 一覧の画面(データと照合 §4.8)が 1 回で出せるよう、各商品の商品カテゴリの並び・商品カテゴリ・決済方法を添える
   const db = c.var.db
-  const [rows, items, itemCategories, methods] = await run(db, expensesInMonth(m.data), itemCategoriesInMonth(m.data), itemCategoriesWithRole(), methodsWithStatementExpected())
+  const [rows, items, itemCategories, methods, walletRows] = await run(
+    db,
+    expensesInMonth(m.data),
+    itemCategoriesInMonth(m.data),
+    itemCategoriesWithRole(),
+    methodsWithStatementExpected(),
+    wallets(),
+  )
   const catIds = new Map<number, number[]>()
   for (const i of items) {
     const list = catIds.get(i.entry_id) ?? []
@@ -94,6 +100,7 @@ expenses.get('/', async (c) => {
     expenses: rows.map((r) => ({ ...presentRow(r), itemCategoryIds: catIds.get(r.id) ?? [] })),
     itemCategories: itemCategories.map((r) => ({ id: r.id, name: r.name, kind: r.kind, retired: r.retired === 1, systemRole: r.systemRole })),
     paymentMethods: methods.map((r) => ({ code: r.code, label: r.label, statementExpected: r.statement_expected === 1 })),
+    wallets: walletRows.map((w) => ({ id: w.id, name: w.name })),
   })
 })
 
@@ -162,8 +169,9 @@ expenses.post('/', async (c) => {
     throw e
   }
 
-  const compatible = await cardCompatible(db, body.paymentMethod)
-  if (compatible === null) return c.json({ error: 'invalid_payment_method' }, 400)
+  const paid = await checkPaidFrom(db, body, null)
+  if (paid === null) return c.json({ error: 'invalid_payment_method' }, 400)
+  const compatible = paid.cardCompatible
 
   const now = nowIso()
   const key = body.clientRequestId
@@ -184,6 +192,7 @@ expenses.post('/', async (c) => {
           occurredOn: body.occurredOn,
           storeName: body.storeName,
           paymentMethod: body.paymentMethod,
+          fromAssetId: body.fromAssetId,
           registeredBy: user.id,
         },
         now,
@@ -233,9 +242,12 @@ expenses.put('/:id{[0-9]+}', async (c) => {
     if (e instanceof NoDistributionTarget) return c.json({ error: 'no_distribution_target' }, 422)
     throw e
   }
-  const compatible = await cardCompatible(db, body.paymentMethod)
-  if (compatible === null) return c.json({ error: 'invalid_payment_method' }, 400)
+  const paid = await checkPaidFrom(db, body, { paymentMethod: row.payment_method, fromAssetId: row.from_asset_id })
+  if (paid === null) return c.json({ error: 'invalid_payment_method' }, 400)
+  const compatible = paid.cardCompatible
   const linked = await first(db, countStatementRowsOfExpense(id))
+  // 明細データを紐づけた支出は立て替えにできない(表 PF の PF7。先に明細データを外す)
+  if (body.paymentMethod === WALLET && linked!.n > 0) return c.json({ error: 'wallet_with_statement' }, 409)
   const key = row.client_request_id
   // 直す前と後の日付の周りを掛け直す(§3.0 の掛け直す範囲)。自由な支出なら直した後の値で評価に重ねる
   const matching = await reconcileStatements(

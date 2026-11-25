@@ -151,7 +151,7 @@ describe('突き合わせ: レシートが先、明細が後', () => {
     expect(await expenseRows()).toHaveLength(1)
   })
   it('現金の支出は同じ日でも自動では紐づけない(3 行)', async () => {
-    await saveExpense(day(10), 1200, 'cash')
+    await saveExpense(day(10), 1200, 'household_other')
     await importCsv([{ date: day(10), amount: 1200 }])
     expect((await statementRows())[0].expense_id).toBeNull()
   })
@@ -203,7 +203,7 @@ describe('人の支出を消す・直す(§2.2)', () => {
         baseUpdatedAt: await versionOf(p, token),
         occurredOn: day(10),
         storeName: 'x',
-        paymentMethod: 'rakuten_card',
+        paymentMethod: 'rakuten_card', fromAssetId: null,
         items: [{ name: '品物', itemCategoryId: 1, taxRate: null, baseAmount: 999, stockItemId: null, stockQuantity: null }], // 額を変えた
         adjustments: [],
       }),
@@ -345,7 +345,7 @@ describe('手数料の支出の商品カテゴリ(表 F)', () => {
 describe('整合の問い合わせ(§3.0。どれも 0 件)', () => {
   it('取り込み・保存・削除の後に食い違いが残らない', async () => {
     const a = await saveExpense(day(5), 100)
-    await saveExpense(day(6), 200, 'cash')
+    await saveExpense(day(6), 200, 'household_other')
     await importCsv([
       { date: day(5), amount: 100, shop: 'A' },
       { date: day(6), amount: 200, shop: 'B' },

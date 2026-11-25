@@ -48,6 +48,11 @@ export const itemCategoryAmount = z.strictObject({ itemCategoryId: int, name: z.
 /** 予算を返さない口(総計)の形 */
 export const itemCategoryTotal = z.strictObject({ itemCategoryId: int, name: z.string(), kind: z.string(), amount: int })
 
+/** 支払元の選択肢の 1 つ(表 PF。worker/domain/paidFrom.ts の paidFromOptions) */
+export const paidFromOption = z.strictObject({ paymentMethod: z.string(), fromAssetId: int.nullable(), label: z.string() })
+/** 人の財布(名前を引く) */
+export const walletName = z.strictObject({ id: int, name: z.string() })
+
 /** 支出の一覧の 1 行(routes/expenses.ts の presentRow) */
 export const expenseRowShape = {
   id: int,
@@ -56,6 +61,7 @@ export const expenseRowShape = {
   occurredOn: isoDate,
   storeName: z.string(),
   paymentMethod: z.string(),
+  fromAssetId: int.nullable(),
   registeredBy: z.string(),
   amount: int,
   statementRowCount: int,

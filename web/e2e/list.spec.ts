@@ -26,7 +26,7 @@ test('月の支出を日ごとに並べ、絞り込みと印(表 W)が出て、�
   const tag = `${info.project.name}-${crypto.randomUUID().slice(0, 6)}`
   const ids = [
     await create(page.request, origin, { occurredOn: '2020-01-15', storeName: `カード店 ${tag}`, paymentMethod: 'rakuten_card', itemCategoryId: 1, amount: 1200 }),
-    await create(page.request, origin, { occurredOn: '2020-01-15', storeName: `現金店 ${tag}`, paymentMethod: 'cash', itemCategoryId: 19, amount: 300 }),
+    await create(page.request, origin, { occurredOn: '2020-01-15', storeName: `現金店 ${tag}`, paymentMethod: 'household_other', itemCategoryId: 19, amount: 300 }),
   ]
   try {
     await page.goto(`/list?month=${MONTH}`)

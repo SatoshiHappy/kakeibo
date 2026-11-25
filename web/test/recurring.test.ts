@@ -86,7 +86,7 @@ describe('表 Q 毎月決まった支出を作るか', () => {
   it('途中の書き込みが失敗したら batch ごと戻る(支出も next_on の進みも残らない)。ほかの登録は続ける', async () => {
     const bad = await seed({ day: 27, nextOn: '2026-10-27' })
     const good = await seed({ day: 27, nextOn: '2026-10-27' })
-    const row = { id: bad, name: '家賃', category_id: 99999, amount: 101500, payment_method: 'bank_transfer', day_of_month: 27, next_on: '2026-10-27', updated_at: '2026-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
+    const row = { id: bad, name: '家賃', category_id: 99999, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-10-27', updated_at: '2026-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
     // 商品の商品カテゴリが無い(外部キー)= batch の 3 つ目で落ちる
     await expect(createOne(env as unknown as Bindings, householdDb(), row, { on: '2026-10-27', updatedAt: '2026-01-01T00:00:00Z' }, at('2026-10-27'))).rejects.toThrow()
     expect(await recurringExpenseCount(bad)).toBe(0)
@@ -110,7 +110,7 @@ describe('表 Q 毎月決まった支出を作るか', () => {
 
   it('Q1: 読んだ後に直された・止められた登録からは作らない(何も書かず next_on も変えない)', async () => {
     const id = await seed({ day: 27, nextOn: '2026-10-27' })
-    const row = { id, name: '家賃', category_id: 4, amount: 101500, payment_method: 'bank_transfer', day_of_month: 27, next_on: '2026-10-27', updated_at: '2000-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
+    const row = { id, name: '家賃', category_id: 4, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-10-27', updated_at: '2000-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
     // 読んだ時の updated_at と違う = 読んだ後に直された
     expect(await createOne(env as unknown as Bindings, householdDb(), row, { on: '2026-10-27', updatedAt: '2000-01-01T00:00:00Z' }, at('2026-10-27'))).toEqual({ kind: 'changed' })
     // 止められた
@@ -145,7 +145,7 @@ describe('表 Q 毎月決まった支出を作るか', () => {
 
   it('同じ時刻の判定が 2 回走り(同じ行を読んだ)、間に作った支出を人が消しても作り直さない', async () => {
     const id = await seed({ day: 27, nextOn: '2026-10-27' })
-    const row = { id, name: '家賃', category_id: 4, amount: 101500, payment_method: 'bank_transfer', day_of_month: 27, next_on: '2026-10-27', updated_at: '2026-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
+    const row = { id, name: '家賃', category_id: 4, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-10-27', updated_at: '2026-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
     const read = { on: '2026-10-27', updatedAt: '2026-01-01T00:00:00Z' }
     expect((await createOne(env as unknown as Bindings, householdDb(), row, { ...read }, at('2026-10-27'))).kind).toBe('created')
     await deleteMade('2026-10')
@@ -178,7 +178,7 @@ describe('表 Q 毎月決まった支出を作るか', () => {
 })
 
 describe('毎月決まった支出の口(§4.12)', () => {
-  const base = { name: '家賃', itemCategoryId: 4, amount: 101500, paymentMethod: 'bank_transfer', dayOfMonth: 27 }
+  const base = { name: '家賃', itemCategoryId: 4, amount: 101500, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 27 }
 
   it('登録すると一覧に出て、次に作る日は今日以後で最初のその日', async () => {
     const res = await request('/api/recurring', json('POST', { clientRequestId: `r-${++seq}`, ...base }))
@@ -196,7 +196,7 @@ describe('毎月決まった支出の口(§4.12)', () => {
         (
           await request(
             '/api/expenses',
-            json('POST', { clientRequestId: key, receiptId: null, occurredOn: '2026-11-01', storeName: '店', paymentMethod: 'cash', items: [{ name: null, itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }], adjustments: [] }),
+            json('POST', { clientRequestId: key, receiptId: null, occurredOn: '2026-11-01', storeName: '店', paymentMethod: 'household_other', fromAssetId: null, items: [{ name: null, itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }], adjustments: [] }),
           )
         ).status,
       ).toBe(400)
@@ -207,7 +207,7 @@ describe('毎月決まった支出の口(§4.12)', () => {
       (
         await request(
           '/api/expenses',
-          json('POST', { clientRequestId: 'my-recurring-2', receiptId: null, occurredOn: '2026-11-01', storeName: '店', paymentMethod: 'cash', items: [{ name: null, itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }], adjustments: [] }),
+          json('POST', { clientRequestId: 'my-recurring-2', receiptId: null, occurredOn: '2026-11-01', storeName: '店', paymentMethod: 'household_other', fromAssetId: null, items: [{ name: null, itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }], adjustments: [] }),
         )
       ).status,
     ).toBe(201)

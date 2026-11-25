@@ -29,6 +29,12 @@ const base: FormResponse = {
     { code: 'rakuten_card', label: '楽天カード', cardCompatible: true },
     { code: 'cash', label: '現金', cardCompatible: false },
   ],
+  paidFrom: [
+    { paymentMethod: 'rakuten_card', fromAssetId: null, label: '楽天カード' },
+    { paymentMethod: 'wallet', fromAssetId: 5, label: 'さとの財布' },
+    { paymentMethod: 'household_other', fromAssetId: null, label: 'その他の家計' },
+  ],
+  wallets: [{ id: 5, name: 'さとの財布' }],
   stockItems: [],
   receipt: null,
   expense: null,
@@ -88,11 +94,15 @@ describe('表 V 確かめて保存の画面の始まり', () => {
     if (s.row !== 'V1') throw new Error(s.row)
     expect(s.draft.items.map((i) => [i.stockItemId, i.stockQuantity])).toEqual([[4, '2'], [null, ''], [null, '']])
   })
-  it('V1: 日付が読めない・本当にない日なら撮った日(日本時間)。知らない支払いのコードは選ばない', () => {
-    const s = startOf(mode, withReceipt(receipt({ result: { ...ai, purchasedOn: null, paymentMethod: 'emoney' } })), NOW)
+  it('V1: 日付が読めない・本当にない日なら撮った日(日本時間)。AI が読んだ決済方法は使わず、支払元は選択肢の先頭(楽天カード。表 PF)', () => {
+    for (const paymentMethod of ['emoney', 'cash', 'rakuten_card']) {
+      const r = startOf(mode, withReceipt(receipt({ result: { ...ai, paymentMethod } })), NOW)
+      if (r.row !== 'V1') throw new Error(r.row)
+      expect(r.draft).toMatchObject({ paymentMethod: 'rakuten_card', fromAssetId: null })
+    }
+    const s = startOf(mode, withReceipt(receipt({ result: { ...ai, purchasedOn: null } })), NOW)
     if (s.row !== 'V1') throw new Error(s.row)
     expect(s.draft.occurredOn).toBe('2026-11-16')
-    expect(s.draft.paymentMethod).toBe('')
     // 本当にない日に読めたときも撮った日
     for (const purchasedOn of ['2026-02-30', '2026-11-00', '2026-13-01', '2026-12-32']) {
       const bad = startOf(mode, withReceipt(receipt({ result: { ...ai, purchasedOn } })), NOW)
@@ -104,21 +114,25 @@ describe('表 V 確かめて保存の画面の始まり', () => {
     expect(startOf(mode, withReceipt(receipt({ read: 'reading', result: null })), NOW).row).toBe('V2')
     expect(startOf(mode, withReceipt(receipt({ read: 'reading', result: null })), NOW, true).row).toBe('V3')
   })
-  it('V3: 読めなかった・時間切れは空の入力(日付は撮った日・商品 1 行は未分類・支払いは選ばない)', () => {
+  it('V3: 読めなかった・時間切れは空の入力(日付は撮った日・商品 1 行は未分類・支払元は楽天カード)', () => {
     for (const read of ['failed', 'timed_out'] as const) {
       const s = startOf(mode, withReceipt(receipt({ read, result: null })), NOW)
       if (s.row !== 'V3') throw new Error(s.row)
-      expect(s.draft).toMatchObject({ storeName: '', occurredOn: '2026-11-16', paymentMethod: '', adjustments: [] })
+      expect(s.draft).toMatchObject({ storeName: '', occurredOn: '2026-11-16', paymentMethod: 'rakuten_card', fromAssetId: null, adjustments: [] })
       expect(s.draft.items.map((i) => i.itemCategoryId)).toEqual([19])
     }
   })
   it('V4: もう支出に保存した下書きは、その支出を直す画面へ(読み取りの状態によらない)', () => {
     expect(startOf(mode, withReceipt(receipt({ expenseId: 42, read: 'reading' })), NOW)).toEqual({ row: 'V4', to: '/expenses/42' })
   })
-  it('V5: 手入力は空の入力で、日付は今日(日本時間)', () => {
+  it('V5: 手入力は空の入力で、日付は今日(日本時間)・支払元は楽天カード', () => {
     const s = startOf({ kind: 'new' }, base, NOW)
     if (s.row !== 'V5') throw new Error(s.row)
-    expect(s.draft).toMatchObject({ storeName: '', occurredOn: '2026-11-16', paymentMethod: '' })
+    expect(s.draft).toMatchObject({ storeName: '', occurredOn: '2026-11-16', paymentMethod: 'rakuten_card', fromAssetId: null })
+    // 選択肢が無い(起きない)なら未選択で、保存の前に知らせる
+    const none = startOf({ kind: 'new' }, { ...base, paidFrom: [] }, NOW)
+    if (none.row !== 'V5') throw new Error(none.row)
+    expect(none.draft.paymentMethod).toBe('')
   })
   it('V6: 人の支出を直すときは支出の値', () => {
     const expense = {
@@ -129,6 +143,7 @@ describe('表 V 確かめて保存の画面の始まり', () => {
       occurredOn: '2026-11-02',
       storeName: '薬局',
       paymentMethod: 'cash',
+      fromAssetId: null,
       items: [{ position: 1, name: null, itemCategoryId: 2, taxRate: 10 as const, baseAmount: -50, amount: -50, stockItemId: 3, stockQuantity: 2 }],
       amount: -60,
       adjustments: [{ kind: 'discount' as const, amount: -10, taxRate: null }],
@@ -148,7 +163,7 @@ describe('表 V 確かめて保存の画面の始まり', () => {
     expect(usableStored('V1', { ...stored, baseUpdatedAt: undefined }, null)).toMatchObject({ storeName: '直しかけ' })
   })
   it('V7: 明細データから作った支出(未登録の支出と手数料の支出)は入力を出さない(商品カテゴリだけ直す画面)', () => {
-    const expense = { id: 9, origin: 'statement_purchase' as const, statementRows: [], receiptId: null, occurredOn: '2026-11-02', storeName: 'x', paymentMethod: 'rakuten_card', items: [], adjustments: [], amount: 0, updatedAt: '2026-11-02T00:00:00Z' }
+    const expense = { id: 9, origin: 'statement_purchase' as const, statementRows: [], receiptId: null, occurredOn: '2026-11-02', storeName: 'x', paymentMethod: 'rakuten_card', fromAssetId: null, items: [], adjustments: [], amount: 0, updatedAt: '2026-11-02T00:00:00Z' }
     expect(startOf({ kind: 'expense', expenseId: 9 }, { ...base, expense }, NOW).row).toBe('V7')
   })
 })
@@ -171,6 +186,7 @@ const draft = (over: Partial<ExpenseDraft> = {}): ExpenseDraft => ({
   storeName: ' まるや ',
   occurredOn: '2026-11-15',
   paymentMethod: 'cash',
+  fromAssetId: null,
   items: [{ key: 'a', name: '牛乳', itemCategoryId: 1, taxRate: 8, baseAmount: '1,238', stockItemId: null, stockQuantity: '' }],
   adjustments: [{ key: 'b', kind: 'tax', taxRate: 8, amount: '19' }],
   ...over,
@@ -222,6 +238,7 @@ describe('保存の体', () => {
         occurredOn: '2026-11-15',
         storeName: 'まるや',
         paymentMethod: 'cash',
+        fromAssetId: null,
         items: [{ name: null, itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: 4, stockQuantity: 2 }],
         adjustments: [{ kind: 'tax', amount: 19, taxRate: 8 }],
       },
@@ -240,7 +257,7 @@ describe('保存の体', () => {
       ok: false,
       errors: [
         '日付を入れてください。',
-        '決済方法を選んでください。',
+        '支払元を選んでください。',
         '商品 1: 額を数字で入れてください。',
         '商品 1: 商品カテゴリを選んでください。',
         '商品 1: 在庫に足す個数を 1 以上で入れてください。',

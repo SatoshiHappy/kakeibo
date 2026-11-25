@@ -46,7 +46,7 @@
 - 画面の HTML・CSS・ブラウザ側の JS を書く前に、modern-web-guidance のスキルで手引きを引く。
 - 色・字・角丸は `src/styles.css` のトークン(`--bg`・`--fg`・`--c1` など)だけを使う。色を直書きしない。トークンは `light-dark()` で明暗の両方を持つ(明暗は表 Y = `src/lib/theme.ts`。index.html の明暗の script を変えたら `public/_headers` の CSP の sha256 も変える)。
 - 入力欄の字は 16px、押す所は 44px 四方以上(`--target-size`)。アイコンだけの押す所には `aria-label`。
-- 画面は `src/components/Shell.tsx` の `Screen`・`TopBar`(月を送る帯は `MonthBar`)で組む。下のタブはホーム・撮る・一覧・在庫・設定の 5 つ、たまに使うものは設定の画面(基盤 §2.2)。
+- 画面は `src/components/Shell.tsx` の `Screen`・`TopBar`(月を送る帯は `MonthBar`)で組む。下のタブはホーム・撮る・一覧・振込・設定の 5 つ、たまに使うものは設定の画面(基盤 §2.2)。
 
 ## 商品カテゴリの種類・入出金の出所
 - 種類で扱いが分かれる規則(ホームの合計・予算・グラフ・推移の臨時の列・固定費の 1 行・総計の並び)は、`shared/kinds.ts` の印(表 M)で分ける。`kind === 'variable'` のように種類の名前で分けない。SQL も `kindsWith(...)` を `json_each(?)` で渡す。

@@ -6,6 +6,7 @@ import { InfoTip } from '../components/InfoTip'
 import { MonthBar, Screen, useMonthParam } from '../components/Shell'
 import { byDay, dayLabel, matches, rowMark, type Filter, type ListExpense, type ListResponse } from '../lib/expenseList'
 import { yen } from '../lib/format'
+import { paidFromLabel } from '../lib/paidFrom'
 import { useApiQuery } from '../lib/query'
 import { ORIGIN_RULES } from '../../shared/origins'
 
@@ -135,7 +136,9 @@ function Row({ e, data }: { e: ListExpense; data: ListResponse }) {
   const cat = new Map(data.itemCategories.map((c) => [c.id, c]))
   const mark = rowMark(e, data.paymentMethods)
   const m = MARK[mark.row]
-  const pay = data.paymentMethods.find((p) => p.code === e.paymentMethod)
+  const payLabel = paidFromLabel(e, data.paymentMethods, data.wallets)
+  // 人の財布(立て替え)は誰の財布かを字で出す。アイコンは決済方法の印なので財布には使わない
+  const payIcon = e.fromAssetId === null ? PAY_ICON[e.paymentMethod] : undefined
   const warn = e.itemCategoryIds.some((id) => cat.get(id)?.systemRole === 'uncategorized')
   const kind: IconName = !ORIGIN_RULES[e.origin].byPerson ? 'card' : e.recurring ? 'repeat' : e.receiptId !== null ? 'camera' : 'pencil'
   return (
@@ -153,12 +156,12 @@ function Row({ e, data }: { e: ListExpense; data: ListResponse }) {
       <span className="eright">
         <b className="num">{yen(e.amount)}</b>
         <span className="eicons">
-          {PAY_ICON[e.paymentMethod] ? (
-            <span className="pay" role="img" aria-label={pay?.label ?? e.paymentMethod}>
-              <Icon name={PAY_ICON[e.paymentMethod]!} size={13} />
+          {payIcon ? (
+            <span className="pay" role="img" aria-label={payLabel}>
+              <Icon name={payIcon} size={13} />
             </span>
           ) : (
-            <span className="paytext">{pay?.label ?? ''}</span>
+            <span className="paytext">{payLabel}</span>
           )}
           {ORIGIN_RULES[e.origin].byPerson && (
             <span className="who" role="img" aria-label={e.registeredBy}>

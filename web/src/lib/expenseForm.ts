@@ -2,6 +2,7 @@
 import { isRealDate } from '../../shared/dates'
 import { ORIGIN_RULES, type OriginCode } from '../../shared/origins'
 import { jstToday, yen } from './format'
+import { defaultPaidFrom, type PaidFromOption } from './paidFrom'
 
 export type Rate = 0 | 8 | 10 | null
 export type ItemCategory = { id: number; name: string; kind: string; retired: boolean; systemRole: string | null }
@@ -49,6 +50,7 @@ export type ExpenseDetail = {
   occurredOn: string
   storeName: string
   paymentMethod: string
+  fromAssetId: number | null
   items: {
     position: number
     name: string | null
@@ -69,6 +71,8 @@ export type ExpenseDetail = {
 export type FormResponse = {
   itemCategories: ItemCategory[]
   paymentMethods: PaymentMethod[]
+  paidFrom: PaidFromOption[]
+  wallets: { id: number; name: string }[]
   stockItems: StockChoice[]
   receipt: ReceiptDetail | null
   expense: ExpenseDetail | null
@@ -82,18 +86,24 @@ export type ExpenseDraft = {
   storeName: string
   occurredOn: string
   paymentMethod: string
+  /** 支払元の出る資産(人の財布のとき。表 PF) */
+  fromAssetId: number | null
   items: ItemDraft[]
   adjustments: AdjustmentDraft[]
   /** 支出を直す(V6)とき、始めた支出の updated_at。端末に残した入力を戻すかの判定に使う */
   baseUpdatedAt?: string
 }
 
-/** 端末に残した入力を今の形にする。段 7 の前の版が残した入力は、日付が `spentOn`・商品カテゴリが `categoryId` の名前(段 7 で口の名前に揃えた。残した入力を捨てない) */
+/**
+ * 端末に残した入力を今の形にする。段 7 の前の版が残した入力は、日付が `spentOn`・商品カテゴリが `categoryId` の名前(段 7 で口の名前に揃えた。残した入力を捨てない)。
+ * 支払元を足す前(2026-11-25)の入力は出る資産を持たない(空 = 前と同じ)
+ */
 export function fromStoredDraft(stored: unknown): ExpenseDraft {
-  const d = stored as ExpenseDraft & { spentOn?: string }
+  const d = stored as Omit<ExpenseDraft, 'fromAssetId'> & { fromAssetId?: number | null; spentOn?: string }
   const { spentOn, ...rest } = d
   return {
     ...rest,
+    fromAssetId: d.fromAssetId ?? null,
     occurredOn: d.occurredOn ?? spentOn ?? '',
     items: d.items.map((item) => {
       const { categoryId, ...it } = item as ItemDraft & { categoryId?: number | null }
@@ -130,8 +140,8 @@ export const blankItem = (uncategorized: number | null): ItemDraft => ({
 
 export const uncategorizedId = (cats: ItemCategory[]) => cats.find((c) => c.systemRole === 'uncategorized')?.id ?? null
 
-function blank(occurredOn: string, cats: ItemCategory[]): ExpenseDraft {
-  return { clientRequestId: newKey(), storeName: '', occurredOn, paymentMethod: '', items: [blankItem(uncategorizedId(cats))], adjustments: [] }
+function blank(occurredOn: string, data: FormResponse): ExpenseDraft {
+  return { clientRequestId: newKey(), storeName: '', occurredOn, ...defaultPaidFrom(data.paidFrom), items: [blankItem(uncategorizedId(data.itemCategories))], adjustments: [] }
 }
 
 /**
@@ -154,7 +164,7 @@ function aiStock(i: AiRead['items'][number], stock: StockChoice[]): Pick<ItemDra
 /** 表 V(V8 を除く)。manual = 読み取り中に「待たずに手で入力する」を押した */
 export function startOf(mode: Mode, data: FormResponse, now = new Date(), manual = false): Start {
   const cats = data.itemCategories
-  if (mode.kind === 'new') return { row: 'V5', draft: blank(jstToday(now), cats) }
+  if (mode.kind === 'new') return { row: 'V5', draft: blank(jstToday(now), data) }
   if (mode.kind === 'expense') {
     const e = data.expense!
     if (!ORIGIN_RULES[e.origin].byPerson) return { row: 'V7' }
@@ -166,6 +176,7 @@ export function startOf(mode: Mode, data: FormResponse, now = new Date(), manual
         storeName: e.storeName,
         occurredOn: e.occurredOn,
         paymentMethod: e.paymentMethod,
+        fromAssetId: e.fromAssetId,
         items: e.items.map((i) => ({
           key: newKey(),
           name: i.name ?? '',
@@ -183,7 +194,7 @@ export function startOf(mode: Mode, data: FormResponse, now = new Date(), manual
   if (r.expenseId !== null) return { row: 'V4', to: `/expenses/${r.expenseId}` }
   const uploadedOn = jstToday(new Date(r.uploadedAt))
   if (r.read === 'reading' && !manual) return { row: 'V2' }
-  if (r.read !== 'read' || r.result === null) return { row: 'V3', draft: blank(uploadedOn, cats) }
+  if (r.read !== 'read' || r.result === null) return { row: 'V3', draft: blank(uploadedOn, data) }
   const ai = r.result
   const usable = new Set(cats.filter((c) => !c.retired).map((c) => c.id))
   const fallback = uncategorizedId(cats)
@@ -193,7 +204,8 @@ export function startOf(mode: Mode, data: FormResponse, now = new Date(), manual
       clientRequestId: newKey(),
       storeName: ai.storeName,
       occurredOn: ai.purchasedOn !== null && isRealDate(ai.purchasedOn) ? ai.purchasedOn : uploadedOn,
-      paymentMethod: data.paymentMethods.some((p) => p.code === ai.paymentMethod) ? ai.paymentMethod : '',
+      // AI が読んだ決済方法は使わない(表 PF の脚注: 新しい支出はいつも楽天カード)
+      ...defaultPaidFrom(data.paidFrom),
       items:
         ai.items.length === 0
           ? [blankItem(fallback)]
@@ -254,6 +266,7 @@ export type Body = {
   occurredOn: string
   storeName: string
   paymentMethod: string
+  fromAssetId: number | null
   items: { name: string | null; itemCategoryId: number; taxRate: Rate; baseAmount: number; stockItemId: number | null; stockQuantity: number | null }[]
   adjustments: { kind: 'discount' | 'tax'; amount: number; taxRate: Rate }[]
 }
@@ -263,7 +276,7 @@ export function toBody(d: ExpenseDraft, today = jstToday(new Date())): { ok: tru
   const errors: string[] = []
   if (!isRealDate(d.occurredOn)) errors.push('日付を入れてください。')
   else if (d.occurredOn > today) errors.push('日付が今日より後です。買った日を入れてください。')
-  if (d.paymentMethod === '') errors.push('決済方法を選んでください。')
+  if (d.paymentMethod === '') errors.push('支払元を選んでください。')
   if (d.items.length === 0) errors.push('商品を 1 つ以上入れてください。')
   const items = d.items.map((i, n) => {
     const no = `商品 ${n + 1}`
@@ -288,5 +301,5 @@ export function toBody(d: ExpenseDraft, today = jstToday(new Date())): { ok: tru
     return { kind: a.kind, amount: amount ?? 0, taxRate: a.taxRate }
   })
   if (errors.length > 0) return { ok: false, errors }
-  return { ok: true, body: { occurredOn: d.occurredOn, storeName: d.storeName.trim(), paymentMethod: d.paymentMethod, items, adjustments } }
+  return { ok: true, body: { occurredOn: d.occurredOn, storeName: d.storeName.trim(), paymentMethod: d.paymentMethod, fromAssetId: d.fromAssetId, items, adjustments } }
 }

@@ -13,6 +13,7 @@ import { review } from './routes/review'
 import { statements } from './routes/statements'
 import { push } from './routes/push'
 import { recurring } from './routes/recurring'
+import { contributions } from './routes/contributions'
 import { stock } from './routes/stock'
 import { writesFrozen, type AppEnv } from './types'
 
@@ -50,6 +51,7 @@ app.route('/review', review)
 app.route('/stock', stock)
 app.route('/push', push)
 app.route('/recurring', recurring)
+app.route('/contributions', contributions)
 app.route('/home', home)
 app.route('/expense-form', expenseForm)
 app.route('/', master)

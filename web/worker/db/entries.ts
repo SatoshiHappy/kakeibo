@@ -1,7 +1,7 @@
 // 入出金(entries)。今の口が作るのは支出だけ。正本: docs/設計/データと照合.md §1.6・§2.2〜§2.4
 import { z } from 'zod'
 import type { OriginCode } from '../../shared/origins'
-import { int, origin, text, textOrNull } from './columns'
+import { int, intOrNull, origin, text, textOrNull } from './columns'
 import { BY_PERSON_ORIGINS, ROW_BY_KEY, rowKeyBinds, STANDS_FOR_ROW_ORIGINS, type RowKey } from './parts'
 import { read, write } from './run'
 
@@ -23,17 +23,19 @@ export type NewExpense = {
   occurredOn: string
   storeName: string
   paymentMethod: string
+  /** 出る資産(支払元が人の財布のときその財布。ほかは null = 表 PF) */
+  fromAssetId: number | null
   /** 登録者。未登録の支出・手数料の支出は null(用語集「未登録 = 登録者がいない」) */
   registeredBy: number | null
 }
 
 /**
  * 支出を作る。人の保存・未登録の支出・手数料・繰り返し入力の 4 つの出所が使う 1 つの文(列を足すときはここだけ。基盤 §8.3 の段 5)。
- * 資産は空(資産の行がまだ無い。データと照合 §1.6・表 AS の 1 行)
+ * 出る資産は支払元が人の財布のときだけ持つ(表 PF。ほかは空 = 表 AS の 1 行)
  */
 export const insertExpense = write(
-  `INSERT INTO entries (kind, origin, client_request_id, receipt_id, fee_row_id, recurring_id, occurred_on, store_name, payment_method, registered_by, created_at, updated_at)
-   VALUES ('expense', ?, ?, ?, ${ROW_BY_KEY}, ?, ?, ?, ?, ?, ?, ?)`,
+  `INSERT INTO entries (kind, origin, client_request_id, receipt_id, fee_row_id, recurring_id, occurred_on, store_name, payment_method, from_asset_id, registered_by, created_at, updated_at)
+   VALUES ('expense', ?, ?, ?, ${ROW_BY_KEY}, ?, ?, ?, ?, ?, ?, ?, ?)`,
   (e: NewExpense, now: string) => [
     e.origin,
     e.key,
@@ -43,6 +45,7 @@ export const insertExpense = write(
     e.occurredOn,
     e.storeName,
     e.paymentMethod,
+    e.fromAssetId,
     e.registeredBy,
     now,
     now,
@@ -53,24 +56,26 @@ export const insertExpense = write(
 const BUMP_VERSION = `CASE WHEN ? > updated_at THEN ? ELSE strftime('%Y-%m-%dT%H:%M:%SZ', updated_at, '+1 second') END`
 
 const claimRow = write(
-  `UPDATE entries SET occurred_on = ?, store_name = ?, payment_method = ?, updated_at = ${BUMP_VERSION} WHERE id = ? AND updated_at = ?`,
-  (id: number, body: { occurredOn: string; storeName: string; paymentMethod: string; baseUpdatedAt: string }, now: string) => [
+  `UPDATE entries SET occurred_on = ?, store_name = ?, payment_method = ?, from_asset_id = ?, updated_at = ${BUMP_VERSION} WHERE id = ? AND updated_at = ?`,
+  (id: number, body: EditedHead, now: string) => [
     body.occurredOn,
     body.storeName,
     body.paymentMethod,
+    body.fromAssetId,
     now,
     now,
     id,
     body.baseUpdatedAt,
   ],
 )
+type EditedHead = { occurredOn: string; storeName: string; paymentMethod: string; fromAssetId: number | null; baseUpdatedAt: string }
 const refuseUnclaimed = write('UPDATE entries SET updated_at = CASE WHEN changes() = 1 THEN updated_at END WHERE id = ?', (id: number) => [id])
 
 /**
  * 直す batch の先頭の 2 文: 読んだ版(baseUpdatedAt)のときだけ支出の行を書き換えて版を進め、進めなかったら(読んだ後にほかの直しが入った)
  * 2 文目が updated_at を NULL にして NOT NULL で batch ごと断る(後の商品の消し・入れ直しも何も残らない)。changes() は同じ batch の直前の文の数
  */
-export function claimVersion(id: number, body: { occurredOn: string; storeName: string; paymentMethod: string; baseUpdatedAt: string }, now: string) {
+export function claimVersion(id: number, body: EditedHead, now: string) {
   return [claimRow(id, body, now), refuseUnclaimed(id)] as const
 }
 
@@ -91,8 +96,8 @@ export const bumpVersion = write(`UPDATE entries SET updated_at = ${BUMP_VERSION
 
 /** 直す・消す前の確かめ(出所・日付・版・自然な鍵)。支出だけ(収入・資金移動の id は支出の口から見えない) */
 export const expenseForEdit = read(
-  "SELECT origin, occurred_on, updated_at, client_request_id FROM entries WHERE id = ? AND kind = 'expense'",
-  z.strictObject({ origin, occurred_on: text, updated_at: text, client_request_id: text }),
+  "SELECT origin, occurred_on, updated_at, client_request_id, payment_method, from_asset_id FROM entries WHERE id = ? AND kind = 'expense'",
+  z.strictObject({ origin, occurred_on: text, updated_at: text, client_request_id: text, payment_method: text, from_asset_id: intOrNull }),
   (id: number) => [id],
 )
 
@@ -100,8 +105,8 @@ export const deleteExpense = write('DELETE FROM entries WHERE id = ?', (id: numb
 
 /** 人の支出 1 件の id と日付(人の操作の前の確かめ) */
 export const personExpense = read(
-  `SELECT id, occurred_on FROM entries WHERE id = ? AND kind = 'expense' AND origin IN ${BY_PERSON_ORIGINS}`,
-  z.strictObject({ id: int, occurred_on: text }),
+  `SELECT id, occurred_on, payment_method FROM entries WHERE id = ? AND kind = 'expense' AND origin IN ${BY_PERSON_ORIGINS}`,
+  z.strictObject({ id: int, occurred_on: text, payment_method: text }),
   (id: number) => [id],
 )
 

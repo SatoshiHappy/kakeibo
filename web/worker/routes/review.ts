@@ -1,4 +1,5 @@
 // 確かめる一覧と、一覧での人の操作。正本: docs/設計/データと照合.md 表 A-2・表 A-3・表 L・§2.2〜§2.4
+import { WALLET } from '../domain/paidFrom'
 import { Hono } from 'hono'
 import { originHas } from '../../shared/origins'
 import { dayDiff, Matcher, type FreeExpense, type FreeRow } from '../domain/match'
@@ -156,6 +157,8 @@ review.post('/link', async (c) => {
   if (!statementRow || !expense) return c.json({ error: 'not_found' }, 404)
   if (statementRow.amount === null) return c.json({ error: 'statement_row_without_amount' }, 409)
   if (originHas(statementRow.entry_origin, 'byPerson')) return c.json({ error: 'statement_row_already_linked' }, 409) // 付け替えは先に外す
+  // 立て替え(支払元が人の財布)は明細データを持たない(表 PF の PF7。紐づけると家計が払った額をその人に返すため。先に支払元を直させる)
+  if (expense.payment_method === WALLET) return c.json({ error: 'wallet_with_statement' }, 409)
   const unregisteredExpenseId = originHas(statementRow.entry_origin, 'standsForRow') ? statementRow.entry_id : null
   const writes = [
     linkToPerson(statementRow.id, expense.id, unregisteredExpenseId),

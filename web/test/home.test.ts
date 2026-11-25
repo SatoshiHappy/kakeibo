@@ -32,7 +32,7 @@ beforeEach(async () => {
   await clearTables('entries', 'statement_rows', 'statement_imports', 'receipt_images', 'receipts', 'stock_moves', 'stock_items', 'budgets')
 })
 
-async function expense(occurredOn: string, itemCategoryId: number, amount: number, paymentMethod = 'cash') {
+async function expense(occurredOn: string, itemCategoryId: number, amount: number, paymentMethod = 'household_other') {
   const res = await request(
     '/api/expenses',
     json('POST', {
@@ -164,7 +164,7 @@ describe('へそくりの積み上げ(表 P)', () => {
   it('P5: 先の月の支出は起きない(支出の口が今日より後の日付を断る)', async () => {
     const res = await request(
       '/api/expenses',
-      json('POST', { clientRequestId: `h-${++seq}`, receiptId: null, occurredOn: `${shift(1)}-01`, storeName: 's', paymentMethod: 'cash', items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 1 }], adjustments: [] }),
+      json('POST', { clientRequestId: `h-${++seq}`, receiptId: null, occurredOn: `${shift(1)}-01`, storeName: 's', paymentMethod: 'household_other', fromAssetId: null, items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 1 }], adjustments: [] }),
     )
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ error: 'future_date' })
@@ -244,7 +244,7 @@ describe('表 Z へそくりの累計から引く支出', () => {
   it('Z3: 先の月の支出は起きない(支出の口が今日より後の日付を断る)', async () => {
     const res = await request(
       '/api/expenses',
-      json('POST', { clientRequestId: `h-${++seq}`, receiptId: null, occurredOn: `${shift(1)}-01`, storeName: 's', paymentMethod: 'cash', items: [{ name: 'x', itemCategoryId: await savingsId(), taxRate: null, baseAmount: 1 }], adjustments: [] }),
+      json('POST', { clientRequestId: `h-${++seq}`, receiptId: null, occurredOn: `${shift(1)}-01`, storeName: 's', paymentMethod: 'household_other', fromAssetId: null, items: [{ name: 'x', itemCategoryId: await savingsId(), taxRate: null, baseAmount: 1 }], adjustments: [] }),
     )
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ error: 'future_date' })

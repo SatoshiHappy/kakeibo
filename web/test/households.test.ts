@@ -36,7 +36,7 @@ async function addExpense(email: string, storeName: string) {
       receiptId: null,
       occurredOn: '2026-11-03',
       storeName,
-      paymentMethod: 'cash',
+      paymentMethod: 'household_other', fromAssetId: null,
       items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 100 }],
       adjustments: [],
     }),
@@ -200,7 +200,7 @@ describe('世帯の一覧(基盤 §3.3)', () => {
 })
 
 describe('世帯の外の入口も、その世帯の D1 だけを使う(基盤 §3.3)', () => {
-  const recurring = { name: '家賃', itemCategoryId: 4, amount: 50000, paymentMethod: 'bank_transfer', dayOfMonth: 20 }
+  const recurring = { name: '家賃', itemCategoryId: 4, amount: 50000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 20 }
   const register = (email: string) =>
     atTime('2026-11-20T00:00:00Z', async () =>
       request('/api/recurring', { method: 'POST', headers: await as(email), body: JSON.stringify({ clientRequestId: `hr-${++seq}`, ...recurring }) }),

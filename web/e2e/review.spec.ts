@@ -59,7 +59,7 @@ test('L3 のカード: 探す小窓で明細データが並び、「確認済み
     await expect(dialog).toBeHidden()
 
     // 直す画面へ行っても、戻ると確かめるに帰る(一覧へ行かない)
-    await card.getByRole('button', { name: '決済方法を直す' }).click()
+    await card.getByRole('button', { name: '支払元を直す' }).click()
     await expect(page.getByRole('heading', { name: '支出を直す' })).toBeVisible()
     await page.getByRole('link', { name: '要確認に戻る' }).click()
     await expect(page).toHaveURL(/\/review$/)

@@ -7,6 +7,7 @@ import { Confirm } from '../components/Confirm'
 import { useModal } from '../components/useModal'
 import { Icon } from '../components/Icon'
 import { InfoTip } from '../components/InfoTip'
+import { decodePaidFrom, encodePaidFrom, optionsWithCurrent } from '../lib/paidFrom'
 import { Screen, TopBar } from '../components/Shell'
 import { ApiError, BAR_ERROR_TEXT, shownInBar, pathOf } from '../lib/api'
 import {
@@ -187,7 +188,9 @@ function errorText(e: unknown): string {
     case 'invalid_stock_item':
       return '使えない在庫の品物があります。選び直してください。'
     case 'invalid_payment_method':
-      return '支払いを選び直してください。'
+      return '支払元を選び直してください。'
+    case 'wallet_with_statement':
+      return 'この支出には楽天カードの明細が紐づいているので、財布(立て替え)にできません。財布から払ったなら、下の明細の「この明細とは別の買い物」で先に外してください。'
     case 'future_date':
       return '日付が今日より後です。買った日を入れてください。'
     case 'changed':
@@ -376,11 +379,11 @@ function Editor(props: {
             <input type="date" required value={draft.occurredOn} onChange={(e) => setDraft({ ...draft, occurredOn: e.currentTarget.value })} />
           </label>
           <label className="frow">
-            <span>決済方法</span>
-            <select required value={draft.paymentMethod} onChange={(e) => setDraft({ ...draft, paymentMethod: e.currentTarget.value })}>
-              <option value="">選ぶ</option>
-              {data.paymentMethods.map((p) => (
-                <option key={p.code} value={p.code}>
+            <span>支払元</span>
+            <select required value={draft.paymentMethod === '' ? '' : encodePaidFrom(draft)} onChange={(e) => setDraft({ ...draft, ...decodePaidFrom(e.currentTarget.value) })}>
+              {draft.paymentMethod === '' && <option value="">選ぶ</option>}
+              {optionsWithCurrent(data.paidFrom, draft, data.paymentMethods, data.wallets).map((p) => (
+                <option key={encodePaidFrom(p)} value={encodePaidFrom(p)}>
                   {p.label}
                 </option>
               ))}

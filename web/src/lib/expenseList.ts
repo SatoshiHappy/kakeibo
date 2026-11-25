@@ -10,6 +10,8 @@ export type ListExpense = {
   occurredOn: string
   storeName: string
   paymentMethod: string
+  /** 支払元が人の財布なら、その財布(表 PF) */
+  fromAssetId: number | null
   registeredBy: string
   amount: number
   statementRowCount: number
@@ -22,7 +24,12 @@ export type ListExpense = {
   recurring: boolean
   itemCategoryIds: number[]
 }
-export type ListResponse = { expenses: ListExpense[]; itemCategories: ListItemCategory[]; paymentMethods: ListPaymentMethod[] }
+export type ListResponse = {
+  expenses: ListExpense[]
+  itemCategories: ListItemCategory[]
+  paymentMethods: ListPaymentMethod[]
+  wallets: { id: number; name: string }[]
+}
 
 export type Mark = { row: 'W1' | 'W2' | 'W3' | 'W4' | 'W5' | 'W6' | 'W7'; label: string | null }
 

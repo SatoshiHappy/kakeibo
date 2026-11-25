@@ -11,7 +11,7 @@ const SCHEME_NAME = { light: 'ライト', dark: 'ダーク' } as const
 
 export function Settings() {
   const me = useApiQuery('GET /api/me', {})
-  const { review } = useBadgeCounts()
+  const { review, stock } = useBadgeCounts()
   return (
     <Screen label="設定" tabs top={<TopBar title="設定" />}>
       {/* 分け方: 機能の種類で分け、よく使う順に並べる(見出しで「なぜここにあるか」が分かるように。2026-11-17 ユーザー指示・似た製品と HIG の Menus) */}
@@ -49,13 +49,14 @@ export function Settings() {
             <span className="mi"><Icon name="repeat" />繰り返し入力</span>
             <span className="sub">›</span>
           </Link>
+          <Link className="lrow" to="/stock">
+            <span className="mi"><Icon name="box" />在庫</span>
+            {/* 在庫アラートの数(下のタブから在庫を外したので、こことホームに出す。基盤 §2.2) */}
+            <span className="sub">{stock > 0 && <b className="cnt num" aria-label={`在庫アラート ${stock} 件`}>{stock}</b>} ›</span>
+          </Link>
         </section>
         <section className="panel" aria-labelledby="set-device">
           <h2 id="set-device">この iPhone</h2>
-          <Link className="lrow" to="/stock">
-            <span className="mi"><Icon name="bell" />在庫の通知</span>
-            <span className="sub">›</span>
-          </Link>
           <ColorChoice />
           <div className="lrow">
             <span className="mi">ログイン中</span>

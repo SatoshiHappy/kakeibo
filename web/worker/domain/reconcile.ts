@@ -120,6 +120,7 @@ export async function reconcileStatements(db: D1Database, env: Env, dates: strin
             occurredOn: statementRow.occurredOn,
             storeName: statementRow.description,
             paymentMethod: STATEMENT_PAYMENT_METHOD,
+            fromAssetId: null,
             // 未登録の支出は登録者を持たない(用語集)
             registeredBy: null,
           },

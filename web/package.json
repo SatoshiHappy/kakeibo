@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:setup": "wrangler d1 migrations apply kakeibo --local && wrangler d1 migrations apply kakeibo-mother --local && wrangler d1 execute kakeibo --local --command \"INSERT OR IGNORE INTO users (email, display_name, created_at) VALUES ('dev@example.com', '開発', '2026-01-01T00:00:00Z')\"",
+    "dev:setup": "wrangler d1 migrations apply kakeibo --local && wrangler d1 migrations apply kakeibo-mother --local && wrangler d1 execute kakeibo --local --command \"INSERT INTO users (email, display_name, created_at) VALUES ('dev@example.com', '開発', '2026-01-01T00:00:00Z') ON CONFLICT (email) DO NOTHING\"",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",

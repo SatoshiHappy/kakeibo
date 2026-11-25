@@ -29,7 +29,7 @@ async function expense(occurredOn: string, itemCategoryIds: number[]) {
       receiptId: null,
       occurredOn,
       storeName: 's',
-      paymentMethod: 'cash',
+      paymentMethod: 'household_other', fromAssetId: null,
       items: itemCategoryIds.map((itemCategoryId) => ({ name: 'x', itemCategoryId, taxRate: null, baseAmount: 100 })),
       adjustments: [],
     }),

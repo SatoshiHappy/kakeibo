@@ -97,6 +97,7 @@ export async function createOne(env: Bindings, db: D1Database, r: Row, cur: { on
           occurredOn: on,
           storeName: r.name,
           paymentMethod: r.payment_method,
+          fromAssetId: r.from_asset_id,
           registeredBy: r.created_by,
         },
         at,

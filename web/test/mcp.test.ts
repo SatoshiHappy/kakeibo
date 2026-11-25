@@ -45,7 +45,7 @@ const expense = (over: Record<string, unknown> = {}) => ({
   clientRequestId: crypto.randomUUID(),
   occurredOn: day(10),
   storeName: 'スーパー',
-  paymentMethod: 'cash',
+  paymentMethod: 'household_other', fromAssetId: null,
   items: [{ name: '牛乳', itemCategoryId: 1, taxRate: 8, baseAmount: 200, stockItemId: null, stockQuantity: null }],
   adjustments: [],
   ...over,

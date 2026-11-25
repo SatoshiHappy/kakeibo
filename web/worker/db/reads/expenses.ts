@@ -6,7 +6,7 @@ import { read } from '../run'
 
 // 支出の行(未登録の支出・手数料の支出は登録者を持たないので、登録者の名前は空文字 = 段 7 まで応答の形を保つ)
 const EXPENSE_SELECT = `
-  SELECT e.id, e.origin, e.receipt_id, e.occurred_on, e.store_name, e.payment_method, e.registered_by, e.updated_at, e.recurring_id,
+  SELECT e.id, e.origin, e.receipt_id, e.occurred_on, e.store_name, e.payment_method, e.from_asset_id, e.registered_by, e.updated_at, e.recurring_id,
          COALESCE(u.display_name, '') AS registered_by_name,
          ${AMOUNT_SQL} AS amount,
          (SELECT count(*) FROM statement_rows WHERE entry_id = e.id) AS charge_count,
@@ -22,6 +22,7 @@ const expenseRowSchema = z.strictObject({
   occurred_on: text,
   store_name: text,
   payment_method: text,
+  from_asset_id: intOrNull,
   registered_by: intOrNull,
   updated_at: text,
   recurring_id: intOrNull,

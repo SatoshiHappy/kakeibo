@@ -16,7 +16,7 @@ const expense = (key: string, version: string | null, body: Record<string, unkno
     'content-type': 'application/json',
     ...(version === null ? {} : { [CONTRACT_VERSION_HEADER]: version }),
   },
-  body: JSON.stringify({ clientRequestId: key, receiptId: null, occurredOn: '2026-11-01', storeName: '店', paymentMethod: 'cash', items: [{ name: null, itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }], adjustments: [], ...body }),
+  body: JSON.stringify({ clientRequestId: key, receiptId: null, occurredOn: '2026-11-01', storeName: '店', paymentMethod: 'household_other', fromAssetId: null, items: [{ name: null, itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }], adjustments: [], ...body }),
 })
 
 afterEach(() => vi.restoreAllMocks())

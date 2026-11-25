@@ -17,6 +17,8 @@ const storeNameOf = async (id: number) => (await (await get(`/api/expenses/${id}
 type Form = {
   itemCategories: { id: number; name: string; retired: boolean; systemRole: string | null }[]
   paymentMethods: { code: string; label: string; cardCompatible: boolean }[]
+  paidFrom: { paymentMethod: string; fromAssetId: number | null; label: string }[]
+  wallets: { id: number; name: string }[]
   stockItems: { id: number; name: string; retired: boolean }[]
   receipt: { id: number; expenseId: number | null } | null
   expense: { id: number; receiptId: number | null; items: { itemCategoryId: number; stockItemId: number | null }[] } | null
@@ -41,7 +43,7 @@ async function expense(receiptId: number | null, itemCategoryId: number, stockIt
       receiptId,
       occurredOn: '2026-11-03',
       storeName: 's',
-      paymentMethod: 'cash',
+      paymentMethod: 'household_other', fromAssetId: null,
       items: [{ name: 'x', itemCategoryId, taxRate: null, baseAmount: 100, stockItemId, stockQuantity: stockItemId === null ? null : 1 }],
       adjustments: [],
     }),
@@ -59,14 +61,21 @@ describe('確かめて保存の画面の口', () => {
     expect((await get('/api/expense-form?receipt=999999')).status).toBe(404)
     expect((await get('/api/expense-form?expense=999999')).status).toBe(404)
   })
-  it('手入力: レシートも支出も null。商品カテゴリ・在庫の品物はやめていないものだけ。決済方法は全部', async () => {
+  it('手入力: レシートも支出も null。商品カテゴリ・在庫の品物はやめていないものだけ。決済方法は全部(名前を引く)・支払元の選択肢は選べるものだけ', async () => {
     await retireItemCategory(2)
     const f = await (await get('/api/expense-form')).json<Form>()
     expect(f.receipt).toBeNull()
     expect(f.expense).toBeNull()
     expect(f.itemCategories.map((c) => c.id)).not.toContain(2)
     expect(f.itemCategories.find((c) => c.systemRole === 'uncategorized')).toMatchObject({ name: '未分類' })
-    expect(f.paymentMethods.map((p) => p.code)).toEqual(['rakuten_card', 'credit', 'unknown', 'other_card', 'cash', 'bank_transfer', 'emoney', 'point', 'other'])
+    expect(f.paymentMethods.map((p) => p.code)).toEqual(['rakuten_card', 'wallet', 'household_other', 'credit', 'unknown', 'other_card', 'cash', 'bank_transfer', 'emoney', 'point', 'other'])
+    // 表 PF の脚注: 楽天カード・ログインした人の財布が先の人の財布・その他の家計
+    const myName = (await (await get('/api/me')).json<{ displayName: string }>()).displayName
+    const me = f.wallets.find((w) => w.name === `${myName}の財布`)!
+    expect(f.paidFrom[0]).toEqual({ paymentMethod: 'rakuten_card', fromAssetId: null, label: '楽天カード' })
+    expect(f.paidFrom[1]).toEqual({ paymentMethod: 'wallet', fromAssetId: me.id, label: me.name })
+    expect(f.paidFrom.at(-1)).toEqual({ paymentMethod: 'household_other', fromAssetId: null, label: 'その他の家計' })
+    expect(f.paidFrom.filter((o) => o.paymentMethod === 'wallet')).toHaveLength(f.wallets.length)
   })
   it('下書き: レシートを返す(もう保存したなら expenseId が入る = V4 の手がかり)', async () => {
     const r = await receipt()
@@ -97,7 +106,7 @@ describe('保存の送り直し(§4.7)', () => {
       receiptId: null,
       occurredOn: '2026-11-03',
       storeName: 's',
-      paymentMethod: 'cash',
+      paymentMethod: 'household_other', fromAssetId: null,
       items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }],
       adjustments: [],
     }
@@ -118,7 +127,7 @@ describe('保存の口の検査(§1.6)', () => {
     receiptId: null,
     occurredOn: '2026-11-03',
     storeName: 's',
-    paymentMethod: 'cash',
+    paymentMethod: 'household_other', fromAssetId: null,
     items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }],
     adjustments: [],
     ...over,
@@ -163,14 +172,14 @@ describe('保存の口の検査(§1.6)', () => {
     const opened = await versionOf(id, token)
     await setExpenseVersion(id, '2000-01-01T00:00:00Z') // ほかの直しが入った
     // 層の関数(claimVersion)が返す文を直接流して、版の守りを試す(口では書く前の割り込みを起こせない)。段 3・4 で層と一緒に動かす
-    const write = runWrites(...claimVersion(id, { occurredOn: '2026-10-02', storeName: '遅れた直し', paymentMethod: 'cash', baseUpdatedAt: opened }, '2026-11-17T00:00:00Z'), deleteItems(id))
+    const write = runWrites(...claimVersion(id, { occurredOn: '2026-10-02', storeName: '遅れた直し', paymentMethod: 'household_other', fromAssetId: null, baseUpdatedAt: opened }, '2026-11-17T00:00:00Z'), deleteItems(id))
     const err = await write.then(() => null, (e: unknown) => e)
     expect(String(err)).toContain('NOT NULL constraint failed: entries.updated_at')
     expect(isRefusedEdit(err)).toBe(true)
     expect((await (await get(`/api/expenses/${id}`)).json<{ items: unknown[] }>()).items).toHaveLength(1)
     expect(await storeNameOf(id)).not.toBe('遅れた直し')
     // 読んだ版のままなら通る
-    await runWrites(...claimVersion(id, { occurredOn: '2026-10-02', storeName: '間に合った直し', paymentMethod: 'cash', baseUpdatedAt: '2000-01-01T00:00:00Z' }, '2026-11-17T00:00:00Z'))
+    await runWrites(...claimVersion(id, { occurredOn: '2026-10-02', storeName: '間に合った直し', paymentMethod: 'household_other', fromAssetId: null, baseUpdatedAt: '2000-01-01T00:00:00Z' }, '2026-11-17T00:00:00Z'))
     expect(await versionOf(id, token)).toBe('2026-11-17T00:00:00Z')
   })
   it('同時の削除: 口の確かめの後・書く前にほかの端末が支出を消していたら、batch ごと断って何も入れない(口は changed で返す)', async () => {
@@ -181,7 +190,7 @@ describe('保存の口の検査(§1.6)', () => {
     expect((await request(`/api/expenses/${id}`, { method: 'DELETE', headers: headers() })).status).toBe(204)
     // 直す口が作る文(版の守り・商品の消しと入れ直し)を、消した後に流す
     const write = runWrites(
-      ...claimVersion(id, { occurredOn: '2026-10-03', storeName: '消された後の直し', paymentMethod: 'cash', baseUpdatedAt: opened }, '2026-11-17T00:00:00Z'),
+      ...claimVersion(id, { occurredOn: '2026-10-03', storeName: '消された後の直し', paymentMethod: 'household_other', fromAssetId: null, baseUpdatedAt: opened }, '2026-11-17T00:00:00Z'),
       deleteItems(id),
       insertItem(b.clientRequestId, { position: 1, name: '品物', itemCategoryId: 1, taxRate: null, baseAmount: 100, amount: 100, stockItemId: null, stockQuantity: null }),
     )

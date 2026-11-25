@@ -23,3 +23,13 @@ export const cardCompatibleOf = read('SELECT card_compatible FROM payment_method
 
 /** その決済方法があれば 1 行 */
 export const methodExists = read('SELECT 1 AS ok FROM payment_methods WHERE code = ?', z.strictObject({ ok: flag }), (code: string) => [code])
+
+/** 支払元の判定に使う決済方法の値(表 PF)。無ければ 0 行 */
+export const methodForPaidFrom = read(
+  'SELECT code, card_compatible, selectable FROM payment_methods WHERE code = ?',
+  z.strictObject({ code: text, card_compatible: int, selectable: int }),
+  (code: string) => [code],
+)
+
+/** 支払元の選択肢に出す決済方法(表 PF。並びの順) */
+export const selectableMethods = read('SELECT code, label FROM payment_methods WHERE selectable = 1 ORDER BY sort_order', z.strictObject({ code: text, label: text }))

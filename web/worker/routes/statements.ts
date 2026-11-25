@@ -131,6 +131,7 @@ statements.post('/', async (c) => {
           occurredOn: `${billingMonth}-01`,
           storeName: r.description,
           paymentMethod: STATEMENT_PAYMENT_METHOD,
+          fromAssetId: null,
           // 手数料の支出は登録者を持たない(未登録の支出と同じく明細データから作る)
           registeredBy: null,
         },

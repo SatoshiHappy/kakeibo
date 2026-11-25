@@ -455,3 +455,59 @@ describe('通知の宛先(push_subscriptions)', () => {
     await expect(insertSub('http://example.com/x')).rejects.toThrow(/CHECK constraint failed/)
   })
 })
+
+describe('人の財布と支払元(§1.18・表 PF の「起きない」)', () => {
+  const walletOf = async (email: string) =>
+    (await db.prepare("SELECT a.id, a.name FROM assets a JOIN users u ON u.id = a.owner_id WHERE u.email = ? AND a.kind = 'wallet'").bind(email).all<{ id: number; name: string }>()).results
+  it('利用者を入れると、その人の財布が 1 つできる(トリガー users_wallet)。名義の財布は 1 人に 1 つ', async () => {
+    await addUser('wallet-owner@example.com', '財布さん')
+    const w = await walletOf('wallet-owner@example.com')
+    expect(w.map((x) => x.name)).toEqual(['財布さんの財布'])
+    const owner = (await db.prepare("SELECT id FROM users WHERE email = 'wallet-owner@example.com'").first<{ id: number }>())!.id
+    await expect(
+      db.prepare("INSERT INTO assets (name, kind, sort_order, created_at, owner_id) VALUES ('2 つ目', 'wallet', 1, ?, ?)").bind(now, owner).run(),
+    ).rejects.toThrow(/UNIQUE constraint failed/)
+  })
+  it('呼び名が同じ利用者は入れられない(財布の名前が重なる。ON CONFLICT DO NOTHING でもトリガーの失敗で断られる)', async () => {
+    await addUser('same-name-1@example.com', '同じ名前')
+    await expect(addUser('same-name-2@example.com', '同じ名前')).rejects.toThrow(/UNIQUE constraint failed: assets.name/)
+    expect(await db.prepare("SELECT 1 FROM users WHERE email = 'same-name-2@example.com'").first()).toBeNull()
+  })
+  it('決済方法が財布なら出る資産は人の財布、出る資産が人の財布なら決済方法は財布(作る・直す。支出と繰り返し入力)', async () => {
+    const [w] = await walletOf('wallet-owner@example.com')
+    await expect(insertEntry({ paymentMethod: 'wallet', from: null })).rejects.toThrow(/wallet payment and wallet asset must match/)
+    await expect(insertEntry({ paymentMethod: 'wallet', from: assetA })).rejects.toThrow(/wallet payment and wallet asset must match/) // 名義の無い財布
+    await expect(insertEntry({ paymentMethod: 'rakuten_card', from: w!.id })).rejects.toThrow(/wallet payment and wallet asset must match/)
+    const id = await insertEntry({ paymentMethod: 'wallet', from: w!.id })
+    await expect(db.prepare("UPDATE entries SET payment_method = 'rakuten_card' WHERE id = ?").bind(id).run()).rejects.toThrow(/must match/)
+    await expect(db.prepare('UPDATE entries SET from_asset_id = NULL WHERE id = ?').bind(id).run()).rejects.toThrow(/must match/)
+    await db.prepare("UPDATE entries SET payment_method = 'rakuten_card', from_asset_id = NULL WHERE id = ?").bind(id).run()
+    // 収入・資金移動は決済方法を持たないので掛けない(資金移動は人の財布から出せる)
+    await expect(insertEntry({ kind: 'transfer', from: w!.id, paymentMethod: null })).resolves.toBeTruthy()
+    const recurring = (pm: string, from: number | null) =>
+      db
+        .prepare(
+          `INSERT INTO recurring_entries (client_request_id, kind, name, category_id, amount, payment_method, from_asset_id, day_of_month, next_on, created_by, created_at, updated_at)
+           VALUES (?, 'expense', '家賃', 1, 100, ?, ?, 1, '2026-12-01', ?, ?, ?)`,
+        )
+        .bind(`rw-${++seq}`, pm, from, userId, now, now)
+        .run()
+    await expect(recurring('wallet', null)).rejects.toThrow(/must match/)
+    await expect(recurring('household_other', w!.id)).rejects.toThrow(/must match/)
+    const r = (await recurring('wallet', w!.id)).meta.last_row_id
+    await expect(db.prepare("UPDATE recurring_entries SET payment_method = 'household_other' WHERE id = ?").bind(r).run()).rejects.toThrow(/must match/)
+  })
+  it('振込の記録は人ごと・月ごとに 1 つ。額は 0 以上・月は本当の月', async () => {
+    const insert = (month: string, paid: number) =>
+      db
+        .prepare('INSERT INTO contribution_payments (user_id, month, due, paid, advances_total, registered_by, created_at) VALUES (?, ?, 100, ?, 0, ?, ?)')
+        .bind(userId, month, paid, userId, now)
+        .run()
+    await insert('2030-01', 0)
+    await expect(insert('2030-01', 5)).rejects.toThrow(/UNIQUE constraint failed/)
+    await expect(insert('2030-02', -1)).rejects.toThrow(/CHECK constraint failed/)
+    await expect(insert('2030-13', 1)).rejects.toThrow(/CHECK constraint failed/)
+    await expect(db.prepare('UPDATE users SET contribution = -1 WHERE id = ?').bind(userId).run()).rejects.toThrow(/CHECK constraint failed/)
+    await db.prepare('DELETE FROM contribution_payments WHERE user_id = ?').bind(userId).run()
+  })
+})

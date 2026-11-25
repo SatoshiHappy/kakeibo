@@ -12,7 +12,7 @@ test('繰り返し入力を足して直し、止めると一覧から消える',
   await dialog.getByLabel('名前').fill(name)
   await dialog.getByLabel('額(円)').fill('101500')
   await dialog.getByLabel('商品カテゴリ').selectOption({ label: '家賃' })
-  await expect(dialog.getByLabel('決済方法')).toHaveValue('bank_transfer')
+  await expect(dialog.getByLabel('支払元').locator('option:checked')).toHaveText('その他の家計')
   await dialog.getByLabel('毎月の日').fill('27')
   await dialog.getByRole('button', { name: '保存' }).click()
   await expect(dialog).toBeHidden({ timeout: 15_000 })

@@ -30,6 +30,10 @@ import { allStatements, run, type Read } from '../worker/db/run'
 import * as stockItems from '../worker/db/stock_items'
 import * as stockMoves from '../worker/db/stock_moves'
 import * as users from '../worker/db/users'
+import * as assets from '../worker/db/assets'
+import * as contributionPayments from '../worker/db/contribution_payments'
+import * as readsContributions from '../worker/db/reads/contributions'
+import { contributions } from '../worker/routes/contributions'
 import { expenseForm } from '../worker/routes/expenseForm'
 import { expenses } from '../worker/routes/expenses'
 import { home } from '../worker/routes/home'
@@ -74,8 +78,15 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   // 1. GET の口
   const failures: string[] = []
   const api = new Hono<AppEnv>()
+  // 入口(worker/auth.ts)の代わり: 世帯の D1 と、写しの最初の利用者を渡す(支払元の選択肢の並びがログインした人を見る)
+  const firstUser = q<{ id: number; email: string; display_name: string }>('SELECT id, email, display_name FROM users ORDER BY id LIMIT 1')[0] ?? { id: 0, email: '', display_name: '' }
+  api.use(async (c, next) => {
+    c.set('db', db)
+    c.set('user', firstUser)
+    await next()
+  })
   api.route('/receipts', receipts).route('/expenses', expenses).route('/statements', statements).route('/review', review)
-  api.route('/stock', stock).route('/recurring', recurring).route('/home', home).route('/expense-form', expenseForm).route('/', master)
+  api.route('/stock', stock).route('/recurring', recurring).route('/home', home).route('/expense-form', expenseForm).route('/contributions', contributions).route('/', master)
   api.onError((err, c) => {
     failures.push(`${c.req.path}${new URL(c.req.url).search}: ${err.message.slice(0, 500)}`)
     return c.json({ error: 'internal' }, 500)
@@ -112,7 +123,7 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   }
   for (const id of statementRowIds) await get(`/review/search?statementRow=${id}`)
   for (const id of personIds) await get(`/review/search?expense=${id}`)
-  for (const path of ['/receipts', '/review', '/stock', '/recurring', '/statements', '/payment-methods', '/item-categories']) await get(path)
+  for (const path of ['/receipts', '/review', '/stock', '/recurring', '/statements', '/payment-methods', '/item-categories', '/contributions']) await get(path)
 
   // 2. 書く口だけが使う読む文を、写しの値で直接流す
   const one = <T>(sql: string) => q<T>(sql)[0]
@@ -123,7 +134,9 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   const to = [span?.b, usedSpan?.b].filter((v): v is string => !!v).sort().at(-1) ?? '2100-12-31'
   for (const u of q<{ email: string }>('SELECT email FROM users')) direct.push(users.userByEmail(u.email))
   for (const k of q<{ code: string }>('SELECT code FROM item_category_kinds')) direct.push(itemCategoryKinds.kindExists(k.code))
-  for (const p of q<{ code: string }>('SELECT code FROM payment_methods')) direct.push(paymentMethods.cardCompatibleOf(p.code), paymentMethods.methodExists(p.code))
+  for (const p of q<{ code: string }>('SELECT code FROM payment_methods')) direct.push(paymentMethods.cardCompatibleOf(p.code), paymentMethods.methodExists(p.code), paymentMethods.methodForPaidFrom(p.code))
+  for (const a of [...q<{ id: number }>('SELECT id FROM assets'), { id: 0 }]) direct.push(assets.assetForPaidFrom(a.id))
+  direct.push(contributionPayments.contributionPayments(), readsContributions.advances(), users.members())
   direct.push(itemCategories.itemCategoryRetirements(), itemCategories.itemCategoryIds(), stockItems.stockRetirements(), stockItems.activeStockItems())
   direct.push(itemCategories.activeItemCategoriesExceptKinds(['savings']), pushSubscriptions.listSubscriptions(), expenseRows.firstOccurredOn(), readsReview.freePersonExpenses())
   for (const c of q<{ id: number }>('SELECT id FROM item_categories')) direct.push(itemCategories.itemCategoryState(c.id))

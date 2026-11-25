@@ -13,6 +13,7 @@ const e = (over: Partial<ListExpense>): ListExpense => ({
   occurredOn: '2026-11-15',
   storeName: 's',
   paymentMethod: 'cash',
+  fromAssetId: null,
   registeredBy: 'アリス',
   amount: 100,
   statementRowCount: 0,
@@ -58,6 +59,7 @@ describe('表 W 一覧の行の印', () => {
 
 describe('絞り込み', () => {
   const data: ListResponse = {
+    wallets: [],
     expenses: [],
     itemCategories: [
       { id: 1, name: '食費', kind: 'variable', retired: false, systemRole: null },

@@ -10,6 +10,7 @@ import { Placeholder } from './pages/Placeholder'
 import { Prefs } from './pages/Prefs'
 import { Review } from './pages/Review'
 import { Settings } from './pages/Settings'
+import { Contributions } from './pages/Contributions'
 import { Stock } from './pages/Stock'
 import { Totals } from './pages/Totals'
 import { Trend } from './pages/Trend'
@@ -22,6 +23,7 @@ export const createRouter = () =>
   { path: '/capture', element: <Capture /> },
   { path: '/list', element: <List /> },
   { path: '/stock', element: <Stock /> },
+  { path: '/contributions', element: <Contributions /> },
   // 撮る画面から
   { path: '/receipts/:id', element: <ReceiptForm /> },
   { path: '/expenses/new', element: <NewExpenseForm /> },

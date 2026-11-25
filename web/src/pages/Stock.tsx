@@ -61,7 +61,7 @@ export function Stock() {
     </>
   )
   return (
-    <Screen label="在庫" tabs top={<TopBar title="消耗品の在庫" right={right} />}>
+    <Screen label="在庫" tabs={false} top={<TopBar title="消耗品の在庫" left={{ to: '/settings', label: '設定に戻る' }} right={right} />}>
       <PushBox />
       {error && (
         <div className="errline" role="alert">

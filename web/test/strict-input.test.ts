@@ -10,7 +10,7 @@ const json = (method: string, body: unknown) => ({
   body: JSON.stringify(body),
 })
 const item = { name: null, itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }
-const expense = (over: Record<string, unknown> = {}) => ({ clientRequestId: `strict-${crypto.randomUUID()}`, receiptId: null, occurredOn: '2026-11-01', storeName: '店', paymentMethod: 'cash', items: [item], adjustments: [], ...over })
+const expense = (over: Record<string, unknown> = {}) => ({ clientRequestId: `strict-${crypto.randomUUID()}`, receiptId: null, occurredOn: '2026-11-01', storeName: '店', paymentMethod: 'household_other', fromAssetId: null, items: [item], adjustments: [], ...over })
 
 beforeEach(async () => {
   serveTestCerts()

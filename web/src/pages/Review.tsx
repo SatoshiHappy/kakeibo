@@ -25,6 +25,7 @@ function errorText(e: unknown) {
   if (shownInBar(e)) return BAR_ERROR_TEXT
   if (!(e instanceof ApiError) || e.status === null) return '通信できませんでした。通信のある所でもう一度押してください。'
   if (e.code === 'statement_row_already_linked') return 'その明細はもう別の支出に紐づけられています。先にそちらで外してください。'
+  if (e.code === 'wallet_with_statement') return 'この支出は財布から払った(立て替え)ことになっています。カードで払ったなら、先に支出を開いて支払元を楽天カードに直してください。'
   if (e.code === 'not_found' || e.code === 'not_free') return 'もう片づいた項目です。'
   if (e.code === 'changed') return 'ほかの人が支出か明細を直したので、差が変わりました。読み直した額で確かめてください。'
   return '保存できませんでした。もう一度押してください。'

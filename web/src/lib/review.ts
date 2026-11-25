@@ -87,7 +87,7 @@ export function cardOf(item: ReviewItem, methods: { code: string; label: string 
         actions: [
           { kind: 'ackNoStatement', expenseId: expense.id, label: 'カードで合っている(確認済み)' },
           { kind: 'search', by: { expense: expense.id }, label: '明細データを探して足す' },
-          { kind: 'edit', expenseId: expense.id, label: '決済方法を直す' },
+          { kind: 'edit', expenseId: expense.id, label: '支払元を直す' },
           ...duplicateSuspects.map((c): Action => ({ kind: 'reject', pairs: [{ statementRowId: c.id, expenseId: expense.id }], label: `${shortDate(c.occurredOn)} の明細は別の買い物` })),
         ],
       }

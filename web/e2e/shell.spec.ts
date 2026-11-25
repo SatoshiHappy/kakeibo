@@ -4,11 +4,11 @@ import { expect, test } from '@playwright/test'
 test('下のタブは 5 つ(5 つ目が設定)で、今いる画面に印が付く', async ({ page }) => {
   await page.goto('/')
   const tabs = page.getByRole('navigation', { name: '画面の切り替え' }).getByRole('link')
-  await expect(tabs).toHaveText([/ホーム/, /撮る/, /一覧/, /在庫/, /設定/])
+  await expect(tabs).toHaveText([/ホーム/, /撮る/, /一覧/, /振込/, /設定/])
   await expect(tabs.first()).toHaveAttribute('aria-current', 'page')
   await tabs.nth(3).click()
-  await expect(page).toHaveURL(/\/stock$/)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('消耗品の在庫')
+  await expect(page).toHaveURL(/\/contributions$/)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('振込')
   await expect(tabs.nth(3)).toHaveAttribute('aria-current', 'page')
 })
 
@@ -78,7 +78,7 @@ test('下のタブが無い画面は下の safe-area を空け、保存の帯の
 })
 
 test('アプリの題の行は出さず、上の帯がいちばん上に来る(2026-11-17 ユーザー指示)', async ({ page }) => {
-  for (const p of ['/', '/capture', '/list', '/stock', '/settings']) {
+  for (const p of ['/', '/capture', '/list', '/contributions', '/settings']) {
     await page.goto(p)
     await expect(page.locator('.bar-top')).toBeVisible()
     expect((await page.locator('.bar-top').boundingBox())!.y).toBeLessThanOrEqual(1)
@@ -90,6 +90,12 @@ test('設定の画面は機能の種類の見出しで分かれ、よく使う�
   await page.goto('/settings')
   await expect(page.locator('.panel > h2')).toHaveText(['毎月', '振り返り', '家族で共通', 'この iPhone'])
   await expect(page.getByRole('region', { name: '毎月' }).getByRole('link')).toHaveText([/要確認/, /明細の取り込み/])
+  // 在庫は下のタブから外し、家族で共通の行から開く(戻るは設定)
+  await expect(page.getByRole('region', { name: '家族で共通' }).getByRole('link')).toHaveText([/予算/, /繰り返し入力/, /在庫/])
+  await page.getByRole('region', { name: '家族で共通' }).getByRole('link', { name: /在庫/ }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('消耗品の在庫')
+  await page.getByRole('link', { name: '設定に戻る' }).click()
+  await expect(page).toHaveURL(/\/settings$/)
   await expect(page.getByRole('region', { name: 'この iPhone' }).getByRole('group', { name: '画面の明るさ' })).toBeVisible()
 })
 

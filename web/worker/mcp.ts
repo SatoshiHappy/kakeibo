@@ -54,7 +54,11 @@ function buildServer(call: ReturnType<typeof caller>) {
   )
   server.registerTool(
     'list_payment_methods',
-    { description: '決済方法の一覧(code・名前)。', annotations: read },
+    {
+      description:
+        '支払元の一覧 paidFrom(paymentMethod・fromAssetId・名前。支出を足す・直すときはこの組から選び、2 つの値をそのまま渡す。家計の買い物は楽天カード、家族が自分の財布で立て替えたら「〇〇の財布」)と、過去の支出が持つ決済方法の名前 paymentMethods。',
+      annotations: read,
+    },
     () => call('/payment-methods'),
   )
   server.registerTool(

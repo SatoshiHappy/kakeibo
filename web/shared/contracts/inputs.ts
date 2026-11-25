@@ -35,6 +35,19 @@ const stockQuantityOf = (create: boolean) => {
   const t = z.number().int().min(1).nullable().describe('在庫に足す個数(買った単位。12 ロール入り 1 つ = 1)。品物が無ければ null')
   return create ? t.default(null) : t
 }
+// 支払元の出る資産(表 PF): 作るときは省ける(null)。直すときは省けない(省くと黙って立て替えが外れるため。品物と同じ)
+const fromAssetIdOf = (create: boolean) => {
+  const t = z
+    .number()
+    .int()
+    .nullable()
+    .describe(
+      create
+        ? '出る資産の id。支払元が人の財布(paymentMethod = wallet)のときはその財布の id、ほかは null'
+        : '出る資産の id。支払元が人の財布(paymentMethod = wallet)のときはその財布の id、ほかは null。省けない: get_expense の値をそのまま写す(null にすると立て替えが外れる)',
+    )
+  return create ? t.default(null) : t
+}
 const itemOf = (create: boolean) =>
   z
     .strictObject({
@@ -63,7 +76,8 @@ const expenseContentOf = (create: boolean) =>
   z.strictObject({
     occurredOn: date,
     storeName: z.string().max(200).describe('店の名前(レシートの表記。支店名があれば含める)'),
-    paymentMethod: z.string().describe('決済方法のコード(決済方法の一覧の code)'),
+    paymentMethod: z.string().describe('支払元の決済方法のコード(支払元の一覧の paymentMethod)'),
+    fromAssetId: fromAssetIdOf(create),
     items: z.array(itemOf(create)).min(1).max(200),
     adjustments: z.array(adjustmentSchema).max(20).describe('レシート全体にかかる値引き・外税。無ければ []'),
   })
@@ -131,11 +145,19 @@ const recurringFields = {
   itemCategoryId: z.number().int(),
   amount: z.number().int().min(1).max(100_000_000),
   paymentMethod: z.string().min(1),
+  fromAssetId: z.number().int().nullable(),
   dayOfMonth: z.number().int().min(1).max(31),
 }
 export const createRecurringBody = z.strictObject({ clientRequestId: clientRequestId, ...recurringFields, nextOn: realDate.nullable().default(null) })
 // baseNextOn: 小窓を開いた時の次に作る日。nextOn がそれと同じなら日は直していないので、今の next_on を残す(開いている間に Cron が進めても戻さない)
 export const updateRecurringBody = z.strictObject({ ...recurringFields, nextOn: realDate, baseNextOn: realDate.optional() })
+
+// ---- 負担額と振込の記録(§1.19・表 TD)
+
+export const contributionBody = z.strictObject({ contribution: z.number().int().min(0).max(100_000_000).nullable() })
+export const contributionPaymentBody = z.strictObject({ month, paid: z.number().int().min(0).max(100_000_000) })
+/** 取り消す記録の版(画面が見た記録の createdAt。消して入れ直した別の記録を消さない) */
+export const contributionPaymentDeleteQuery = z.strictObject({ createdAt: z.string().min(1) })
 
 // ---- 要確認(§4.9・表 L)
 
