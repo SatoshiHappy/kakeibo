@@ -7,6 +7,7 @@ import { Import } from './pages/Import'
 import { List } from './pages/List'
 import { RecurringPage } from './pages/Recurring'
 import { Placeholder } from './pages/Placeholder'
+import { ScreenError } from './pages/ScreenError'
 import { Prefs } from './pages/Prefs'
 import { Review } from './pages/Review'
 import { Settings } from './pages/Settings'
@@ -19,25 +20,31 @@ import { Trend } from './pages/Trend'
 /** 画面の行き先。読み込んだ時の URL で作られるので、URL を書き換える処理(main.tsx)の後に呼ぶ */
 export const createRouter = () =>
   createBrowserRouter([
-  // 下のタブ(ホーム・撮る・一覧・在庫・設定)
-  { path: '/', element: <Home /> },
-  { path: '/capture', element: <Capture /> },
-  { path: '/list', element: <List /> },
-  { path: '/stock', element: <Stock /> },
-  { path: '/contributions', element: <Contributions /> },
-  // 撮る画面から
-  { path: '/receipts/:id', element: <ReceiptForm /> },
-  { path: '/expenses/new', element: <NewExpenseForm /> },
-  // 一覧から
-  { path: '/expenses/:id', element: <EditExpenseForm /> },
-  { path: '/settings', element: <Settings /> },
-  // 設定から
-  { path: '/recurring', element: <RecurringPage /> },
-  { path: '/review', element: <Review /> },
-  { path: '/trend', element: <Trend /> },
-  { path: '/totals', element: <Totals /> },
-  { path: '/import', element: <Import /> },
-  { path: '/prefs', element: <Prefs /> },
-  { path: '/contribution-amounts', element: <ContributionAmounts /> },
-  { path: '*', element: <Placeholder title="見つかりません" tabs /> },
+    // 画面の部品が描く途中に投げた誤りは、全部の画面で同じ誤りの画面が受ける(基盤 表 BF の BF4)
+    {
+      errorElement: <ScreenError />,
+      children: [
+        // 下のタブ(ホーム・撮る・一覧・在庫・設定)
+        { path: '/', element: <Home /> },
+        { path: '/capture', element: <Capture /> },
+        { path: '/list', element: <List /> },
+        { path: '/stock', element: <Stock /> },
+        { path: '/contributions', element: <Contributions /> },
+        // 撮る画面から
+        { path: '/receipts/:id', element: <ReceiptForm /> },
+        { path: '/expenses/new', element: <NewExpenseForm /> },
+        // 一覧から
+        { path: '/expenses/:id', element: <EditExpenseForm /> },
+        { path: '/settings', element: <Settings /> },
+        // 設定から
+        { path: '/recurring', element: <RecurringPage /> },
+        { path: '/review', element: <Review /> },
+        { path: '/trend', element: <Trend /> },
+        { path: '/totals', element: <Totals /> },
+        { path: '/import', element: <Import /> },
+        { path: '/prefs', element: <Prefs /> },
+        { path: '/contribution-amounts', element: <ContributionAmounts /> },
+        { path: '*', element: <Placeholder title="見つかりません" tabs /> },
+      ],
+    },
 ])

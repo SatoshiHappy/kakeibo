@@ -10,12 +10,22 @@
     <meta name="theme-color" content="#1C221E" media="(prefers-color-scheme: dark)" data-scheme="dark" />
     <!-- 表 Y: この端末で選んだ明暗を最初の描画の前に当てる(src/lib/theme.ts と同じ規則)。中身を変えたら public/_headers の CSP の sha256 も変える -->
     <script>try{var v=localStorage.getItem('color-scheme');if(v==='light'||v==='dark'){document.querySelector('meta[name="color-scheme"]').content=v;document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.media=m.dataset.scheme===v?'all':'not all'})}}catch(e){}</script>
+    <!-- 表 BF: 読み込みから 6 秒の時点と、その後に画面の箱か描いた印が変わるたびに、画面を描いた印(data-drawn = src/components/Shell.tsx の Screen)が無いか画面が空なら、開き直す道と誤りの名前を出す
+         (真っ黒のまま止めない)。ログインし直すは _login=1 = src/lib/login.ts の LOGIN_PARAM(Service Worker を通らず網から読む = public/sw.js の SW1。login.test.ts が一致を確かめる)。
+         中身を変えたら public/_headers の CSP の sha256 も変える -->
+    <script>(function(){var errs=[],shown='';function n(t){errs.push(t);if(errs.length>3)errs.shift()}addEventListener('error',function(v){var t=v.target;n(t&&t!==window&&(t.src||t.href)?'load_failed '+String(t.src||t.href).replace(location.origin,''):((v.error&&v.error.name)||'Error')+' '+String(v.message||'').slice(0,80))},true);addEventListener('unhandledrejection',function(v){var r=v.reason;n('rejection '+((r&&r.name)||'')+' '+String((r&&r.message)||r||'').slice(0,80))});function check(){var r=document.getElementById('root'),b=document.getElementById('boot-failed');if(!r||!b)return;var ok=document.documentElement.hasAttribute('data-drawn')&&r.childElementCount>0;if(!ok){var t=errs.join('\n')||'no_error';if(t!==shown){shown=t;document.getElementById('boot-error').textContent=t}}b.hidden=ok}setTimeout(function(){check();var o=new MutationObserver(check);o.observe(document.getElementById('root'),{childList:true});o.observe(document.documentElement,{attributes:true,attributeFilter:['data-drawn']})},6000)})()</script>
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>家計簿</title>
   </head>
   <body>
     <div id="root"></div>
+    <div id="boot-failed" class="boot-failed" role="alert" hidden>
+      <p>画面を開けませんでした。</p>
+      <a class="boot-failed-open" href="/">開き直す</a>
+      <a class="boot-failed-open" href="/?_login=1">ログインし直す</a>
+      <p class="boot-failed-error" id="boot-error"></p>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

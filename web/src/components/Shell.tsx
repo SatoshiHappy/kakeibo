@@ -1,5 +1,5 @@
 // 画面の外枠: 上の帯・中身・下のタブ(基盤 §2.1・§2.2)
-import { useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, NavLink, useSearchParams } from 'react-router'
 import { currentMonth, isMonth, shiftMonth } from '../lib/format'
 import { useBadgeCounts } from '../lib/home'
@@ -149,6 +149,10 @@ function AuthBar() {
 
 /** 1 画面の形。tabs = 下のタブを出すか(戻る画面には出さない) */
 export function Screen({ label, top, tabs, children }: { label: string; top: ReactNode; tabs: boolean; children: ReactNode }) {
+  // 画面を描いた印(index.html の守り = 基盤 表 BF。印が無いまま 6 秒たつと、開き直す道を出す)
+  useEffect(() => {
+    document.documentElement.setAttribute('data-drawn', '')
+  }, [])
   return (
     <section className="screen" aria-label={label}>
       {top}

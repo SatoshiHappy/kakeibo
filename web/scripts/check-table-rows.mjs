@@ -7,6 +7,9 @@ import { join } from 'node:path'
 const root = new URL('..', import.meta.url).pathname
 const designDir = join(root, '../docs/設計')
 const testDirs = [join(root, 'test'), join(root, 'src')]
+// 画面の読み込みを通さないと確かめられない表だけは E2E の題で数える(npm test は E2E を走らせないので、ほかの表は単体・結合テストの題だけで数える)
+const e2eDirs = [join(root, 'e2e'), join(root, 'e2e-preview')]
+const E2E_TABLES = new Set(['BF'])
 
 // まだテストを書く段に来ていない表。理由を出して漏れに数えない(書いたらここから消す)
 const PENDING = {}
@@ -50,7 +53,7 @@ function testTitles(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name)
     if (entry.isDirectory()) titles.push(...testTitles(path))
-    else if (/\.test\.tsx?$/.test(entry.name)) {
+    else if (/\.(test|spec)\.tsx?$/.test(entry.name)) {
       const src = readFileSync(path, 'utf8')
       const re = /\b(?:it|test|describe)(?:\.each\([\s\S]*?\))?\(\s*(['"`])((?:\\.|(?!\1)[\s\S])*?)\1/g
       for (const m of src.matchAll(re)) titles.push(m[2])
@@ -71,7 +74,8 @@ const covers = (titles, token) => {
 
 const rows = tableRows()
 const titles = testDirs.flatMap(testTitles)
-const missing = rows.filter((r) => !(r.table in PENDING) && !covers(titles, r.token))
+const e2eTitles = e2eDirs.flatMap(testTitles)
+const missing = rows.filter((r) => !(r.table in PENDING) && !covers(titles, r.token) && !(E2E_TABLES.has(r.table) && covers(e2eTitles, r.token)))
 const pendingTables = [...new Set(rows.filter((r) => r.table in PENDING).map((r) => r.table))]
 
 for (const t of pendingTables) console.log(`後で: 表 ${t} — ${PENDING[t]}`)

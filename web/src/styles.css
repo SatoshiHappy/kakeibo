@@ -411,3 +411,8 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 /* 負担額の画面の月の切り替え(題の帯の下。§4.16) */
 .monthsw { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .monthsw b { font-size: 17px; }
+
+/* 表 BF(index.html): 画面を描けないまま 6 秒たったときの守り。hidden の間は出さない(display を :not([hidden]) にだけ当てる) */
+.boot-failed:not([hidden]) { position: fixed; inset: 0; z-index: 100; overflow: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: calc(env(safe-area-inset-top, 0px) + 24px) 16px 24px; background: var(--ground); font-size: 16px; }
+.boot-failed-open { display: inline-flex; align-items: center; min-height: var(--target-size); min-width: var(--target-size); padding: 0 20px; border-radius: var(--r-pill); background: var(--primary); color: var(--primary-fg); text-decoration: none; font-weight: 600; }
+.boot-failed-error { color: var(--muted); font-size: 12px; white-space: pre-wrap; }
