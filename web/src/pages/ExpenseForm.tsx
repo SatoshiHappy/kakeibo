@@ -152,7 +152,7 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
     )
   const keepV3 = held && start.row === 'V1'
   const row = keepV3 ? 'V3' : start.row
-  const usable = replaced ? null : usableStored(start.row, stored, data.expense)
+  const usable = replaced ? null : usableStored(start.row, stored, data.expense, data.paidFrom)
   return (
     <Editor
       key={`${storeKey(mode)}:${row}`}
@@ -382,7 +382,7 @@ function Editor(props: {
             <span>支払元</span>
             <select required value={draft.paymentMethod === '' ? '' : encodePaidFrom(draft)} onChange={(e) => setDraft({ ...draft, ...decodePaidFrom(e.currentTarget.value) })}>
               {draft.paymentMethod === '' && <option value="">選ぶ</option>}
-              {optionsWithCurrent(data.paidFrom, draft, data.paymentMethods, data.wallets).map((p) => (
+              {(mode.kind === 'expense' ? optionsWithCurrent(data.paidFrom, draft, data.paymentMethods, data.wallets) : data.paidFrom).map((p) => (
                 <option key={encodePaidFrom(p)} value={encodePaidFrom(p)}>
                   {p.label}
                 </option>

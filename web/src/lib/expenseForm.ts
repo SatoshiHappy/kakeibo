@@ -148,9 +148,13 @@ function blank(occurredOn: string, data: FormResponse): ExpenseDraft {
  * 端末に残した入力を初めの値に使えるか(表 V の脚注)。支出を直す(V6)では、残した後に支出が直されていたら使わない
  * (家族やほかの端末の直しを、古い入力で上書きしないため)
  */
-export function usableStored(row: Start['row'], stored: ExpenseDraft | null, expense: ExpenseDetail | null): ExpenseDraft | null {
+export function usableStored(row: Start['row'], stored: ExpenseDraft | null, expense: ExpenseDetail | null, paidFrom: PaidFromOption[]): ExpenseDraft | null {
   if (stored === null) return null
   if (row === 'V6' && stored.baseUpdatedAt !== expense?.updatedAt) return null
+  // 新しい支出(V6 でない)は選べる支払元だけ(表 PF の PF5)。支払元を足す前に残した入力の決済方法(現金など)は初めの値に戻す
+  if (row !== 'V6' && !paidFrom.some((o) => o.paymentMethod === stored.paymentMethod && o.fromAssetId === stored.fromAssetId)) {
+    return { ...stored, ...defaultPaidFrom(paidFrom) }
+  }
   return stored
 }
 

@@ -497,6 +497,29 @@ describe('人の財布と支払元(§1.18・表 PF の「起きない」)', () =
     const r = (await recurring('wallet', w!.id)).meta.last_row_id
     await expect(db.prepare("UPDATE recurring_entries SET payment_method = 'household_other' WHERE id = ?").bind(r).run()).rejects.toThrow(/must match/)
   })
+  it('PF7: 立て替えの支出は明細データを持たない(紐づける・立て替えに直すのどちらの順でも断る)', async () => {
+    const [w] = await walletOf('wallet-owner@example.com')
+    const imp = (
+      await db
+        .prepare("INSERT INTO statement_imports (client_request_id, source, imported_at, rows_in_file, rows_new, rows_changed, rows_missing) VALUES (?, 'rakuten_card', ?, 0, 0, 0, 0)")
+        .bind(`pf7-${++seq}`, now)
+        .run()
+    ).meta.last_row_id
+    const insertRow = (entryId: number | null) =>
+      db
+        .prepare(
+          "INSERT INTO statement_rows (import_id, source, row_key, occurred_on, description, direction, amount, fee, entry_id, entry_origin) VALUES (?, 'rakuten_card', ?, '2026-11-01', 'x', 'out', 100, 0, ?, ?)",
+        )
+        .bind(imp, `pf7-row-${++seq}`, entryId, entryId === null ? null : 'person')
+        .run()
+    const advance = await insertEntry({ paymentMethod: 'wallet', from: w!.id })
+    await expect(insertRow(advance)).rejects.toThrow(/wallet_with_statement/)
+    const rowId = (await insertRow(null)).meta.last_row_id
+    await expect(db.prepare("UPDATE statement_rows SET entry_id = ?, entry_origin = 'person' WHERE id = ?").bind(advance, rowId).run()).rejects.toThrow(/wallet_with_statement/)
+    const card = await insertEntry({ paymentMethod: 'rakuten_card' })
+    await db.prepare("UPDATE statement_rows SET entry_id = ?, entry_origin = 'person' WHERE id = ?").bind(card, rowId).run()
+    await expect(db.prepare("UPDATE entries SET payment_method = 'wallet', from_asset_id = ? WHERE id = ?").bind(w!.id, card).run()).rejects.toThrow(/wallet_with_statement/)
+  })
   it('振込の記録は人ごと・月ごとに 1 つ。額は 0 以上・月は本当の月', async () => {
     const insert = (month: string, paid: number) =>
       db

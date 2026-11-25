@@ -157,7 +157,7 @@ export const updateRecurringBody = z.strictObject({ ...recurringFields, nextOn: 
 export const contributionBody = z.strictObject({ contribution: z.number().int().min(0).max(100_000_000).nullable() })
 export const contributionPaymentBody = z.strictObject({ month, paid: z.number().int().min(0).max(100_000_000) })
 /** 取り消す記録の版(画面が見た記録の createdAt。消して入れ直した別の記録を消さない) */
-export const contributionPaymentDeleteQuery = z.strictObject({ createdAt: z.string().min(1) })
+export const contributionPaymentDeleteQuery = z.strictObject({ createdAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/) })
 
 // ---- 要確認(§4.9・表 L)
 

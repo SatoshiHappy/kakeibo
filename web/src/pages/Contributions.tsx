@@ -110,7 +110,11 @@ function MemberPanel({ m, onBlur }: { m: Member; onBlur: (m: Member, value: stri
   const undo = useMutation({
     mutationFn: (p: { month: string; createdAt: string }) => api.request('DELETE /api/contributions/:userId/payments/:month', { userId: m.userId, month: p.month, createdAt: p.createdAt }),
     onSuccess: () => setUndoing(null),
-    onError: (e) => setUndoError(errorText(e)),
+    // 断られたら小窓を閉じて行の下に出す(読み直した一覧から押し直す。古い版のまま押し直させない)
+    onError: (e) => {
+      setUndoing(null)
+      setUndoError(errorText(e))
+    },
     onSettled: refetch,
   })
   const view = m.next ? nextView(m.next) : null
@@ -119,7 +123,7 @@ function MemberPanel({ m, onBlur }: { m: Member; onBlur: (m: Member, value: stri
       <h2 id={titleId}>
         <span>{m.name}</span>
       </h2>
-      <div className="lrow">
+      <div className="lrow contrib">
         <label htmlFor={inputId} className="mi">
           負担額(毎月)
         </label>
@@ -178,12 +182,17 @@ function MemberPanel({ m, onBlur }: { m: Member; onBlur: (m: Member, value: stri
           )}
           {view.carry !== null && <p className="note">立て替えが {yen(view.carry)} 多いので、この月は 0 円で「振り込んだ」を記録すると、次の月の振込から引きます。</p>}
           <div className="row2 pad">
-            <button className="pbtn" type="button" onClick={() => setRecording(true)}>
+            <button className="pbtn" type="button" onClick={() => (setUndoError(null), setRecording(true))}>
               振り込んだ
             </button>
           </div>
           <RecordDialog open={recording} m={m} month={m.next.month} initialPaid={view.initialPaid} onClose={() => setRecording(false)} />
         </>
+      )}
+      {undoError && (
+        <p className="ferr" role="alert">
+          {undoError}
+        </p>
       )}
       {m.payments.length > 0 && (
         <ul className="plain" aria-label={`${m.name}の振込の記録`}>
@@ -206,7 +215,7 @@ function MemberPanel({ m, onBlur }: { m: Member; onBlur: (m: Member, value: stri
         danger
         open={undoing !== null}
         title={undoing ? `${monthNumber(undoing.month)} 月分の振込の記録を取り消しますか?` : ''}
-        body={undoError ?? '取り消すと、次に振り込む額はこの月分から出し直します。'}
+        body="取り消すと、次に振り込む額はこの月分から出し直します。"
         action="取り消す"
         busy={undo.isPending}
         onAction={() => undoing && undo.mutate(undoing)}
@@ -222,12 +231,14 @@ function RecordDialog({ open, m, month, initialPaid, onClose }: { open: boolean;
   const titleId = useId()
   const amountRef = useRef<HTMLInputElement>(null)
   const [error, setError] = useState<string | null>(null)
+  // 閉じるときに誤りを消す(開き直したときに前の誤りを出さない)
+  const close = () => {
+    setError(null)
+    onClose()
+  }
   const save = useMutation({
     mutationFn: (paid: number) => api.request('POST /api/contributions/:userId/payments', { userId: m.userId }, { month, paid }),
-    onSuccess: () => {
-      setError(null)
-      onClose()
-    },
+    onSuccess: close,
     onError: (e) => setError(errorText(e)),
     onSettled: refetch,
   })
@@ -238,7 +249,7 @@ function RecordDialog({ open, m, month, initialPaid, onClose }: { open: boolean;
     save.mutate(paid)
   }
   return (
-    <dialog ref={ref} className="sheet" aria-labelledby={titleId} onClose={onClose}>
+    <dialog ref={ref} className="sheet" aria-labelledby={titleId} onClose={close}>
       {open && (
         <form onSubmit={submit}>
           <h2 id={titleId}>
@@ -254,7 +265,7 @@ function RecordDialog({ open, m, month, initialPaid, onClose }: { open: boolean;
             </p>
           )}
           <div className="sheet-actions">
-            <button className="sbtn" type="button" onClick={onClose}>
+            <button className="sbtn" type="button" onClick={close}>
               やめる
             </button>
             <button className="pbtn" type="submit" disabled={save.isPending}>

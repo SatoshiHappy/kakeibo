@@ -1,7 +1,7 @@
 // 振込の記録(contribution_payments)。正本: docs/設計/データと照合.md §1.19・表 TR・表 TD
 import { z } from 'zod'
 import { int, text } from './columns'
-import { AMOUNT_SQL } from './parts'
+import { ADVANCE_OWNER_SQL, AMOUNT_SQL } from './parts'
 import { read, write } from './run'
 
 /** 全部の人の振込の記録(人ごとに新しい月の順) */
@@ -17,8 +17,7 @@ export const contributionPayments = read(
 export const insertContributionPayment = write(
   `INSERT INTO contribution_payments (user_id, month, due, paid, advances_total, registered_by, created_at)
    SELECT ?, ?, (SELECT contribution FROM users WHERE id = ?), ?,
-          (SELECT COALESCE(SUM(${AMOUNT_SQL}), 0) FROM entries e JOIN assets a ON a.id = e.from_asset_id
-           WHERE e.kind = 'expense' AND a.kind = 'wallet' AND a.owner_id = ?),
+          (SELECT COALESCE(SUM(${AMOUNT_SQL}), 0) FROM entries e WHERE e.kind = 'expense' AND ${ADVANCE_OWNER_SQL} = ?),
           ?, ?
    WHERE COALESCE((SELECT MAX(month) FROM contribution_payments WHERE user_id = ?), '') = ?`,
   (userId: number, month: string, paid: number, lastMonth: string, registeredBy: number, now: string) => [

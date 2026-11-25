@@ -30,7 +30,7 @@ beforeEach(async () => {
   await unretireItemCategories()
 })
 
-const seed = (o: { day: number; nextOn: string; ended?: boolean; amount?: number; payment?: string; itemCategory?: number }) => seedRecurring({ ...o, key: `seed-${++seq}` })
+const seed = (o: { day: number; nextOn: string; ended?: boolean; amount?: number; payment?: string; fromAssetId?: number; itemCategory?: number }) => seedRecurring({ ...o, key: `seed-${++seq}` })
 const made = recurringMade
 const nextOn = recurringNextOn
 
@@ -174,6 +174,25 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     expect(made).toHaveLength(1)
     const detail = await (await get(`/api/expenses/${made[0]!.id}`)).json<{ statementRows: { amount: number }[] }>()
     expect(detail.statementRows.map((c) => c.amount)).toEqual([3980])
+  })
+
+  it('PF7: 支払元が人の財布(立て替え)の登録から作った支出は、同じ日・同じ額の自由な明細データにも紐づけない', async () => {
+    const jst = new Date(Date.now() + 9 * 3600_000)
+    const thisMonth = jst.toISOString().slice(0, 7)
+    const prev = new Date(Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth() - 1, 6)).toISOString().slice(0, 10)
+    await clearTables('match_rejections', 'statement_rows', 'statement_imports')
+    const form = new FormData()
+    form.set('file', new File([statementCsv([{ date: prev, shop: 'NET', amount: 2980 }], thisMonth)], 'a.csv'))
+    expect((await request('/api/statements', { method: 'POST', headers: { 'cf-access-jwt-assertion': token }, body: form })).status).toBe(201)
+    await deleteStatementPurchases()
+    const { wallets } = await (await get('/api/expense-form')).json<{ wallets: { id: number }[] }>()
+    await seed({ day: 6, nextOn: prev, payment: 'wallet', fromAssetId: wallets[0]!.id, amount: 2980 })
+    expect(await runRecurring(env as unknown as Bindings, householdDb(), at(prev))).toMatchObject({ created: 1, failed: 0 })
+    const list = await (await get(`/api/expenses?month=${prev.slice(0, 7)}`)).json<{ expenses: { id: number; recurring: boolean }[] }>()
+    const made = list.expenses.filter((e) => e.recurring)
+    expect(made).toHaveLength(1)
+    const detail = await (await get(`/api/expenses/${made[0]!.id}`)).json<{ statementRows: unknown[] }>()
+    expect(detail.statementRows).toEqual([])
   })
 })
 

@@ -8,7 +8,7 @@ import { methodsWithCardCompatible } from '../db/payment_methods'
 import { itemCategoriesWithRole } from '../db/reads/expenses'
 import { run } from '../db/run'
 import { stockChoices } from '../db/stock_items'
-import { paidFromChoices } from './paidFrom'
+import { paidFromChoices, paidFromReads } from './paidFrom'
 
 export const expenseForm = new Hono<AppEnv>()
 
@@ -26,10 +26,8 @@ expenseForm.get('/', async (c) => {
   // やめた商品カテゴリ・品物は、直す支出に今付いているものだけ選べる(§1.6)
   const usedItemCategories = new Set(expense?.items.map((i) => i.itemCategoryId) ?? [])
   const usedStock = new Set(expense?.items.map((i) => i.stockItemId).filter((v) => v !== null) ?? [])
-  const [[itemCategories, methods, stockItems], choices] = await Promise.all([
-    run(db, itemCategoriesWithRole(), methodsWithCardCompatible(), stockChoices()),
-    paidFromChoices(db, c.get('user').id),
-  ])
+  const [itemCategories, methods, stockItems, selectable, walletRows] = await run(db, itemCategoriesWithRole(), methodsWithCardCompatible(), stockChoices(), ...paidFromReads())
+  const choices = paidFromChoices(selectable, walletRows, c.get('user').id)
   return c.json({
     itemCategories: itemCategories
       .filter((r) => r.retired === 0 || usedItemCategories.has(r.id))

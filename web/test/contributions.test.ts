@@ -124,6 +124,41 @@ describe('表 PF 支出の支払元(口)', () => {
     expect(link.status).toBe(409)
     expect(await link.json()).toEqual({ error: 'wallet_with_statement' })
   })
+  it('PF7: 立て替えは突き合わせの相手にしない(同じ日・同じ額のカードの明細データは未登録の支出になり、探す一覧にも出ない)', async () => {
+    const wallet = await createId(alice, expenseBody('wallet', await walletOf(alice), 1500, prevDay))
+    const form = new FormData()
+    form.set('file', new File([statementCsv([{ date: prevDay, amount: 1500 }], thisMonth)], 'a.csv'))
+    expect((await request('/api/statements', { method: 'POST', headers: { 'cf-access-jwt-assertion': alice }, body: form })).status).toBe(201)
+    const month = prevDay.slice(0, 7)
+    const list = await (await send(alice, 'GET', `/api/expenses?month=${month}`)).json<{ expenses: { id: number; origin: string; amount: number }[] }>()
+    expect(list.expenses.filter((e) => e.amount === 1500).map((e) => e.origin).sort()).toEqual(['person', 'statement_purchase'])
+    // 要確認のどの項目にも、立て替えは相手(候補・明細に無い支出)として出ない
+    type Item = { type: string; candidates?: { id: number }[]; expense?: { id: number } }
+    const items = (await (await send(alice, 'GET', '/api/review')).json<{ items: Item[] }>()).items
+    expect(items.flatMap((i) => [...(i.candidates ?? []), ...(i.expense ? [i.expense] : [])]).map((e) => e.id)).not.toContain(wallet)
+    expect((await send(alice, 'GET', `/api/review/search?expense=${wallet}`)).status).toBe(404)
+    const unregistered = list.expenses.find((e) => e.origin === 'statement_purchase')!
+    const rowId = (await (await send(alice, 'GET', `/api/expenses/${unregistered.id}`)).json<{ statementRows: { id: number }[] }>()).statementRows[0]!.id
+    const found = await (await send(alice, 'GET', `/api/review/search?statementRow=${rowId}`)).json<{ expenses: { id: number }[] }>()
+    expect(found.expenses.map((e) => e.id)).not.toContain(wallet)
+  })
+  it('PF7: 明細データの相手の候補だった支出を立て替えに直すと、候補から外れて明細データは未登録の支出になる', async () => {
+    const day = prevDay.replace(/-10$/, '-12')
+    // その他の家計の支出(カードと合わない)は自動で紐づけず、同じ日・同じ額の明細データの候補になる(未登録の支出は作らない)
+    const other = await createId(alice, expenseBody('household_other', null, 2200, day))
+    const form = new FormData()
+    form.set('file', new File([statementCsv([{ date: day, amount: 2200 }], thisMonth)], 'b.csv'))
+    expect((await request('/api/statements', { method: 'POST', headers: { 'cf-access-jwt-assertion': alice }, body: form })).status).toBe(201)
+    const origins = async () =>
+      (await (await send(alice, 'GET', `/api/expenses?month=${day.slice(0, 7)}`)).json<{ expenses: { origin: string; amount: number }[] }>()).expenses
+        .filter((e) => e.amount === 2200)
+        .map((e) => e.origin)
+        .sort()
+    expect(await origins()).toEqual(['person'])
+    const res = await send(alice, 'PUT', `/api/expenses/${other}`, { ...(await putBody(other, 'wallet', await walletOf(alice), 2200)), occurredOn: day })
+    expect(res.status).toBe(200)
+    expect(await origins()).toEqual(['person', 'statement_purchase'])
+  })
   it('繰り返し入力も同じ規則(PF3・PF4)で、作った支出に出る資産を写す', async () => {
     const w = await walletOf(alice)
     const base = { name: 'サブスク', itemCategoryId: 1, amount: 500, dayOfMonth: 1 }
@@ -202,6 +237,8 @@ describe('表 TR・表 TD 振込', () => {
     expect((await del('2099-01', p1!.createdAt)).status).toBe(404)
     expect(await (await del(p1!.month, p1!.createdAt)).json()).toEqual({ error: 'not_latest' })
     expect((await send(alice, 'DELETE', `/api/contributions/${id}/payments/${p2!.month}`)).status).toBe(400) // 版が無い
+    expect((await del(p2!.month, 'x')).status).toBe(400) // 版の形でない
+    expect((await del('2026-13', p2!.createdAt)).status).toBe(400) // 本当の月でない
     // ほかの端末が取り消して入れ直した後の、古い画面の取り消し
     expect((await del(p2!.month, p2!.createdAt)).status).toBe(204)
     await atTime(later(30), () => send(bob, 'POST', `/api/contributions/${id}/payments`, { month: m2, paid: 1000 }))

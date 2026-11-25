@@ -1,14 +1,14 @@
 // 突き合わせの読み(2 つ以上の表に触れるもの)。正本: docs/設計/データと照合.md §3.0
 import { z } from 'zod'
 import { int, intOrNull, text } from '../columns'
-import { AMOUNT_SQL, BY_PERSON_ORIGINS, STANDS_FOR_ROW_ORIGINS } from '../parts'
+import { ADVANCE_OWNER_SQL, AMOUNT_SQL, BY_PERSON_ORIGINS, STANDS_FOR_ROW_ORIGINS } from '../parts'
 import { read } from '../run'
 
-/** 日付が [from, to] の紐づいていない人の支出と額。書く文が自然な鍵で指すので、鍵の列も読む */
+/** 日付が [from, to] の紐づいていない人の支出と額(立て替えは明細データの相手にしない = 表 PF の PF7)。書く文が自然な鍵で指すので、鍵の列も読む */
 export const freeExpensesInRange = read(
   `SELECT e.id, e.client_request_id, e.occurred_on, pm.card_compatible, ${AMOUNT_SQL} AS amount
    FROM entries e JOIN payment_methods pm ON pm.code = e.payment_method
-   WHERE e.kind = 'expense' AND e.origin IN ${BY_PERSON_ORIGINS} AND e.occurred_on BETWEEN ? AND ?
+   WHERE e.kind = 'expense' AND e.origin IN ${BY_PERSON_ORIGINS} AND e.occurred_on BETWEEN ? AND ? AND ${ADVANCE_OWNER_SQL} IS NULL
      AND NOT EXISTS (SELECT 1 FROM statement_rows c WHERE c.entry_id = e.id)`,
   z.strictObject({ id: int, client_request_id: text, occurred_on: text, card_compatible: int, amount: int }),
   (from: string, to: string) => [from, to],

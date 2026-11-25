@@ -85,6 +85,9 @@ export function claimVersion(id: number, body: EditedHead, now: string) {
  */
 export const isRefusedEdit = (e: unknown) => e instanceof Error && /NOT NULL constraint failed: (entries\.updated_at|items\.entry_id)/.test(e.message)
 
+/** batch が、立て替えの支出に明細データを紐づけようとして断られた誤りか(トリガー。表 PF の PF7。読んでから書くまでの間の割り込み) */
+export const isWalletWithStatement = (e: unknown) => e instanceof Error && e.message.includes('wallet_with_statement')
+
 /** 作る batch が、同じ要求の ID(client_request_id)の入出金がもうあって断られた誤りか(送り直し・同じ日の繰り返し入力) */
 export const isDuplicateEntryRequest = (e: unknown) => e instanceof Error && e.message.includes('UNIQUE constraint failed: entries.client_request_id')
 

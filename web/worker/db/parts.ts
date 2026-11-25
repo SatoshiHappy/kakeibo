@@ -12,6 +12,13 @@ export const STANDS_FOR_ROW_ORIGINS = originList('standsForRow')
 export const QUANTITY_SQL = `(COALESCE((SELECT SUM(i.stock_quantity) FROM items i WHERE i.stock_item_id = s.id), 0)
   + COALESCE((SELECT SUM(m.delta) FROM stock_moves m WHERE m.stock_item_id = s.id), 0))`
 
+/**
+ * 立て替えの名義 = 支出 e の出る資産が人の財布なら、その名義の利用者の id(ほかは NULL)。`e` は entries の別名。
+ * 立て替え(データと照合 表 PF・表 TR)を読む文はこの 1 つで見分ける: 振込の額・記録の写しは `IS NOT NULL`・`= ?`、突き合わせと要確認の候補は `IS NULL` で埋める。
+ * 書く側(口の確かめ・PF7 のトリガー)は決済方法 `wallet` で見る。2 つが同じ支出を指すのは、移行 0006 のトリガー(決済方法 `wallet` ⇔ 出る資産が人の財布)が守る
+ */
+export const ADVANCE_OWNER_SQL = `(SELECT a.owner_id FROM assets a WHERE a.id = e.from_asset_id AND a.kind = 'wallet')`
+
 // 額の部品(基盤 §8.4 の E3: 商品の額を足すのはこの部品だけ。文の検査のテストが部品の外の足し算を落とす)
 
 /** 商品の額の和(cond で商品を絞る)。支出の額とその内訳は、この 1 つの式から作る(足し方を変えるときはここだけ) */

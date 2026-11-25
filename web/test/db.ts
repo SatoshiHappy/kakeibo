@@ -153,15 +153,15 @@ export async function createdAtOf(expenseId: number) {
 }
 
 /** 毎月決まった支出の登録を直接入れる(次に作る日を過去にするため。口は今日より前を断る)。登録者は email の利用者(先に addUser する)。id を返す */
-export async function seedRecurring(o: { day: number; nextOn: string; ended?: boolean; amount?: number; payment?: string; itemCategory?: number; key: string; email?: string }) {
+export async function seedRecurring(o: { day: number; nextOn: string; ended?: boolean; amount?: number; payment?: string; fromAssetId?: number; itemCategory?: number; key: string; email?: string }) {
   const email = o.email ?? 'alice@example.com'
   const user = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first<{ id: number }>()
   if (!user) throw new Error(`seedRecurring: 利用者 ${email} がいない(先に addUser する)`)
   await env.DB.prepare(
-    `INSERT INTO recurring_entries (client_request_id, kind, name, category_id, amount, payment_method, day_of_month, next_on, ended_at, created_by, created_at, updated_at)
-     VALUES (?, 'expense', '家賃', ?, ?, ?, ?, ?, ?, ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+    `INSERT INTO recurring_entries (client_request_id, kind, name, category_id, amount, payment_method, from_asset_id, day_of_month, next_on, ended_at, created_by, created_at, updated_at)
+     VALUES (?, 'expense', '家賃', ?, ?, ?, ?, ?, ?, ?, ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
   )
-    .bind(o.key, o.itemCategory ?? 4, o.amount ?? 101500, o.payment ?? 'bank_transfer', o.day, o.nextOn, o.ended ? '2026-01-02T00:00:00Z' : null, user.id)
+    .bind(o.key, o.itemCategory ?? 4, o.amount ?? 101500, o.payment ?? 'bank_transfer', o.fromAssetId ?? null, o.day, o.nextOn, o.ended ? '2026-01-02T00:00:00Z' : null, user.id)
     .run()
   return (await env.DB.prepare('SELECT id FROM recurring_entries WHERE client_request_id = ?').bind(o.key).first<{ id: number }>())!.id
 }

@@ -157,10 +157,14 @@ describe('表 V 確かめて保存の画面の始まり', () => {
     expect(s.draft.baseUpdatedAt).toBe('2026-11-02T01:00:00Z')
     // 端末に残した入力: 同じ版から始めたものだけ戻す。残した後に支出が直されていたら使わない
     const stored = { ...s.draft, storeName: '直しかけ' }
-    expect(usableStored('V6', stored, expense)).toBe(stored)
-    expect(usableStored('V6', stored, { ...expense, updatedAt: '2026-11-03T00:00:00Z' })).toBeNull()
-    expect(usableStored('V6', null, expense)).toBeNull()
-    expect(usableStored('V1', { ...stored, baseUpdatedAt: undefined }, null)).toMatchObject({ storeName: '直しかけ' })
+    expect(usableStored('V6', stored, expense, base.paidFrom)).toBe(stored)
+    expect(usableStored('V6', stored, { ...expense, updatedAt: '2026-11-03T00:00:00Z' }, base.paidFrom)).toBeNull()
+    expect(usableStored('V6', null, expense, base.paidFrom)).toBeNull()
+    expect(usableStored('V1', { ...stored, baseUpdatedAt: undefined }, null, base.paidFrom)).toMatchObject({ storeName: '直しかけ', paymentMethod: 'rakuten_card', fromAssetId: null })
+    // 新しい支出に残した入力の支払元は選べるものだけ(表 PF の PF5)。財布はそのまま、支払元を足す前の現金は楽天カードに戻す。支出を直す(V6)は今の値のまま
+    expect(usableStored('V5', { ...stored, paymentMethod: 'wallet', fromAssetId: 5 }, null, base.paidFrom)).toMatchObject({ paymentMethod: 'wallet', fromAssetId: 5 })
+    expect(usableStored('V5', { ...stored, paymentMethod: 'cash', fromAssetId: null }, null, base.paidFrom)).toMatchObject({ paymentMethod: 'rakuten_card' })
+    expect(usableStored('V6', stored, expense, base.paidFrom)).toMatchObject({ paymentMethod: 'cash' })
   })
   it('V7: 明細データから作った支出(未登録の支出と手数料の支出)は入力を出さない(商品カテゴリだけ直す画面)', () => {
     const expense = { id: 9, origin: 'statement_purchase' as const, statementRows: [], receiptId: null, occurredOn: '2026-11-02', storeName: 'x', paymentMethod: 'rakuten_card', fromAssetId: null, items: [], adjustments: [], amount: 0, updatedAt: '2026-11-02T00:00:00Z' }

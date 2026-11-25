@@ -337,6 +337,9 @@ ul.plain.sgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 
 .fxtag { font-size: 10px; padding: 0 5px; border-radius: var(--r-xs); background: var(--done-bg); color: var(--muted); flex: none; }
 .scard .yen { display: flex; align-items: center; gap: 2px; }
 .scard .yen input { width: 100%; min-height: var(--target-size); border: 0; padding: 0; text-align: right; background-color: transparent; font-weight: 700; }
+/* 振込の画面の負担額(行の右に入力欄。押す所は 44px 四方以上) */
+.contrib .yen { display: flex; align-items: center; gap: 4px; }
+.contrib .yen input { min-height: var(--target-size); text-align: right; }
 .scard.fixed { justify-content: center; }
 .pickrow.cat { grid-template-columns: minmax(0, 1fr) auto; }
 

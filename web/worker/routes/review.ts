@@ -9,7 +9,7 @@ import type { AppEnv } from '../types'
 import { reviewAckDiffBody, reviewAckNoStatementBody, reviewNoneBody, reviewPairBody, reviewSearchQuery } from '../../shared/contracts/inputs'
 import { statementRowForAction, linkToPerson, pricedStatementRow, pricedStatementRows, unlink } from '../db/statement_rows'
 import { upsertDiffAck } from '../db/diff_acks'
-import { deleteOrphanUnregisteredExpense, personExpense } from '../db/entries'
+import { deleteOrphanUnregisteredExpense, isWalletWithStatement, personExpense } from '../db/entries'
 import { allRejections, insertRejection, rejectedExpensesOf } from '../db/match_rejections'
 import { insertNoStatementAck } from '../db/no_statement_acks'
 import { methodLabels } from '../db/payment_methods'
@@ -168,7 +168,13 @@ review.post('/link', async (c) => {
     excludeRowIds: [statementRow.id],
     excludeExpenseIds: [expense.id],
   })
-  await run(db, ...writes, ...matching)
+  try {
+    await run(db, ...writes, ...matching)
+  } catch (e) {
+    // 読んだ後に、この支出かほかの支出の支払元と紐づけが割り込みで変わった(トリガー。表 PF の PF7)。読み直せば口の確かめが正しく断る
+    if (isWalletWithStatement(e)) return c.json({ error: 'changed' }, 409)
+    throw e
+  }
   return c.json({ ok: true })
 })
 

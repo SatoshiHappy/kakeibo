@@ -10,11 +10,11 @@ import type { AppEnv } from '../types'
 import { statementRowsOfExpense, countStatementRowsOfExpense, occurredOnOfExpenseStatementRows } from '../db/statement_rows'
 import { itemCategoryRetirements } from '../db/item_categories'
 import { adjustmentsOfExpense, deleteAdjustments, insertAdjustment } from '../db/entry_adjustments'
-import { bumpVersion, claimVersion, deleteExpense, expenseCreatedByRequest, expenseForEdit, insertExpense, isDuplicateEntryRequest, isReceiptAlreadySaved, isRefusedEdit } from '../db/entries'
+import { bumpVersion, claimVersion, deleteExpense, expenseCreatedByRequest, expenseForEdit, insertExpense, isDuplicateEntryRequest, isReceiptAlreadySaved, isRefusedEdit, isWalletWithStatement } from '../db/entries'
 import { deleteItems, insertItem, itemCategory, itemRefsOfExpense, itemsOfExpense, setItemCategory } from '../db/items'
 import { methodsWithStatementExpected } from '../db/payment_methods'
 import { wallets } from '../db/assets'
-import { checkPaidFrom } from './paidFrom'
+import { checkPaidFrom, paidFromCheckReads } from './paidFrom'
 import { WALLET } from '../domain/paidFrom'
 import { markFirstSaved } from '../db/receipts'
 import { itemCategoriesWithRole, expenseRow, expensesInMonth, itemCategoriesInMonth, receiptForSave, type ExpenseRow } from '../db/reads/expenses'
@@ -169,16 +169,19 @@ expenses.post('/', async (c) => {
     throw e
   }
 
-  const paid = await checkPaidFrom(db, body, null)
+  const paid = checkPaidFrom(body, await run(db, ...paidFromCheckReads(body)), null)
   if (paid === null) return c.json({ error: 'invalid_payment_method' }, 400)
   const compatible = paid.cardCompatible
 
   const now = nowIso()
   const key = body.clientRequestId
-  // 突き合わせの書き込みも同じ batch に入れる(§3.0)。新しい支出は自由なので評価に重ねる
-  const matching = await reconcileStatements(db, c.env, [body.occurredOn], {
-    expense: { id: -1, occurredOn: body.occurredOn, amount: total(dist), cardCompatible: compatible, key },
-  })
+  // 突き合わせの書き込みも同じ batch に入れる(§3.0)。新しい支出は自由なので評価に重ねる(立て替えは明細データの相手にしない = 表 PF の PF7)
+  const matching =
+    body.paymentMethod === WALLET
+      ? []
+      : await reconcileStatements(db, c.env, [body.occurredOn], {
+          expense: { id: -1, occurredOn: body.occurredOn, amount: total(dist), cardCompatible: compatible, key },
+        })
   try {
     await run(
       db,
@@ -215,7 +218,7 @@ expenses.post('/', async (c) => {
   return c.json({ id: created.id }, 201)
 })
 
-// 人の支出を直す(日付・店・決済方法・商品・調整)。紐づけは今のまま(§2.2)
+// 人の支出を直す(日付・店・支払元・商品・調整)。紐づけは今のまま(§2.2)
 expenses.put('/:id{[0-9]+}', async (c) => {
   const parsed = await parse(c, expenseBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
@@ -242,26 +245,29 @@ expenses.put('/:id{[0-9]+}', async (c) => {
     if (e instanceof NoDistributionTarget) return c.json({ error: 'no_distribution_target' }, 422)
     throw e
   }
-  const paid = await checkPaidFrom(db, body, { paymentMethod: row.payment_method, fromAssetId: row.from_asset_id })
+  const paid = checkPaidFrom(body, await run(db, ...paidFromCheckReads(body)), { paymentMethod: row.payment_method, fromAssetId: row.from_asset_id })
   if (paid === null) return c.json({ error: 'invalid_payment_method' }, 400)
   const compatible = paid.cardCompatible
   const linked = await first(db, countStatementRowsOfExpense(id))
   // 明細データを紐づけた支出は立て替えにできない(表 PF の PF7。先に明細データを外す)
   if (body.paymentMethod === WALLET && linked!.n > 0) return c.json({ error: 'wallet_with_statement' }, 409)
   const key = row.client_request_id
-  // 直す前と後の日付の周りを掛け直す(§3.0 の掛け直す範囲)。自由な支出なら直した後の値で評価に重ねる
+  // 直す前と後の日付の周りを掛け直す(§3.0 の掛け直す範囲)。自由な支出なら直した後の値で評価に重ねる。立て替えにしたなら候補から外す(表 PF の PF7)
   const matching = await reconcileStatements(
     db,
     c.env,
     [row.occurred_on, body.occurredOn],
-    linked!.n === 0
-      ? { expense: { id, occurredOn: body.occurredOn, amount: total(dist), cardCompatible: compatible, key } }
-      : {},
+    body.paymentMethod === WALLET
+      ? { excludeExpenseIds: [id] }
+      : linked!.n === 0
+        ? { expense: { id, occurredOn: body.occurredOn, amount: total(dist), cardCompatible: compatible, key } }
+        : {},
   )
   try {
     await run(db, ...claimVersion(id, body, nowIso()), deleteItems(id), deleteAdjustments(id), ...itemWrites(key, body, dist), ...matching)
   } catch (e) {
-    if (isRefusedEdit(e)) return c.json({ error: 'changed' }, 409)
+    // 読んだ後に、この支出かほかの支出の支払元と紐づけが割り込みで変わった(トリガー。表 PF の PF7)。読み直せば口の確かめが正しく断る
+    if (isRefusedEdit(e) || isWalletWithStatement(e)) return c.json({ error: 'changed' }, 409)
     if (e instanceof Error && e.message.includes('FOREIGN KEY constraint failed')) return c.json({ error: 'invalid_reference' }, 400)
     throw e
   }

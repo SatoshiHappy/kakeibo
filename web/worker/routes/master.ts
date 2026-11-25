@@ -11,7 +11,7 @@ import { itemCategoryIds, itemCategoryNames, itemCategoryState, insertItemCatego
 import { kindExists } from '../db/item_category_kinds'
 import { firstOccurredOn } from '../db/entries'
 import { methodLabels } from '../db/payment_methods'
-import { paidFromChoices } from './paidFrom'
+import { paidFromChoices, paidFromReads } from './paidFrom'
 import { itemCategoriesWithRole } from '../db/reads/expenses'
 import { itemCategoryAmountRows, itemCategoryPrefs, trendPoints } from '../db/reads/master'
 import { all, first, run } from '../db/run'
@@ -20,8 +20,8 @@ export const master = new Hono<AppEnv>()
 
 // 外の AI の道具の一覧: 支払元の選択肢(表 PF)と、過去の支出が持つ決済方法の名前
 master.get('/payment-methods', async (c) => {
-  const [paymentMethods, choices] = await Promise.all([all(c.var.db, methodLabels()), paidFromChoices(c.var.db, c.get('user').id)])
-  return c.json({ paymentMethods, paidFrom: choices.paidFrom })
+  const [paymentMethods, selectable, walletRows] = await run(c.var.db, methodLabels(), ...paidFromReads())
+  return c.json({ paymentMethods, paidFrom: paidFromChoices(selectable, walletRows, c.get('user').id).paidFrom })
 })
 
 master.get('/item-categories', async (c) => {

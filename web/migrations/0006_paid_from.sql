@@ -68,3 +68,20 @@ BEFORE UPDATE OF payment_method, from_asset_id ON recurring_entries
 WHEN NEW.kind = 'expense'
  AND (NEW.payment_method IS 'wallet') IS NOT EXISTS (SELECT 1 FROM assets WHERE id = NEW.from_asset_id AND kind = 'wallet' AND owner_id IS NOT NULL)
 BEGIN SELECT RAISE(ABORT, 'wallet payment and wallet asset must match'); END;
+
+-- 表 PF の PF7: 立て替え(決済方法が財布)の支出は明細データを持たない。口が先に 409 で断るが、読んでから書くまでの間の
+-- 支払元の直しと紐づけ(人の手・自動の突き合わせ)の割り込みはここで止める(誤りの文は層の isWalletWithStatement が見分ける)
+CREATE TRIGGER statement_rows_not_to_wallet_on_insert
+BEFORE INSERT ON statement_rows
+WHEN NEW.entry_id IS NOT NULL AND (SELECT payment_method FROM entries WHERE id = NEW.entry_id) IS 'wallet'
+BEGIN SELECT RAISE(ABORT, 'wallet_with_statement'); END;
+
+CREATE TRIGGER statement_rows_not_to_wallet_on_update
+BEFORE UPDATE OF entry_id ON statement_rows
+WHEN NEW.entry_id IS NOT NULL AND (SELECT payment_method FROM entries WHERE id = NEW.entry_id) IS 'wallet'
+BEGIN SELECT RAISE(ABORT, 'wallet_with_statement'); END;
+
+CREATE TRIGGER entries_wallet_without_statement
+BEFORE UPDATE OF payment_method ON entries
+WHEN NEW.payment_method IS 'wallet' AND EXISTS (SELECT 1 FROM statement_rows WHERE entry_id = NEW.id)
+BEGIN SELECT RAISE(ABORT, 'wallet_with_statement'); END;

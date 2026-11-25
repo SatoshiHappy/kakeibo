@@ -1,7 +1,7 @@
 // 振込の画面の口(負担額・振込の記録)。正本: docs/設計/データと照合.md §1.19・表 TR・表 TD・§4.15
 import { Hono, type Context } from 'hono'
 import type { z } from 'zod'
-import { contributionBody, contributionPaymentBody, contributionPaymentDeleteQuery } from '../../shared/contracts/inputs'
+import { contributionBody, contributionPaymentBody, contributionPaymentDeleteQuery, month as monthSchema } from '../../shared/contracts/inputs'
 import { contributionPayments, deleteLatestContributionPayment, insertContributionPayment } from '../db/contribution_payments'
 import { advances } from '../db/reads/contributions'
 import { run } from '../db/run'
@@ -78,10 +78,11 @@ contributions.post('/:userId{[0-9]+}/payments', async (c) => {
 // 表 TD の 5〜7
 contributions.delete('/:userId{[0-9]+}/payments/:month{[0-9]+-[0-9]+}', async (c) => {
   const q = contributionPaymentDeleteQuery.safeParse(c.req.query())
-  if (!q.success) return c.json({ error: 'invalid_query' }, 400)
+  const m = monthSchema.safeParse(c.req.param('month'))
+  if (!q.success || !m.success) return c.json({ error: 'invalid_query' }, 400)
   const db = c.var.db
   const userId = userIdOf(c)
-  const month = c.req.param('month')
+  const month = m.data
   const [res] = await run(db, deleteLatestContributionPayment(userId, month, q.data.createdAt))
   if (res.changes === 1) return c.body(null, 204)
   const [payments] = await run(db, contributionPayments())

@@ -1,4 +1,5 @@
 // 毎月決まった支出を作る(Cron Trigger。正本: docs/設計/データと照合.md §1.17・表 Q)
+import { WALLET } from './domain/paidFrom'
 import { insertExpense, isDuplicateEntryRequest } from './db/entries'
 import { insertItem } from './db/items'
 import { dueRecurring, type DueRecurringRow as Row } from './db/reads/recurring'
@@ -78,9 +79,11 @@ export async function createOne(env: Bindings, db: D1Database, r: Row, cur: { on
   const at = nowIso(now)
   const claim = claimNext(r.id, cur, next, at)
   // 人の支出と同じに突き合わせを掛ける(§1.17: 特別扱いしない)。書き込みは同じ batch に入れる(§3.0)
-  const matching = await reconcileStatements(db, env, [on], {
-    expense: { id: -1, occurredOn: on, amount: r.amount, cardCompatible: r.card_compatible === 1, key },
-  })
+  // 立て替え(支払元が人の財布)は明細データの相手にしない(表 PF の PF7)
+  const matching =
+    r.payment_method === WALLET
+      ? []
+      : await reconcileStatements(db, env, [on], { expense: { id: -1, occurredOn: on, amount: r.amount, cardCompatible: r.card_compatible === 1, key } })
   try {
     await run(
       db,

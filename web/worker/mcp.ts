@@ -80,7 +80,7 @@ function buildServer(call: ReturnType<typeof caller>) {
     'add_expense',
     {
       description:
-        '支出を 1 件足す(レシート画像は付かない)。商品ごとに商品カテゴリを付ける。突き合わせの規則は画面と同じに掛かる。clientRequestId が同じ要求は 1 件にしかならないので、送り直すときは同じ値を使う。',
+        '支出を 1 件足す(レシート画像は付かない)。支払元は list_payment_methods の paidFrom の組(paymentMethod と fromAssetId)から選ぶ(誰の財布か分からなければ楽天カード)。商品ごとに商品カテゴリを付ける。突き合わせの規則は画面と同じに掛かる。clientRequestId が同じ要求は 1 件にしかならないので、送り直すときは同じ値を使う。',
       inputSchema: createBody.omit({ receiptId: true }).shape,
     },
     (args) => call('/expenses', { method: 'POST', json: { ...args, receiptId: null } }),
@@ -88,7 +88,7 @@ function buildServer(call: ReturnType<typeof caller>) {
   server.registerTool(
     'update_expense',
     {
-      description: '人が入れた支出を直す(日付・店・決済方法・商品・値引きを全部置き換える)。先に支出を読み、その updatedAt を baseUpdatedAt に渡す(後からほかの人が直していたら 409 changed で断られるので、読み直してやり直す)。明細データから作った支出は set_item_category で商品カテゴリだけ直せる。items は get_expense の items から position と amount を除いた形で渡す(知らない鍵があると断る)。',
+      description: '人が入れた支出を直す(日付・店・支払元・商品・値引きを全部置き換える)。支払元は list_payment_methods の paidFrom の組(paymentMethod と fromAssetId)で渡し、変えないなら get_expense の値をそのまま写す(fromAssetId は省けない)。先に支出を読み、その updatedAt を baseUpdatedAt に渡す(後からほかの人が直していたら 409 changed で断られるので、読み直してやり直す)。明細データから作った支出は set_item_category で商品カテゴリだけ直せる。items は get_expense の items から position と amount を除いた形で渡す(知らない鍵があると断る)。',
       inputSchema: { id: z.number().int(), ...expenseFields },
       // 書くたびに版が進むので、同じ呼び出しの送り直しは 409 changed になる(冪等ではない)
       annotations: { destructiveHint: true, idempotentHint: false },

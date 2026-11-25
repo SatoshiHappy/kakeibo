@@ -7,7 +7,7 @@ import { jstDate, nowIso } from '../time'
 import type { AppEnv } from '../types'
 import { activeItemCategories, itemCategoryState } from '../db/item_categories'
 import { methodLabels } from '../db/payment_methods'
-import { checkPaidFrom, paidFromChoices } from './paidFrom'
+import { checkPaidFrom, paidFromCheckReads, paidFromChoices, paidFromReads } from './paidFrom'
 import type { PaidFrom } from '../domain/paidFrom'
 import { activeRecurring, endRecurring, insertRecurring, isDuplicateRecurringRequest, recurringIdByRequest, recurringState, updateRecurring } from '../db/recurring_entries'
 import { first, run } from '../db/run'
@@ -19,9 +19,10 @@ async function body<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
 
 /** 結果の優先順(§4.12)の 3 つ目以降: やめた商品カテゴリ → 支払元(表 PF) → 今日より前の日(直すときは次に作る日を変えたときだけ) */
 async function refusal(db: D1Database, b: PaidFrom & { itemCategoryId: number; nextOn: string }, current: (PaidFrom & { nextOn: string }) | null) {
-  const itemCategory = await first(db, itemCategoryState(b.itemCategoryId))
+  const [cat, ...paidRows] = await run(db, itemCategoryState(b.itemCategoryId), ...paidFromCheckReads(b))
+  const itemCategory = cat[0]
   if (!itemCategory || itemCategory.retired_at !== null) return 'invalid_item_category'
-  if ((await checkPaidFrom(db, b, current)) === null) return 'invalid_payment_method'
+  if (checkPaidFrom(b, paidRows, current) === null) return 'invalid_payment_method'
   if (b.nextOn !== current?.nextOn && b.nextOn < jstDate()) return 'past_date'
   return null
 }
@@ -34,10 +35,8 @@ export const recurring = new Hono<AppEnv>()
 // 止めていない登録の一覧と、選べる商品カテゴリ・決済方法(画面は API 1 回。基盤 §2.3)
 recurring.get('/', async (c) => {
   const db = c.var.db
-  const [[items, itemCategories, methods], choices] = await Promise.all([
-    run(db, activeRecurring(), activeItemCategories(), methodLabels()),
-    paidFromChoices(db, c.get('user').id),
-  ])
+  const [items, itemCategories, methods, selectable, walletRows] = await run(db, activeRecurring(), activeItemCategories(), methodLabels(), ...paidFromReads())
+  const choices = paidFromChoices(selectable, walletRows, c.get('user').id)
   return c.json({
     items: items.map((r) => ({
       id: r.id,
