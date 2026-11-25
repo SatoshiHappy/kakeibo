@@ -117,8 +117,8 @@ receipts.get('/:id{[0-9]+}', async (c) => {
 receipts.get('/:id{[0-9]+}/images/:position{[0-9]+}', async (c) => {
   const img = await first(c.var.db, storedImageKey(Number(c.req.param('id')), Number(c.req.param('position'))))
   if (!img) return c.json({ error: 'not_found' }, 404)
-  // 下書きを捨てた後の新しいレシートは同じ id になりうる(receipts は AUTOINCREMENT でない)ので、URL だけで端末に控えさせない。
-  // 毎回 R2 の ETag で聞き直させ、同じ写真なら 304 で中身を送らない
+  // URL だけで端末に控えさせず、毎回 R2 の ETag で聞き直させる(同じ写真なら 304 で中身を送らない)。id は使い回さない(移行 0010)が、
+  // 写しから戻して番号の続きを失ったときにも前のレシートの写真を出さない(データと照合 §1.7)
   const obj = await c.env.RECEIPTS.get(img.r2_key, { onlyIf: c.req.raw.headers })
   if (!obj) return c.json({ error: 'not_found' }, 404)
   const headers = { 'content-type': 'image/jpeg', 'cache-control': 'private, no-cache', etag: obj.httpEtag }

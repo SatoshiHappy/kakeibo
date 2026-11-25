@@ -18,7 +18,7 @@ export const insertReceipt = write(
 export const markFirstSaved = write('UPDATE receipts SET first_saved_at = COALESCE(first_saved_at, ?) WHERE id = ?', (id: number, at: string) => [at, id])
 
 // 読んだレシートを書き換える文は、id に加えて送信の ID(client_request_id)も条件にする。
-// id は使い回されうる(AUTOINCREMENT でない)ので、読んだ後に消して作り直した別のレシートを書き換えない(データと照合 §2.1)
+// 送信の ID でも照らす(id は使い回さない = 移行 0010 の AUTOINCREMENT。写しから戻して番号の続きを失っても、読んだ後に消して作り直した別のレシートを書き換えない。データと照合 §2.1)
 /** 読んだレシートの自然な鍵(id と送信の ID の組) */
 export type ReceiptRef = { id: number; clientRequestId: string }
 

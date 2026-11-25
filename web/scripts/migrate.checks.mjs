@@ -1,75 +1,82 @@
-// 比べるスクリプト(migrate.check.mjs)の確かめの一覧: 移行の前(before)と後(after)で同じ行の並びになるはずの問い合わせ。
-// 移行を足すたびに、その移行の前後の表の名前で書き直す(今は段 6 の 0004・0005 = 古い支出の表 → 入出金の表)
+// 比べるスクリプト(migrate.check.mjs)の確かめの一覧: 移行の前(before)と後(after)で同じ行の並びになるはずの問い合わせと、移行ごとの確かめ(EXTRA)。
+// 移行を足すたびに、その移行の前後の表の名前で書き直す(今は 0010・0011 = 消した記録の id を使い回さない表への作り直し。表の名前と列は変えない)
+
+/** 作り直した表(名前と列は同じ。行は全部同じはず) */
+const REBUILT = ['receipts', 'receipt_images', 'entries', 'statement_rows', 'items', 'entry_adjustments', 'match_rejections', 'no_statement_acks', 'diff_acks', 'stock_moves']
+/** 触らない表 */
+const UNTOUCHED = [
+  'users',
+  'item_categories',
+  'item_category_kinds',
+  'entry_origins',
+  'entry_kinds',
+  'budgets',
+  'system_categories',
+  'payment_methods',
+  'assets',
+  'asset_kinds',
+  'statement_sources',
+  'statement_imports',
+  'recurring_entries',
+  'stock_items',
+  'push_subscriptions',
+  'contribution_amounts',
+  'contribution_payments',
+  'ai_read_states',
+  'ai_error_kinds',
+]
+/** 番号を使い回さない表(AUTOINCREMENT にした表) */
+const NOT_REUSED = ['receipts', 'entries', 'stock_moves']
+
+const same = (name, sql) => ({ name, before: sql, after: sql })
+
 export const CHECKS = [
-  // 名前だけを変えた表・触らない表
-  { name: '商品カテゴリ', before: 'SELECT id, name, sort_order, retired_at, kind FROM categories', after: 'SELECT id, name, sort_order, retired_at, kind FROM item_categories' },
-  { name: '商品カテゴリの種類', before: 'SELECT code FROM category_kinds', after: 'SELECT code FROM item_category_kinds' },
-  { name: '出所', before: 'SELECT code FROM expense_origins', after: 'SELECT code FROM entry_origins' },
-  { name: '予算', before: 'SELECT category_id, from_month, amount FROM budgets', after: 'SELECT category_id, from_month, amount FROM budgets' },
-  { name: '規則が指す商品カテゴリ', before: 'SELECT role, category_id FROM system_categories', after: 'SELECT role, category_id FROM system_categories' },
-  { name: '決済方法', before: 'SELECT * FROM payment_methods', after: 'SELECT * FROM payment_methods' },
-  { name: '利用者', before: 'SELECT * FROM users', after: 'SELECT * FROM users' },
-  { name: 'レシート', before: 'SELECT * FROM receipts', after: 'SELECT * FROM receipts' },
-  { name: 'レシートの画像', before: 'SELECT * FROM receipt_images', after: 'SELECT * FROM receipt_images' },
-  { name: '在庫の品物', before: 'SELECT * FROM stock_items', after: 'SELECT * FROM stock_items' },
-  { name: '在庫の動き', before: 'SELECT * FROM stock_moves', after: 'SELECT * FROM stock_moves' },
-  { name: '通知の宛先', before: 'SELECT * FROM push_subscriptions', after: 'SELECT * FROM push_subscriptions' },
-  // 作り直した表(列の名前が変わる。値は登録者のほか同じ)
-  {
-    name: '支出',
-    before: `SELECT id, 'expense' AS kind, origin, client_request_id, spent_on, NULL AS f, NULL AS t, NULL AS a, store_name, payment_method, receipt_id, fee_charge_id, recurring_id,
-                    CASE WHEN origin = 'person' THEN registered_by END, created_at, updated_at FROM expenses`,
-    after: `SELECT id, kind, origin, client_request_id, occurred_on, from_asset_id, to_asset_id, amount, store_name, payment_method, receipt_id, fee_row_id, recurring_id,
-                   registered_by, created_at, updated_at FROM entries`,
-  },
-  {
-    name: '商品',
-    before: 'SELECT id, expense_id, position, name, category_id, tax_rate, base_amount, amount, stock_item_id, stock_quantity FROM items',
-    after: "SELECT id, entry_id, position, name, category_id, tax_rate, base_amount, amount, stock_item_id, stock_quantity FROM items WHERE entry_kind = 'expense'",
-  },
-  { name: '値引きと外税', before: 'SELECT id, expense_id, kind, amount, tax_rate FROM expense_adjustments', after: 'SELECT id, entry_id, kind, amount, tax_rate FROM entry_adjustments' },
-  {
-    name: '明細の取り込み',
-    before: 'SELECT id, client_request_id, billing_month, imported_by, imported_at, rows_in_file, rows_new, rows_changed, rows_missing FROM statement_imports',
-    after: "SELECT id, client_request_id, billing_month, imported_by, imported_at, rows_in_file, rows_new, rows_changed, rows_missing FROM statement_imports WHERE source = 'rakuten_card'",
-  },
-  {
-    name: '明細データ',
-    before: `SELECT id, import_id, json_array(billing_month, used_on, merchant, card_user, amount_cell, ordinal), used_on, merchant, amount, fee, billing_month, card_user, payment_type, expense_id, expense_origin
-             FROM card_charges`,
-    after: `SELECT id, import_id, row_key, occurred_on, description, amount, fee, billing_month, card_user, payment_type, entry_id, entry_origin
-            FROM statement_rows WHERE source = 'rakuten_card' AND direction = 'out'`,
-  },
-  {
-    name: '繰り返し入力',
-    before: 'SELECT id, client_request_id, name, category_id, amount, payment_method, day_of_month, next_on, ended_at, created_by, created_at, updated_at FROM recurring_expenses',
-    after: "SELECT id, client_request_id, name, category_id, amount, payment_method, day_of_month, next_on, ended_at, created_by, created_at, updated_at FROM recurring_entries WHERE kind = 'expense'",
-  },
-  { name: '別の買い物の組', before: 'SELECT card_charge_id, expense_id, expense_origin, rejected_by, rejected_at FROM match_rejections', after: 'SELECT statement_row_id, entry_id, entry_origin, rejected_by, rejected_at FROM match_rejections' },
-  { name: '明細に無いの確認', before: 'SELECT expense_id, expense_origin, acked_by, acked_at FROM no_statement_acks', after: 'SELECT entry_id, entry_origin, acked_by, acked_at FROM no_statement_acks' },
-  { name: '差ありのこのまま', before: 'SELECT expense_id, expense_origin, accepted_diff, acked_by, acked_at FROM diff_acks', after: 'SELECT entry_id, entry_origin, accepted_diff, acked_by, acked_at FROM diff_acks' },
+  ...UNTOUCHED.map((t) => same(t, `SELECT * FROM ${t}`)),
+  ...REBUILT.map((t) => same(t, `SELECT * FROM ${t}`)),
   // 導く値(データと照合 §1.0)
+  same(
+    '支出の額・紐づけの数・差',
+    `SELECT e.id, (SELECT SUM(amount) FROM items WHERE entry_id = e.id), (SELECT COUNT(*) FROM statement_rows WHERE entry_id = e.id),
+            (SELECT SUM(amount) FROM statement_rows WHERE entry_id = e.id) - (SELECT SUM(amount) FROM items WHERE entry_id = e.id) FROM entries e`,
+  ),
+  same('在庫の数', 'SELECT s.id, COALESCE((SELECT SUM(stock_quantity) FROM items WHERE stock_item_id = s.id), 0) + COALESCE((SELECT SUM(delta) FROM stock_moves WHERE stock_item_id = s.id), 0) FROM stock_items s'),
+  same('月ごと・商品カテゴリごとの額', 'SELECT substr(e.occurred_on, 1, 7), i.category_id, SUM(i.amount) FROM items i JOIN entries e ON e.id = i.entry_id GROUP BY 1, 2'),
+  // 表・索引・トリガーの定義が同じ(作り直した表の違いは、id の AUTOINCREMENT と、receipts の送信の ID の一意を名前の付いた索引にしたことだけ。
+  // 後の側でその 2 つを前の書き方に戻して比べる。名前の付いた索引そのものは EXTRA で確かめる)
   {
-    name: '支出の額・紐づけの数・差',
-    before: `SELECT e.id, (SELECT SUM(amount) FROM items WHERE expense_id = e.id), (SELECT COUNT(*) FROM card_charges WHERE expense_id = e.id),
-                    (SELECT SUM(amount) FROM card_charges WHERE expense_id = e.id) - (SELECT SUM(amount) FROM items WHERE expense_id = e.id) FROM expenses e`,
-    after: `SELECT e.id, (SELECT SUM(amount) FROM items WHERE entry_id = e.id), (SELECT COUNT(*) FROM statement_rows WHERE entry_id = e.id),
-                   (SELECT SUM(amount) FROM statement_rows WHERE entry_id = e.id) - (SELECT SUM(amount) FROM items WHERE entry_id = e.id) FROM entries e`,
-  },
-  {
-    name: '在庫の数',
-    before: 'SELECT s.id, COALESCE((SELECT SUM(stock_quantity) FROM items WHERE stock_item_id = s.id), 0) + COALESCE((SELECT SUM(delta) FROM stock_moves WHERE stock_item_id = s.id), 0) FROM stock_items s',
-    after: 'SELECT s.id, COALESCE((SELECT SUM(stock_quantity) FROM items WHERE stock_item_id = s.id), 0) + COALESCE((SELECT SUM(delta) FROM stock_moves WHERE stock_item_id = s.id), 0) FROM stock_items s',
-  },
-  {
-    name: '月ごと・商品カテゴリごとの額',
-    before: 'SELECT substr(e.spent_on, 1, 7), i.category_id, SUM(i.amount) FROM items i JOIN expenses e ON e.id = i.expense_id GROUP BY 1, 2',
-    after: 'SELECT substr(e.occurred_on, 1, 7), i.category_id, SUM(i.amount) FROM items i JOIN entries e ON e.id = i.entry_id GROUP BY 1, 2',
-  },
-  // 規則のトリガー(名前は同じで、作り直した表を指す)
-  {
-    name: 'トリガー',
-    before: "SELECT name FROM sqlite_master WHERE type = 'trigger'",
-    after: "SELECT name FROM sqlite_master WHERE type = 'trigger' AND sql NOT LIKE '%recurring_expenses%' AND sql NOT LIKE '%ON categories%'",
+    name: '定義',
+    before: `SELECT type, name, tbl_name, replace(replace(sql, ' AUTOINCREMENT', ''), 'client_request_id TEXT NOT NULL UNIQUE,', 'client_request_id TEXT NOT NULL,') FROM sqlite_master
+             WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations'`,
+    after: `SELECT type, name, tbl_name, replace(sql, ' AUTOINCREMENT', '') FROM sqlite_master
+            WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' AND name <> 'receipts_client_request_id'`,
   },
 ]
+
+/** 移行ごとの確かめ: 前の写しから覚える値(before)と、後の写しで確かめて誤りの文を返す(after) */
+export const EXTRA = {
+  before: (db) => Object.fromEntries(NOT_REUSED.map((t) => [t, db.prepare(`SELECT COALESCE(MAX(id), 0) AS m FROM ${t}`).get().m])),
+  after: (db, maxBefore) => {
+    const problems = []
+    const lines = []
+    for (const t of NOT_REUSED) {
+      const seq = db.prepare('SELECT seq FROM sqlite_sequence WHERE name = ?').get(t)?.seq
+      const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(t)?.sql
+      if (sql === undefined) {
+        problems.push(`${t}: 表が無い`)
+        continue
+      }
+      if (!/id INTEGER PRIMARY KEY AUTOINCREMENT/.test(sql)) problems.push(`${t}: AUTOINCREMENT でない`)
+      if (seq !== maxBefore[t] + 1000000) problems.push(`${t}: 次の番号の元が ${seq}(前の最大 ${maxBefore[t]} + 1000000 のはず)`)
+      else lines.push(`${t}\t次の番号は ${seq + 1} から(前の最大 ${maxBefore[t]})`)
+    }
+    // receipts の送信の ID の一意(表の定義から名前の付いた索引へ移した)
+    const unique = db.prepare("SELECT \"unique\" AS u FROM pragma_index_list('receipts') WHERE name = 'receipts_client_request_id'").get()
+    const cols = db.prepare("SELECT name FROM pragma_index_info('receipts_client_request_id')").all().map((r) => r.name)
+    if (unique?.u !== 1 || cols.join() !== 'client_request_id') problems.push(`receipts_client_request_id が client_request_id の一意の索引でない(${JSON.stringify({ unique, cols })})`)
+    else lines.push('receipts_client_request_id\tclient_request_id の一意の索引')
+    const old = db.prepare("SELECT name FROM sqlite_master WHERE name LIKE '%\\_old' ESCAPE '\\'").all()
+    if (old.length > 0) problems.push(`古い表が残っている: ${old.map((o) => o.name).join(', ')}`)
+    else lines.push('古い表(_old)\t残っていない')
+    return { problems, lines }
+  },
+}

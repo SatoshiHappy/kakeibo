@@ -101,7 +101,7 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   const thisMonth = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 7)
   if (!months.includes(thisMonth)) months.push(thisMonth)
   const years = [...new Set(months.map((m) => m.slice(0, 4)))]
-  const expenseIds = q<{ id: number }>('SELECT id FROM entries ORDER BY id').map((r) => r.id)
+  const expenseIds = q<{ id: number }>("SELECT id FROM entries WHERE kind = 'expense' ORDER BY id").map((r) => r.id)
   const receiptIds = q<{ id: number }>('SELECT id FROM receipts ORDER BY id').map((r) => r.id)
   const statementRowIds = q<{ id: number }>('SELECT id FROM statement_rows WHERE amount IS NOT NULL ORDER BY id').map((r) => r.id)
   for (const m of months) {
@@ -123,7 +123,7 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   }
   for (const id of statementRowIds) await get(`/review/search?statementRow=${id}`)
   // 支出から明細データを探すのは立て替えでない支出だけ(立て替えは 404 = 表 PF の PF7)
-  const searchableIds = q<{ id: number }>(`SELECT e.id FROM entries e WHERE e.origin IN ${BY_PERSON_ORIGINS} AND ${ADVANCE_OWNER_SQL} IS NULL ORDER BY e.id`).map((r) => r.id)
+  const searchableIds = q<{ id: number }>(`SELECT e.id FROM entries e WHERE e.kind = 'expense' AND e.origin IN ${BY_PERSON_ORIGINS} AND ${ADVANCE_OWNER_SQL} IS NULL ORDER BY e.id`).map((r) => r.id)
   for (const id of searchableIds) await get(`/review/search?expense=${id}`)
   for (const path of ['/receipts', '/review', '/stock', '/recurring', '/statements', '/payment-methods', '/item-categories', '/contributions']) await get(path)
 
@@ -158,7 +158,7 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   for (const b of [...q<{ billing_month: string }>('SELECT DISTINCT billing_month FROM statement_imports'), { billing_month: '' }]) direct.push(statementRows.rowsOfBillingMonth('rakuten_card', b.billing_month))
   for (const s of [...q<{ client_request_id: string }>('SELECT client_request_id FROM statement_imports'), { client_request_id: '' }]) direct.push(readsStatements.importDestinations(s.client_request_id))
   for (const r of q<{ id: number; client_request_id: string }>('SELECT id, client_request_id FROM recurring_entries')) {
-    direct.push(recurringRows.recurringIdByRequest(r.client_request_id), recurringRows.recurringState(r.id))
+    direct.push(recurringRows.recurringIdByRequest(r.client_request_id), recurringRows.recurringState(r.id), recurringRows.activeRecurringState(r.id), recurringRows.recurringVersion(r.id))
   }
   for (const m of q<{ id: number; stock_item_id: number }>('SELECT id, stock_item_id FROM stock_moves')) direct.push(stockMoves.useMove(m.stock_item_id, m.id))
   direct.push(readsReconcile.reconcileRows(from, to, -1, []), readsReconcile.freeExpensesInRange(from, to), readsReconcile.rejectionsInRange(from, to))

@@ -544,3 +544,30 @@ describe('人の財布と支払元(§1.18・表 PF の「起きない」)', () =
     await db.prepare('DELETE FROM contribution_amounts WHERE user_id = ?').bind(userId).run()
   })
 })
+
+describe('消した記録の id を使い回さない(データと照合 §1.1・移行 0010)', () => {
+  it('入出金・レシート・在庫の動きは、いちばん大きい id を消しても次の行がその id にならない(AUTOINCREMENT)', async () => {
+    const entry = await insertEntry()
+    await db.prepare('DELETE FROM entries WHERE id = ?').bind(entry).run()
+    expect(await insertEntry()).toBeGreaterThan(entry)
+
+    const receipt = async () =>
+      (
+        await db
+          .prepare("INSERT INTO receipts (client_request_id, uploaded_by, uploaded_at, ai_status, ai_attempt, ai_requested_at) VALUES (?, ?, ?, 'waiting', 1, ?)")
+          .bind(`schema-receipt-${++seq}`, userId, now, now)
+          .run()
+      ).meta.last_row_id
+    const r = await receipt()
+    await db.prepare('DELETE FROM receipts WHERE id = ?').bind(r).run()
+    expect(await receipt()).toBeGreaterThan(r)
+
+    const item = (await db.prepare('INSERT INTO stock_items (name, notify_days, created_by, created_at) VALUES (?, 7, ?, ?)').bind(`schema-seq-${++seq}`, userId, now).run()).meta
+      .last_row_id
+    const move = async () =>
+      (await db.prepare("INSERT INTO stock_moves (stock_item_id, kind, delta, counted, moved_by, moved_at) VALUES (?, 'use', -1, NULL, ?, ?)").bind(item, userId, now).run()).meta.last_row_id
+    const m = await move()
+    await db.prepare('DELETE FROM stock_moves WHERE id = ?').bind(m).run()
+    expect(await move()).toBeGreaterThan(m)
+  })
+})

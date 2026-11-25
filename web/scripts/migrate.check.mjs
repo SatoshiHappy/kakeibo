@@ -7,8 +7,7 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { rowKeyOf } from '../worker/domain/statement-csv.ts'
-import { CHECKS } from './migrate.checks.mjs'
+import { CHECKS, EXTRA } from './migrate.checks.mjs'
 
 const root = new URL('..', import.meta.url).pathname
 
@@ -38,24 +37,13 @@ function main() {
     wrangler(['d1', 'execute', 'kakeibo', '--file', backup, '-y'], persist)
     let db = openDb(persist)
     const before = measure(db, 'before')
-    // 段 6: 移した行の鍵が取り込みの変換の鍵(rowKeyOf)と同じ文字か(違うと、同じ CSV の取り込み直しで明細データが 2 度入る)
-    const expectedKeys = new Map(
-      db
-        .prepare('SELECT id, billing_month, used_on, merchant, card_user, amount_cell, ordinal FROM card_charges')
-        .all()
-        .map((r) => [r.id, rowKeyOf(r.billing_month, { occurredOn: r.used_on, description: r.merchant, cardUser: r.card_user, amountCell: r.amount_cell, ordinal: r.ordinal })]),
-    )
-    // 段 6: 登録者を NULL にする(既にあるデータの書き換え)行の数。0 でなければ本番に当てる前にユーザーに確かめる(基盤 §8.3 の段 6)
-    const cleared = db.prepare("SELECT COUNT(*) AS n FROM expenses WHERE origin <> 'person'").get().n
+    const remembered = EXTRA.before(db)
     db.close()
     console.log(wrangler(['d1', 'migrations', 'apply', 'kakeibo'], persist).split('\n').filter((l) => /\.sql/.test(l)).join('\n'))
     db = openDb(persist)
     const after = measure(db, 'after')
     const fk = db.prepare('PRAGMA foreign_key_check').all()
-    const keyMismatch = db
-      .prepare('SELECT id, row_key FROM statement_rows')
-      .all()
-      .filter((r) => expectedKeys.get(r.id) !== r.row_key)
+    const extra = EXTRA.after(db, remembered)
     db.close()
 
     const problems = []
@@ -65,10 +53,8 @@ function main() {
       if (JSON.stringify(b) !== JSON.stringify(a)) problems.push(`${c.name}: 前 ${b.length} 行 / 後 ${a.length} 行で中身が違う\n  前: ${b.slice(0, 5).join(' ')}\n  後: ${a.slice(0, 5).join(' ')}`)
       else console.log(`${c.name}\t${b.length} 行が同じ`)
     }
-    if (keyMismatch.length > 0)
-      problems.push(`行の鍵が取り込みの変換と違う: ${keyMismatch.length} 行 ${JSON.stringify(keyMismatch.slice(0, 3))}`)
-    else console.log(`行の鍵\t${expectedKeys.size} 行が取り込みの変換(rowKeyOf)と同じ`)
-    console.log(`登録者を NULL にする行(未登録の支出・手数料の支出)\t${cleared} 行${cleared > 0 ? '(本番に当てる前にユーザーに確かめる)' : ''}`)
+    problems.push(...extra.problems)
+    for (const l of extra.lines) console.log(l)
     if (fk.length > 0) problems.push(`PRAGMA foreign_key_check: ${fk.length} 件 ${JSON.stringify(fk.slice(0, 5))}`)
     else console.log('PRAGMA foreign_key_check\t0 件')
     if (problems.length > 0) {

@@ -285,7 +285,7 @@ expenses.patch('/:id{[0-9]+}/items/:position{[0-9]+}', async (c) => {
   const position = Number(c.req.param('position'))
   const [[item], [row], onExpense] = await run(db, itemCategory(id, position), expenseForEdit(id), itemRefsOfExpense(id))
   if (!item || !row) return c.json({ error: 'not_found' }, 404) // 表 VR の VR7
-  // 開いた後にほかの人が直した・消して同じ id で作り直した(表 VR の VR8)。書く batch でももう一度確かめる(VR10)
+  // 開いた後にほかの人が直した(表 VR の VR8)。書く batch でももう一度確かめる(VR10)
   if (row.updated_at !== parsed.data.baseUpdatedAt) return c.json({ error: 'changed' }, 409)
   // やめた商品カテゴリは、この支出の商品にすでに付いているものなら使える(PUT と同じ支出の単位。§1.6)
   if (!(await validItemCategoryIds(db, [parsed.data.itemCategoryId], new Set(onExpense.map((r) => r.category_id))))) return c.json({ error: 'invalid_item_category' }, 400)
@@ -313,7 +313,7 @@ async function deleteOne(c: Context<AppEnv>, attempt: number) {
   const row = await first(db, expenseForEdit(id))
   if (!row) return attempt > 0 ? c.body(null, 204) : c.json({ error: 'not_found' }, 404) // VR1(やり直しで無いのは VR5)
   if (!ORIGIN_RULES[row.origin].byPerson) return c.json({ error: 'expense_from_statement_is_fixed' }, 409)
-  // 開いた後にほかの人が直した・消して同じ id で作り直した(id は使い回されうる)。書く batch でも読んだ版の行だけを消す
+  // 開いた後にほかの人が直した(表 VR の VR3)。書く batch でも読んだ版の行だけを消す(VR4)
   if (row.updated_at !== q.data.baseUpdatedAt) return c.json({ error: 'changed' }, 409)
   const freed = await all(db, occurredOnOfExpenseStatementRows(id))
   // 消した支出の日付と、外れた行の利用日の周りを掛け直す。同じ batch で、消した後のデータとして評価する

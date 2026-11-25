@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { models } from '../worker/ai/model'
 import { readDisplay } from '../worker/routes/receipts'
 import { accessToken, atTime, request, serveTestCerts } from './helpers'
-import { deleteUnsavedReceipt, restartRead } from '../worker/db/receipts'
+import { deleteUnsavedReceipt, restartRead, writeReadFailure, writeReadResult } from '../worker/db/receipts'
 import { addUser, receiptAi, receiptImageKeys, runWrites, setReceiptAttempt, setStoredAiResult, withInterrupt } from './db'
 
 type Gen = ConstructorParameters<typeof MockLanguageModelV4>[0] extends infer O
@@ -101,14 +101,15 @@ describe('画像を送る', () => {
     const again = await request(`/api/receipts/${id}/images/1`, { headers: { ...auth(), 'if-none-match': etag } })
     expect(again.status).toBe(304)
   })
-  it('同じ id で作り直したレシートの写真は、前の写真の ETag では 304 にならない', async () => {
+  it('消したレシートの id は次のレシートに使わない(前の写真の ETag は新しいレシートの写真に当たらない)', async () => {
     const { id } = await (await upload([jpeg()])).json<{ id: number }>()
     const first = await get(`/api/receipts/${id}/images/1`)
     const etag = first.headers.get('etag')!
     await first.arrayBuffer()
     expect((await request(`/api/receipts/${id}`, { method: 'DELETE', headers: auth() })).status).toBe(204)
     const { id: again } = await (await upload([new File([new Uint8Array([0xff, 0xd8, 0xff, 9, 9])], 'b.jpg', { type: 'image/jpeg' })])).json<{ id: number }>()
-    expect(again).toBe(id)
+    expect(again).not.toBe(id)
+    expect((await get(`/api/receipts/${id}/images/1`)).status).toBe(404)
     const res = await request(`/api/receipts/${again}/images/1`, { headers: { ...auth(), 'if-none-match': etag } })
     expect(res.status).toBe(200)
     expect(res.headers.get('etag')).not.toBe(etag)
@@ -237,18 +238,18 @@ describe('読み取り', () => {
     expect((await post(`/api/receipts/${id}/read`)).status).toBe(200)
     expect(await receiptAi(id)).toMatchObject({ status: 'waiting', result: null })
   })
-  it('読む間に捨てて同じ id で作り直したレシートには、前のレシートの読みを書かない(404)', async () => {
+  it('読む間に捨てて作り直しても、新しいレシートは別の id で、捨てたレシートの読みを書かない(404)', async () => {
     const { id } = await (await upload()).json<{ id: number }>()
     let again = 0
-    // 一番大きい id のレシートを捨てると、次のレシートは同じ id になる(AUTOINCREMENT でない)
+    // 一番大きい id のレシートを捨てても、次のレシートはその id にならない(AUTOINCREMENT。移行 0010)
     ai.doGenerate = async () => {
       expect((await request(`/api/receipts/${id}`, { method: 'DELETE', headers: auth() })).status).toBe(204)
       again = (await (await upload()).json<{ id: number }>()).id
       return textResult(JSON.stringify(goodRead))
     }
     expect((await post(`/api/receipts/${id}/read`)).status).toBe(404)
-    expect(again).toBe(id)
-    expect(await receiptAi(id)).toMatchObject({ status: 'waiting', attempt: 1, result: null })
+    expect(again).not.toBe(id)
+    expect(await receiptAi(again)).toMatchObject({ status: 'waiting', attempt: 1, result: null })
   })
   it('読み直しの始めが 0 行(読んだ後にほかの人が読み直した)なら 409 conflict', async () => {
     ai.doGenerate = textResult('broken')
@@ -264,6 +265,12 @@ describe('読み取り', () => {
     await post(`/api/receipts/${id}/read`)
     await runWrites(restartRead({ id, clientRequestId: 'r-other' }, 1, '2026-11-26T00:00:00Z'))
     expect(await receiptAi(id)).toMatchObject({ status: 'failed', attempt: 1 })
+  })
+  it('送信の ID が違う(読んだ後に作り直した別の)レシートには、AI の読みも失敗も書かない', async () => {
+    const { id } = await (await upload()).json<{ id: number }>()
+    const other = { id, clientRequestId: 'r-other' }
+    await runWrites(writeReadResult(other, 1, JSON.stringify(goodRead), 'model-x'), writeReadFailure(other, 1, 'other', 'model-x'))
+    expect(await receiptAi(id)).toMatchObject({ status: 'waiting', attempt: 1, result: null })
   })
 })
 
