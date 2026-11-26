@@ -3,7 +3,7 @@ import type { Res } from '../../shared/contracts'
 
 export type Account = NonNullable<Res<'GET /api/home'>['account']>
 
-export type AccountRow = { label: string; amount: number; sub?: string }
+export type AccountRow = { label: string; amount: number }
 
 /** 表 AB の内訳の行(上から: 使える家計のお金の元 → 使える家計のお金 → 除く分)。0 の「これから入る振込」は出さない */
 export function accountRows(a: Account): { sources: AccountRow[]; available: number; reserves: AccountRow[] } {

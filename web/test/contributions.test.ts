@@ -341,7 +341,7 @@ describe('表 TR・表 TD 振込', () => {
     expect(del.status).toBe(204)
     expect((await memberOf(a)).next).toMatchObject({ amount: 180000 - 601, extraChange: -601 })
   })
-  it('§1.22 結婚資金の月の額: 月から効く履歴で、同じ月は置き換え、null は「この月から積み立てない」。応答は新しい月の順', async () => {
+  it('TD11・TD12(§1.22 結婚資金の月の額): 月から効く履歴で、同じ月は置き換え、null は「この月から積み立てない」。応答は新しい月の順', async () => {
     const fund = async () => (await (await send(alice, 'GET', '/api/contributions')).json<{ weddingFund: { fromMonth: string; amount: number | null }[] }>()).weddingFund
     expect(await fund()).toEqual([])
     expect((await send(alice, 'PUT', '/api/contributions/wedding-fund', { fromMonth: '2026-12', amount: 70000 })).status).toBe(200)

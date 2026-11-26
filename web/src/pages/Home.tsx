@@ -172,8 +172,6 @@ function Donut({ slices }: { slices: Slice[] }) {
   )
 }
 
-const signed = (n: number) => (n < 0 ? `−${yen(-n)}` : yen(n))
-
 /** 口座の内訳(表 AB)。へそくりを大きく出し、内訳はその場で開く。残高の更新が無ければ(AB1)入れる所だけ */
 function AccountPanel({ account }: { account: Account | null }) {
   const [entering, setEntering] = useState(false)
@@ -222,17 +220,17 @@ function AccountPanel({ account }: { account: Account | null }) {
             {rows.sources.map((r) => (
               <div key={r.label} className="lrow sub">
                 <dt>{r.label}</dt>
-                <dd className="num">{signed(r.amount)}</dd>
+                <dd className="num">{yen(r.amount)}</dd>
               </div>
             ))}
             <div className="lrow">
               <dt>使える家計のお金</dt>
-              <dd className="num">{signed(rows.available)}</dd>
+              <dd className="num">{yen(rows.available)}</dd>
             </div>
             {rows.reserves.map((r) => (
               <div key={r.label} className="lrow sub">
                 <dt>{r.label}</dt>
-                <dd className="num">{signed(r.amount)}</dd>
+                <dd className="num">{yen(r.amount)}</dd>
               </div>
             ))}
           </dl>
