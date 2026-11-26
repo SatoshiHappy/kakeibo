@@ -27,7 +27,7 @@ type Members = {
     contribution: number | null
     amounts: { fromMonth: string; amount: number | null }[]
     next: { month: string; amount: number; carried: number; advanceChange: number; advances: { expenseId: number; amount: number }[] } | null
-    payments: { month: string; due: number; paid: number; createdAt: string }[]
+    payments: { month: string; due: number; paid: number; createdAt: string; carried: number; advanceChange: number; expected: number; advances: { expenseId: number; amount: number }[] }[]
   }[]
 }
 /** 負担額の履歴の行を今月から入れる(記録が無ければ次の月 = 今月) */
@@ -253,7 +253,10 @@ describe('表 TR・表 TD 振込', () => {
     // 120,000 + (120,000 − 116,000) − 3,700。繰り越し = 出した 117,000 より 1,000 少なく振り込んだ分
     expect(next).toMatchObject({ amount: 120300, carried: 1000, advanceChange: 700 })
     expect(next.advances.map((a) => a.amount)).toEqual([700])
-    expect((await memberOf(id)).payments).toMatchObject([{ month: first.month, due: 120000, paid: 116000 }])
+    // 記録の内訳: 記録したときの立て替え 3,000 を引いた 117,000 に 116,000 を振り込んだ(一覧は記録の前に入れた立て替え)
+    const [record] = (await memberOf(id)).payments
+    expect(record).toMatchObject({ month: first.month, due: 120000, paid: 116000, carried: 0, advanceChange: 3000, expected: 117000 })
+    expect(record!.advances.map((a) => a.amount)).toEqual([3000])
   })
   it('TR3・TR4: 立て替えが負担額と同じなら 0、多ければ負(画面が 0 円と繰り越しを出す)', async () => {
     const id = (await me(alice)).id

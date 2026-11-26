@@ -8,7 +8,7 @@ import { advances } from '../db/reads/contributions'
 import { run } from '../db/run'
 import { members } from '../db/users'
 import { contributionAt } from '../../shared/contributions'
-import { nextContribution, nextMonth } from '../domain/contributions'
+import { nextContribution, nextMonth, recordedContributions } from '../domain/contributions'
 import { nowIso } from '../../shared/dates'
 import type { AppEnv } from '../types'
 
@@ -35,7 +35,7 @@ async function view(db: D1Database) {
       contribution,
       amounts,
       next: month === null || contribution === null ? null : nextContribution(month, contribution, mine, myAdvances),
-      payments: mine.map((r) => ({ month: r.month, due: r.due, paid: r.paid, createdAt: r.createdAt })),
+      payments: recordedContributions(mine, myAdvances),
     }
   })
 }

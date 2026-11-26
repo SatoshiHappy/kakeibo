@@ -48,6 +48,8 @@ type Contract = { query?: z.ZodType; body?: z.ZodType; form?: Record<string, For
 const json = <S extends z.ZodType>(schema: S) => ({ kind: 'json', schema }) as const
 const empty = { kind: 'empty' } as const
 
+/** 振込の画面の立て替えの一覧の 1 行(表 TR) */
+const contributionAdvance = z.strictObject({ expenseId: int, occurredOn: isoDate, storeName: z.string(), amount: int })
 const itemCategoryRow = z.strictObject({ id: int, name: z.string(), kind: z.string(), retired: z.boolean(), systemRole })
 
 export const contracts = {
@@ -211,10 +213,22 @@ export const contracts = {
                 amount: int,
                 carried: int,
                 advanceChange: int,
-                advances: z.array(z.strictObject({ expenseId: int, occurredOn: isoDate, storeName: z.string(), amount: int })),
+                advances: z.array(contributionAdvance),
               })
               .nullable(),
-            payments: z.array(z.strictObject({ month: isoMonth, due: int, paid: int, createdAt: isoTime })),
+            // 記録(新しい月の順)と、記録したときの内訳(表 TR の「記録の内訳」。expected は負もある)
+            payments: z.array(
+              z.strictObject({
+                month: isoMonth,
+                due: int,
+                paid: int,
+                createdAt: isoTime,
+                carried: int,
+                advanceChange: int,
+                expected: int,
+                advances: z.array(contributionAdvance),
+              }),
+            ),
           }),
         ),
       }),

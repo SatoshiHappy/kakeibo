@@ -29,7 +29,7 @@ function errorText(e: unknown): string {
 const sourceText = (s: ReturnType<typeof amountSource>) => (s.kind === 'none' ? 'まだ入れていない' : s.kind === 'this' ? 'この月から' : `${monthLabel(s.fromMonth)}から`)
 
 export function ContributionAmounts() {
-  const nav = useMonthParam(AHEAD)
+  const nav = useMonthParam({ ahead: AHEAD })
   const { month } = nav
   const q = useApiQuery('GET /api/contributions', {})
   const qc = useQueryClient()

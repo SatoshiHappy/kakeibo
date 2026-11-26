@@ -8,7 +8,8 @@ test('下のタブは 5 つ(5 つ目が設定)で、今いる画面に印が付�
   await expect(tabs.first()).toHaveAttribute('aria-current', 'page')
   await tabs.nth(3).click()
   await expect(page).toHaveURL(/\/contributions$/)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('振込')
+  // 振込の題は月(表 TM。ホーム・一覧と同じ月のバー)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^\d{4}年\d{1,2}月分$/)
   await expect(tabs.nth(3)).toHaveAttribute('aria-current', 'page')
 })
 

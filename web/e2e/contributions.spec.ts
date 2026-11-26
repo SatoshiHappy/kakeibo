@@ -1,5 +1,7 @@
 // 支払元と振込(データと照合 表 PF・表 TR・表 TD・§4.15)
 import { expect, test } from '@playwright/test'
+import { addMonths } from '../shared/dates'
+import { currentMonth } from '../src/lib/format'
 import { deleteExpense } from './expenses'
 
 test('財布を選んだ支出は振込の画面で負担額から引かれ、振り込んだ額を記録・取り消しできる', async ({ page }, info) => {
@@ -47,33 +49,118 @@ test('財布を選んだ支出は振込の画面で負担額から引かれ、�
     await expect(page.getByRole('region', { name: /の負担額/ })).toContainText(`${yearMonth}から`)
     await page.getByRole('link', { name: '設定に戻る' }).click()
     await page.getByRole('navigation', { name: '画面の切り替え' }).getByRole('link', { name: /振込/ }).click()
-    await expect(panel.getByText(/月分の振込/)).toBeVisible()
+    // 月ごとのカード(表 TM の TM3): 開いたときの月 = 次に記録する月。振り込む額と内訳を直接出す(記録の前はバッジを出さない)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(`${yearMonth}分`)
+    await expect(panel.getByText('振り込む額', { exact: true })).toBeVisible()
+    await expect(panel.getByText('負担額', { exact: true })).toBeVisible()
+    await expect(panel.getByText(/振込済み/)).toHaveCount(0)
     const before = (await (await page.request.get('/api/contributions')).json()) as { members: { userId: number; next: { amount: number } | null }[] }
     const amount = before.members.find((m) => m.userId === me.id)!.next!.amount
     expect(amount).toBeLessThanOrEqual(700) // ほかの財布の支出があればさらに引かれる
-    // 立て替えは合計だけを出し、押すと内訳と立て替えの一覧の小窓
-    await panel.getByRole('button', { name: /の立て替え/ }).click()
-    const detail = page.getByRole('dialog', { name: /月分の内訳/ })
-    await expect(detail.getByRole('link', { name: new RegExp(store) })).toBeVisible()
-    await detail.getByRole('button', { name: '閉じる' }).click()
-    await expect(detail).toBeHidden()
+    // 立て替えの行を押すと、カードの中で一覧が開く
+    const advances = panel.getByRole('list', { name: `${me.displayName}の立て替え` })
+    await expect(advances).toBeHidden()
+    await panel.locator('summary').click()
+    await expect(advances.getByRole('link', { name: new RegExp(store) })).toBeVisible()
 
-    // 振り込んだ額を記録する(初めの値は出した額)
+    // 振り込んだ額を記録する(初めの値は出した額)。記録した後も同じ月にとどまり、記録の行(TM1)になる
     await panel.getByRole('button', { name: '振り込んだ' }).click()
     const dialog = page.getByRole('dialog', { name: /月分の振込/ })
     await expect(dialog.getByLabel('振り込んだ額(円)')).toHaveValue(Math.max(amount, 0).toLocaleString('en-US'))
     await dialog.getByLabel('振り込んだ額(円)').fill('700')
     await dialog.getByRole('button', { name: '記録する' }).click()
     await expect(dialog).toBeHidden()
-    const records = panel.getByRole('list', { name: `${me.displayName}の振込の記録` })
-    await expect(records.getByRole('listitem').first()).toContainText('¥700')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(`${yearMonth}分`)
+    await expect(panel.getByText(/振込済み/)).toBeVisible()
+    await expect(panel.getByText('振り込んだ額', { exact: true })).toBeVisible()
+    await expect(panel.getByText('¥700', { exact: true })).toBeVisible()
+    // 次の月へ進むと、次に記録する月(TM3)
+    await page.getByRole('button', { name: '次の月' }).click()
+    await expect(panel.getByRole('button', { name: '振り込んだ' })).toBeVisible()
+    await page.getByRole('button', { name: '前の月' }).click()
 
-    // 取り消す(確かめの小窓の後)
-    await records.getByRole('button', { name: '取り消す' }).click()
+    // 取り消す(確かめの小窓の後)と、振り込む額に戻る
+    await panel.getByRole('button', { name: '取り消す' }).click()
     await page.getByRole('dialog', { name: /振込の記録を取り消しますか/ }).getByRole('button', { name: '取り消す' }).click()
-    await expect(records).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: '振り込んだ' })).toBeVisible()
+    await expect(panel.getByText(/振込済み/)).toHaveCount(0)
   } finally {
     if (expenseId !== null) await deleteExpense(page, expenseId, origin)
     if (thisMonth !== null) await putAmount(thisMonth, null)
+  }
+})
+
+test('表 TM の注: 開いたときの月は端末に残った応答でなく最新の応答で決め、読み込みの前に月を移したらその月にとどまる', async ({ page }, info) => {
+  test.skip(info.project.name !== 'iphone-17e-390', '振込は利用者 1 人の状態を書く')
+  const origin = new URL((await page.goto('/'))!.url()).origin
+  const me = (await (await page.request.get('/api/me')).json()) as { id: number }
+  const headers = { origin, 'content-type': 'application/json' }
+  type Members = { members: { userId: number; amounts: { fromMonth: string; amount: number | null }[]; payments: { month: string; createdAt: string }[] }[] }
+  const mine = async () => ((await (await page.request.get('/api/contributions')).json()) as Members).members.find((m) => m.userId === me.id)!
+  const putAmount = (fromMonth: string, contribution: number | null) => page.request.put(`/api/contributions/${me.id}`, { headers, data: { fromMonth, contribution } })
+  const undoLatest = async () => {
+    const p = (await mine()).payments[0]
+    if (p) await page.request.delete(`/api/contributions/${me.id}/payments/${p.month}?${new URLSearchParams({ createdAt: p.createdAt })}`, { headers: { origin } })
+  }
+  for (const a of (await mine()).amounts) if (a.amount !== null) await putAmount(a.fromMonth, null)
+  const thisMonth = currentMonth()
+  const next = addMonths(thisMonth, 1)
+  const label = (m: string) => `${Number(m.slice(0, 4))}年${Number(m.slice(5, 7))}月分`
+  const title = page.getByRole('heading', { level: 1 })
+  // 端末に残った応答(idb-keyval の既定の置き場。src/lib/query.ts の persister)
+  const stored = () =>
+    page.evaluate(
+      () =>
+        new Promise<string>((ok) => {
+          const db = indexedDB.open('keyval-store')
+          db.onsuccess = () => {
+            const get = db.result.transaction('keyval').objectStore('keyval').get('kakeibo-query')
+            get.onsuccess = () => ok(JSON.stringify(get.result ?? null))
+          }
+        }),
+    )
+  // 振込の口の応答を止めておく門(開き直したとき、端末に残った応答で先に描かせる)
+  const hold = async () => {
+    let open = () => {}
+    const gate = new Promise<void>((r) => (open = r))
+    await page.route('**/api/contributions', async (route) => (await gate, route.continue()))
+    return open
+  }
+  try {
+    await putAmount(thisMonth, 1000)
+    await page.goto('/contributions')
+    await expect(title).toHaveText(label(thisMonth))
+    // 端末に応答が残るのを待つ(書き込みは間を空けてまとめて行われる)
+    await expect.poll(stored).toContain('"payments":[]')
+
+    // ほかの端末が今月分を記録した → 開き直すと、初めは端末の応答(今月)、読み終えると最新(次に記録するのは来月)
+    expect((await page.request.post(`/api/contributions/${me.id}/payments`, { headers, data: { month: thisMonth, paid: 1000 } })).status()).toBe(200)
+    let open = await hold()
+    await page.reload()
+    await expect(title).toHaveText(label(thisMonth))
+    open()
+    await expect(title).toHaveText(label(next))
+    await page.unroute('**/api/contributions')
+
+    // ほかの端末が取り消した(最新は今月)→ 開き直して、読み終える前に ‹ › で月を移すと、移した月(来月)にとどまる
+    await expect.poll(stored).toContain(`"payments":[{"month":"${thisMonth}"`)
+    await undoLatest()
+    open = await hold()
+    await page.reload()
+    await expect(title).toHaveText(label(next))
+    await page.getByRole('button', { name: '前の月' }).click()
+    await expect(title).toHaveText(label(thisMonth))
+    await page.getByRole('button', { name: '次の月' }).click()
+    await expect(title).toHaveText(label(next))
+    const fetched = page.waitForResponse((r) => r.url().endsWith('/api/contributions'))
+    open()
+    await fetched
+    // 最新の応答(次に記録するのは今月)が来ても、移した月のまま(TM5 を出す)
+    await expect(page.getByText(`${Number(thisMonth.slice(5, 7))}月分の振込がまだです`)).toBeVisible()
+    await expect(title).toHaveText(label(next))
+  } finally {
+    await page.unroute('**/api/contributions')
+    await undoLatest()
+    await putAmount(thisMonth, null)
   }
 })

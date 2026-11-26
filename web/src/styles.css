@@ -404,10 +404,23 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 .fldhead { display: flex; align-items: center; gap: 2px; }
 .adjhead { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 700; color: var(--muted); }
 .rowbtn .rowsub { display: block; font-size: 11px; line-height: 1.2; }
-/* 振込の画面(データと照合 §4.15): 振り込む額を大きく・振り込んだは幅いっぱい・内訳の小窓の小見出し */
-.lrow .big { font-size: 20px; font-weight: 700; }
-.pbtn.wide { width: 100%; }
-.sheet .subhead { font-size: 12px; font-weight: 700; color: var(--muted); margin: 16px 0 4px; }
+/* 振込の画面(データと照合 §4.15・表 TM): 人ごとのカード。額を大きく、右に小さい「振り込んだ」、下に内訳。立て替えの一覧はその場で開く */
+.paycard .payhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px 0; }
+.paycard .payhead h2 { margin: 0; font-size: 15px; }
+.paycard .tag { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: var(--r-xs); }
+.paycard .payamount { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; padding: 2px 12px 12px; }
+.paycard .payamount .amt { display: flex; flex-direction: column; }
+.paycard .payamount b { font-size: 28px; letter-spacing: -.02em; line-height: 1.1; }
+.paycard .lrow.warn { margin: 0; background: var(--warn-bg); color: var(--warn-fg); }
+.paycard > .lrow:last-child { border-radius: 0 0 var(--r-card) var(--r-card); }
+/* 立て替え: summary を行にし、開閉のマークは名前の前に置く(手引き accordion: マークは名前のすぐ前) */
+.paycard details > summary { list-style: none; cursor: pointer; }
+.paycard details > summary::-webkit-details-marker { display: none; }
+.paycard details > summary .chev { display: grid; color: var(--muted); flex: none; }
+.paycard details[open] > summary .chev { rotate: 90deg; }
+@media (prefers-reduced-motion: no-preference) { .paycard details > summary .chev { transition: rotate .2s; } }
+.paycard details .mi { gap: 4px; }
+.paycard details ul .lrow { padding-left: 32px; }
 /* 負担額の画面の月の切り替え(題の帯の下。§4.16) */
 .monthsw { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .monthsw b { font-size: 17px; }

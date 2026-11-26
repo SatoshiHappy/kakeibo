@@ -77,19 +77,21 @@ export function TopBar({ title, left, right }: { title: ReactNode; left?: TopBar
 export type MonthNav = { month: string; thisMonth: string; latest: string; go: (m: string) => void; params: URLSearchParams }
 
 /**
- * URL の ?month の月。無い・形が違う・進める最後の月(今月の ahead か月後。ふつうは 0 = 今月)より先なら今月。
- * 月を移すときは ?month だけを書き換え(今月なら消す)、ほかの値(一覧の ?filter など)は残す
+ * URL の ?month の月。無い・形が違う・進める最後の月より先なら home(ふつうは今月)。
+ * 進める最後の月 = latest があればそれ、無ければ今月の ahead か月後(ふつうは 0 = 今月)。
+ * 月を移すときは ?month だけを書き換え(home なら消す)、ほかの値(一覧の ?filter など)は残す
  */
-export function useMonthParam(ahead = 0): MonthNav {
+export function useMonthParam({ ahead = 0, home, latest: last }: { ahead?: number; home?: string; latest?: string } = {}): MonthNav {
   const [params, setParams] = useSearchParams()
   const thisMonth = currentMonth()
-  const latest = addMonths(thisMonth, ahead)
+  const base = home ?? thisMonth
+  const latest = last ?? addMonths(thisMonth, ahead)
   const raw = params.get('month')
-  const month = isMonth(raw) && raw <= latest ? raw : thisMonth
+  const month = isMonth(raw) && raw <= latest ? raw : base
   const go = (m: string) =>
     setParams((p) => {
       const next = new URLSearchParams(p)
-      if (m === thisMonth) next.delete('month')
+      if (m === base) next.delete('month')
       else next.set('month', m)
       return next
     })

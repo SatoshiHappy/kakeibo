@@ -1,15 +1,17 @@
-// 振込(下のタブの 4 つ目)。正本: データと照合 §4.15・表 TR・表 TD
+// 振込(下のタブの 4 つ目)。正本: データと照合 §4.15・表 TR・表 TM・表 TD
 import { useMutation } from '@tanstack/react-query'
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Confirm } from '../components/Confirm'
+import { Icon } from '../components/Icon'
 import { InfoTip } from '../components/InfoTip'
-import { Screen, TopBar } from '../components/Shell'
+import { MonthBar, Screen, useMonthParam } from '../components/Shell'
 import { useModal } from '../components/useModal'
 import { ApiError, BAR_ERROR_TEXT, shownInBar, pathOf } from '../lib/api'
-import { monthNumber, nextView, type Member } from '../lib/contributions'
+import { carriedLabel, diffText, homeMonth, latestMonth, monthCard, monthNumber, nextView, type Member } from '../lib/contributions'
 import { parseYen } from '../lib/expenseForm'
-import { shortDate, yen } from '../lib/format'
+import { currentMonth, monthLabel, shortDate, yen } from '../lib/format'
+import { jstDate } from '../../shared/dates'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 
 const PATH = pathOf('GET /api/contributions')
@@ -38,18 +40,33 @@ function errorText(e: unknown): string {
 
 export function Contributions() {
   const q = useApiQuery('GET /api/contributions', {})
+  const thisMonth = currentMonth()
+  // 開いたときの月(表 TM の注)。端末に残った応答は古いことがあるので、開いた後の最初の読み込みが終わるまでは最新の応答から出し直し、
+  // 終わったら固定する(振り込んだを記録しても見ている月にとどまる)。staleTime 0 なので開くたびに読みに行き、失敗でも isFetchedAfterMount になる
+  const live = q.data ? homeMonth(q.data.members, thisMonth) : undefined
+  // 読み込みの前に操作した(月を移した・振り込んだ・取り消す)ときも、その時点で固定する(操作の後に見ている月を動かさない)
+  const [fixedHome, setFixedHome] = useState<string | null>(null)
+  if (fixedHome === null && q.isFetchedAfterMount && live !== undefined) setFixedHome(live)
+  const freeze = () => {
+    if (fixedHome === null && live !== undefined) setFixedHome(live)
+  }
+  const base = useMonthParam({ home: fixedHome ?? live, latest: q.data ? latestMonth(q.data.members, thisMonth) : undefined })
+  const nav = { ...base, go: (m: string) => (freeze(), base.go(m)) }
+  const { month } = nav
 
   return (
     <Screen
       label="振込"
       tabs
       top={
-        <TopBar
-          title="振込"
-          right={
+        <MonthBar
+          nav={nav}
+          title={`${monthLabel(month)}分`}
+          layout="center"
+          aside={
             <InfoTip label="振込の説明">
-              <p>負担額から、自分の財布で立て替えた分を引いた額が、次に家計の口座へ振り込む額です。</p>
-              <p>振り込んだら「振り込んだ」で実際の額を記録します。多く・少なく振り込んだ差と、後から入れた立て替えは次の額に入ります。</p>
+              <p>負担額から、自分の財布で立て替えた分を引いた額が、家計の口座へ振り込む額です。</p>
+              <p>振り込んだら「振り込んだ」で実際の額を記録します。多く・少なく振り込んだ差と、後から入れた立て替えは次の振込に入ります。</p>
               <p>負担額は設定の「負担額」で、何月から効くかを付けて入れます。</p>
             </InfoTip>
           }
@@ -57,7 +74,8 @@ export function Contributions() {
       }
     >
       {q.data ? (
-        q.data.members.map((m) => <MemberPanel key={m.userId} m={m} />)
+        // 月ごとに作り直す(取り消しの誤り・立て替えの開閉を別の月へ持ち越さない)
+        q.data.members.map((m) => <MemberCard key={`${m.userId}:${month}`} m={m} month={month} go={nav.go} onAction={freeze} />)
       ) : (
         <p className="note">{q.isError ? '読み込めませんでした。通信のある所で開き直してください。' : '読み込み中…'}</p>
       )}
@@ -65,156 +83,178 @@ export function Contributions() {
   )
 }
 
-function MemberPanel({ m }: { m: Member }) {
+/** 表 TM の 1 人分のカード */
+function MemberCard({ m, month, go, onAction }: { m: Member; month: string; go: (month: string) => void; onAction: () => void }) {
   const titleId = useId()
   const [recording, setRecording] = useState(false)
-  const [detail, setDetail] = useState(false)
   const [undoing, setUndoing] = useState<{ month: string; createdAt: string } | null>(null)
   const [undoError, setUndoError] = useState<string | null>(null)
   const undo = useMutation({
     mutationFn: (p: { month: string; createdAt: string }) => api.request('DELETE /api/contributions/:userId/payments/:month', { userId: m.userId, month: p.month, createdAt: p.createdAt }),
     onSuccess: () => setUndoing(null),
-    // 断られたら小窓を閉じて行の下に出す(読み直した一覧から押し直す。古い版のまま押し直させない)
+    // 断られたら小窓を閉じてカードの下に出す(読み直した内容から押し直す。古いバージョンのまま押し直させない)
     onError: (e) => {
       setUndoing(null)
       setUndoError(errorText(e))
     },
     onSettled: refetch,
   })
-  const view = m.next ? nextView(m.next) : null
-  return (
-    <section className="panel" aria-labelledby={titleId}>
-      <h2 id={titleId}>
-        <span>{m.name}</span>
-      </h2>
-      {m.next === null && (
+  const card = monthCard(m, month)
+  const head = (badge?: ReactNode) => (
+    <header className="payhead">
+      <h2 id={titleId}>{m.name}</h2>
+      {badge}
+    </header>
+  )
+  let body: ReactNode
+  switch (card.kind) {
+    case 'noContribution': // TM2
+      body = (
         <Link className="lrow" to="/contribution-amounts">
           <span className="mi">負担額がありません</span>
           <span className="sub">負担額を入れる ›</span>
         </Link>
-      )}
-      {m.next && view && (
-        <>
-          <div className="lrow">
-            <span className="mi">
-              <b>{monthNumber(m.next.month)} 月分の振込</b>
-            </span>
-            <b className="num big">{yen(view.shown)}</b>
-          </div>
-          {/* 立て替えの合計だけを出し、内訳と立て替えの一覧は押して開く(2026-11-26 ユーザー指摘) */}
-          <button className="lrow recur" type="button" onClick={() => setDetail(true)} aria-label={`${m.name}の立て替え ${yen(m.next.advanceChange)}。内訳と立て替えの一覧を開く`}>
-            <span className="mi">立て替え</span>
-            <span className="sub">
-              <span className="num">{yen(m.next.advanceChange)}</span> ›
-            </span>
+      )
+      break
+    case 'none': // TM4
+      body = <p className="note pad">この月の振込の記録はありません</p>
+      break
+    case 'earlier': // TM5
+      body = (
+        <div className="lrow">
+          <span className="mi">{monthNumber(card.month)}月分の振込がまだです</span>
+          <button className="textbtn" type="button" onClick={() => go(card.month)}>
+            {monthNumber(card.month)}月分へ
           </button>
-          {view.carry !== null && <p className="note">引く額が負担額より {yen(view.carry)} 多いので、この月は 0 円で「振り込んだ」を記録すると、次の月の振込から引きます。</p>}
-          <div className="pad">
-            <button className="pbtn wide" type="button" onClick={() => (setUndoError(null), setRecording(true))}>
+        </div>
+      )
+      break
+    case 'due': {
+      // TM3 = 表 TR の TR2〜TR4
+      const view = nextView(card.next)
+      body = (
+        <>
+          <div className="payamount">
+            <span className="amt">
+              <span className="sub">振り込む額</span>
+              <b className="num">{yen(view.shown)}</b>
+            </span>
+            <button className="mini" type="button" onClick={() => (onAction(), setUndoError(null), setRecording(true))}>
               振り込んだ
             </button>
           </div>
-          <DetailDialog open={detail} m={m} next={m.next} shown={view.shown} onClose={() => setDetail(false)} />
-          <RecordDialog open={recording} m={m} month={m.next.month} initialPaid={view.initialPaid} onClose={() => setRecording(false)} />
+          <Breakdown name={m.name} due={m.contribution ?? 0} carried={card.next.carried} prevMonth={card.prevMonth} advanceChange={card.next.advanceChange} advances={card.next.advances} />
+          {view.carry !== null && <p className="note pad top">引く額が負担額より {yen(view.carry)} 多いので、0 円で「振り込んだ」を記録すると、次の振込から引きます。</p>}
         </>
-      )}
-      {undoError && (
-        <p className="ferr" role="alert">
-          {undoError}
-        </p>
-      )}
-      {m.payments.length > 0 && (
-        <ul className="plain" aria-label={`${m.name}の振込の記録`}>
-          {m.payments.map((p, i) => (
-            <li key={p.month} className="lrow sub">
-              <span>
-                {p.month.replace('-', '/')} 分 {yen(p.paid)}
-                {p.paid !== p.due && `(負担額 ${yen(p.due)})`}
-              </span>
-              {i === 0 && (
-                <button className="textbtn" type="button" onClick={() => (setUndoError(null), setUndoing({ month: p.month, createdAt: p.createdAt }))}>
-                  取り消す
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+      )
+      break
+    }
+    case 'recorded': {
+      // TM1
+      const r = card.record
+      const diff = diffText(card.diff)
+      body = (
+        <>
+          <div className="payamount">
+            <span className="amt">
+              <span className="sub">振り込んだ額</span>
+              <b className="num">{yen(r.paid)}</b>
+            </span>
+            {card.latest && (
+              <button className="textbtn" type="button" onClick={() => (onAction(), setUndoError(null), setUndoing({ month: r.month, createdAt: r.createdAt }))}>
+                取り消す
+              </button>
+            )}
+          </div>
+          <Breakdown name={m.name} due={r.due} carried={r.carried} prevMonth={card.prevMonth} advanceChange={r.advanceChange} advances={r.advances} />
+          {diff !== null && (
+            <>
+              <div className="lrow">
+                <span>振り込む額</span>
+                <span className="num">{yen(card.shownExpected)}</span>
+              </div>
+              <p className="lrow warn">{diff}</p>
+            </>
+          )}
+        </>
+      )
+      break
+    }
+  }
+  // 小窓はカードの外に置く(カードの最後の行の角を丸めるため。小窓は top layer に出るので置き場で見え方は変わらない)
+  return (
+    <>
+      <section className="panel paycard" aria-labelledby={titleId}>
+        {head(card.kind === 'recorded' ? <span className="tag ok">振込済み {shortDate(jstDate(new Date(card.record.createdAt)))}</span> : undefined)}
+        {body}
+        {undoError && (
+          <p className="ferr pad" role="alert">
+            {undoError}
+          </p>
+        )}
+      </section>
+      {card.kind === 'due' && <RecordDialog open={recording} m={m} month={card.next.month} initialPaid={nextView(card.next).initialPaid} onClose={() => setRecording(false)} />}
       <Confirm
         danger
         open={undoing !== null}
-        title={undoing ? `${monthNumber(undoing.month)} 月分の振込の記録を取り消しますか?` : ''}
-        body="取り消すと、次に振り込む額はこの月分から出し直します。"
+        title={undoing ? `${monthNumber(undoing.month)}月分の振込の記録を取り消しますか?` : ''}
+        body="取り消すと、振り込む額はこの月分から出し直します。"
         action="取り消す"
         busy={undo.isPending}
         onAction={() => undoing && undo.mutate(undoing)}
         onClose={() => setUndoing(null)}
       />
-    </section>
+    </>
   )
 }
 
-/** 次に振り込む額の内訳と、前の振込の後に入れた・直した立て替えの一覧(表 TR)。見るだけの小窓 */
-function DetailDialog({ open, m, next, shown, onClose }: { open: boolean; m: Member; next: NonNullable<Member['next']>; shown: number; onClose: () => void }) {
-  const ref = useModal(open)
-  const titleId = useId()
-  const closeRef = useRef<HTMLButtonElement>(null)
-  // 開いたときは閉じるに置く(showModal は最初の押せる所 = 立て替えの行に置いて枠を出すため、開いた後に移す)
-  useEffect(() => {
-    if (open) closeRef.current?.focus()
-  }, [open])
+/** 内訳(負担額・繰り越し・立て替え)。立て替えの一覧はその場で開く(表 TM の注) */
+function Breakdown({ name, due, carried, prevMonth, advanceChange, advances }: { name: string; due: number; carried: number; prevMonth: string | null; advanceChange: number; advances: Member['payments'][number]['advances'] }) {
+  const label = carriedLabel(carried, prevMonth)
+  const amount = <span className="num">{signedYen(-advanceChange)}</span>
   return (
-    <dialog ref={ref} className="sheet" aria-labelledby={titleId} onClose={onClose}>
-      {open && (
-        <div>
-          <h2 id={titleId}>
-            {m.name}の {monthNumber(next.month)} 月分の内訳
-          </h2>
-          <ul className="plain" aria-label="内訳">
-            <li className="lrow sub">
-              <span>負担額</span>
-              <span className="num">{yen(m.contribution ?? 0)}</span>
-            </li>
-            {next.carried !== 0 && (
-              <li className="lrow sub">
-                <span>前の振込からの繰り越し</span>
-                <span className="num">{signedYen(next.carried)}</span>
-              </li>
-            )}
-            <li className="lrow sub">
-              <span>立て替え</span>
-              <span className="num">{signedYen(-next.advanceChange)}</span>
-            </li>
-            <li className="lrow">
-              <b>振り込む額</b>
-              <b className="num">{yen(shown)}</b>
-            </li>
-          </ul>
-          <h3 className="subhead">前の振込の後に入れた・直した立て替え</h3>
-          {next.advances.length > 0 ? (
-            <ul className="plain" aria-label="立て替えの一覧">
-              {next.advances.map((a) => (
-                <li key={a.expenseId}>
-                  <Link className="lrow sub" to={`/expenses/${a.expenseId}`}>
-                    <span>
-                      {shortDate(a.occurredOn)} {a.storeName || '店名なし'}
-                    </span>
-                    <span className="num">{yen(a.amount)} ›</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="note">ありません</p>
-          )}
-          <div className="sheet-actions one">
-            <button ref={closeRef} className="sbtn" type="button" onClick={onClose}>
-              閉じる
-            </button>
-          </div>
+    <>
+      <div className="lrow">
+        <span>負担額</span>
+        <span className="num">{yen(due)}</span>
+      </div>
+      {label && (
+        <div className="lrow">
+          <span>{label}</span>
+          <span className="num">{signedYen(carried)}</span>
         </div>
       )}
-    </dialog>
+      {advances.length > 0 ? (
+        <details className="advances">
+          <summary className="lrow">
+            <span className="mi">
+              <span className="chev">
+                <Icon name="next" size={16} />
+              </span>
+              立て替え <span className="sub">{advances.length} 件</span>
+            </span>
+            {amount}
+          </summary>
+          <ul className="plain" aria-label={`${name}の立て替え`}>
+            {advances.map((a) => (
+              <li key={a.expenseId}>
+                <Link className="lrow sub" to={`/expenses/${a.expenseId}`}>
+                  <span>
+                    <span className="num">{shortDate(a.occurredOn)}</span> {a.storeName || '店名なし'}
+                  </span>
+                  <span className="num">{yen(a.amount)} ›</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : (
+        <div className="lrow">
+          <span>立て替え</span>
+          {amount}
+        </div>
+      )}
+    </>
   )
 }
 
@@ -246,7 +286,7 @@ function RecordDialog({ open, m, month, initialPaid, onClose }: { open: boolean;
       {open && (
         <form onSubmit={submit}>
           <h2 id={titleId}>
-            {m.name}の {monthNumber(month)} 月分の振込
+            {m.name}の{monthNumber(month)}月分の振込
           </h2>
           <label className="fld">
             <span>振り込んだ額(円)</span>

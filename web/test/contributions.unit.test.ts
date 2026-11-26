@@ -1,7 +1,7 @@
 // 次に振り込む額(表 TR)。正本: docs/設計/データと照合.md 表 TR
 import { describe, expect, it } from 'vitest'
 import { contributionAt, effectiveAmountRow } from '../shared/contributions'
-import { nextContribution, nextMonth, type Advance, type Payment } from '../worker/domain/contributions'
+import { nextContribution, nextMonth, recordedContributions, type Advance, type Payment } from '../worker/domain/contributions'
 
 const adv = (id: number, amount: number, updatedAt: string): Advance => ({ expenseId: id, occurredOn: '2026-11-01', storeName: `店${id}`, amount, updatedAt })
 const pay = (month: string, due: number, paid: number, advancesTotal: number, createdAt: string): Payment => ({ month, due, paid, advancesTotal, createdAt })
@@ -50,6 +50,42 @@ describe('表 TR 振込の画面の人ごとの行', () => {
     const n = nextContribution('2026-12', 1000, [pay('2026-11', 1000, 0, 1500, '2026-11-25T00:00:00Z')], [adv(1, 1500, '2026-11-01T00:00:00Z')])!
     expect(n).toMatchObject({ month: '2026-12', amount: 500, carried: -500, advanceChange: 0 })
     sums(1000, n)
+  })
+})
+
+describe('表 TR の記録の内訳', () => {
+  it('記録が無ければ空。1 件目は前の記録が無いので繰り越し 0・立て替えは記録したときの和・一覧は記録の前に入れた立て替え', () => {
+    expect(recordedContributions([], [])).toEqual([])
+    const r = recordedContributions([pay('2026-11', 180000, 160000, 18000, '2026-11-28T00:00:00Z')], [adv(1, 18000, '2026-11-10T00:00:00Z'), adv(2, 500, '2026-11-28T00:00:00Z')])
+    expect(r).toEqual([
+      {
+        month: '2026-11',
+        due: 180000,
+        paid: 160000,
+        createdAt: '2026-11-28T00:00:00Z',
+        carried: 0,
+        advanceChange: 18000,
+        expected: 162000,
+        advances: [{ expenseId: 1, occurredOn: '2026-11-01', storeName: '店1', amount: 18000 }],
+      },
+    ])
+  })
+  it('2 件目以後は前の記録からの差: 繰り越し = 前の記録の振り込む額 − 振り込んだ額。新しい月の順で、次の振込の繰り越しとつながる', () => {
+    const payments = [pay('2026-12', 180000, 164320, 35680, '2026-12-27T00:00:00Z'), pay('2026-11', 180000, 160000, 18000, '2026-11-28T00:00:00Z')]
+    const advances = [adv(1, 18000, '2026-11-10T00:00:00Z'), adv(2, 17680, '2026-11-28T00:00:00Z'), adv(3, 100, '2026-12-27T00:00:00Z')]
+    const [dec, nov] = recordedContributions(payments, advances)
+    expect(nov).toMatchObject({ month: '2026-11', carried: 0, advanceChange: 18000, expected: 162000 })
+    expect(dec).toMatchObject({ month: '2026-12', carried: 2000, advanceChange: 17680, expected: 164320 })
+    // 境の秒は後の記録に数える(adv 2 は 11 月分の記録と同じ秒 → 12 月分、adv 3 は 12 月分と同じ秒 → 次の振込)
+    expect(dec!.advances.map((a) => a.expenseId)).toEqual([2])
+    expect(nov!.advances.map((a) => a.expenseId)).toEqual([1])
+    const next = nextContribution('2027-01', 180000, payments, advances)
+    expect(next.carried).toBe(dec!.expected - dec!.paid)
+  })
+  it('引く額が多い月は振り込む額が負になり、0 円の記録の差は次の振込から引く分', () => {
+    const [r] = recordedContributions([pay('2026-11', 1000, 0, 1500, '2026-11-25T00:00:00Z')], [adv(1, 1500, '2026-11-01T00:00:00Z')])
+    expect(r).toMatchObject({ carried: 0, advanceChange: 1500, expected: -500 })
+    expect(nextContribution('2026-12', 1000, [pay('2026-11', 1000, 0, 1500, '2026-11-25T00:00:00Z')], []).carried).toBe(r!.expected - r!.paid)
   })
 })
 
