@@ -3,7 +3,7 @@ import { isRefusedLink } from './statement_rows'
 import { z } from 'zod'
 import type { OriginCode } from '../../shared/origins'
 import { int, intOrNull, origin, text, textOrNull } from './columns'
-import { BUMP_VERSION_SQL, BY_PERSON_ORIGINS, ROW_BY_KEY, rowKeyBinds, STANDS_FOR_ROW_ORIGINS, type RowKey } from './parts'
+import { BUMP_VERSION_SQL, BY_PERSON_ORIGINS, ORPHAN_UNREGISTERED_SQL, ROW_BY_KEY, rowKeyBinds, type RowKey } from './parts'
 import { read, write } from './run'
 
 /** 送り直しの確かめ: その要求が作った支出と、作った時の版 */
@@ -140,7 +140,7 @@ export const personExpense = read(
 
 /** まとめる(§2.4): どの明細データからも指されなくなった未登録の支出を消す */
 export const deleteOrphanUnregisteredExpense = write(
-  `DELETE FROM entries WHERE id = ? AND origin IN ${STANDS_FOR_ROW_ORIGINS} AND NOT EXISTS (SELECT 1 FROM statement_rows WHERE entry_id = ?)`,
+  `DELETE FROM entries WHERE ${ORPHAN_UNREGISTERED_SQL}`,
   (id: number) => [id, id],
 )
 

@@ -9,6 +9,7 @@ import { z } from 'zod'
 import { KIND_CODES, KIND_RULES, kindsWith } from '../shared/kinds'
 import { formBody } from '../shared/form'
 import { createBody, deleteExpenseQuery, expectedFields, expenseBody, itemCategoryBody, month } from '../shared/contracts/inputs'
+import { VIA_HEADER } from './http/via'
 import type { AppEnv } from './types'
 
 const expenseFields = expenseBody.shape
@@ -29,7 +30,8 @@ function caller(api: Api, c: Context<AppEnv>) {
   const origin = new URL(c.req.url).origin
   const jwt = c.req.header('cf-access-jwt-assertion') ?? ''
   return async (path: string, init: { method?: string; json?: unknown; form?: FormData } = {}): Promise<CallToolResult> => {
-    const headers = new Headers({ 'cf-access-jwt-assertion': jwt, origin })
+    // 前の内容を残すとき、入口を MCP とする(表 EH の EH8)
+    const headers = new Headers({ 'cf-access-jwt-assertion': jwt, origin, [VIA_HEADER]: 'mcp' })
     let body: BodyInit | undefined
     if (init.json !== undefined) {
       headers.set('content-type', 'application/json')

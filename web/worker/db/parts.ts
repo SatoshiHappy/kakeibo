@@ -7,6 +7,11 @@ const originList = (flag: Parameters<typeof originsWith>[0]) => `(${originsWith(
 export const BY_PERSON_ORIGINS = originList('byPerson')
 /** 明細データ 1 つの代わりにアプリが作った出所(未登録の支出) */
 export const STANDS_FOR_ROW_ORIGINS = originList('standsForRow')
+/**
+ * まとめる(§2.4): 入出金 id = ? が、どの明細データからも指されなくなった未登録の支出か(束ねる値は id を 2 回)。
+ * 消す文(deleteOrphanUnregisteredExpense)と、消す前の内容を残す文(insertOrphanHistory)が同じ条件を使う。列は entries の名前で書く(別名を使わない)
+ */
+export const ORPHAN_UNREGISTERED_SQL = `entries.id = ? AND entries.origin IN ${STANDS_FOR_ROW_ORIGINS} AND NOT EXISTS (SELECT 1 FROM statement_rows WHERE entry_id = ?)`
 
 /** 品物 s の数 n(s)(データと照合 §2.5)。`s` は stock_items の別名 */
 export const QUANTITY_SQL = `(COALESCE((SELECT SUM(i.stock_quantity) FROM items i WHERE i.stock_item_id = s.id), 0)

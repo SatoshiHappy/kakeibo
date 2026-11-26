@@ -2,6 +2,7 @@
 // 書く文は、元の操作(支出の保存・直し・削除、金融機関の明細の取り込み)の文と同じ 1 つの batch に入れる。
 // そのため評価は「読んだデータに、今回の操作が書くものを重ねた写し」で行う(overlay)。
 // 書く文は明細データ・支出を自然な鍵で指す(同じ batch で入るものも既にあるものも同じ文。基盤 §8.1)
+import { insertOrphanHistory } from '../db/entry_history'
 import { SERVER_KEY } from '../../shared/server-keys'
 import { isStaleAutoLink, linkKeyToPerson, linkToUnregisteredExpense, refuseStaleAutoLink } from '../db/statement_rows'
 import { deleteOrphanUnregisteredExpense, deleteUnlinkedCreated, insertExpense } from '../db/entries'
@@ -109,7 +110,9 @@ export async function reconcileStatements(db: D1Database, env: Env, dates: strin
       // 支出の側が読んだときのままでなく書けなかったら、次の文が batch ごと断る(表 VR の VR22)
       statements.push(linkKeyToPerson(keyOf(expenseKeys, d.expenseId, '支出'), r, d.unregisteredExpenseId), refuseStaleAutoLink(r, d.unregisteredExpenseId))
       // まとめる(§2.4): 明細データが人の支出に移ったら未登録の支出を消す
-      if (d.unregisteredExpenseId !== null) statements.push(deleteOrphanUnregisteredExpense(d.unregisteredExpenseId))
+      // 消す前の内容を残す(表 EH の EH10。自動の突き合わせは人を持たない)
+      if (d.unregisteredExpenseId !== null)
+        statements.push(insertOrphanHistory(d.unregisteredExpenseId, { via: 'system', doneBy: null }, now), deleteOrphanUnregisteredExpense(d.unregisteredExpenseId))
     } else {
       const key = `${SERVER_KEY.statementPurchase}${crypto.randomUUID()}`
       createdKeys.push(key)

@@ -8,6 +8,7 @@ import { run, type Write } from '../worker/db/run'
 
 /** テストの間に消す表。消す順(外部キーで指す側 = 子が先)。clearTables はこの順に並べ直して消す */
 const CLEAR_ORDER = [
+  'entry_history',
   'match_rejections',
   'push_subscriptions',
   'stock_moves',
@@ -47,7 +48,7 @@ export async function kindCodes() {
 }
 
 /** 読み取りの状態・失敗の種類の参照テーブルの code(読む API が無い値。test/reference-codes.test.ts) */
-export async function aiCodes(table: 'ai_read_states' | 'ai_error_kinds') {
+export async function referenceCodes(table: 'ai_read_states' | 'ai_error_kinds' | 'entry_history_actions' | 'entry_history_vias') {
   const { results } = await env.DB.prepare(`SELECT code FROM ${table} ORDER BY code`).all<{ code: string }>()
   return results.map((r) => r.code)
 }
@@ -351,4 +352,17 @@ export async function withInterrupt<T>(trigger: string, fn: () => Promise<T>): P
   } finally {
     await env.DB.prepare('DROP TRIGGER IF EXISTS test_interrupt').run()
   }
+}
+
+/** 消した・直した支出の前の内容(表 EH。読む API は無い = 戻すのは手順)。古い順 */
+export async function entryHistoryRows() {
+  const { results } = await env.DB.prepare('SELECT entry_id, action, via, done_by, done_at, snapshot FROM entry_history ORDER BY id').all<{
+    entry_id: number
+    action: string
+    via: string
+    done_by: number | null
+    done_at: string
+    snapshot: string
+  }>()
+  return results.map((r) => ({ ...r, snapshot: JSON.parse(r.snapshot) as Record<string, unknown> }))
 }

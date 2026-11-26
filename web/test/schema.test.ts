@@ -571,3 +571,21 @@ describe('消した記録の id を使い回さない(データと照合 §1.1�
     expect(await move()).toBeGreaterThan(m)
   })
 })
+
+describe('§1.21 entry_history(表 EH の起きない組み合わせ)', () => {
+  const insert = (via: string, doneBy: number | null) =>
+    db.prepare("INSERT INTO entry_history (entry_id, action, via, done_by, done_at, snapshot) VALUES (1, 'delete', ?, ?, ?, '{}')").bind(via, doneBy, now).run()
+  it('自動の突き合わせ(system)だけがした人を持たない: system で人あり・人の入口で人なしは CHECK で断る', async () => {
+    await expect(insert('system', userId)).rejects.toThrow(/CHECK constraint failed/)
+    await expect(insert('screen', null)).rejects.toThrow(/CHECK constraint failed/)
+    await expect(insert('mcp', null)).rejects.toThrow(/CHECK constraint failed/)
+    await insert('system', null)
+    await insert('screen', userId)
+    await db.prepare('DELETE FROM entry_history').run()
+  })
+  it('前の内容は JSON でなければ断る', async () => {
+    await expect(
+      db.prepare("INSERT INTO entry_history (entry_id, action, via, done_by, done_at, snapshot) VALUES (1, 'delete', 'screen', ?, ?, 'x')").bind(userId, now).run(),
+    ).rejects.toThrow(/CHECK constraint failed/)
+  })
+})

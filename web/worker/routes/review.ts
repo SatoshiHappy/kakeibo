@@ -13,6 +13,8 @@ import { upsertDiffAck } from '../db/diff_acks'
 import { deleteOrphanUnregisteredExpense, isChangedAfterRead, personExpense } from '../db/entries'
 import { insertRejection, rejectedExpensesOf } from '../db/match_rejections'
 import { insertNoStatementAck } from '../db/no_statement_acks'
+import { insertOrphanHistory } from '../db/entry_history'
+import { historyBy } from '../http/via'
 import { methodLabels } from '../db/payment_methods'
 import {
   expenseForRelease,
@@ -78,7 +80,10 @@ async function link(c: Context<AppEnv>) {
     linkToPerson(statementRow.id, expense.id, statementRow.unregistered_expense_id),
     // 読んだ後に明細データの紐づけ先が変わっていた(0 行)なら batch ごと断る(表 VR の VR17。後の掛け直しを読んだときの紐づけで書かない)
     refuseUnlinked(statementRow.id, expense.id),
-    ...(statementRow.unregistered_expense_id !== null ? [deleteOrphanUnregisteredExpense(statementRow.unregistered_expense_id)] : []),
+    // まとめる(§2.4): 未登録の支出を消す前の内容を残す(表 EH の EH9)
+    ...(statementRow.unregistered_expense_id !== null
+      ? [insertOrphanHistory(statementRow.unregistered_expense_id, historyBy(c), nowIso()), deleteOrphanUnregisteredExpense(statementRow.unregistered_expense_id)]
+      : []),
   ]
   const matching = await reconcileStatements(db, c.env, [statementRow.occurred_on, expense.occurred_on], {
     excludeRowIds: [statementRow.id],

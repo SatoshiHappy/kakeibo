@@ -18,6 +18,8 @@ import { wallets } from '../db/assets'
 import { checkPaidFrom, paidFromCheckReads } from '../services/paidFrom'
 import { WALLET } from '../domain/paidFrom'
 import { markFirstSaved } from '../db/receipts'
+import { insertHistory } from '../db/entry_history'
+import { historyBy } from '../http/via'
 import { itemCategoriesWithRole, expensesInMonth, itemCategoriesInMonth, receiptForSave } from '../db/reads/expenses'
 import { all, first, run } from '../db/run'
 import { stockRetirements } from '../db/stock_items'
@@ -217,7 +219,9 @@ async function updateExpense(c: Context<AppEnv>) {
         : {},
   )
   try {
-    await run(db, ...claimVersion(id, body, nowIso()), deleteItems(id), deleteAdjustments(id), ...itemWrites(key, body, dist), ...matching)
+    const now = nowIso()
+    // 表 EH の EH4・EH8: 直す前の内容を残す(読んだバージョンのままのときだけ。直す文が断られれば batch ごと戻る)
+    await run(db, insertHistory(id, body.baseUpdatedAt, 'update', historyBy(c), now), ...claimVersion(id, body, now), deleteItems(id), deleteAdjustments(id), ...itemWrites(key, body, dist), ...matching)
   } catch (e) {
     // 読んだ後に、この支出が直された・消された、この支出かほかの支出の支払元と紐づけが変わった(表 PF の PF7)= 表 VR の読み直しの規則
     if (isChangedAfterRead(e)) return refusedResponse(c, expenseForEdit(id))
@@ -241,7 +245,16 @@ expenses.patch('/:id{[0-9]+}/items/:position{[0-9]+}', async (c) => {
   if (!(await validItemCategoryIds(db, [parsed.data.itemCategoryId], new Set(onExpense.map((r) => r.category_id))))) return c.json({ error: 'invalid_item_category' }, 400)
   let after: { updated_at: string } | undefined
   try {
-    ;[, , , [after]] = await run(db, ...claimVersionOf(id, parsed.data.baseUpdatedAt, nowIso()), setItemCategory(id, position, parsed.data.itemCategoryId), expenseForEdit(id))
+    const now = nowIso()
+    // 表 EH の EH6・EH8: 直す前の内容を残す
+    // 最後の文(直した後の支出の読み)の結果。batch の文を足したら位置を直す
+    ;[, , , , [after]] = await run(
+      db,
+      insertHistory(id, parsed.data.baseUpdatedAt, 'set_item_category', historyBy(c), now),
+      ...claimVersionOf(id, parsed.data.baseUpdatedAt, now),
+      setItemCategory(id, position, parsed.data.itemCategoryId),
+      expenseForEdit(id),
+    )
   } catch (e) {
     if (isChangedAfterRead(e)) return refusedResponse(c, expenseForEdit(id)) // VR10
     throw e
@@ -269,8 +282,8 @@ async function deleteOne(c: Context<AppEnv>, attempt: number) {
   // 消した支出の日付と、外れた行の利用日の周りを掛け直す。同じ batch で、消した後のデータとして評価する
   const matching = await reconcileStatements(db, c.env, [row.occurred_on, ...freed.map((f) => f.occurred_on)], { removedExpenseId: id })
   try {
-    // 書く時にもう無ければ消す文は 0 行で通り、204(VR5)
-    await run(db, ...deleteExpense(id, q.data.baseUpdatedAt), ...matching)
+    // 書く時にもう無ければ消す文は 0 行で通り、204(VR5)。表 EH の EH1・EH8: 消す前の内容を残す(書く時にもう無い・バージョンが違えば 0 行 = EH2・EH3)
+    await run(db, insertHistory(id, q.data.baseUpdatedAt, 'delete', historyBy(c), nowIso()), ...deleteExpense(id, q.data.baseUpdatedAt), ...matching)
   } catch (e) {
     if (isChangedAfterRead(e)) return refusedResponse(c, expenseForEdit(id), () => c.body(null, 204)) // VR4・VR5
     throw e
