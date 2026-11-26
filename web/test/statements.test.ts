@@ -2,7 +2,7 @@
 // 文の検査(基盤 §8.1): 層(worker/db/)に置いた全部の定数の文を、移行を当てた D1 にコンパイルさせ、表・列の名前と値の数の誤りを落とす。
 // 手元の D1(miniflare)で測るので、本番の D1 との版の違いは拾わない(基盤 §8.1 の代償)
 import { describe, expect, it } from 'vitest'
-import { AMOUNT_BY_CATEGORY_SQL, AMOUNT_SQL, COUNTED_SQL, DIFF_SQL, FREE_STATEMENT_ROW_SQL, UNREGISTERED_EXPENSE_OF_ROW_SQL } from '../worker/db/parts'
+import { AMOUNT_BY_CATEGORY_SQL, AMOUNT_OF_KINDS_SQL, AMOUNT_SQL, COUNTED_SQL, DIFF_SQL, FREE_STATEMENT_ROW_SQL, UNREGISTERED_EXPENSE_OF_ROW_SQL } from '../worker/db/parts'
 import { allStatements } from '../worker/db/run'
 import { insertItem } from '../worker/db/items'
 import { explainError, queryPlan } from './db'
@@ -42,7 +42,7 @@ describe('文の検査', () => {
       return sql.slice(m.index + m[0].length, i - 1)
     })
   const sumsItemAmount = (sql: string) => {
-    const rest = [AMOUNT_SQL, AMOUNT_BY_CATEGORY_SQL, COUNTED_SQL].reduce((t, part) => t.replaceAll(part, ''), sql)
+    const rest = [AMOUNT_SQL, AMOUNT_BY_CATEGORY_SQL, AMOUNT_OF_KINDS_SQL, COUNTED_SQL].reduce((t, part) => t.replaceAll(part, ''), sql)
     return /\bitems\b/i.test(rest) && aggregateArgs(rest).some((arg) => /\bamount\b/i.test(arg))
   }
 
@@ -60,6 +60,7 @@ describe('文の検査', () => {
     expect(sumsItemAmount(`SELECT ${AMOUNT_SQL} FROM expenses e`)).toBe(false)
     expect(sumsItemAmount(`SELECT ${AMOUNT_BY_CATEGORY_SQL} FROM (SELECT DISTINCT expense_id, category_id FROM items) n`)).toBe(false)
     expect(sumsItemAmount(`SELECT SUM(n.amount) FROM ${COUNTED_SQL} n`)).toBe(false)
+    expect(sumsItemAmount(`SELECT ${AMOUNT_OF_KINDS_SQL} FROM entries e`)).toBe(false)
   })
 
   it('E3: 層の文が商品の額を足すのは額の部品(支出の額とその内訳・数える額)だけ', () => {

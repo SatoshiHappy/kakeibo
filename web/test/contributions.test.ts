@@ -1,6 +1,6 @@
 // 支払元(表 PF)・振込の画面(表 TR)・振込の記録の口(表 TD)を口で確かめる。正本: docs/設計/データと照合.md
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { addUser, clearTables, countRows } from './db'
+import { addUser, clearTables, countRows, seedExtraSettlement } from './db'
 import { addMonths, jstDate } from '../shared/dates'
 import { accessToken, atTime, request, serveTestCerts, statementCsv, versionOf } from './helpers'
 
@@ -87,7 +87,7 @@ beforeAll(async () => {
   bob = await accessToken({ email: 'bob@example.com' })
 })
 beforeEach(async () => {
-  await clearTables('match_rejections', 'entries', 'statement_rows', 'statement_imports', 'receipt_images', 'receipts', 'recurring_entries', 'contribution_payments', 'contribution_amounts', 'wedding_fund_amounts')
+  await clearTables('match_rejections', 'entries', 'statement_rows', 'statement_imports', 'receipt_images', 'receipts', 'recurring_entries', 'contribution_payments', 'contribution_amounts', 'wedding_fund_amounts', 'extra_settlements')
 })
 
 describe('表 PF 支出の支払元(口)', () => {
@@ -340,6 +340,21 @@ describe('表 TR・表 TD 振込', () => {
     const del = await send(alice, 'DELETE', `/api/expenses/${card}?baseUpdatedAt=${encodeURIComponent(await versionOf(card, alice))}`)
     expect(del.status).toBe(204)
     expect((await memberOf(a)).next).toMatchObject({ amount: 180000 - 601, extraChange: -601 })
+  })
+  it('TS1・TS2: 振込の外で精算済みにした特別費は上乗せしない(1 件ずつ。ほかの特別費は上乗せのまま)。支出を消すと精算済みの印も消える', async () => {
+    const a = (await me(alice)).id
+    await send(alice, 'PUT', `/api/contributions/${a}`, { fromMonth: START, contribution: 100000 })
+    const day = `${thisMonth}-05`
+    const settled = await createId(alice, expenseBody('rakuten_card', null, 1000, day, TRAVEL))
+    await createId(alice, expenseBody('rakuten_card', null, 300, day, TRAVEL))
+    const extra = async () => (await memberOf(a)).next!.extraChange
+    expect(await extra()).toBe(1300)
+    await seedExtraSettlement(settled, day)
+    expect(await extra()).toBe(300)
+    expect((await memberOf(a)).next!.extras.map((x) => x.expenseId)).not.toContain(settled)
+    const del = await send(alice, 'DELETE', `/api/expenses/${settled}?baseUpdatedAt=${encodeURIComponent(await versionOf(settled, alice))}`)
+    expect(del.status).toBe(204)
+    expect(await countRows('extra_settlements')).toBe(0)
   })
   it('TD11・TD12(§1.22 結婚資金の月の額): 月から効く履歴で、同じ月は置き換え、null は「この月から積み立てない」。応答は新しい月の順', async () => {
     const fund = async () => (await (await send(alice, 'GET', '/api/contributions')).json<{ weddingFund: { fromMonth: string; amount: number | null }[] }>()).weddingFund

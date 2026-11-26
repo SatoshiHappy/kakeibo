@@ -1,37 +1,46 @@
 // 口座の内訳の読み(2 つ以上の表に触れるもの)。正本: docs/設計/データと照合.md §4.17・表 AB
 import { z } from 'zod'
 import { int, text } from '../columns'
-import { AMOUNT_SQL, BUDGET_OF_MONTH_SQL, BUDGET_SQL, COUNTED_SQL } from '../parts'
+import { AMOUNT_OF_KINDS_SQL, AMOUNT_SQL, BUDGET_OF_MONTH_SQL, BUDGET_SQL, COUNTED_SQL, HOUSEHOLD_ACCOUNT_SQL } from '../parts'
 import { read } from '../run'
 
-/** 振込の記録の時刻と振り込んだ額(記録した日に口座へ入ったとみなす) */
-export const paymentTimes = read('SELECT created_at, paid FROM contribution_payments', z.strictObject({ created_at: text, paid: int }))
-
-/** 口座からその日に出る支出(決済方法の account_flow = bank)の、日 after より後の日と額 */
-export const bankExpensesAfter = read(
-  `SELECT e.occurred_on, COALESCE(${AMOUNT_SQL}, 0) AS amount
-   FROM entries e JOIN payment_methods p ON p.code = e.payment_method
-   WHERE e.kind = 'expense' AND p.account_flow = 'bank' AND e.occurred_on > ?`,
-  z.strictObject({ occurred_on: text, amount: int }),
-  (after: string) => [after],
+/**
+ * 家計の口座の、内訳を固めた残高の行(§1.24)のうち最も新しい行(最も新しい日。同じ日なら後に入れた行)と、その内訳。無ければ 0 行。
+ * 内訳の無い行(移行 0015 の前に入れた行)は使わない
+ */
+export const latestAccount = read(
+  `SELECT b.recorded_on, b.amount, s.wedding, s.fixed, s.card_unbilled, s.receivable, s.reserved, s.budget_rest
+   FROM asset_balances b JOIN account_snapshots s ON s.balance_id = b.id
+   WHERE b.asset_id = ${HOUSEHOLD_ACCOUNT_SQL} ORDER BY b.recorded_on DESC, b.id DESC LIMIT 1`,
+  z.strictObject({
+    recorded_on: text,
+    amount: int,
+    wedding: int,
+    fixed: int,
+    card_unbilled: int,
+    receivable: int,
+    reserved: int,
+    budget_rest: int,
+  }),
 )
 
 /**
- * カードの支出(決済方法の account_flow = card)の、請求月ごとの額の和(請求月が fromMonth 以後)。
+ * カードの支出(決済方法の account_flow = card)1 件ずつの id・請求月・額と、その中の種類が extraKinds(表 M の topUp)・weddingKinds(fromWedding)の商品の額の和(請求月が fromMonth 以後)。
  * 請求月 = 紐づいた明細データの請求月(手数料の支出は元の明細データの請求月)。明細データが無ければ利用月の翌月(楽天カードの月末締め)
  */
 export const cardExpensesByBilling = read(
-  `SELECT b.billing_month, SUM(b.amount) AS amount
-   FROM (SELECT COALESCE((SELECT MIN(sr.billing_month) FROM statement_rows sr WHERE sr.entry_id = e.id),
+  `SELECT b.id, b.billing_month, b.amount, b.extra, b.wedding
+   FROM (SELECT e.id, COALESCE((SELECT MIN(sr.billing_month) FROM statement_rows sr WHERE sr.entry_id = e.id),
                          (SELECT sr.billing_month FROM statement_rows sr WHERE sr.id = e.fee_row_id),
                          strftime('%Y-%m', e.occurred_on, 'start of month', '+1 month')) AS billing_month,
-                COALESCE(${AMOUNT_SQL}, 0) AS amount
+                COALESCE(${AMOUNT_SQL}, 0) AS amount,
+                ${AMOUNT_OF_KINDS_SQL} AS extra,
+                ${AMOUNT_OF_KINDS_SQL} AS wedding
          FROM entries e JOIN payment_methods p ON p.code = e.payment_method
          WHERE e.kind = 'expense' AND p.account_flow = 'card') b
-   WHERE b.billing_month >= ?
-   GROUP BY b.billing_month`,
-  z.strictObject({ billing_month: text, amount: int }),
-  (fromMonth: string) => [fromMonth],
+   WHERE b.billing_month >= ?`,
+  z.strictObject({ id: int, billing_month: text, amount: int, extra: int, wedding: int }),
+  (extraKinds: string[], weddingKinds: string[], fromMonth: string) => [JSON.stringify(extraKinds), JSON.stringify(weddingKinds), fromMonth],
 )
 
 /** 種類が kinds(表 M の fromWedding)の商品の、日 until までの額の和 */
@@ -63,7 +72,7 @@ export const carriedReserve = read(
 )
 
 /**
- * 今月の分のうち、繰り越さない商品カテゴリ(種類が kinds)の max(今月の効く予算の計 − 今月の支出の計, 0)。
+ * 残り予算 = 繰り越さない商品カテゴリ(種類が kinds)の max(今月の効く予算の計 − 今月の支出の計, 0)。
  * 合計で見る(超えた商品カテゴリの分を、ほかの商品カテゴリの残りで埋める = 表 P と同じ)。合計で超えた分は取っておかないので、使った時点でへそくりが減る
  */
 export const monthRestNotCarried = read(
@@ -75,15 +84,14 @@ export const monthRestNotCarried = read(
 )
 
 /**
- * 今月これから出る固定費 = 種類が kinds(表 M の fixedLine)の繰り返し入力のうち、家計の口座から出るもの(account_flow がある)の、次の日が (balanceOn, monthEnd] の額の和。
- * 残高の日より後なら、今日が次の日の分(毎日の判定がまだ作っていない)と判定が遅れた分も入れる(作ると次の日が来月へ進むので 2 度数えない)。
- * 残高の日以前の分は、その日の残高に入っているとみなす(表 AB の「残高の日の動きは残高に入っている」と同じ)
+ * 固定費 = 種類が kinds(表 M の fixedLine)の繰り返し入力のうち、家計の口座・カードから出るもの(account_flow がある)の、次の日が monthEnd 以前の額の和。
+ * まだ支出を作っていない分は、今日が次の日(毎日の判定の前)でも判定が遅れた分でも、これから出るものとして数える(作ると次の日が来月へ進むので 2 度数えない。§4.17)
  */
 export const fixedAheadThisMonth = read(
   `SELECT COALESCE(SUM(r.amount), 0) AS amount
    FROM recurring_entries r JOIN item_categories c ON c.id = r.category_id JOIN payment_methods p ON p.code = r.payment_method
    WHERE r.kind = 'expense' AND r.ended_at IS NULL AND p.account_flow IS NOT NULL AND c.kind IN (SELECT value FROM json_each(?))
-     AND r.next_on > ? AND r.next_on <= ?`,
+     AND r.next_on <= ?`,
   z.strictObject({ amount: int }),
-  (kinds: string[], balanceOn: string, monthEnd: string) => [JSON.stringify(kinds), balanceOn, monthEnd],
+  (kinds: string[], monthEnd: string) => [JSON.stringify(kinds), monthEnd],
 )

@@ -14,6 +14,7 @@ import { deleteOrphanUnregisteredExpense, isChangedAfterRead, personExpense } fr
 import { insertRejection, rejectedExpensesOf } from '../db/match_rejections'
 import { insertNoStatementAck } from '../db/no_statement_acks'
 import { insertOrphanHistory } from '../db/entry_history'
+import { carrySettlement } from '../db/extra_settlements'
 import { historyBy } from '../http/via'
 import { methodLabels } from '../db/payment_methods'
 import {
@@ -82,7 +83,12 @@ async function link(c: Context<AppEnv>) {
     refuseUnlinked(statementRow.id, expense.id),
     // まとめる(§2.4): 未登録の支出を消す前の内容を残す(表 EH の EH9)
     ...(statementRow.unregistered_expense_id !== null
-      ? [insertOrphanHistory(statementRow.unregistered_expense_id, historyBy(c), nowIso()), deleteOrphanUnregisteredExpense(statementRow.unregistered_expense_id)]
+      ? [
+          // 精算済みの印を人の支出に移す(§1.25)
+          carrySettlement(expense.client_request_id, statementRow.unregistered_expense_id),
+          insertOrphanHistory(statementRow.unregistered_expense_id, historyBy(c), nowIso()),
+          deleteOrphanUnregisteredExpense(statementRow.unregistered_expense_id),
+        ]
       : []),
   ]
   const matching = await reconcileStatements(db, c.env, [statementRow.occurred_on, expense.occurred_on], {

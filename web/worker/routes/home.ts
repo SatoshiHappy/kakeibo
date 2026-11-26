@@ -10,8 +10,6 @@ import type { AppEnv } from '../types'
 import { itemCategoryAmounts } from '../services/itemCategories'
 import { reviewItems } from '../services/review'
 import { readAccount } from '../services/account'
-import { contributionsView } from '../services/contributions'
-import { receivableOf } from '../domain/contributions'
 import { stockOverview } from '../services/stock'
 
 export const home = new Hono<AppEnv>()
@@ -28,9 +26,7 @@ home.get('/', async (c) => {
     reviewItems(db, matchWindowDays(c.env)),
     stockOverview(db, new Date()),
     // 口座の内訳(表 AB): 今月を見ているときだけ読む
-    m.data === thisMonth
-      ? readAccount(db, today, async () => (await contributionsView(db)).reduce((s, p) => s + receivableOf(p.m.next, p.m.amounts, thisMonth), 0))
-      : null,
+    m.data === thisMonth ? readAccount(db) : null,
   ])
   const soon = stock.filter((s) => s.status?.state === 'soon').sort((a, b) => soonOrder({ id: a.id, status: a.status! }, { id: b.id, status: b.status! }))
   return c.json({

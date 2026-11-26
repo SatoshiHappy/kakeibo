@@ -24,6 +24,8 @@ const CLEAR_ORDER = [
   'contribution_payments',
   'contribution_amounts',
   'wedding_fund_amounts',
+  'account_snapshots',
+  'extra_settlements',
   'asset_balances',
 ] as const
 type Table = (typeof CLEAR_ORDER)[number]
@@ -368,4 +370,25 @@ export async function entryHistoryRows() {
     snapshot: string
   }>()
   return results.map((r) => ({ ...r, snapshot: JSON.parse(r.snapshot) as Record<string, unknown> }))
+}
+
+/** 内訳の無い家計の口座の残高の行を 1 つ入れる(移行 0015 の前に入れた行。今の口は内訳と一緒にしか入れない = 表 AB の AB1) */
+export async function seedBareHouseholdBalance(recordedOn: string, amount: number) {
+  await env.DB.prepare(
+    `INSERT INTO asset_balances (asset_id, recorded_on, amount, registered_by, created_at)
+     VALUES ((SELECT id FROM assets WHERE kind = 'wallet' AND owner_id IS NULL), ?, ?, (SELECT MIN(id) FROM users), '2026-11-26T00:00:00Z')`,
+  )
+    .bind(recordedOn, amount)
+    .run()
+}
+
+/** 特別費を振込の外で精算済みにする(口は無い。Claude が本番の手順で入れる = 表 TS) */
+export async function seedExtraSettlement(entryId: number, settledOn: string) {
+  await env.DB.prepare("INSERT INTO extra_settlements (entry_id, settled_on, created_at) VALUES (?, ?, '2026-11-27T00:00:00Z')").bind(entryId, settledOn).run()
+}
+
+/** 精算済みの印の付いた支出の id(読む口が無い = 表 TS) */
+export async function extraSettlementIds() {
+  const { results } = await env.DB.prepare('SELECT entry_id FROM extra_settlements ORDER BY entry_id').all<{ entry_id: number }>()
+  return results.map((r) => r.entry_id)
 }

@@ -39,3 +39,8 @@ export function isRealDate(v: string): boolean {
   const t = Date.parse(`${v}T00:00:00Z`)
   return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === v
 }
+
+/** 日 date(YYYY-MM-DD)の曜日(0 = 日曜 … 6 = 土曜) */
+export function weekdayOf(date: string): number {
+  return new Date(`${date}T00:00:00Z`).getUTCDay()
+}

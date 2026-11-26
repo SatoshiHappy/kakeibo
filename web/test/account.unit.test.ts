@@ -1,89 +1,84 @@
-// 口座の内訳の計算(表 AB)と、振込の待ち(receivableOf)。正本: docs/設計/データと照合.md §4.17・表 AB
+// 口座の内訳の計算(表 AB・表 AD)と、振込予定(receivableOf)。正本: docs/設計/データと照合.md §4.17・表 AB
 import { describe, expect, it } from 'vitest'
-import { account, cardDebitOn, weddingTotal, type AccountInput } from '../worker/domain/account'
+import { account, cardDebitOn, snapshotOf, weddingTotal, type SnapshotInput } from '../worker/domain/account'
 import { receivableOf } from '../worker/domain/contributions'
 
-const base = (over: Partial<AccountInput> = {}): AccountInput => ({
+const base = (over: Partial<SnapshotInput> = {}): SnapshotInput => ({
   today: '2026-12-10',
-  balance: { recordedOn: '2026-12-01', amount: 100000 },
-  paymentsAfter: [],
-  bankExpenses: [],
   cardExpenses: [],
   receivable: 0,
+  pendingExtras: new Map(),
   weddingFund: [],
   weddingSpent: 0,
   reserved: 0,
-  monthRest: 0,
-  fixedAhead: 0,
+  budgetRest: 0,
+  fixed: 0,
   ...over,
 })
+let ids = 0
+const card = (billingMonth: string, amount: number, extra = 0, wedding = 0, id = ++ids) => ({ id, billingMonth, amount, extra, wedding })
 
-describe('表 AB 口座の内訳', () => {
-  it('AB1: 残高の更新が無ければ出さない', () => {
-    expect(account(base({ balance: null }))).toBeNull()
+describe('表 AD 残高を入れたときの内訳', () => {
+  it('引き落としの日は請求月の 27 日。土曜は月曜(+2)、日曜は月曜(+1)にずらす(祝日はずらさない)', () => {
+    expect(cardDebitOn('2027-01')).toBe('2027-01-27') // 水曜
+    expect(cardDebitOn('2026-11')).toBe('2026-11-27') // 金曜
+    expect(cardDebitOn('2027-02')).toBe('2027-03-01') // 2/27 は土曜
+    expect(cardDebitOn('2026-12')).toBe('2026-12-28') // 12/27 は日曜
   })
-  it('残高の日の動きは残高に入っているとみなし、翌日から今日までの動きを足す(明日の分は足さない)', () => {
-    const a = account(
+  it('引き落とし済みとみなすのは引き落としの日の翌日から(引き落としの日までは今月の支出)', () => {
+    const cards = [card('2027-01', 10), card('2027-02', 100)]
+    expect(snapshotOf(base({ cardExpenses: cards, today: '2027-01-26' })).cardUnbilled).toBe(110)
+    expect(snapshotOf(base({ cardExpenses: cards, today: '2027-01-27' })).cardUnbilled).toBe(110)
+    expect(snapshotOf(base({ cardExpenses: cards, today: '2027-01-28' })).cardUnbilled).toBe(100)
+    // 2027-02 の請求は 3/1(月)にずれる: 3/1 は今月の支出、3/2 は済んだ
+    const feb = [card('2027-02', 50)]
+    expect(snapshotOf(base({ cardExpenses: feb, today: '2027-03-01' })).cardUnbilled).toBe(50)
+    expect(snapshotOf(base({ cardExpenses: feb, today: '2027-03-02' })).cardUnbilled).toBe(0)
+  })
+  it('引き落とし前のカードの特別費は 1 件ずつ、まだ振り込まれていない上乗せの分(その特別費の額まで)を今月の支出と振込予定から除く(額との差 −1・0・1)', () => {
+    const at = (pending: number) => snapshotOf(base({ cardExpenses: [card('2027-01', 5000, 300, 0, 1)], receivable: 1000, pendingExtras: new Map([[1, pending]]) }))
+    expect(at(299)).toMatchObject({ cardUnbilled: 5000 - 299, receivable: 1000 - 299 })
+    expect(at(300)).toMatchObject({ cardUnbilled: 5000 - 300, receivable: 1000 - 300 })
+    expect(at(301)).toMatchObject({ cardUnbilled: 5000 - 300, receivable: 1000 - 300 })
+    // 上乗せを振り込み済み(まだの上乗せが 0)なら除かない(お金は口座にあり、引き落としを待つ)
+    expect(at(0)).toMatchObject({ cardUnbilled: 5000, receivable: 1000 })
+    // ほかの支出(財布で払った特別費など)のまだの上乗せは、このカードの特別費から除かない
+    expect(snapshotOf(base({ cardExpenses: [card('2027-01', 5000, 300, 0, 1)], receivable: 1000, pendingExtras: new Map([[2, 10000]]) }))).toMatchObject({ cardUnbilled: 5000, receivable: 1000 })
+  })
+  it('引き落とし前のカードの特別費は今月の支出と振込予定から、結婚資金からは今月の支出から除き結婚資金に足す(引き落とし済みの分は除かない)', () => {
+    const s = snapshotOf(
       base({
-        paymentsAfter: [
-          { on: '2026-12-01', paid: 1 },
-          { on: '2026-12-02', paid: 10 },
-          { on: '2026-12-10', paid: 100 },
-          { on: '2026-12-11', paid: 1000 },
-        ],
-        bankExpenses: [
-          { on: '2026-12-01', amount: 2 },
-          { on: '2026-12-02', amount: 20 },
-          { on: '2026-12-10', amount: 200 },
-          { on: '2026-12-11', amount: 2000 },
-        ],
-      }),
-    )!
-    expect(a.bankNow).toBe(100000 + 10 + 100 - 20 - 200)
-  })
-  it('カードは請求月の 27 日に口座から出る: 残高の日の後で今日までなら出た、今日より後なら引き落とし待ち、残高の日以前は残高に入っている', () => {
-    expect(cardDebitOn('2026-12')).toBe('2026-12-27')
-    const cards = [
-      { billingMonth: '2026-11', amount: 1 }, // 11/27(残高の日の前)
-      { billingMonth: '2026-12', amount: 10 },
-      { billingMonth: '2027-01', amount: 100 },
-    ]
-    expect(account(base({ cardExpenses: cards }))).toMatchObject({ bankNow: 100000, cardUnbilled: 110 })
-    expect(account(base({ cardExpenses: cards, today: '2026-12-26' }))).toMatchObject({ bankNow: 100000, cardUnbilled: 110 })
-    expect(account(base({ cardExpenses: cards, today: '2026-12-27' }))).toMatchObject({ bankNow: 99990, cardUnbilled: 100 })
-    // 残高の日が引き落としの日なら、その日の引き落としは残高に入っている
-    expect(account(base({ cardExpenses: cards, today: '2026-12-28', balance: { recordedOn: '2026-12-27', amount: 5 } }))).toMatchObject({ bankNow: 5, cardUnbilled: 100 })
-  })
-  it('使える家計のお金 = 口座 − 引き落とし待ち + 振込の待ち。へそくり = 使える家計のお金 − 結婚資金 − 取り置き − 今月の分(今月の予算残 + これから出る固定費)', () => {
-    const a = account(
-      base({
-        cardExpenses: [{ billingMonth: '2027-01', amount: 3000 }],
+        cardExpenses: [card('2026-11', 1000, 100, 10, 7), card('2026-12', 5000, 300, 200, 8)],
         receivable: 50000,
+        pendingExtras: new Map([
+          [7, 100],
+          [8, 300],
+        ]),
         weddingFund: [{ fromMonth: '2026-11', amount: 10000 }],
         weddingSpent: 4000,
         reserved: 7000,
-        monthRest: 6000,
-        fixedAhead: 5000,
+        budgetRest: 6000,
+        fixed: 5000,
       }),
-    )!
-    expect(a).toEqual({
-      balance: { recordedOn: '2026-12-01', amount: 100000 },
-      bankNow: 100000,
-      cardUnbilled: 3000,
-      receivable: 50000,
-      available: 147000,
-      wedding: 16000,
-      reserved: 7000,
-      thisMonth: 11000,
-      hesokuri: 147000 - 16000 - 7000 - 11000,
+    )
+    expect(s).toEqual({ wedding: 20000 - 4000 + 200, fixed: 5000, cardUnbilled: 5000 - 300 - 200, receivable: 50000 - 300, reserved: 7000, budgetRest: 6000 })
+  })
+})
+
+describe('表 AB へそくり', () => {
+  const s = { wedding: 16000, fixed: 5000, cardUnbilled: 3000, receivable: 50000, reserved: 7000, budgetRest: 6000 }
+  it('へそくり = 口座残高 − 結婚資金 − 固定費 − 今月の支出 + 振込予定 − 取り置き − 残り予算', () => {
+    expect(account({ recordedOn: '2026-12-10', amount: 100000 }, s)).toEqual({
+      balance: { recordedOn: '2026-12-10', amount: 100000 },
+      ...s,
+      hesokuri: 100000 - 16000 - 5000 - 3000 + 50000 - 7000 - 6000,
       weddingShortage: 0,
     })
   })
-  it('AB4: 結婚資金に足りない額(使える家計のお金との差 −1・0・1)', () => {
-    const fund = [{ fromMonth: '2026-12', amount: 100000 }]
-    expect(account(base({ weddingFund: fund, balance: { recordedOn: '2026-12-01', amount: 99999 } }))!.weddingShortage).toBe(1)
-    expect(account(base({ weddingFund: fund, balance: { recordedOn: '2026-12-01', amount: 100000 } }))!.weddingShortage).toBe(0)
-    expect(account(base({ weddingFund: fund, balance: { recordedOn: '2026-12-01', amount: 100001 } }))!.weddingShortage).toBe(0)
+  it('AB4: 結婚資金に足りない額(口座残高との差 −1・0・1)', () => {
+    expect(account({ recordedOn: '2026-12-10', amount: 15999 }, s).weddingShortage).toBe(1)
+    expect(account({ recordedOn: '2026-12-10', amount: 16000 }, s).weddingShortage).toBe(0)
+    expect(account({ recordedOn: '2026-12-10', amount: 16001 }, s).weddingShortage).toBe(0)
   })
 })
 
@@ -103,7 +98,7 @@ describe('結婚資金の月の額の計', () => {
   })
 })
 
-describe('振込の待ち(表 AB の 1 人分)', () => {
+describe('振込予定(表 AB の 1 人分)', () => {
   const amounts = [{ fromMonth: '2026-11', amount: 120000 }]
   it('次の振込が無ければ 0', () => {
     expect(receivableOf(null, amounts, '2026-12')).toBe(0)

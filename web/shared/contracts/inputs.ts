@@ -166,8 +166,8 @@ export const updateRecurringBody = z.strictObject({ ...recurringFields, nextOn: 
 // ---- 負担額と振込の記録(§1.19・表 TD)
 
 export const contributionBody = z.strictObject({ fromMonth: month, contribution: z.number().int().min(0).max(CONTRIBUTION_MAX).nullable() })
-/** 家計の口座の残高の更新(表 AB。§1.23)。日は今日(日本時間)より後は不可 = 400 future_date */
-export const accountBalanceBody = z.strictObject({ recordedOn: realDate, amount: z.number().int().min(0).max(BALANCE_MAX) })
+/** 家計の口座の今日(日本時間)の残高の更新(表 AD。§1.23) */
+export const accountBalanceBody = z.strictObject({ amount: z.number().int().min(0).max(BALANCE_MAX) })
 export const weddingFundBody = z.strictObject({ fromMonth: month, amount: z.number().int().min(0).max(CONTRIBUTION_MAX).nullable() })
 export const contributionPaymentBody = z.strictObject({ month, paid: z.number().int().min(0).max(100_000_000) })
 /** 取り消す記録の版(画面が見た記録の createdAt。消して入れ直した別の記録を消さない) */

@@ -1,20 +1,20 @@
-// 振込の画面の人ごとの行(表 TR・表 TX)を読む。振込の口(routes/contributions.ts)とホームの口(routes/home.ts。口座の内訳の振込の待ち)が使う
+// 振込の画面の人ごとの行(表 TR・表 TX)を読む。振込の口(routes/contributions.ts)と残高を入れる口(routes/account.ts。口座の内訳の振込予定)が使う
 import { contributionAmounts } from '../db/contribution_amounts'
 import { contributionPayments } from '../db/contribution_payments'
 import { advances, extras } from '../db/reads/contributions'
 import { run } from '../db/run'
 import { members } from '../db/users'
 import { contributionAt } from '../../shared/contributions'
-import { extrasTotalOf, extraShares, nextContribution, nextMonth, recordedContributions } from '../domain/contributions'
+import { extrasTotalOf, extraShares, nextContribution, nextMonth, pendingExtraShares, recordedContributions } from '../domain/contributions'
 import { kindsWith } from '../../shared/kinds'
 
-/** 全部の人の表 TR の行(m)と、記録に書くその人の上乗せの和(extrasTotal。応答には出さない) */
+/** 全部の人の表 TR の行(m)と、記録に書くその人の上乗せの和(extrasTotal)・まだ振り込まれていない上乗せ(pendingExtras。表 AB)。後の 2 つは応答に出さない */
 export async function contributionsView(db: D1Database) {
   const [people, payments, advanceRows, amountRows, extraRows] = await run(db, members(), contributionPayments(), advances(), contributionAmounts(), extras(kindsWith('topUp')))
   const amountsOf = (userId: number) => amountRows.filter((r) => r.user_id === userId).map((r) => ({ fromMonth: r.from_month, amount: r.amount }))
   // 表 TX: 特別費を、その月に効く負担額の比で人ごとに分ける(誰が払ったかによらない)
   const shares = extraShares(
-    extraRows.map((x) => ({ expenseId: x.id, occurredOn: x.occurred_on, storeName: x.store_name, amount: x.amount, updatedAt: x.updated_at })),
+    extraRows.map((x) => ({ expenseId: x.id, occurredOn: x.occurred_on, storeName: x.store_name, amount: x.amount, updatedAt: x.updated_at, createdAt: x.created_at })),
     people.map((p) => ({ userId: p.id, amounts: amountsOf(p.id) })),
   )
   return people.map((p) => {
@@ -37,7 +37,7 @@ export async function contributionsView(db: D1Database) {
       next: month === null || contribution === null ? null : nextContribution(month, contribution, mine, myAdvances, myExtras),
       payments: recordedContributions(mine, myAdvances, myExtras),
     }
-    return { m, extrasTotal: extrasTotalOf(myExtras) }
+    return { m, extrasTotal: extrasTotalOf(myExtras), pendingExtras: m.next === null ? [] : pendingExtraShares(mine, myExtras) }
   })
 }
 

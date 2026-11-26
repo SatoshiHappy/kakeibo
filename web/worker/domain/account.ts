@@ -1,57 +1,54 @@
-// 口座の内訳(表 AB)。計算だけ(D1 を読まない)。正本: docs/設計/データと照合.md §4.17・表 AB
-// 使える家計のお金 = 家計の口座の残高(最後の残高の更新 + その後の記録) − 楽天カードのまだ引き落とされていない額 + 今月分までのまだ入っていない振込
-// これを結婚資金・取り置き・今月の分に分け、残りをへそくりにする
-import { addMonths } from '../../shared/dates'
+// 口座の内訳(表 AB・表 AD)。計算だけ(D1 を読まない)。正本: docs/設計/データと照合.md §4.17・表 AB
+// 残高を入れたときに内訳を固め(snapshotOf)、次に入れるまでその値からへそくりを出す(account)。
+// へそくり = 口座残高 − 結婚資金 − 固定費 − 今月の支出 + 振込予定 − 取り置き − 残り予算
+import { addDays, addMonths, weekdayOf } from '../../shared/dates'
 import { contributionAt, type ContributionAmount } from '../../shared/contributions'
 
-/** 楽天カードの引き落としの日(楽天カードの案内「毎月末日までのご利用分を、翌月27日に請求」。休日の後ろ倒しは見込まない) */
+/** 楽天カードの引き落としの日(楽天カードの案内「毎月末日までのご利用分を、翌月27日に請求」) */
 export const CARD_DEBIT_DAY = '27'
 
-/** 請求月 billingMonth の引き落としの日(YYYY-MM-DD) */
-export const cardDebitOn = (billingMonth: string) => `${billingMonth}-${CARD_DEBIT_DAY}`
+/**
+ * 請求月 billingMonth の引き落としの日(YYYY-MM-DD)。27 日が土曜なら月曜(+2 日)、日曜なら月曜(+1 日)にずらす。
+ * 祝日はずらさない(代償: 祝日の 27 日の翌日に残高を入れると、まだ引き落とされていない額を済んだとみなす。§4.17)
+ */
+export function cardDebitOn(billingMonth: string): string {
+  const day = `${billingMonth}-${CARD_DEBIT_DAY}`
+  const weekday = weekdayOf(day)
+  return weekday === 6 ? addDays(day, 2) : weekday === 0 ? addDays(day, 1) : day
+}
 
-export type AccountInput = {
-  /** 今日(日本時間の YYYY-MM-DD) */
+export type SnapshotInput = {
+  /** 残高を入れた日(日本時間の今日。YYYY-MM-DD) */
   today: string
-  /** 最後の残高の更新(無ければ null = 表 AB の AB1) */
-  balance: { recordedOn: string; amount: number } | null
-  /** 残高の更新の日より後に記録した振込(日 = 記録した日・額 = 振り込んだ額) */
-  paymentsAfter: { on: string; paid: number }[]
-  /** 口座からその日に出る支出(その他の家計。日・額) */
-  bankExpenses: { on: string; amount: number }[]
-  /** カードの支出(請求月・額)。引き落としの日 = 請求月の 27 日 */
-  cardExpenses: { billingMonth: string; amount: number }[]
+  /** カードの支出 1 件ずつ(支出の id・請求月・額・その中の特別費の額・結婚資金からの額)。引き落としの日 = 請求月の 27 日(土日は月曜にずらす = cardDebitOn) */
+  cardExpenses: { id: number; billingMonth: string; amount: number; extra: number; wedding: number }[]
   /** 今月分までのまだ入っていない振込の和(上乗せ・立て替えの差し引き・前の差を含む。負もある) */
   receivable: number
+  /** receivable の中の、まだ振り込まれていない特別費の上乗せ(支出の id ごとの、全員の分の和。最後の記録の後に入れた特別費 = pendingExtraShares) */
+  pendingExtras: Map<number, number>
   /** 結婚資金の月の額の履歴 */
   weddingFund: ContributionAmount[]
-  /** 種類「結婚資金から」の今日までの支出の和 */
+  /** 種類「結婚資金から」の今日までの商品の額の和 */
   weddingSpent: number
   /** 繰り越す商品カテゴリの、予算を入れた最初の月から今月までの予算の計 − 支出の計の和 */
   reserved: number
-  /** 繰り越さない変動費の今月の予算の計 − 繰り越さない変動費の今月の支出 */
-  monthRest: number
-  /** 今月これから出る固定費(繰り返し入力の、明日から月末までの額。家計から出るもの) */
-  fixedAhead: number
+  /** max(繰り越さない変動費の今月の予算の計 − 今月の支出, 0) */
+  budgetRest: number
+  /** 月末以前に出る分のうち、まだ支出を作っていない固定費(繰り返し入力。家計の口座・カードから出るもの) */
+  fixed: number
 }
 
-export type Account = {
+/** 残高を入れたときに固める内訳(account_snapshots の 1 行) */
+export type Snapshot = { wedding: number; fixed: number; cardUnbilled: number; receivable: number; reserved: number; budgetRest: number }
+
+export type Account = Snapshot & {
   balance: { recordedOn: string; amount: number }
-  /** 最後の残高の更新 + その後の記録の、今日の家計の口座の残高 */
-  bankNow: number
-  cardUnbilled: number
-  receivable: number
-  /** 使える家計のお金 */
-  available: number
-  wedding: number
-  reserved: number
-  thisMonth: number
   hesokuri: number
-  /** 使える家計のお金が結婚資金に足りない額(足りていれば 0) */
+  /** 口座残高が結婚資金に足りない額(足りていれば 0) */
   weddingShortage: number
 }
 
-/** 結婚資金 = 月の額の、最初の行の月から今月までの計(なしの月は 0) */
+/** 結婚資金の月の額の、最初の行の月から今月までの計(なしの月は 0) */
 export function weddingTotal(fund: ContributionAmount[], thisMonth: string): number {
   const first = fund.reduce<string | null>((a, r) => (a === null || r.fromMonth < a ? r.fromMonth : a), null)
   let total = 0
@@ -59,30 +56,31 @@ export function weddingTotal(fund: ContributionAmount[], thisMonth: string): num
   return total
 }
 
-/** 表 AB。残高の更新が無ければ null(AB1) */
-export function account(i: AccountInput): Account | null {
-  if (i.balance === null) return null
-  const from = i.balance.recordedOn
-  // 残高の更新の日の動きは残高に入っているとみなし、その翌日から今日までの動きを足す
-  const within = (on: string) => on > from && on <= i.today
-  const inflow = i.paymentsAfter.filter((p) => within(p.on)).reduce((s, p) => s + p.paid, 0)
-  const bankOut = i.bankExpenses.filter((e) => within(e.on)).reduce((s, e) => s + e.amount, 0)
-  const cardDebited = i.cardExpenses.filter((e) => within(cardDebitOn(e.billingMonth))).reduce((s, e) => s + e.amount, 0)
-  const cardUnbilled = i.cardExpenses.filter((e) => cardDebitOn(e.billingMonth) > i.today).reduce((s, e) => s + e.amount, 0)
-  const bankNow = i.balance.amount + inflow - bankOut - cardDebited
-  const available = bankNow - cardUnbilled + i.receivable
-  const wedding = weddingTotal(i.weddingFund, i.today.slice(0, 7)) - i.weddingSpent
-  const thisMonth = i.monthRest + i.fixedAhead
+/**
+ * 表 AD の AD1: 残高を入れたときの内訳。引き落とし前のカードの支出(引き落としの日が今日以後)のうち、
+ * 特別費は 1 件ずつ、まだ振り込まれていない上乗せの分(その特別費の額まで)を今月の支出と振込予定から、結婚資金からは今月の支出から除いて結婚資金に足す(どちらもへそくりを変えない)
+ */
+export function snapshotOf(i: SnapshotInput): Snapshot {
+  const unbilled = i.cardExpenses.filter((e) => cardDebitOn(e.billingMonth) >= i.today)
+  const sum = (pick: (e: SnapshotInput['cardExpenses'][number]) => number) => unbilled.reduce((s, e) => s + pick(e), 0)
+  const extra = sum((e) => Math.max(Math.min(e.extra, i.pendingExtras.get(e.id) ?? 0), 0))
+  const wedding = sum((e) => e.wedding)
   return {
-    balance: i.balance,
-    bankNow,
-    cardUnbilled,
-    receivable: i.receivable,
-    available,
-    wedding,
+    wedding: weddingTotal(i.weddingFund, i.today.slice(0, 7)) - i.weddingSpent + wedding,
+    fixed: i.fixed,
+    cardUnbilled: sum((e) => e.amount) - extra - wedding,
+    receivable: i.receivable - extra,
     reserved: i.reserved,
-    thisMonth,
-    hesokuri: available - wedding - i.reserved - thisMonth,
-    weddingShortage: Math.max(wedding - available, 0),
+    budgetRest: i.budgetRest,
+  }
+}
+
+/** 表 AB: 入れた残高と固めた内訳から、へそくりと結婚資金に足りない額を出す */
+export function account(balance: { recordedOn: string; amount: number }, s: Snapshot): Account {
+  return {
+    balance,
+    ...s,
+    hesokuri: balance.amount - s.wedding - s.fixed - s.cardUnbilled + s.receivable - s.reserved - s.budgetRest,
+    weddingShortage: Math.max(s.wedding - balance.amount, 0),
   }
 }

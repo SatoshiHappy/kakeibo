@@ -7,7 +7,7 @@ export type Payment = { month: string; due: number; paid: number; advancesTotal:
 /** updatedAt = 立て替えを入れた・直した時刻(支出の版) */
 export type Advance = { expenseId: number; occurredOn: string; storeName: string; amount: number; updatedAt: string }
 /** 特別費の支出 1 件(amount = その支出の、上乗せする種類の商品の額の和。updatedAt = 支出の版) */
-export type Extra = { expenseId: number; occurredOn: string; storeName: string; amount: number; updatedAt: string }
+export type Extra = { expenseId: number; occurredOn: string; storeName: string; amount: number; updatedAt: string; createdAt: string }
 /** その人の上乗せ 1 件(share = その人の分) */
 export type ExtraShare = Extra & { share: number }
 
@@ -124,6 +124,15 @@ function walk(payments: Payment[], advances: Advance[], extras: ExtraShare[]) {
 
 /** 記録の内訳(表 TR の「記録の内訳」)。payments はその人の記録(順は問わない)、advances・extras はその人の今の立て替え・上乗せの全部。新しい月の順に返す */
 export const recordedContributions = (payments: Payment[], advances: Advance[], extras: ExtraShare[]) => walk(payments, advances, extras).records.reverse()
+
+/**
+ * 表 AB: その人のまだ振り込まれていない上乗せ = 最後の記録の後に入れた特別費の、その人の分(記録が無ければ全部。境の同じ秒は後に数える)。
+ * 記録の前に入れて後で直した特別費の増減は数えない(口座の内訳の 2 つの行から同じ額を除くための見込みで、へそくりは変わらない)
+ */
+export function pendingExtraShares(payments: Payment[], extras: ExtraShare[]): { expenseId: number; share: number }[] {
+  const prev = latest(payments)
+  return extras.filter((x) => prev === null || x.createdAt >= prev.createdAt).map((x) => ({ expenseId: x.expenseId, share: x.share }))
+}
 
 /** その人の上乗せの和(記録の extras_total に書く値) */
 export const extrasTotalOf = (extras: ExtraShare[]) => extras.reduce((s, x) => s + x.share, 0)

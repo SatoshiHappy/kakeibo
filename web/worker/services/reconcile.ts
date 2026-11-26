@@ -3,6 +3,7 @@
 // そのため評価は「読んだデータに、今回の操作が書くものを重ねた写し」で行う(overlay)。
 // 書く文は明細データ・支出を自然な鍵で指す(同じ batch で入るものも既にあるものも同じ文。基盤 §8.1)
 import { insertOrphanHistory } from '../db/entry_history'
+import { carrySettlement } from '../db/extra_settlements'
 import { SERVER_KEY } from '../../shared/server-keys'
 import { isStaleAutoLink, linkKeyToPerson, linkToUnregisteredExpense, refuseStaleAutoLink } from '../db/statement_rows'
 import { deleteOrphanUnregisteredExpense, deleteUnlinkedCreated, insertExpense } from '../db/entries'
@@ -112,7 +113,12 @@ export async function reconcileStatements(db: D1Database, env: Env, dates: strin
       // まとめる(§2.4): 明細データが人の支出に移ったら未登録の支出を消す
       // 消す前の内容を残す(表 EH の EH10。自動の突き合わせは人を持たない)
       if (d.unregisteredExpenseId !== null)
-        statements.push(insertOrphanHistory(d.unregisteredExpenseId, { via: 'system', doneBy: null }, now), deleteOrphanUnregisteredExpense(d.unregisteredExpenseId))
+        statements.push(
+          // 精算済みの印を人の支出に移す(§1.25)
+          carrySettlement(keyOf(expenseKeys, d.expenseId, '支出').key, d.unregisteredExpenseId),
+          insertOrphanHistory(d.unregisteredExpenseId, { via: 'system', doneBy: null }, now),
+          deleteOrphanUnregisteredExpense(d.unregisteredExpenseId),
+        )
     } else {
       const key = `${SERVER_KEY.statementPurchase}${crypto.randomUUID()}`
       createdKeys.push(key)

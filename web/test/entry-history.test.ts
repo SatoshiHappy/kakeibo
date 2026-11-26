@@ -6,7 +6,7 @@ import { claimVersionOf, deleteExpense } from '../worker/db/entries'
 import { insertHistory } from '../worker/db/entry_history'
 import { VIA_HEADER } from '../worker/http/via'
 import { accessToken, deletePathOf, request, serveTestCerts, statementCsv, versionOf } from './helpers'
-import { addUser, clearTables, entryHistoryRows, runWrites, statementRowsInDb, withInterrupt } from './db'
+import { addUser, clearTables, entryHistoryRows, extraSettlementIds, runWrites, seedExtraSettlement, statementRowsInDb, withInterrupt } from './db'
 
 let token: string
 let alice: number
@@ -62,7 +62,8 @@ const screenBy = () => ({ via: 'screen' as const, doneBy: alice })
 async function importRow(amount: number) {
   const form = new FormData()
   form.set('file', new File([statementCsv([{ date: day(5), amount }], thisMonth)], 'enavi.csv', { type: 'text/csv' }))
-  expect((await request('/api/statements', { method: 'POST', headers: auth(), body: form })).status).toBe(201)
+  const imported = await request('/api/statements', { method: 'POST', headers: auth(), body: form })
+  expect(imported.status, await imported.clone().text()).toBe(201)
   const [sr] = await statementRowsInDb()
   return sr!
 }
@@ -251,5 +252,20 @@ describe('表 EH: まとめる(未登録の支出を消す)', () => {
     await save('カードの店', { paymentMethod: 'rakuten_card' })
     expect((await statementRowsInDb())[0]!.expense_id).not.toBe(unregistered)
     expect((await entryHistoryRows()).map((r) => [r.entry_id, r.action, r.via, r.done_by])).toEqual([[unregistered, 'delete', 'system', null]])
+  })
+  it('精算済みの印の引き継ぎ(§1.25): 人が明細データを紐づけて未登録の支出が人の支出に置き換わると、精算済みの印も人の支出に移る', async () => {
+    const sr1 = await importRow(450)
+    await seedExtraSettlement(sr1.expense_id!, day(5))
+    const id = await save()
+    expect((await request('/api/review/link', json('POST', { statementRowId: sr1.id, expenseId: id }))).status).toBe(200)
+    expect(await extraSettlementIds()).toEqual([id])
+  })
+  it('精算済みの印の引き継ぎ(§1.25): 自動の突き合わせで未登録の支出が人の支出に置き換わると、精算済みの印も人の支出に移る', async () => {
+    const sr2 = await importRow(450)
+    await seedExtraSettlement(sr2.expense_id!, day(5))
+    await save('カードの店', { paymentMethod: 'rakuten_card' })
+    const linked = (await statementRowsInDb())[0]!.expense_id!
+    expect(linked).not.toBe(sr2.expense_id)
+    expect(await extraSettlementIds()).toEqual([linked])
   })
 })

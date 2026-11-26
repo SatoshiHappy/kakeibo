@@ -24,7 +24,7 @@ test('合計・予算の行・ほか・固定費・そろそろ買う・口座�
     if (data.account === null) await expect(card.getByRole('button', { name: '残高を入れる' })).toBeVisible(quick)
     else {
       await expect(card.locator('.savings-total')).toHaveText(yen(data.account.hesokuri), quick)
-      await expect(card.locator('dd')).toHaveCount(accountRows(data.account).sources.length + 1 + 3, quick)
+      await expect(card.locator('dd')).toHaveCount(accountRows(data.account).length, quick)
     }
   }).toPass({ timeout: 60_000 })
 })
@@ -50,13 +50,12 @@ test('URL で先の月を渡しても今月を出す(画面の月は今月で止
 test('口座の内訳: へそくりが負なら赤、結婚資金に足りなければその額を出す(表 AB の AB3・AB4)。内訳はその場で開く', async ({ page }) => {
   const account = {
     balance: { recordedOn: '2026-11-20', amount: 50000 },
-    bankNow: 50000,
+    wedding: 75000,
+    fixed: 0,
     cardUnbilled: 0,
     receivable: 0,
-    available: 50000,
-    wedding: 75000,
     reserved: 0,
-    thisMonth: 0,
+    budgetRest: 0,
     hesokuri: -25000,
     weddingShortage: 25000,
   }
@@ -70,14 +69,15 @@ test('口座の内訳: へそくりが負なら赤、結婚資金に足りなけ
   await expect(card.locator('.savings-total')).toHaveClass(/\bbad\b/)
   await expect(card.getByText(`結婚資金に ${yen(25000)} 足りません`)).toBeVisible()
   await card.getByText('内訳').click()
-  await expect(card.getByText('使える家計のお金')).toBeVisible()
+  await expect(card.getByText('口座残高')).toBeVisible()
+  await expect(card.getByText('残り予算')).toBeVisible()
 })
 
-test('口座の内訳: 残高を入れると、その日の残高からへそくりを出す(表 AD の AD2。AD1 は結合テスト)', async ({ page }) => {
+test('口座の内訳: 残高を入れると、今日の残高からへそくりを出す(表 AD の AD1)', async ({ page }) => {
   await page.goto('/')
   const card = page.getByRole('region', { name: '口座の内訳' })
   await card.getByRole('button', { name: '残高を入れる' }).click()
-  const dialog = page.getByRole('dialog', { name: '家計の口座の残高' })
+  const dialog = page.getByRole('dialog', { name: '今日の家計の口座の残高' })
   await dialog.getByLabel('残高(円)').fill('1,234,567')
   await dialog.getByRole('button', { name: '記録する' }).click()
   await expect(dialog).toBeHidden()

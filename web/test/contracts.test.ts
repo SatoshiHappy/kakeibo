@@ -77,7 +77,7 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
     await send('GET', '/api/summary/totals')
     await send('GET', `/api/summary/trend?from=${prevMonth}&to=${thisMonth}`)
     // 口座の内訳(表 AD)。残高を入れた後のホームは内訳を返す
-    await send('POST', '/api/account/balance', { recordedOn: `${thisMonth}-01`, amount: 100000 })
+    await send('POST', '/api/account/balance', { amount: 100000 })
     await send('GET', `/api/home?month=${thisMonth}`)
   })
 

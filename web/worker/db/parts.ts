@@ -56,6 +56,9 @@ export const AMOUNT_SQL = itemAmount('entry_id = e.id')
  */
 export const AMOUNT_BY_CATEGORY_SQL = itemAmount('entry_id = n.entry_id AND +category_id = n.category_id')
 
+/** 支出 e の商品のうち、商品カテゴリの種類が json_each(?)(束ねる値 = 種類の code の JSON の配列)の額の和(無ければ 0)。`e` は entries の別名 */
+export const AMOUNT_OF_KINDS_SQL = `COALESCE(${itemAmount('entry_id = e.id AND category_id IN (SELECT id FROM item_categories WHERE kind IN (SELECT value FROM json_each(?)))')}, 0)`
+
 /**
  * 数える額の行: 月の合計・予算残・へそくり・推移・総計が足す商品の行(商品 1 つごとの支出・日付・商品カテゴリ・種類・額)。
  * FROM に別名を付けて置き、外の WHERE で日付・種類を絞る(SQLite が中に畳むので日付の索引が効く)

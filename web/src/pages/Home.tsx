@@ -188,7 +188,7 @@ function AccountPanel({ account }: { account: Account | null }) {
         <span className="savings-label">
           へそくり
           <InfoTip label="へそくりの説明">
-            <p>家計の口座の残高を入れると、結婚資金・取り置き・今月の分を除いた残りをへそくりとして出します。</p>
+            <p>月末に家計の口座の残高を入れると、結婚資金・固定費・今月の支出・取り置き・残り予算を引いた残りをへそくりとして出します。数字は次に残高を入れるまで変わりません。</p>
           </InfoTip>
         </span>
         {enter}
@@ -217,17 +217,7 @@ function AccountPanel({ account }: { account: Account | null }) {
             </span>
           </summary>
           <dl className="plain acct">
-            {rows.sources.map((r) => (
-              <div key={r.label} className="lrow sub">
-                <dt>{r.label}</dt>
-                <dd className="num">{yen(r.amount)}</dd>
-              </div>
-            ))}
-            <div className="lrow">
-              <dt>使える家計のお金</dt>
-              <dd className="num">{yen(rows.available)}</dd>
-            </div>
-            {rows.reserves.map((r) => (
+            {rows.map((r) => (
               <div key={r.label} className="lrow sub">
                 <dt>{r.label}</dt>
                 <dd className="num">{yen(r.amount)}</dd>
@@ -251,7 +241,6 @@ function AccountPanel({ account }: { account: Account | null }) {
 function balanceError(e: unknown): string {
   if (shownInBar(e)) return BAR_ERROR_TEXT
   if (!(e instanceof ApiError) || e.status === null) return '通信できませんでした。通信のある所でもう一度押してください。'
-  if (e.code === 'future_date') return '今日より後の日は入れられません。'
   return '保存できませんでした。もう一度押してください。'
 }
 
@@ -260,14 +249,13 @@ function BalanceDialog({ open, onClose }: { open: boolean; onClose: () => void }
   const ref = useModal(open)
   const titleId = useId()
   const amountRef = useRef<HTMLInputElement>(null)
-  const dateRef = useRef<HTMLInputElement>(null)
   const [error, setError] = useState<string | null>(null)
   const close = () => {
     setError(null)
     onClose()
   }
   const save = useMutation({
-    mutationFn: (b: { recordedOn: string; amount: number }) => api.request('POST /api/account/balance', {}, b),
+    mutationFn: (b: { amount: number }) => api.request('POST /api/account/balance', {}, b),
     onSuccess: close,
     onError: (e) => setError(balanceError(e)),
     // ホームの鍵は月の問い合わせを含む(`/api/home?month=…`)ので、前の部分で当てる(在庫の画面と同じ)
@@ -276,23 +264,17 @@ function BalanceDialog({ open, onClose }: { open: boolean; onClose: () => void }
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const amount = parseYen(amountRef.current?.value ?? '')
-    const recordedOn = dateRef.current?.value ?? ''
     if (amount === null || amount < 0 || amount > BALANCE_MAX) return setError('残高を 0 から 100 億までの数で入れてください。')
-    if (recordedOn === '') return setError('日を入れてください。')
-    save.mutate({ recordedOn, amount })
+    save.mutate({ amount })
   }
   return (
     <dialog ref={ref} className="sheet" aria-labelledby={titleId} onClose={close}>
       {open && (
         <form onSubmit={submit}>
-          <h2 id={titleId}>家計の口座の残高</h2>
+          <h2 id={titleId}>今日の家計の口座の残高</h2>
           <label className="fld">
             <span>残高(円)</span>
             <input ref={amountRef} name="amount" inputMode="numeric" required autoFocus />
-          </label>
-          <label className="fld">
-            <span>いつの残高か</span>
-            <input ref={dateRef} name="recordedOn" type="date" required defaultValue={jstDate()} max={jstDate()} />
           </label>
           {error && (
             <p className="ferr" role="alert">

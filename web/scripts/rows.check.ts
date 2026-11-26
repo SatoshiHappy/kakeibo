@@ -36,7 +36,6 @@ import * as contributionPayments from '../worker/db/contribution_payments'
 import * as readsContributions from '../worker/db/reads/contributions'
 import * as readsAccount from '../worker/db/reads/account'
 import * as weddingFund from '../worker/db/wedding_fund_amounts'
-import * as assetBalances from '../worker/db/asset_balances'
 import { contributions } from '../worker/routes/contributions'
 import { expenseForm } from '../worker/routes/expenseForm'
 import { expenses } from '../worker/routes/expenses'
@@ -167,9 +166,9 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   direct.push(readsReconcile.reconcileRows(from, to, -1, []), readsReconcile.freeExpensesInRange(from, to), readsReconcile.rejectionsInRange(from, to))
   direct.push(readsRecurring.dueRecurring('2100-12-31'))
   // 口座の内訳(表 AB)。写しに残高の更新が無ければホームの口が読まないので、直接流す
-  direct.push(readsContributions.extras(['extra']), weddingFund.weddingFundAmounts(), assetBalances.latestHouseholdBalance())
-  direct.push(readsAccount.paymentTimes(), readsAccount.bankExpensesAfter('2000-01-01'), readsAccount.cardExpensesByBilling('2000-01'), readsAccount.spentOfKindsUntil(['wedding'], to))
-  direct.push(readsAccount.carriedReserve(['variable'], thisMonth), readsAccount.monthRestNotCarried(['variable'], thisMonth), readsAccount.fixedAheadThisMonth(['fixed'], '2000-01-01', '2100-12-31'))
+  direct.push(readsContributions.extras(['extra']), weddingFund.weddingFundAmounts(), readsAccount.latestAccount())
+  direct.push(readsAccount.cardExpensesByBilling(['extra'], ['wedding'], '2000-01'), readsAccount.spentOfKindsUntil(['wedding'], to))
+  direct.push(readsAccount.carriedReserve(['variable'], thisMonth), readsAccount.monthRestNotCarried(['variable'], thisMonth), readsAccount.fixedAheadThisMonth(['fixed'], '2100-12-31'))
   for (const r of direct) {
     try {
       await run(db, r)

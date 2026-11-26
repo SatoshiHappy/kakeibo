@@ -131,10 +131,10 @@ export function deleteExpense(id: number, baseUpdatedAt: string) {
   return [deleteExpenseAt(id, baseUpdatedAt), refuseUnclaimed(id)] as const
 }
 
-/** 人の支出 1 件の id と日付(人の操作の前の確かめ) */
+/** 人の支出 1 件の id・自然な鍵(client_request_id。精算済みの印を移す carrySettlement が使う)・日付・決済方法(人の操作の前の確かめ) */
 export const personExpense = read(
-  `SELECT id, occurred_on, payment_method FROM entries WHERE id = ? AND kind = 'expense' AND origin IN ${BY_PERSON_ORIGINS}`,
-  z.strictObject({ id: int, occurred_on: text, payment_method: text }),
+  `SELECT id, client_request_id, occurred_on, payment_method FROM entries WHERE id = ? AND kind = 'expense' AND origin IN ${BY_PERSON_ORIGINS}`,
+  z.strictObject({ id: int, client_request_id: text, occurred_on: text, payment_method: text }),
   (id: number) => [id],
 )
 

@@ -30,13 +30,12 @@ export const codeLabel = z.strictObject({ code: z.string(), label: z.string() })
 /** 口座の内訳(表 AB。ホームの今月だけ) */
 export const account = z.strictObject({
   balance: z.strictObject({ recordedOn: isoDate, amount: int }),
-  bankNow: int,
+  wedding: int,
+  fixed: int,
   cardUnbilled: int,
   receivable: int,
-  available: int,
-  wedding: int,
   reserved: int,
-  thisMonth: int,
+  budgetRest: int,
   hesokuri: int,
   weddingShortage: int,
 })

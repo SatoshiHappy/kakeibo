@@ -1,7 +1,7 @@
 // 次に振り込む額(表 TR)。正本: docs/設計/データと照合.md 表 TR
 import { describe, expect, it } from 'vitest'
 import { contributionAt, effectiveAmountRow } from '../shared/contributions'
-import { extraShares, extrasTotalOf, nextContribution, nextMonth, recordedContributions, splitExtra, type Advance, type ExtraShare, type Payment } from '../worker/domain/contributions'
+import { extraShares, extrasTotalOf, nextContribution, nextMonth, pendingExtraShares, recordedContributions, splitExtra, type Advance, type ExtraShare, type Payment } from '../worker/domain/contributions'
 
 const adv = (id: number, amount: number, updatedAt: string): Advance => ({ expenseId: id, occurredOn: '2026-11-01', storeName: `店${id}`, amount, updatedAt })
 const pay = (month: string, due: number, paid: number, advancesTotal: number, createdAt: string, extrasTotal = 0): Payment => ({ month, due, paid, advancesTotal, extrasTotal, createdAt })
@@ -157,7 +157,7 @@ describe('月に効く行(画面の負担額の画面も使う。データと照
   })
 })
 
-const ext = (id: number, amount: number, share: number, updatedAt: string): ExtraShare => ({ expenseId: id, occurredOn: '2026-11-08', storeName: `店${id}`, amount, share, updatedAt })
+const ext = (id: number, amount: number, share: number, updatedAt: string, createdAt = updatedAt): ExtraShare => ({ expenseId: id, occurredOn: '2026-11-08', storeName: `店${id}`, amount, share, updatedAt, createdAt })
 const people2 = [
   { userId: 1, contribution: 180000 },
   { userId: 2, contribution: 120000 },
@@ -201,9 +201,9 @@ describe('表 TX 特別費の上乗せの分け方', () => {
     const amounts1 = [{ fromMonth: '2026-11', amount: 90000 }, { fromMonth: '2026-12', amount: 180000 }]
     const amounts2 = [{ fromMonth: '2026-11', amount: 60000 }, { fromMonth: '2026-12', amount: 0 }]
     const extras = [
-      { expenseId: 1, occurredOn: '2026-10-30', storeName: 'a', amount: 500000, updatedAt: 'x' },
-      { expenseId: 2, occurredOn: '2026-11-08', storeName: 'b', amount: 1000, updatedAt: 'x' },
-      { expenseId: 3, occurredOn: '2026-12-01', storeName: 'c', amount: 1000, updatedAt: 'x' },
+      { expenseId: 1, occurredOn: '2026-10-30', storeName: 'a', amount: 500000, updatedAt: 'x', createdAt: 'x' },
+      { expenseId: 2, occurredOn: '2026-11-08', storeName: 'b', amount: 1000, updatedAt: 'x', createdAt: 'x' },
+      { expenseId: 3, occurredOn: '2026-12-01', storeName: 'c', amount: 1000, updatedAt: 'x', createdAt: 'x' },
     ]
     const by = extraShares(extras, [
       { userId: 1, amounts: amounts1 },
@@ -250,5 +250,14 @@ describe('表 TR の上乗せ(表 TX の分を次の振込に足す)', () => {
     const less = nextContribution('2026-12', 1000, [pay('2026-11', 1000, 1000, 0, '2026-11-25T00:00:00Z', 300)], [], extras)
     expect(less).toMatchObject({ amount: 1360, carried: 300, extraChange: 60 })
     sums(1000, less)
+  })
+})
+
+describe('表 AB まだ振り込まれていない上乗せ(pendingExtraShares)', () => {
+  const pay = (createdAt: string) => ({ month: '2026-11', due: 1, paid: 1, advancesTotal: 0, extrasTotal: 0, createdAt })
+  it('記録が無ければ全部。記録があれば、その時刻以後に入れた特別費だけ(記録の前に入れて後で直したものは数えない。境の同じ秒は後に数える)', () => {
+    const xs = [ext(1, 100, 60, '2026-12-05T00:00:00Z', '2026-11-20T00:00:00Z'), ext(2, 200, 120, '2026-11-26T00:00:00Z', '2026-11-26T00:00:00Z'), ext(3, 300, 180, '2026-11-25T23:59:59Z', '2026-11-25T23:59:59Z')]
+    expect(pendingExtraShares([], xs).map((x) => x.expenseId)).toEqual([1, 2, 3])
+    expect(pendingExtraShares([pay('2026-11-26T00:00:00Z')], xs)).toEqual([{ expenseId: 2, share: 120 }])
   })
 })
