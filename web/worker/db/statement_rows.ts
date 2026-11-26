@@ -1,8 +1,8 @@
 // 明細データ(statement_rows)。正本: docs/設計/データと照合.md §1.9・§2.2〜§2.4・§3.0
 // 楽天カードだけの列(請求月・利用者)を NULL 不可で読む文は、取り込み先が楽天カードだけの間の形(取り込み先を足すときに口の形と一緒に直す)
 import { z } from 'zod'
-import { int, intOrNull, originOrNull, text, textOrNull } from './columns'
-import { ROW_BY_KEY, ENTRY_BY_KEY, FREE_PERSON_EXPENSE_SQL, IMPORT_BY_KEY, rowKeyBinds, type RowKey } from './parts'
+import { flag, int, intOrNull, originOrNull, text, textOrNull } from './columns'
+import { ROW_BY_KEY, ENTRY_BY_KEY, FREE_PERSON_EXPENSE_SQL, FREE_STATEMENT_ROW_SQL, IMPORT_BY_KEY, rowKeyBinds, UNREGISTERED_EXPENSE_OF_ROW_SQL, type RowKey } from './parts'
 import { read, write } from './run'
 
 /** 支出に紐づいた明細データ(支出 1 件の詳しい形) */
@@ -18,8 +18,20 @@ export const occurredOnOfExpenseStatementRows = read('SELECT occurred_on FROM st
 
 /** 額のある全部の明細データ(要確認) */
 export const pricedStatementRows = read(
-  `SELECT id, occurred_on, description, card_user, amount, entry_id, entry_origin FROM statement_rows WHERE amount IS NOT NULL`,
-  z.strictObject({ id: int, occurred_on: text, description: text, card_user: text, amount: int, entry_id: intOrNull, entry_origin: originOrNull }),
+  `SELECT sr.id, sr.occurred_on, sr.description, sr.card_user, sr.amount, sr.entry_id, sr.entry_origin,
+          ${FREE_STATEMENT_ROW_SQL} AS free, ${UNREGISTERED_EXPENSE_OF_ROW_SQL} AS unregistered_expense_id
+   FROM statement_rows sr WHERE sr.amount IS NOT NULL`,
+  z.strictObject({
+    id: int,
+    occurred_on: text,
+    description: text,
+    card_user: text,
+    amount: int,
+    entry_id: intOrNull,
+    entry_origin: originOrNull,
+    free: flag,
+    unregistered_expense_id: intOrNull,
+  }),
 )
 
 /** 額のある明細データ 1 つの利用日と額 */
@@ -31,8 +43,9 @@ export const pricedStatementRow = read(
 
 /** 明細データ 1 つ(人の操作の前の確かめ) */
 export const statementRowForAction = read(
-  'SELECT id, occurred_on, amount, entry_id, entry_origin FROM statement_rows WHERE id = ?',
-  z.strictObject({ id: int, occurred_on: text, amount: intOrNull, entry_id: intOrNull, entry_origin: originOrNull }),
+  `SELECT sr.id, sr.occurred_on, sr.amount, sr.entry_id, sr.entry_origin, ${UNREGISTERED_EXPENSE_OF_ROW_SQL} AS unregistered_expense_id
+   FROM statement_rows sr WHERE sr.id = ?`,
+  z.strictObject({ id: int, occurred_on: text, amount: intOrNull, entry_id: intOrNull, entry_origin: originOrNull, unregistered_expense_id: intOrNull }),
   (id: number) => [id],
 )
 

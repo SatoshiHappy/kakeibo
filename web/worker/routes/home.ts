@@ -1,5 +1,6 @@
 // ホームの口(1 つの画面は API 1 回。基盤 §2.3)。正本: docs/設計/データと照合.md §4.5
 import { Hono } from 'hono'
+import { matchWindowDays } from '../domain/match'
 import { savings } from '../domain/savings'
 import { soonOrder } from '../domain/stock'
 import { month } from '../../shared/contracts/inputs'
@@ -22,7 +23,7 @@ home.get('/', async (c) => {
   const [itemCategories, drafts, review, stock, saved] = await Promise.all([
     itemCategoryAmounts(db, { start: `${m.data}-01`, months: 1 }, m.data),
     first(db, draftCount()),
-    reviewItems(db, Number(c.env.MATCH_WINDOW_DAYS)),
+    reviewItems(db, matchWindowDays(c.env)),
     stockOverview(db, new Date()),
     // へそくり(§4.13): 今月を見ているときだけ読む(表 X の X5 は出さない)
     m.data === thisMonth ? readSavingsMonths(db, thisMonth).then(savings) : null,

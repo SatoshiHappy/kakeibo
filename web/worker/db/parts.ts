@@ -26,6 +26,14 @@ export const ADVANCE_OWNER_SQL = `(SELECT a.owner_id FROM assets a WHERE a.id = 
 export const FREE_PERSON_EXPENSE_SQL = `e.kind = 'expense' AND e.origin IN ${BY_PERSON_ORIGINS} AND ${ADVANCE_OWNER_SQL} IS NULL
   AND NOT EXISTS (SELECT 1 FROM statement_rows c WHERE c.entry_id = e.id)`
 
+/**
+ * 突き合わせの相手になる「自由な明細データ」`sr`(データと照合 §3.0 の自由な行 R: 紐づいていないか、未登録の支出の行)。`sr` は statement_rows の別名。
+ * 突き合わせ・要確認の一覧・探して足すが同じ条件を使う(棚卸し C-1)
+ */
+export const FREE_STATEMENT_ROW_SQL = `(sr.entry_id IS NULL OR sr.entry_origin IN ${STANDS_FOR_ROW_ORIGINS})`
+/** 未登録の支出の行なら、その支出の id(人の支出に紐づいた・紐づいていない行は NULL)。`sr` は statement_rows の別名 */
+export const UNREGISTERED_EXPENSE_OF_ROW_SQL = `CASE WHEN sr.entry_origin IN ${STANDS_FOR_ROW_ORIGINS} THEN sr.entry_id END`
+
 // 額の部品(基盤 §8.4 の E3: 商品の額を足すのはこの部品だけ。文の検査のテストが部品の外の足し算を落とす)
 
 /** 商品の額の和(cond で商品を絞る)。支出の額とその内訳は、この 1 つの式から作る(足し方を変えるときはここだけ) */
@@ -47,8 +55,12 @@ export const AMOUNT_BY_CATEGORY_SQL = itemAmount('entry_id = n.entry_id AND +cat
 export const COUNTED_SQL = `(SELECT i.entry_id, e.occurred_on, i.category_id, k.kind, i.amount
   FROM items i JOIN entries e ON e.id = i.entry_id JOIN item_categories k ON k.id = i.category_id)`
 
-/** 支出 e の紐づいた明細データの額の和と支出の額の差(金額不一致。表 A-3)。`e` は entries の別名 */
-export const DIFF_SQL = `(SELECT SUM(amount) FROM statement_rows WHERE entry_id = e.id) - ${AMOUNT_SQL}`
+/**
+ * 支出 e の紐づいた明細データの額の和と支出の額の差(金額不一致。表 A-3)。紐づいた明細データが無ければ NULL。`e` は entries の別名。
+ * 差を出すのはこの部品だけ(口の JS で額から引き直さない。突き合わせの定義を 1 つに = 棚卸し C-1)
+ */
+export const DIFF_SQL = `CASE WHEN EXISTS (SELECT 1 FROM statement_rows WHERE entry_id = e.id)
+  THEN COALESCE((SELECT SUM(amount) FROM statement_rows WHERE entry_id = e.id), 0) - ${AMOUNT_SQL} END`
 
 /** 商品カテゴリ c の、月 month(YYYY-MM の式)に効く予算(from_month がその月以前で最も新しい行。データと照合 §1.4)。`c` は item_categories の別名 */
 const budgetAt = (month: string) => `(SELECT b.amount FROM budgets b WHERE b.category_id = c.id AND b.from_month <= ${month} ORDER BY b.from_month DESC LIMIT 1)`

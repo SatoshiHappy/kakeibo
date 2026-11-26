@@ -7,8 +7,8 @@
 - `npm run typecheck`(`tsc -b`)・`npm run lint`(`oxlint`)
 - `npm run e2e` = 開発サーバーを相手にする E2E(`e2e/`。WebKit の 390px・402px)→ 本番のビルドを相手にする E2E(`e2e-preview/`。Service Worker と表 K)。WebKit は WSL に OS のライブラリが要る(入れ済み。入れ直すなら `sudo env "PATH=$PATH" npx playwright install-deps webkit`)
 
-## 作り変え(基盤 §8)の各段の終わりに走らせる検査
-上の検査に加えて走らせる(時間がかかるので、変更のたびには走らせない)。
+## 区切りごとに走らせる検査(2026-11-26 棚卸しのステップ 2 の 4・ステップ 3 の 11)
+上の検査に加えて、次の区切りで走らせる(時間がかかるので、変更のたびには走らせない): 機能のまとまりを足し終えたとき(設計の棚卸しと同じ区切り)・置き場の移し替えや作り変えのステップの前と後(前後で比べ、下がれば原因を分けられるように)。測った値は基盤 §8.4 の E4・E5 の行に日付と残す。
 - `npm run speed` = 速さの基準(`e2e-speed/`。本番のビルドで 2 回目に開いたとき中身が 500 ms 未満で出るか。基盤 §8.4 の E5)
 - `npm run mutation` = 計算だけの関数のミューテーションテスト(検出率 80% 未満で落ちる。基盤 §8.4 の E4)。対象のファイルは `stryker.config.json` の `mutate`。結果の画面は `reports/mutation/`(git に入れない)
 
@@ -82,7 +82,7 @@
 - 層の関数は `read(文, 行の schema, 束ねる値を作る関数)`・`write(文, 束ねる値を作る関数)` で定義し、文・束ねる値・schema のただのデータを返す。口・突き合わせ・Cron はそれを集めて `run(db, ...)` に渡す。行の型は手で書かず、schema(`z.strictObject`。列の型は `worker/db/columns.ts`)から取る(`RowOf<typeof 読む文>`)。
 - 文は定数(実行時の値で文を変えない)。有無で変わる条件は束ねる値で分ける(`? IS NULL OR …`)。同じ batch で前の文が入れた行も既にある行も、自然な鍵の副問い合わせ(`worker/db/parts.ts` の `ENTRY_BY_KEY`・`ROW_BY_KEY` など)で引く。
 - 置き場: 書く文(INSERT・UPDATE・DELETE)は書く表のファイル `worker/db/<表>.ts`。読む文は、文の中(副問い合わせを含む)に出る表が 1 つならその表のファイル、2 つ以上なら `worker/db/reads/<使う口・処理のファイル名>.ts`(2 つ以上の口が使う読みは、その 1 つのファイルに置き、ほかの口はそれを読む)。ファイルをまたいで埋める部品は `worker/db/parts.ts`。同じファイルに入る同じ文(空白の違いだけ)は 1 つにする。
-- 写しを作らない: 商品の額を足すのは `parts.ts` の額の部品だけ: 「支出の額」(`AMOUNT_SQL` = 1 件の支出の商品の額の和。商品カテゴリごとの内訳は `AMOUNT_BY_CATEGORY_SQL`)と「数える額」(`COUNTED_SQL` = 月の合計・予算残・へそくり・推移・総計が足す商品の行)。効く予算は `BUDGET_SQL`(月を束ねる値で渡す)・`BUDGET_OF_MONTH_SQL`(月を並べる読みの列で渡す)だけ(どちらも `parts.ts` の同じ式。JS に効く予算の規則を写さない)。支出と商品を作る文は出所によらず `insertExpense`・`insertItem` の 1 つずつ(列を足すときはそこだけ。基盤 §8.4 の E3)。
+- 写しを作らない: 商品の額を足すのは `parts.ts` の額の部品だけ: 「支出の額」(`AMOUNT_SQL` = 1 件の支出の商品の額の和。商品カテゴリごとの内訳は `AMOUNT_BY_CATEGORY_SQL`)と「数える額」(`COUNTED_SQL` = 月の合計・予算残・へそくり・推移・総計が足す商品の行)。効く予算は `BUDGET_SQL`(月を束ねる値で渡す)・`BUDGET_OF_MONTH_SQL`(月を並べる読みの列で渡す)だけ(どちらも `parts.ts` の同じ式。JS に効く予算の規則を写さない)。支出と商品を作る文は出所によらず `insertExpense`・`insertItem` の 1 つずつ(列を足すときはそこだけ。基盤 §8.4 の E3)。突き合わせの定義も 1 つずつ(棚卸し C-1): 自由な人の支出 = `FREE_PERSON_EXPENSE_SQL`・自由な明細データ = `FREE_STATEMENT_ROW_SQL`(未登録の支出の id = `UNREGISTERED_EXPENSE_OF_ROW_SQL`)・明細データとの差 = `DIFF_SQL`(どれも `parts.ts`。口の JS は読んだ列を使い、条件を引き直さない。`test/statements.test.ts` が部品の外の写しを落とす)、候補の条件 = `domain/match.ts` の `couldBeSamePurchase`、日の幅 = `matchWindowDays`。
 - 入出金の表(`entries`)は支出・収入・資金移動を持つ。支出として読む文は `kind = 'expense'` で絞る(収入・資金移動を支出の一覧・集計・突き合わせに混ぜない = 基盤 §8.4 の E7。`test/home.test.ts` が確かめる)。制約の誤りの文で表の名前を見る判定は層に置く(`isRefusedEdit`・`isDuplicateEntryRequest` など)。
 - 表を作り直す移行を足したら、本番の写しで前後を比べる: `MIGRATE_BACKUP=<書き出した .sql> npm run check:migrate`(`scripts/migrate.check.mjs`。確かめの一覧は `scripts/migrate.checks.mjs` を移行ごとに書き直す。本番の写しは npm test に入れない)。 本番の写しに無い行の形は、合成の写し `scripts/fixtures/ledger-before-0004.sql`(移行 0004 の前の形。家族の記録を使わない)を同じ `MIGRATE_BACKUP`・`ROWS_BACKUP` に渡して通す(移行の前の形の写しを足すときは同じ所に置く)。
 - 文の検査: `test/statements.test.ts` が層の全部の文に、移行を当てた D1 で `EXPLAIN` を掛ける(表・列の名前と値の数の誤りを落とす)。文の中の文字に `?` を書かない(値の数を `?` で数えるため)。

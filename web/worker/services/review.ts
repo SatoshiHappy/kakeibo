@@ -1,7 +1,7 @@
 // 確かめる一覧の項目(表 L)を読んで組む。一覧の口(routes/review.ts)とホームの件数(routes/home.ts)が使う。正本: docs/設計/データと照合.md 表 A-2・表 A-3・表 L
 import { addMonths } from '../../shared/dates'
 import { originHas } from '../../shared/origins'
-import { dayDiff, Matcher, type FreeExpense, type FreeRow } from '../domain/match'
+import { couldBeSamePurchase, Matcher, type FreeExpense, type FreeRow } from '../domain/match'
 import { allRejections } from '../db/match_rejections'
 import { personExpensesForReview } from '../db/reads/review'
 import { run, type RowOf } from '../db/run'
@@ -25,14 +25,14 @@ export async function reviewItems(db: D1Database, w: number) {
   const rejections = rejectionRows.map((r) => ({ rowId: r.statement_row_id, expenseId: r.entry_id }))
   const covered = coveredMonths(months.map((m) => m.billing_month))
 
-  const freeStatementRows = statementRows.filter((ch) => ch.entry_id === null || originHas(ch.entry_origin, 'standsForRow'))
+  const freeStatementRows = statementRows.filter((ch) => ch.free === 1)
   const freeRows: FreeRow[] = freeStatementRows.map((ch) => ({
     id: ch.id,
     occurredOn: ch.occurred_on,
     amount: ch.amount,
-    unregisteredExpenseId: originHas(ch.entry_origin, 'standsForRow') ? ch.entry_id : null,
+    unregisteredExpenseId: ch.unregistered_expense_id,
   }))
-  const freeExpenseRows = expenses.filter((e) => e.charge_count === 0)
+  const freeExpenseRows = expenses.filter((e) => e.free === 1)
   const freeExpenses: FreeExpense[] = freeExpenseRows.map((e) => ({
     id: e.id,
     occurredOn: e.occurred_on,
@@ -69,17 +69,15 @@ export async function reviewItems(db: D1Database, w: number) {
       (ch) =>
         originHas(ch.entry_origin, 'byPerson') &&
         ch.entry_id !== p.id &&
-        ch.amount === p.amount &&
-        dayDiff(ch.occurred_on, p.occurredOn) <= w &&
-        (ch.occurred_on === p.occurredOn || p.cardCompatible) &&
+        couldBeSamePurchase({ occurredOn: ch.occurred_on, amount: ch.amount }, p, w) &&
         !rejected.has(`${ch.id}:${p.id}`),
     )
     items.push({ type: 'no_statement', expense: presentExpense(e), duplicateSuspects: similar.map(presentStatementRow) })
   }
   // L4: 紐づけ済みの支出の差(表 A-3)
-  for (const e of expenses.filter((e) => e.charge_count > 0)) {
-    const diff = (e.charge_total ?? 0) - e.amount
-    if (diff === 0 || e.accepted_diff === diff) continue
+  for (const e of expenses) {
+    const diff = e.diff
+    if (diff === null || diff === 0 || e.accepted_diff === diff) continue
     items.push({
       type: 'diff',
       expense: presentExpense(e),

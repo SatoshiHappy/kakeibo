@@ -17,7 +17,7 @@ export function presentRow(r: ExpenseRow) {
     registeredBy: r.registered_by_name,
     amount: r.amount,
     statementRowCount: r.charge_count,
-    diff: r.charge_count > 0 ? (r.charge_total ?? 0) - r.amount : null,
+    diff: r.diff,
     updatedAt: r.updated_at,
     // 確かめる一覧で人が片付けたか(表 W の W6・W7)
     noStatementAcked: r.no_statement_acked === 1,

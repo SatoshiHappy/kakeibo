@@ -1,7 +1,7 @@
 // 支出の口の読み(2 つ以上の表に触れるもの)。正本: docs/設計/データと照合.md §1.6・§4.8
 import { z } from 'zod'
 import { flag, int, intOrNull, origin, text, textOrNull } from '../columns'
-import { AMOUNT_SQL } from '../parts'
+import { AMOUNT_SQL, DIFF_SQL } from '../parts'
 import { read } from '../run'
 
 // 支出の行(未登録の支出・手数料の支出は登録者を持たないので、登録者の名前は空文字 = 段 7 まで応答の形を保つ)
@@ -10,7 +10,7 @@ const EXPENSE_SELECT = `
          COALESCE(u.display_name, '') AS registered_by_name,
          ${AMOUNT_SQL} AS amount,
          (SELECT count(*) FROM statement_rows WHERE entry_id = e.id) AS charge_count,
-         (SELECT SUM(amount) FROM statement_rows WHERE entry_id = e.id) AS charge_total,
+         ${DIFF_SQL} AS diff,
          EXISTS (SELECT 1 FROM no_statement_acks WHERE entry_id = e.id) AS no_statement_acked,
          (SELECT accepted_diff FROM diff_acks WHERE entry_id = e.id) AS accepted_diff
   FROM entries e LEFT JOIN users u ON u.id = e.registered_by`
@@ -29,7 +29,7 @@ const expenseRowSchema = z.strictObject({
   registered_by_name: text,
   amount: int,
   charge_count: int,
-  charge_total: intOrNull,
+  diff: intOrNull,
   no_statement_acked: flag,
   accepted_diff: intOrNull,
 })

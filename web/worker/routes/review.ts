@@ -2,7 +2,7 @@
 import { WALLET } from '../domain/paidFrom'
 import { Hono, type Context } from 'hono'
 import { originHas } from '../../shared/origins'
-import { Matcher } from '../domain/match'
+import { Matcher, matchWindowDays } from '../domain/match'
 import { reconcileStatements, retryOnStaleAutoLink } from '../services/reconcile'
 import { changed, refusedResponse } from '../http/refused'
 import { nowIso } from '../../shared/dates'
@@ -30,7 +30,7 @@ export const review = new Hono<AppEnv>()
 review.get('/', async (c) => {
   const db = c.var.db
   const [items, methods] = await Promise.all([
-    reviewItems(db, Number(c.env.MATCH_WINDOW_DAYS)),
+    reviewItems(db, matchWindowDays(c.env)),
     all(db, methodLabels()),
   ])
   return c.json({ items, paymentMethods: methods })
@@ -75,12 +75,11 @@ async function link(c: Context<AppEnv>) {
   if (originHas(statementRow.entry_origin, 'byPerson')) return c.json({ error: 'statement_row_already_linked' }, 409) // 付け替えは先に外す
   // 立て替え(支払元が人の財布)は明細データを持たない(表 PF の PF7。紐づけると家計が払った額をその人に返すため。先に支払元を直させる)
   if (expense.payment_method === WALLET) return c.json({ error: 'wallet_with_statement' }, 409)
-  const unregisteredExpenseId = originHas(statementRow.entry_origin, 'standsForRow') ? statementRow.entry_id : null
   const writes = [
-    linkToPerson(statementRow.id, expense.id, unregisteredExpenseId),
+    linkToPerson(statementRow.id, expense.id, statementRow.unregistered_expense_id),
     // 読んだ後に明細データの紐づけ先が変わっていた(0 行)なら batch ごと断る(表 VR の VR17。後の掛け直しを読んだときの紐づけで書かない)
     refuseUnlinked(statementRow.id, expense.id),
-    ...(unregisteredExpenseId !== null ? [deleteOrphanUnregisteredExpense(unregisteredExpenseId)] : []),
+    ...(statementRow.unregistered_expense_id !== null ? [deleteOrphanUnregisteredExpense(statementRow.unregistered_expense_id)] : []),
   ]
   const matching = await reconcileStatements(db, c.env, [statementRow.occurred_on, expense.occurred_on], {
     excludeRowIds: [statementRow.id],
@@ -145,7 +144,7 @@ async function none(c: Context<AppEnv>) {
   const { statementRow } = await load(db, parsed.data.statementRowId)
   if (!statementRow) return c.json({ error: 'not_found' }, 404)
   if (statementRow.entry_id !== null || statementRow.amount === null) return c.json({ error: 'not_free' }, 409)
-  const w = Number(c.env.MATCH_WINDOW_DAYS)
+  const w = matchWindowDays(c.env)
   const [results, rej] = await run(db, freePersonExpenses(), rejectedExpensesOf(statementRow.id))
   const matcher = new Matcher(
     [{ id: statementRow.id, occurredOn: statementRow.occurred_on, amount: statementRow.amount, unregisteredExpenseId: null }],

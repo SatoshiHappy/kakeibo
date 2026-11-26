@@ -1,5 +1,6 @@
 // 明細の取り込みの口。正本: docs/設計/データと照合.md 表 C・§1.8・§1.9・§2.3
 import { SERVER_KEY } from '../../shared/server-keys'
+import { matchWindowDays } from '../domain/match'
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import { reconcileStatements, retryOnStaleAutoLink } from '../services/reconcile'
@@ -152,7 +153,7 @@ async function importStatement(c: Context<AppEnv>) {
   // 画面の結果(データと照合 §4.10): 今回入れた行の行き先と、取り込んだ後の確かめることの数
   const [dest, items] = await Promise.all([
     first(db, importDestinations(importKey)),
-    reviewItems(db, Number(c.env.MATCH_WINDOW_DAYS)),
+    reviewItems(db, matchWindowDays(c.env)),
   ])
   return c.json(
     {

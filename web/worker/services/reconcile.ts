@@ -10,7 +10,7 @@ import type { RowKey } from '../db/parts'
 import { freeExpensesInRange, reconcileRows, rejectionsInRange } from '../db/reads/reconcile'
 import { STATEMENT_PAYMENT_METHOD } from '../domain/statement-csv'
 import { run, type Write } from '../db/run'
-import { dayDiff, Matcher, type FreeExpense, type FreeRow } from '../domain/match'
+import { dayDiff, Matcher, type FreeExpense, type FreeRow, matchWindowDays } from '../domain/match'
 import { addDays, nowIso } from '../../shared/dates'
 
 type Env = { MATCH_WINDOW_DAYS: string }
@@ -40,7 +40,7 @@ export type Overlay = {
  */
 export async function reconcileStatements(db: D1Database, env: Env, dates: string[], overlay: Overlay = {}): Promise<Write[]> {
   if (dates.length === 0) return []
-  const w = Number(env.MATCH_WINDOW_DAYS)
+  const w = matchWindowDays(env)
   const sorted = [...dates].sort()
   // 対象の行は ±w、その候補の支出と D(P) の行は ±2w の中にある
   const from = addDays(sorted[0], -2 * w)

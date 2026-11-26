@@ -2,7 +2,7 @@
 // 文の検査(基盤 §8.1): 層(worker/db/)に置いた全部の定数の文を、移行を当てた D1 にコンパイルさせ、表・列の名前と値の数の誤りを落とす。
 // 手元の D1(miniflare)で測るので、本番の D1 との版の違いは拾わない(基盤 §8.1 の代償)
 import { describe, expect, it } from 'vitest'
-import { AMOUNT_BY_CATEGORY_SQL, AMOUNT_SQL, COUNTED_SQL } from '../worker/db/parts'
+import { AMOUNT_BY_CATEGORY_SQL, AMOUNT_SQL, COUNTED_SQL, DIFF_SQL, FREE_STATEMENT_ROW_SQL, UNREGISTERED_EXPENSE_OF_ROW_SQL } from '../worker/db/parts'
 import { allStatements } from '../worker/db/run'
 import { insertItem } from '../worker/db/items'
 import { explainError, queryPlan } from './db'
@@ -64,6 +64,29 @@ describe('文の検査', () => {
 
   it('E3: 層の文が商品の額を足すのは額の部品(支出の額とその内訳・数える額)だけ', () => {
     expect(allStatements().filter(sumsItemAmount)).toEqual([])
+  })
+
+  // 棚卸し C-1: 突き合わせの「自由な明細データ」と「明細データとの差」を書くのは部品(FREE_STATEMENT_ROW_SQL・UNREGISTERED_EXPENSE_OF_ROW_SQL・DIFF_SQL)だけ。
+  // 部品を除いた文に、紐づいていない行の条件(entry_id IS NULL OR … entry_origin IN)か、明細データの額の和(SUM(amount) FROM statement_rows)が残れば落とす
+  const definesMatchRule = (sql: string) => {
+    const rest = [FREE_STATEMENT_ROW_SQL, UNREGISTERED_EXPENSE_OF_ROW_SQL, DIFF_SQL].reduce((t, part) => t.replaceAll(part, ''), sql)
+    return /entry_id\s+IS\s+NULL\s+OR\s+(\w+\.)?entry_origin\s+IN/i.test(rest) || /SUM\(\s*(\w+\.)?amount\s*\)\s+FROM\s+statement_rows/i.test(rest)
+  }
+
+  it('C-1 の検査が効く: 部品の外で自由な明細データ・明細データとの差を書く文を見つけ、部品を使う文は通す', () => {
+    for (const bad of [
+      "SELECT id FROM statement_rows WHERE entry_id IS NULL OR entry_origin IN ('statement_purchase')",
+      "SELECT id FROM statement_rows ch WHERE (ch.entry_id IS NULL OR ch.entry_origin IN ('statement_purchase'))",
+      'SELECT (SELECT SUM(amount) FROM statement_rows WHERE entry_id = e.id) - 1 FROM entries e',
+      'SELECT (SELECT SUM(c.amount) FROM statement_rows c WHERE c.entry_id = e.id) FROM entries e',
+    ])
+      expect(definesMatchRule(bad), bad).toBe(true)
+    expect(definesMatchRule(`SELECT ${UNREGISTERED_EXPENSE_OF_ROW_SQL} FROM statement_rows sr WHERE ${FREE_STATEMENT_ROW_SQL}`)).toBe(false)
+    expect(definesMatchRule(`SELECT ${DIFF_SQL} FROM entries e`)).toBe(false)
+  })
+
+  it('C-1: 層の文が自由な明細データ・明細データとの差を書くのは部品だけ', () => {
+    expect(allStatements().filter(definesMatchRule)).toEqual([])
   })
 
   it('商品を入れる文(手数料の商品カテゴリの推定を含む)は商品の表を全部読まない(支出の索引で引く)', async () => {

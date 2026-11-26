@@ -23,6 +23,20 @@ export type Decision =
 const DAY = 24 * 60 * 60 * 1000
 export const dayDiff = (a: string, b: string) => Math.round(Math.abs(Date.parse(a) - Date.parse(b)) / DAY)
 
+/** 突き合わせの日の幅 w(設定の MATCH_WINDOW_DAYS。口・突き合わせが同じ読み方をする) */
+export const matchWindowDays = (env: { MATCH_WINDOW_DAYS: string }) => Number(env.MATCH_WINDOW_DAYS)
+
+/**
+ * 明細データの行と支出が同じ買い物でありうるか(候補の条件。§3.0): 額が等しく、日の差が w 以下で、同じ日でなければカードと合う決済方法。
+ * 突き合わせの候補(Matcher)と、要確認の重複の疑い(ほかの人の支出に紐づいた似た行)が同じ条件を使う(棚卸し C-1)。拒否の組は呼ぶ側が見る
+ */
+export function couldBeSamePurchase(r: { occurredOn: string; amount: number }, p: { occurredOn: string; amount: number; cardCompatible: boolean }, windowDays: number) {
+  if (p.amount !== r.amount) return false
+  const diff = dayDiff(p.occurredOn, r.occurredOn)
+  if (diff > windowDays) return false
+  return diff === 0 || p.cardCompatible // §6 の J3: 方法が矛盾するなら同じ日だけ
+}
+
 /** 額ごとに引ける形(候補の条件 (1) は額が等しいこと。全部を総当たりで比べないため) */
 function byAmount<T extends { amount: number }>(list: T[]) {
   const m = new Map<number, T[]>()
@@ -47,11 +61,7 @@ export class Matcher {
   }
 
   private ok(r: FreeRow, p: FreeExpense) {
-    if (p.amount !== r.amount) return false
-    const diff = dayDiff(p.occurredOn, r.occurredOn)
-    if (diff > this.windowDays) return false
-    if (diff !== 0 && !p.cardCompatible) return false // §6 の J3: 方法が矛盾するなら同じ日だけ
-    return !this.rejected.has(`${r.id}:${p.id}`)
+    return couldBeSamePurchase(r, p, this.windowDays) && !this.rejected.has(`${r.id}:${p.id}`)
   }
 
   /** C(R): 候補の自由な支出。expenses を渡さなければ、全部の自由な支出のうち同じ額のものから探す */
