@@ -76,6 +76,9 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
     await send('GET', `/api/summary?month=${thisMonth}`)
     await send('GET', '/api/summary/totals')
     await send('GET', `/api/summary/trend?from=${prevMonth}&to=${thisMonth}`)
+    // 口座の内訳(表 AD)。残高を入れた後のホームは内訳を返す
+    await send('POST', '/api/account/balance', { recordedOn: `${thisMonth}-01`, amount: 100000 })
+    await send('GET', `/api/home?month=${thisMonth}`)
   })
 
   it('商品カテゴリ', async () => {
@@ -135,6 +138,7 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
   it('振込(負担額・振込の記録)', async () => {
     const { id } = await sendJson<{ id: number }>('GET', '/api/me')
     await send('PUT', `/api/contributions/${id}`, { fromMonth: thisMonth, contribution: 1000 })
+    await send('PUT', '/api/contributions/wedding-fund', { fromMonth: thisMonth, amount: 500 })
     const { members } = await sendJson<{ members: { userId: number; next: { month: string } | null }[] }>('GET', '/api/contributions')
     const month = members.find((x) => x.userId === id)!.next!.month
     await send('POST', `/api/contributions/${id}/payments`, { month, paid: 1000 })

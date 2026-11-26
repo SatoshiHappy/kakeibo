@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { budgetTotal, kindOptions, moveId, parseBudget, type PrefItemCategory } from './prefs'
 
-const c = (id: number, kind: string, budget: number | null, retired = false): PrefItemCategory => ({ id, name: `c${id}`, kind, retired, systemRole: null, budget, budgetFrom: budget === null ? null : '2026-11' })
+const c = (id: number, kind: string, budget: number | null, retired = false): PrefItemCategory => ({ id, name: `c${id}`, kind, retired, systemRole: null, carriesOver: false, budget, budgetFrom: budget === null ? null : '2026-11' })
 
 describe('予算の計', () => {
   it('やめていない変動費の商品カテゴリの予算だけを足す(固定費・特別費・やめた商品カテゴリに残った予算は数えない)', () => {
@@ -32,12 +32,12 @@ describe('商品カテゴリの並びを動かす', () => {
 
 describe('商品カテゴリの小窓の種類の選択肢(表 M)', () => {
   it('足すとき・表 M の種類の商品カテゴリを直すときは表 M の並び', () => {
-    const all = [['variable', '変動費'], ['fixed', '固定費'], ['extra', '特別費'], ['savings', 'へそくりから']]
+    const all = [['variable', '変動費'], ['fixed', '固定費'], ['extra', '特別費'], ['wedding', '結婚資金から'], ['savings', 'へそくりから']]
     expect(kindOptions(null).map((k) => [k.code, k.label])).toEqual(all)
     expect(kindOptions('savings').map((k) => [k.code, k.label])).toEqual(all)
   })
   it('M0: 表 M に無い種類の商品カテゴリを直すときは、その code も選択肢に残す(名前だけ直して種類を書き換えないため)', () => {
     expect(kindOptions('loan').at(-1)).toEqual({ code: 'loan', label: 'loan' })
-    expect(kindOptions('loan')).toHaveLength(5)
+    expect(kindOptions('loan')).toHaveLength(6)
   })
 })

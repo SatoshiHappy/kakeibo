@@ -34,7 +34,7 @@ test('推移のへそくり(表 I): 累計の線の枠と題の額が応答に�
     await route.fulfill({ response: res, json: { ...(await res.json()), savings, savingsTotal: -5000 } })
   })
   await page.goto('/trend')
-  const panel = page.getByRole('region', { name: 'へそくりの累計' })
+  const panel = page.getByRole('region', { name: '予算残の累計' })
   await expect(panel.getByRole('heading')).toContainText(yen(-5000))
   await expect(panel).toContainText(`見込み ${yen(1000)}`)
   // I1・I2: 実線と面、今月の見込みの点線と白い点を描く
@@ -55,7 +55,7 @@ test('推移のへそくり(表 I): 累計の線の枠と題の額が応答に�
   })
   await page.getByRole('button', { name: '12か月' }).click()
   await expect(page.getByRole('region', { name: '月ごとの表' }).getByRole('row')).toHaveCount(1 + 12)
-  await expect(page.getByRole('region', { name: 'へそくりの累計' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: '予算残の累計' })).toHaveCount(0)
 })
 
 test('総計: 種類ごとにまとめ、今年・去年・通算を選べる', async ({ page }) => {

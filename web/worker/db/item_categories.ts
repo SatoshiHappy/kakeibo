@@ -8,8 +8,8 @@ export const itemCategoryRetirements = read('SELECT id, retired_at FROM item_cat
 
 /** 新しい商品カテゴリを並びの最後に入れる。名前が重なれば UNIQUE で投げる */
 export const insertItemCategory = write(
-  'INSERT INTO item_categories (name, sort_order, kind) VALUES (?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM item_categories), ?)',
-  (name: string, kind: string) => [name, kind],
+  'INSERT INTO item_categories (name, sort_order, kind, carries_over) VALUES (?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM item_categories), ?, ?)',
+  (name: string, kind: string, carriesOver: boolean) => [name, kind, carriesOver ? 1 : 0],
 )
 
 export const itemCategoryIds = read('SELECT id FROM item_categories', z.strictObject({ id: int }))
@@ -25,7 +25,7 @@ export const itemCategoryState = read(
 )
 
 /**
- * 名前・並び・種類を変える・やめる/戻す(渡さない値は今のまま)。
+ * 名前・並び・種類・繰り越すかを変える・やめる/戻す(渡さない値は今のまま)。
  * retired: undefined = 変えない・true = やめる(やめた時刻は前の値を保つ)・false = 戻す
  */
 export const updateItemCategory = write(
@@ -33,12 +33,14 @@ export const updateItemCategory = write(
      name = COALESCE(?, name),
      sort_order = COALESCE(?, sort_order),
      kind = COALESCE(?, kind),
+     carries_over = COALESCE(?, carries_over),
      retired_at = CASE WHEN ? IS NULL THEN retired_at WHEN ? = 1 THEN COALESCE(retired_at, ?) ELSE NULL END
    WHERE id = ?`,
-  (id: number, b: { name?: string; sortOrder?: number; kind?: string; retired?: boolean }, now: string) => [
+  (id: number, b: { name?: string; sortOrder?: number; kind?: string; retired?: boolean; carriesOver?: boolean }, now: string) => [
     b.name ?? null,
     b.sortOrder ?? null,
     b.kind ?? null,
+    b.carriesOver === undefined ? null : b.carriesOver ? 1 : 0,
     b.retired === undefined ? null : 1,
     b.retired ? 1 : 0,
     now,

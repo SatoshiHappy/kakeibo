@@ -44,11 +44,16 @@ export async function accessToken(opts: TokenOptions = {}) {
 
 export const ORIGIN = 'http://kakeibo.test'
 
-/** 契約の鍵(「メソッド + パス」)ごとのパスの形。パスの中の値(:名前)は 1 つの区切りに当たる */
-const contractPatterns = (Object.keys(contracts) as ContractKey[]).map((key) => {
-  const [method, path] = key.split(' ') as [string, string]
-  return { key, method, re: new RegExp(`^${path.replace(/:[a-zA-Z]+/g, '[^/]+')}$`) }
-})
+/**
+ * 契約の鍵(「メソッド + パス」)ごとのパスの形。パスの中の値(:名前)は 1 つの区切りに当たる。
+ * 値の少ない形を先に見る(`/api/contributions/wedding-fund` を `/api/contributions/:userId` より先に当てる。口のルーターも値の形を数字に絞る)
+ */
+const contractPatterns = (Object.keys(contracts) as ContractKey[])
+  .map((key) => {
+    const [method, path] = key.split(' ') as [string, string]
+    return { key, method, params: (path.match(/:[a-zA-Z]+/g) ?? []).length, re: new RegExp(`^${path.replace(/:[a-zA-Z]+/g, '[^/]+')}$`) }
+  })
+  .sort((a, b) => a.params - b.params)
 
 /** 要求に当たる契約の鍵(無ければ null = 対応表に無いパス。404 を確かめるテストなど) */
 function contractKeyOf(method: string, path: string): ContractKey | null {

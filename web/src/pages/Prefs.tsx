@@ -263,8 +263,14 @@ function ItemCategoryDialog({
     // ほかの人が同時に直したもう一方の値を、開いた時の値で戻さない = データと照合の表 VR の規則)
     const kind = String(f.get('kind'))
     const name = String(f.get('name')).trim()
-    if (target === null) return send.mutate({ id: null, body: { name, kind } })
-    const body = { ...(name !== target.name ? { name } : {}), ...(kind !== target.kind ? { kind } : {}) }
+    // 繰り越すは予算を持つ種類(表 M の monthly)のときだけ出す。ほかの種類では欄が隠れていても値は送らない(今のまま)
+    const carriesOver = kindRule(kind).monthly ? f.get('carriesOver') === 'on' : undefined
+    if (target === null) return send.mutate({ id: null, body: { name, kind, ...(carriesOver ? { carriesOver } : {}) } })
+    const body = {
+      ...(name !== target.name ? { name } : {}),
+      ...(kind !== target.kind ? { kind } : {}),
+      ...(carriesOver !== undefined && carriesOver !== target.carriesOver ? { carriesOver } : {}),
+    }
     if (Object.keys(body).length === 0) return close()
     send.mutate({ id: target.id, body })
   }
@@ -344,11 +350,21 @@ function ItemCategoryDialog({
             </div>
             <select id={kindId} name="kind" defaultValue={target?.kind ?? KIND_CODES[0]}>
               {kindOptions(target?.kind ?? null).map((k) => (
-                <option key={k.code} value={k.code}>
+                // data-monthly: 予算を持つ種類を選んだときだけ「繰り越す」を出す(CSS の :has)
+                <option key={k.code} value={k.code} data-monthly={kindRule(k.code).monthly ? '' : undefined}>
                   {k.label}
                 </option>
               ))}
             </select>
+          </div>
+          <div className="carryfld">
+            <label className="tcont">
+              <input type="checkbox" name="carriesOver" defaultChecked={target?.carriesOver ?? false} />
+              予算の残りを次の月へ繰り越す
+            </label>
+            <InfoTip label="繰り越すの説明">
+              <p>電気代のように払う月が偏るものに使います。残り(使いすぎはマイナス)を次の月へ持ち越し、へそくりでなく取り置きに数えます。</p>
+            </InfoTip>
           </div>
           {error && (
             <p className="ferr" role="alert">

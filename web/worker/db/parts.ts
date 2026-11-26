@@ -24,6 +24,9 @@ export const QUANTITY_SQL = `(COALESCE((SELECT SUM(i.stock_quantity) FROM items 
  */
 export const ADVANCE_OWNER_SQL = `(SELECT a.owner_id FROM assets a WHERE a.id = e.from_asset_id AND a.kind = 'wallet')`
 
+/** 家計の口座 = 名義が世帯の財布(1 つ。索引 assets_household_account。表 AB)の id */
+export const HOUSEHOLD_ACCOUNT_SQL = `(SELECT id FROM assets WHERE kind = 'wallet' AND owner_id IS NULL)`
+
 /**
  * 明細データの相手になる「自由な人の支出」`e`(データと照合 §3.0 の自由な支出 P。立て替えは相手にしない = 表 PF の PF7)。
  * 突き合わせが読む文と、自動の紐づけを書く時の照らし(表 VR の VR22)が同じ条件を使う。`e` は entries の別名

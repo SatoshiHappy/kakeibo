@@ -7,10 +7,10 @@ import { read } from '../run'
 
 /** 商品カテゴリと、month に効く予算とその行の月(どの月から続く額か) */
 export const itemCategoryPrefs = read(
-  `SELECT c.id, c.name, c.kind, c.retired_at IS NOT NULL AS retired, sc.role AS systemRole,
+  `SELECT c.id, c.name, c.kind, c.retired_at IS NOT NULL AS retired, sc.role AS systemRole, c.carries_over AS carriesOver,
           ${BUDGET_SQL} AS budget, ${BUDGET_FROM_SQL} AS budgetFrom
    FROM item_categories c LEFT JOIN system_categories sc ON sc.category_id = c.id ORDER BY c.sort_order, c.id`,
-  z.strictObject({ id: int, name: text, kind: text, retired: flag, systemRole: textOrNull, budget: intOrNull, budgetFrom: textOrNull }),
+  z.strictObject({ id: int, name: text, kind: text, retired: flag, systemRole: textOrNull, carriesOver: flag, budget: intOrNull, budgetFrom: textOrNull }),
   (month: string) => [month, month],
 )
 

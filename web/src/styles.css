@@ -91,11 +91,16 @@ ul.plain.cgrid { display: flex; flex-direction: column; padding: 0 14px 8px; }
 .bar { height: 6px; border-radius: var(--r-pill); background: var(--ground); overflow: hidden; display: block; }
 .bar i { display: block; height: 6px; border-radius: var(--r-pill); }
 .fixedline { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 48px; margin: 0 14px; border-top: 1px solid var(--border); color: var(--fg); font-size: 13px; }
-/* 浮いた額の累計(データと照合 表 X) */
+/* ホームの口座の内訳のへそくり(データと照合 表 AB) */
 .savings { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 8px; padding: 12px 14px; }
 .savings-label { font-size: 14px; }
 .savings-total { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .savings .sub { grid-column: 1 / -1; justify-self: end; }
+/* 囲みの要素を並びに出さない(子を親の並びに置く) */
+.contents { display: contents; }
+/* 口座の内訳の表(表 AB): 名前と額を 1 行に */
+.acct { margin: 0; }
+.acct dt, .acct dd { margin: 0; }
 .cnt { color: var(--warn-fg); font-weight: 700; font-size: 13px; }
 .lsub { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: var(--target-size); padding: 0 12px 0 24px; font-size: 14px; color: var(--fg); }
 .lsub .lname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -158,6 +163,9 @@ ul.plain.tgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr))
 .tlabel { font-weight: 700; color: var(--fg); }
 .tcont { display: flex; align-items: center; gap: 6px; min-height: var(--target-size); color: var(--fg); }
 .tcont input { min-height: 0; width: 20px; height: 20px; margin: 0; accent-color: var(--primary); }
+/* 商品カテゴリの小窓の「繰り越す」: 予算を持つ種類を選んだときだけ出す */
+.carryfld { display: none; align-items: center; justify-content: space-between; gap: 8px; }
+form:has(option[data-monthly]:checked) .carryfld { display: flex; }
 .textbtn.danger { color: var(--danger); }
 .textbtn:disabled { color: var(--faint); cursor: default; }
 ul.plain.drafts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }

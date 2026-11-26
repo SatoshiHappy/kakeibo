@@ -1,4 +1,4 @@
-// へそくりを読む(ホーム §4.13・推移 §4.1 の両方の口が使う)。計算は domain/savings.ts
+// 予算残の積み上げを読む(推移 §4.1・§4.13 の口が使う。ホームのへそくりは口座の内訳 = services/account.ts)。計算は domain/savings.ts
 import { kindsWith } from '../../shared/kinds'
 import { monthlyBudgetTotals, monthlySumsOfKinds } from '../db/reads/savings'
 import { run } from '../db/run'

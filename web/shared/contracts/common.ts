@@ -27,10 +27,23 @@ export const moveId = z.strictObject({ moveId: int })
 
 export const codeLabel = z.strictObject({ code: z.string(), label: z.string() })
 
+/** 口座の内訳(表 AB。ホームの今月だけ) */
+export const account = z.strictObject({
+  balance: z.strictObject({ recordedOn: isoDate, amount: int }),
+  bankNow: int,
+  cardUnbilled: int,
+  receivable: int,
+  available: int,
+  wedding: int,
+  reserved: int,
+  thisMonth: int,
+  hesokuri: int,
+  weddingShortage: int,
+})
 /** 在庫の見込み(表 S) */
 export const forecast = z.strictObject({ paceDays: z.number(), runOutOn: isoDate, daysLeft: int })
 
-/** へそくりの月ごとの点(shared/savings.ts の SavingsMonth) */
+/** 予算残の積み上げの月ごとの点(§4.13。推移の画面。shared/savings.ts の SavingsMonth) */
 export const savingsMonth = z.strictObject({
   month: isoMonth,
   budget: int,
@@ -40,9 +53,6 @@ export const savingsMonth = z.strictObject({
   cumulative: int,
   estimated: z.boolean(),
 })
-
-/** ホームのへそくり(§4.13) */
-export const savings = z.strictObject({ total: int, months: int, current: int.nullable() })
 
 /** 商品カテゴリごとの額。予算を返す口(ホーム・月の集計・推移の先月)の形 */
 export const itemCategoryAmount = z.strictObject({ itemCategoryId: int, name: z.string(), kind: z.string(), amount: int, budget: int.nullable() })

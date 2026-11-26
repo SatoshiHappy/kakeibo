@@ -16,7 +16,8 @@ beforeAll(async () => {
   await addUser('schema@example.com')
   userId = (await db.prepare("SELECT id FROM users WHERE email = 'schema@example.com'").first<{ id: number }>())!.id
   const asset = async (name: string) =>
-    (await db.prepare("INSERT INTO assets (name, kind, sort_order, created_at) VALUES (?, 'wallet', 1, ?)").bind(name, now).run()).meta.last_row_id
+    // 名義の無い財布は家計の口座 1 つだけ(assets_household_account)なので、制約を見る資産は貯蓄の種類にする
+    (await db.prepare("INSERT INTO assets (name, kind, sort_order, created_at) VALUES (?, 'savings', 1, ?)").bind(name, now).run()).meta.last_row_id
   assetA = await asset('schema-wallet-a')
   assetB = await asset('schema-wallet-b')
 })
@@ -586,6 +587,34 @@ describe('§1.21 entry_history(表 EH の起きない組み合わせ)', () => {
   it('前の内容は JSON でなければ断る', async () => {
     await expect(
       db.prepare("INSERT INTO entry_history (entry_id, action, via, done_by, done_at, snapshot) VALUES (1, 'delete', 'screen', ?, ?, 'x')").bind(userId, now).run(),
+    ).rejects.toThrow(/CHECK constraint failed/)
+  })
+})
+
+describe('口座の内訳の表(移行 0014。データと照合 §1.3・§1.5・§1.18・§1.22・§1.23)', () => {
+  it('家計の口座(名義の無い財布)は移行が 1 つ作り、2 つ目は入らない(表 AD の「家計の口座が無いことは起きない」)', async () => {
+    expect((await db.prepare("SELECT count(*) AS n FROM assets WHERE kind = 'wallet' AND owner_id IS NULL").first<{ n: number }>())!.n).toBe(1)
+    await expect(db.prepare("INSERT INTO assets (name, kind, sort_order, created_at) VALUES ('二つ目の口座', 'wallet', 1, ?)").bind(now).run()).rejects.toThrow(/UNIQUE constraint failed/)
+  })
+  it('決済方法の account_flow は card・bank・NULL だけ。楽天カードは card、その他の家計は bank', async () => {
+    const flows = await db.prepare("SELECT code, account_flow FROM payment_methods WHERE code IN ('rakuten_card', 'household_other', 'wallet') ORDER BY code").all<{ code: string; account_flow: string | null }>()
+    expect(flows.results).toEqual([
+      { code: 'household_other', account_flow: 'bank' },
+      { code: 'rakuten_card', account_flow: 'card' },
+      { code: 'wallet', account_flow: null },
+    ])
+    await expect(db.prepare("UPDATE payment_methods SET account_flow = 'cash' WHERE code = 'wallet'").run()).rejects.toThrow(/CHECK constraint failed/)
+  })
+  it('繰り越すは 0 か 1', async () => {
+    await expect(db.prepare('UPDATE item_categories SET carries_over = 2 WHERE id = 1').run()).rejects.toThrow(/CHECK constraint failed/)
+  })
+  it('結婚資金の月の額は本当の月・0 以上か NULL', async () => {
+    await expect(db.prepare("INSERT INTO wedding_fund_amounts (from_month, amount) VALUES ('2026-13', 1)").run()).rejects.toThrow(/CHECK constraint failed/)
+    await expect(db.prepare("INSERT INTO wedding_fund_amounts (from_month, amount) VALUES ('2026-12', -1)").run()).rejects.toThrow(/CHECK constraint failed/)
+  })
+  it('残高の更新の日は本当の日', async () => {
+    await expect(
+      db.prepare("INSERT INTO asset_balances (asset_id, recorded_on, amount, registered_by, created_at) VALUES (?, '2026-02-30', 1, ?, ?)").bind(assetA, userId, now).run(),
     ).rejects.toThrow(/CHECK constraint failed/)
   })
 })

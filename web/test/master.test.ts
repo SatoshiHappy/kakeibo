@@ -37,6 +37,22 @@ async function expense(occurredOn: string, items: [number, number][]) {
 }
 
 describe('商品カテゴリ', () => {
+  it('繰り越す(§1.3 の carries_over): 足すときも直すときも入れられ、予算の画面の応答に出る。送らなければ今のまま', async () => {
+    const res = await request('/api/item-categories', json('POST', { name: '光熱の取り置き', kind: 'variable', carriesOver: true }))
+    expect(res.status).toBe(201)
+    const id = (await res.json<{ id: number }>()).id
+    const carry = async () => (await (await get('/api/prefs?month=2026-11')).json<{ itemCategories: { id: number; carriesOver: boolean }[] }>()).itemCategories.find((c) => c.id === id)!.carriesOver
+    expect(await carry()).toBe(true)
+    expect((await request(`/api/item-categories/${id}`, json('PATCH', { name: '光熱' }))).status).toBe(200)
+    expect(await carry()).toBe(true)
+    expect((await request(`/api/item-categories/${id}`, json('PATCH', { carriesOver: false }))).status).toBe(200)
+    expect(await carry()).toBe(false)
+    expect((await request(`/api/item-categories/${id}`, json('PATCH', { carriesOver: 1 }))).status).toBe(400)
+    // 送らなければ繰り越さない
+    const plain = await (await request('/api/item-categories', json('POST', { name: '光熱2', kind: 'variable' }))).json<{ id: number }>()
+    const prefs = await (await get('/api/prefs?month=2026-11')).json<{ itemCategories: { id: number; carriesOver: boolean }[] }>()
+    expect(prefs.itemCategories.find((c) => c.id === plain.id)!.carriesOver).toBe(false)
+  })
   it('足す・名前と種類を変える・やめる', async () => {
     const res = await request('/api/item-categories', json('POST', { name: 'ペット', kind: 'variable' }))
     expect(res.status).toBe(201)

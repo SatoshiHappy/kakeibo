@@ -184,18 +184,18 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
 
 const signedYen = (n: number) => (n < 0 ? yen(n) : `+${yen(n)}`)
 
-/** へそくりの累計の線(表 I。見本はモックの案 A)。終わった月は実線と面、今月の見込みは点線 */
+/** 予算残の累計の線(表 I。ホームのへそくり = 口座の内訳とは別の数字。見本はモックの案 A)。終わった月は実線と面、今月の見込みは点線 */
 function SavingsPanel({ line, total }: { line: NonNullable<ReturnType<typeof savingsLine>>; total: number }) {
   const { data, ticks, estimate } = line
   const yWidth = Math.max(34, Math.max(...ticks.map((v) => manYen(v).length)) * 8 + 8)
   return (
-    <section className="panel" aria-label="へそくりの累計">
+    <section className="panel" aria-label="予算残の累計">
       <h2>
-        {/* 額は数え始めからの累計(ホームと同じ)。期間を変えても変わらない */}
-        <span>へそくりの累計</span>
+        {/* 額は数え始めからの累計。期間を変えても変わらない */}
+        <span>予算残の累計</span>
         <span className={`num${total < 0 ? ' bad' : ''}`}>{yen(total)}</span>
       </h2>
-      <div className="trendchart savingschart" onMouseDown={noFocus} role="img" aria-label={`へそくりの累計の線。今の累計は ${yen(total)}${estimate ? `、今月の見込みは ${yen(estimate.value)}` : ''}。月ごとの額は内訳`}>
+      <div className="trendchart savingschart" onMouseDown={noFocus} role="img" aria-label={`予算残の累計の線。今の累計は ${yen(total)}${estimate ? `、今月の見込みは ${yen(estimate.value)}` : ''}。月ごとの額は内訳`}>
         <ResponsiveContainer width="100%" height={160}>
           <ComposedChart data={data} margin={{ top: 12, right: 8, bottom: 0, left: 0 }} accessibilityLayer={false}>
             <CartesianGrid vertical={false} style={{ stroke: 'var(--border)' }} />

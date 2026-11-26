@@ -23,6 +23,8 @@ const CLEAR_ORDER = [
   'budgets',
   'contribution_payments',
   'contribution_amounts',
+  'wedding_fund_amounts',
+  'asset_balances',
 ] as const
 type Table = (typeof CLEAR_ORDER)[number]
 
@@ -145,8 +147,9 @@ export async function expenseRows() {
 export async function seedNonExpense(kind: 'income' | 'transfer', occurredOn: string, amount: number, key: string) {
   let from: number | null = null
   if (kind === 'transfer') {
-    await env.DB.prepare("INSERT INTO assets (name, kind, sort_order, created_at) VALUES (?, 'wallet', 1, '2026-01-01T00:00:00Z') ON CONFLICT DO NOTHING").bind('E7 の財布').run()
-    from = (await env.DB.prepare('SELECT id FROM assets WHERE name = ?').bind('E7 の財布').first<{ id: number }>())!.id
+    // 名義が世帯の財布は家計の口座 1 つだけ(索引 assets_household_account)なので、貯蓄の資産にする
+    await env.DB.prepare("INSERT INTO assets (name, kind, sort_order, created_at) VALUES (?, 'savings', 1, '2026-01-01T00:00:00Z') ON CONFLICT DO NOTHING").bind('E7 の貯蓄').run()
+    from = (await env.DB.prepare('SELECT id FROM assets WHERE name = ?').bind('E7 の貯蓄').first<{ id: number }>())!.id
   }
   const inserted = await env.DB.prepare(
     `INSERT INTO entries (kind, origin, client_request_id, occurred_on, from_asset_id, amount, registered_by, created_at, updated_at)

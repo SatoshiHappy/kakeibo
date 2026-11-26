@@ -23,7 +23,7 @@ import {
   receiptDetail,
   reviewStatementRow,
   reviewExpense,
-  savings,
+  account,
   savingsMonth,
   systemRole,
 } from './common'
@@ -50,6 +50,8 @@ const empty = { kind: 'empty' } as const
 
 /** 振込の画面の立て替えの一覧の 1 行(表 TR) */
 const contributionAdvance = z.strictObject({ expenseId: int, occurredOn: isoDate, storeName: z.string(), amount: int })
+// 特別費の上乗せ 1 件(表 TX。amount = 支出の特別費の額・share = その人の分)
+const contributionExtra = z.strictObject({ expenseId: int, occurredOn: isoDate, storeName: z.string(), amount: int, share: int })
 const itemCategoryRow = z.strictObject({ id: int, name: z.string(), kind: z.string(), retired: z.boolean(), systemRole })
 
 export const contracts = {
@@ -64,11 +66,13 @@ export const contracts = {
         itemCategories: z.array(itemCategoryAmount),
         draftCount: int,
         reviewCount: int,
-        savings: savings.nullable(),
+        // 口座の内訳(表 AB)。今月を見ているときだけ。残高の更新が無ければ null(AB1)。今月でない月も null
+        account: account.nullable(),
         stockSoon: z.array(z.strictObject({ id: int, name: z.string(), quantity: int, forecast: forecast.nullable() })),
       }),
     ),
   },
+  'POST /api/account/balance': { body: input.accountBalanceBody, response: json(ok) },
   'GET /api/expense-form': {
     query: input.expenseFormQuery,
     response: json(
@@ -115,7 +119,7 @@ export const contracts = {
   'PATCH /api/item-categories/:id': { body: input.updateItemCategoryBody, response: json(idOnly) },
   'GET /api/prefs': {
     query: input.monthQuery,
-    response: json(z.strictObject({ month: isoMonth, itemCategories: z.array(z.strictObject({ ...itemCategoryRow.shape, budget: int.nullable(), budgetFrom: isoMonth.nullable() })) })),
+    response: json(z.strictObject({ month: isoMonth, itemCategories: z.array(z.strictObject({ ...itemCategoryRow.shape, carriesOver: z.boolean(), budget: int.nullable(), budgetFrom: isoMonth.nullable() })) })),
   },
   'PUT /api/budgets': { body: input.budgetBody, response: json(ok) },
   'GET /api/summary': { query: input.monthQuery, response: json(z.strictObject({ month: isoMonth, itemCategories: z.array(itemCategoryAmount) })) },
@@ -199,6 +203,8 @@ export const contracts = {
   'GET /api/contributions': {
     response: json(
       z.strictObject({
+        // 結婚資金の月の額の履歴(新しい月の順。§1.22)
+        weddingFund: z.array(z.strictObject({ fromMonth: isoMonth, amount: int.nullable() })),
         members: z.array(
           z.strictObject({
             userId: int,
@@ -213,7 +219,9 @@ export const contracts = {
                 amount: int,
                 carried: int,
                 advanceChange: int,
+                extraChange: int,
                 advances: z.array(contributionAdvance),
+                extras: z.array(contributionExtra),
               })
               .nullable(),
             // 記録(新しい月の順)と、記録したときの内訳(表 TR の「記録の内訳」。expected は負もある)
@@ -225,8 +233,10 @@ export const contracts = {
                 createdAt: isoTime,
                 carried: int,
                 advanceChange: int,
+                extraChange: int,
                 expected: int,
                 advances: z.array(contributionAdvance),
+                extras: z.array(contributionExtra),
               }),
             ),
           }),
@@ -235,6 +245,8 @@ export const contracts = {
     ),
   },
   'PUT /api/contributions/:userId': { body: input.contributionBody, response: json(ok) },
+  // 結婚資金の月の額(世帯で 1 つ。§1.22。負担額の画面で入れる)
+  'PUT /api/contributions/wedding-fund': { body: input.weddingFundBody, response: json(ok) },
   'POST /api/contributions/:userId/payments': { body: input.contributionPaymentBody, response: json(ok) },
   'DELETE /api/contributions/:userId/payments/:month': { query: input.contributionPaymentDeleteQuery, response: empty },
 

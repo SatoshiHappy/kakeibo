@@ -66,6 +66,7 @@ export function Contributions() {
           aside={
             <InfoTip label="振込の説明">
               <p>負担額から、自分の財布で立て替えた分を引いた額が、家計の口座へ振り込む額です。</p>
+              <p>旅行・引っ越しなどの特別費は、誰が払ったかによらず、その月の負担額の比で分けた自分の分を足します。</p>
               <p>振り込んだら「振り込んだ」で実際の額を記録します。多く・少なく振り込んだ差と、後から入れた立て替えは次の振込に入ります。</p>
               <p>負担額は設定の「負担額」で、何月から効くかを付けて入れます。</p>
             </InfoTip>
@@ -143,7 +144,7 @@ function MemberCard({ m, month, go, onAction }: { m: Member; month: string; go: 
               振り込んだ
             </button>
           </div>
-          <Breakdown name={m.name} due={m.contribution ?? 0} carried={card.next.carried} prevMonth={card.prevMonth} advanceChange={card.next.advanceChange} advances={card.next.advances} />
+          <Breakdown name={m.name} due={m.contribution ?? 0} prevMonth={card.prevMonth} b={card.next} />
           {view.carry !== null && <p className="note pad top">引く額が負担額より {yen(view.carry)} 多いので、0 円で「振り込んだ」を記録すると、次の振込から引きます。</p>}
         </>
       )
@@ -166,7 +167,7 @@ function MemberCard({ m, month, go, onAction }: { m: Member; month: string; go: 
               </button>
             )}
           </div>
-          <Breakdown name={m.name} due={r.due} carried={r.carried} prevMonth={card.prevMonth} advanceChange={r.advanceChange} advances={r.advances} />
+          <Breakdown name={m.name} due={r.due} prevMonth={card.prevMonth} b={r} />
           {diff !== null && (
             <>
               <div className="lrow">
@@ -208,10 +209,11 @@ function MemberCard({ m, month, go, onAction }: { m: Member; month: string; go: 
   )
 }
 
-/** 内訳(負担額・繰り越し・立て替え)。立て替えの一覧はその場で開く(表 TM の注) */
-function Breakdown({ name, due, carried, prevMonth, advanceChange, advances }: { name: string; due: number; carried: number; prevMonth: string | null; advanceChange: number; advances: Member['payments'][number]['advances'] }) {
-  const label = carriedLabel(carried, prevMonth)
-  const amount = <span className="num">{signedYen(-advanceChange)}</span>
+type Parts = Pick<Member['payments'][number], 'carried' | 'advanceChange' | 'extraChange' | 'advances' | 'extras'>
+
+/** 内訳(負担額・繰り越し・特別費の上乗せ・立て替え)。上乗せ・立て替えの一覧はその場で開く(表 TM の注) */
+function Breakdown({ name, due, prevMonth, b }: { name: string; due: number; prevMonth: string | null; b: Parts }) {
+  const label = carriedLabel(b.carried, prevMonth)
   return (
     <>
       <div className="lrow">
@@ -221,40 +223,62 @@ function Breakdown({ name, due, carried, prevMonth, advanceChange, advances }: {
       {label && (
         <div className="lrow">
           <span>{label}</span>
-          <span className="num">{signedYen(carried)}</span>
+          <span className="num">{signedYen(b.carried)}</span>
         </div>
       )}
-      {advances.length > 0 ? (
-        <details className="advances">
-          <summary className="lrow">
-            <span className="mi">
-              <span className="chev">
-                <Icon name="next" size={16} />
-              </span>
-              立て替え <span className="sub">{advances.length} 件</span>
-            </span>
-            {amount}
-          </summary>
-          <ul className="plain" aria-label={`${name}の立て替え`}>
-            {advances.map((a) => (
-              <li key={a.expenseId}>
-                <Link className="lrow sub" to={`/expenses/${a.expenseId}`}>
-                  <span>
-                    <span className="num">{shortDate(a.occurredOn)}</span> {a.storeName || '店名なし'}
-                  </span>
-                  <span className="num">{yen(a.amount)} ›</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : (
-        <div className="lrow">
-          <span>立て替え</span>
-          {amount}
-        </div>
+      {/* 表 TX: 増減も一覧も無ければ出さない(特別費の無い月) */}
+      {(b.extraChange !== 0 || b.extras.length > 0) && (
+        <ListRow
+          title="特別費の上乗せ"
+          amount={b.extraChange}
+          listLabel={`${name}の特別費の上乗せ`}
+          rows={b.extras.map((x) => ({ id: x.expenseId, occurredOn: x.occurredOn, storeName: x.storeName, value: `${yen(x.share)} / ${yen(x.amount)}` }))}
+        />
       )}
+      <ListRow
+        title="立て替え"
+        amount={-b.advanceChange}
+        listLabel={`${name}の立て替え`}
+        rows={b.advances.map((a) => ({ id: a.expenseId, occurredOn: a.occurredOn, storeName: a.storeName, value: yen(a.amount) }))}
+      />
     </>
+  )
+}
+
+/** 内訳の 1 行。一覧があれば押すとその場で開き、支出へ移れる */
+function ListRow({ title, amount, listLabel, rows }: { title: string; amount: number; listLabel: string; rows: { id: number; occurredOn: string; storeName: string; value: string }[] }) {
+  const shown = <span className="num">{signedYen(amount)}</span>
+  if (rows.length === 0)
+    return (
+      <div className="lrow">
+        <span>{title}</span>
+        {shown}
+      </div>
+    )
+  return (
+    <details className="advances">
+      <summary className="lrow">
+        <span className="mi">
+          <span className="chev">
+            <Icon name="next" size={16} />
+          </span>
+          {title} <span className="sub">{rows.length} 件</span>
+        </span>
+        {shown}
+      </summary>
+      <ul className="plain" aria-label={listLabel}>
+        {rows.map((r) => (
+          <li key={r.id}>
+            <Link className="lrow sub" to={`/expenses/${r.id}`}>
+              <span>
+                <span className="num">{shortDate(r.occurredOn)}</span> {r.storeName || '店名なし'}
+              </span>
+              <span className="num">{r.value} ›</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </details>
   )
 }
 

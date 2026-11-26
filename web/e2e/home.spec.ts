@@ -3,9 +3,9 @@ import { expect, test } from '@playwright/test'
 import { homeRows } from '../src/lib/itemCategories'
 import { currentMonth, monthLabel, yen } from '../src/lib/format'
 import type { HomeResponse } from '../src/lib/home'
-import { savingsLine } from '../src/lib/savings'
+import { accountRows } from '../src/lib/account'
 
-test('合計・予算の行・ほか・固定費・そろそろ買う・へそくりが、API の応答から表 H で出した値と合う', async ({ page }) => {
+test('合計・予算の行・ほか・固定費・そろそろ買う・口座の内訳が、API の応答から表 H で出した値と合う', async ({ page }) => {
   // 並んで走る E2E が同じ手元の D1 に支出を書くので、読んでから画面を出すまでに変わったら読み直してやり直す
   await expect(async () => {
     const data = (await (await page.request.get(`/api/home?month=${currentMonth()}`)).json()) as HomeResponse
@@ -19,19 +19,12 @@ test('合計・予算の行・ほか・固定費・そろそろ買う・へそ�
     if (rows.fixed) await expect(summary.locator('.fixedline')).toContainText(yen(rows.fixed.amount), quick)
     const soon = page.getByRole('navigation', { name: '在庫アラート・要確認' })
     await expect(soon.locator('.lsub .lname')).toHaveText(data.stockSoon.slice(0, 5).map((s) => s.name), quick)
-    // へそくり(表 X)
-    const saved = savingsLine(data.savings)
-    const card = page.getByRole('region', { name: 'へそくりの累計' })
-    if (saved === null) await expect(card).toHaveCount(0, quick)
+    // 口座の内訳(表 AB)
+    const card = page.getByRole('region', { name: '口座の内訳' })
+    if (data.account === null) await expect(card.getByRole('button', { name: '残高を入れる' })).toBeVisible(quick)
     else {
-      const total = card.locator('.savings-total')
-      await expect(total).toHaveText(yen(saved.total), quick)
-      // 負なら超過の色(§4.13)
-      if (saved.total < 0) await expect(total).toHaveClass(/\bbad\b/, quick)
-      else await expect(total).not.toHaveClass(/\bbad\b/, quick)
-      const sub = card.getByText(/^見込み/)
-      if (saved.withCurrent === null) await expect(sub).toHaveCount(0, quick)
-      else await expect(sub).toHaveText(`見込み ${yen(saved.withCurrent)}`, quick)
+      await expect(card.locator('.savings-total')).toHaveText(yen(data.account.hesokuri), quick)
+      await expect(card.locator('dd')).toHaveCount(accountRows(data.account).sources.length + 1 + 3, quick)
     }
   }).toPass({ timeout: 60_000 })
 })
@@ -42,28 +35,54 @@ test('前の月へ移ると月が URL に入り、次の月へ戻ると今月(UR
   await expect(next).toBeDisabled()
   await page.getByRole('button', { name: '前の月' }).click()
   await expect(page).toHaveURL(/\?month=\d{4}-\d{2}$/)
-  // 前の月ではへそくりを出さない(表 X の X5)
+  // 前の月では口座の内訳を出さない(表 AB)
   await expect(page.getByRole('region', { name: '変動費' })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'へそくりの累計' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: '口座の内訳' })).toHaveCount(0)
   await next.click()
   await expect(page).toHaveURL(/\/$/)
 })
 
-test('URL で先の月を渡しても今月を出す(表 X の脚注)', async ({ page }) => {
+test('URL で先の月を渡しても今月を出す(画面の月は今月で止まる)', async ({ page }) => {
   await page.goto('/?month=2099-01')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(monthLabel(currentMonth()))
 })
 
-test('へそくり: 累計が負なら超過の色、今月の見込みが無ければ「見込み」を出さない(表 X の X2)', async ({ page }) => {
+test('口座の内訳: へそくりが負なら赤、結婚資金に足りなければその額を出す(表 AB の AB3・AB4)。内訳はその場で開く', async ({ page }) => {
+  const account = {
+    balance: { recordedOn: '2026-11-20', amount: 50000 },
+    bankNow: 50000,
+    cardUnbilled: 0,
+    receivable: 0,
+    available: 50000,
+    wedding: 75000,
+    reserved: 0,
+    thisMonth: 0,
+    hesokuri: -25000,
+    weddingShortage: 25000,
+  }
   await page.route('**/api/home?*', async (route) => {
     const res = await route.fetch()
-    await route.fulfill({ response: res, json: { ...(await res.json()), savings: { total: -1200, months: 2, current: null } } })
+    await route.fulfill({ response: res, json: { ...(await res.json()), account } })
   })
   await page.goto('/')
-  const card = page.getByRole('region', { name: 'へそくりの累計' })
-  await expect(card.locator('.savings-total')).toHaveText(yen(-1200))
+  const card = page.getByRole('region', { name: '口座の内訳' })
+  await expect(card.locator('.savings-total')).toHaveText(yen(-25000))
   await expect(card.locator('.savings-total')).toHaveClass(/\bbad\b/)
-  await expect(card.getByText(/^見込み/)).toHaveCount(0)
+  await expect(card.getByText(`結婚資金に ${yen(25000)} 足りません`)).toBeVisible()
+  await card.getByText('内訳').click()
+  await expect(card.getByText('使える家計のお金')).toBeVisible()
+})
+
+test('口座の内訳: 残高を入れると、その日の残高からへそくりを出す(表 AD の AD2。AD1 は結合テスト)', async ({ page }) => {
+  await page.goto('/')
+  const card = page.getByRole('region', { name: '口座の内訳' })
+  await card.getByRole('button', { name: '残高を入れる' }).click()
+  const dialog = page.getByRole('dialog', { name: '家計の口座の残高' })
+  await dialog.getByLabel('残高(円)').fill('1,234,567')
+  await dialog.getByRole('button', { name: '記録する' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(card.locator('.savings-total')).toBeVisible()
+  await expect(card.getByText(/の残高から/)).toBeVisible()
 })
 
 test('円グラフは押しても選ばれない(飾りの絵。読み上げは role="img" の 1 つの説明だけ)', async ({ page }) => {

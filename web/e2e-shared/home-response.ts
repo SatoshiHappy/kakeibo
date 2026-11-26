@@ -15,6 +15,17 @@ export const HOME_RESPONSE = {
   ],
   draftCount: 2,
   reviewCount: 1,
-  savings: { total: 52000, months: 3, current: 12000 },
+  account: {
+    balance: { recordedOn: '2026-11-20', amount: 600000 },
+    bankNow: 580000,
+    cardUnbilled: 60000,
+    receivable: 10000,
+    available: 530000,
+    wedding: 75000,
+    reserved: 25000,
+    thisMonth: 90000,
+    hesokuri: 340000,
+    weddingShortage: 0,
+  },
   stockSoon: Array.from({ length: 6 }, (_, i) => ({ id: i + 1, name: `品物${i + 1}`, quantity: 1, forecast: { paceDays: 30, runOutOn: '2026-11-30', daysLeft: 8 + i } })),
 } satisfies Res<'GET /api/home'>

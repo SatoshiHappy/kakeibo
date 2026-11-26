@@ -29,7 +29,7 @@ describe('推移の表と内訳', () => {
 })
 
 describe('商品カテゴリごとの総計', () => {
-  it('種類ごとに特別費・変動費・固定費・へそくりからの順(表 M の totalsOrder)でまとめ、小計を出す(0 の商品カテゴリも並べる)', () => {
+  it('種類ごとに特別費・変動費・固定費・へそくりから・結婚資金からの順(表 M の totalsOrder)でまとめ、小計を出す(0 の商品カテゴリも並べる)', () => {
     const g = totalsByKind([
       { itemCategoryId: 1, name: '食費', kind: 'variable', amount: 100 },
       { itemCategoryId: 4, name: '家賃', kind: 'fixed', amount: 9000 },
@@ -41,12 +41,13 @@ describe('商品カテゴリごとの総計', () => {
       ['変動費', 150, ['食費', '医療']],
       ['固定費', 9000, ['家賃']],
       ['へそくりから', 0, []],
+      ['結婚資金から', 0, []],
     ])
   })
   it('M0: 表 M に無い種類の商品カテゴリは、その code の名前のまとまりで最後に出す(総計からは消さない)', () => {
     const g = totalsByKind([{ itemCategoryId: 30, name: 'ローン', kind: 'loan', amount: 500 }])
     expect(g.map((x) => [x.label, x.total, x.rows.map((r) => r.name)]).at(-1)).toEqual(['loan', 500, ['ローン']])
-    expect(g).toHaveLength(5)
+    expect(g).toHaveLength(6)
   })
 })
 

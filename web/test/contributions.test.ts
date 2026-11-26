@@ -26,8 +26,19 @@ type Members = {
     name: string
     contribution: number | null
     amounts: { fromMonth: string; amount: number | null }[]
-    next: { month: string; amount: number; carried: number; advanceChange: number; advances: { expenseId: number; amount: number }[] } | null
-    payments: { month: string; due: number; paid: number; createdAt: string; carried: number; advanceChange: number; expected: number; advances: { expenseId: number; amount: number }[] }[]
+    next: { month: string; amount: number; carried: number; advanceChange: number; extraChange: number; advances: { expenseId: number; amount: number }[]; extras: { expenseId: number; amount: number; share: number }[] } | null
+    payments: {
+      month: string
+      due: number
+      paid: number
+      createdAt: string
+      carried: number
+      advanceChange: number
+      extraChange: number
+      expected: number
+      advances: { expenseId: number; amount: number }[]
+      extras: { expenseId: number; amount: number; share: number }[]
+    }[]
   }[]
 }
 /** 負担額の履歴の行を今月から入れる(記録が無ければ次の月 = 今月) */
@@ -38,16 +49,18 @@ const walletOf = async (token: string) => {
   const name = (await me(token)).displayName
   return (await options(token)).wallets.find((w) => w.name === `${name}の財布`)!.id
 }
-const expenseBody = (paymentMethod: string, fromAssetId: number | null | undefined, amount = 1000, occurredOn = '2026-11-10') => ({
+const expenseBody = (paymentMethod: string, fromAssetId: number | null | undefined, amount = 1000, occurredOn = '2026-11-10', itemCategoryId = 1) => ({
   clientRequestId: `pf-${++seq}`,
   receiptId: null,
   occurredOn,
   storeName: '店',
   paymentMethod,
   ...(fromAssetId === undefined ? {} : { fromAssetId }),
-  items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: amount }],
+  items: [{ name: 'x', itemCategoryId, taxRate: null, baseAmount: amount }],
   adjustments: [],
 })
+/** 初めの商品カテゴリ「旅行」(種類 = 特別費。移行 0001) */
+const TRAVEL = 14
 const create = (token: string, body: unknown) => send(token, 'POST', '/api/expenses', body)
 const createId = async (token: string, body: unknown) => {
   const res = await create(token, body)
@@ -74,7 +87,7 @@ beforeAll(async () => {
   bob = await accessToken({ email: 'bob@example.com' })
 })
 beforeEach(async () => {
-  await clearTables('match_rejections', 'entries', 'statement_rows', 'statement_imports', 'receipt_images', 'receipts', 'recurring_entries', 'contribution_payments', 'contribution_amounts')
+  await clearTables('match_rejections', 'entries', 'statement_rows', 'statement_imports', 'receipt_images', 'receipts', 'recurring_entries', 'contribution_payments', 'contribution_amounts', 'wedding_fund_amounts')
 })
 
 describe('表 PF 支出の支払元(口)', () => {
@@ -297,5 +310,48 @@ describe('表 TR・表 TD 振込', () => {
     await atTime(later(30), () => send(bob, 'POST', `/api/contributions/${id}/payments`, { month: m2, paid: 1000 }))
     expect(await (await del(p2!.month, p2!.createdAt)).json()).toEqual({ error: 'changed' })
     expect((await memberOf(id)).payments.map((p) => p.paid)).toEqual([1000, 1000])
+  })
+  it('表 TX: 特別費は誰が払ったかによらず、その月の負担額の比で次の振込に足す。財布で払えば立て替えとして全額引く。記録すると次は増減だけ', async () => {
+    const a = (await me(alice)).id
+    const b = (await me(bob)).id
+    await send(alice, 'PUT', `/api/contributions/${a}`, { fromMonth: START, contribution: 180000 })
+    await send(alice, 'PUT', `/api/contributions/${b}`, { fromMonth: START, contribution: 120000 })
+    const day = `${thisMonth}-05`
+    // 楽天カードの特別費 1,001 円(6:4 = 600.6・400.4 → 601・400)と、ボブの財布の特別費 64,000 円(38,400・25,600)
+    const card = await createId(alice, expenseBody('rakuten_card', null, 1001, day, TRAVEL))
+    const wallet = await createId(alice, expenseBody('wallet', await walletOf(bob), 64000, day, TRAVEL))
+    // 負担額の始まる前の月の特別費は上乗せしない(口座のお金から出たもの)
+    await createId(alice, expenseBody('rakuten_card', null, 500000, `${addMonths(thisMonth, -1)}-20`, TRAVEL))
+    const na = (await memberOf(a)).next!
+    const nb = (await memberOf(b)).next!
+    expect(na).toMatchObject({ amount: 180000 + 601 + 38400, advanceChange: 0, extraChange: 39001 })
+    expect(na.extras.map((x) => [x.expenseId, x.amount, x.share])).toEqual([
+      [card, 1001, 601],
+      [wallet, 64000, 38400],
+    ])
+    expect(nb).toMatchObject({ amount: 120000 + 400 + 25600 - 64000, advanceChange: 64000, extraChange: 26000 })
+    // 記録すると上乗せの和が残り、次の月は増減だけ(記録の内訳にも上乗せが出る)
+    expect((await atTime(later(10), () => send(alice, 'POST', `/api/contributions/${a}/payments`, { month: na.month, paid: na.amount }))).status).toBe(200)
+    const after = await memberOf(a)
+    expect(after.next).toMatchObject({ amount: 180000, carried: 0, extraChange: 0, extras: [] })
+    expect(after.payments[0]).toMatchObject({ extraChange: 39001, expected: na.amount })
+    expect(after.payments[0]!.extras.map((x) => x.expenseId)).toEqual([card, wallet])
+    // 記録の後に特別費を消すと、次の振込から自分の分を引く
+    const del = await send(alice, 'DELETE', `/api/expenses/${card}?baseUpdatedAt=${encodeURIComponent(await versionOf(card, alice))}`)
+    expect(del.status).toBe(204)
+    expect((await memberOf(a)).next).toMatchObject({ amount: 180000 - 601, extraChange: -601 })
+  })
+  it('§1.22 結婚資金の月の額: 月から効く履歴で、同じ月は置き換え、null は「この月から積み立てない」。応答は新しい月の順', async () => {
+    const fund = async () => (await (await send(alice, 'GET', '/api/contributions')).json<{ weddingFund: { fromMonth: string; amount: number | null }[] }>()).weddingFund
+    expect(await fund()).toEqual([])
+    expect((await send(alice, 'PUT', '/api/contributions/wedding-fund', { fromMonth: '2026-12', amount: 70000 })).status).toBe(200)
+    expect((await send(alice, 'PUT', '/api/contributions/wedding-fund', { fromMonth: '2026-12', amount: 75000 })).status).toBe(200)
+    expect((await send(bob, 'PUT', '/api/contributions/wedding-fund', { fromMonth: '2028-12', amount: null })).status).toBe(200)
+    expect(await fund()).toEqual([
+      { fromMonth: '2028-12', amount: null },
+      { fromMonth: '2026-12', amount: 75000 },
+    ])
+    expect((await send(alice, 'PUT', '/api/contributions/wedding-fund', { fromMonth: '2026-12', amount: -1 })).status).toBe(400)
+    expect((await send(alice, 'PUT', '/api/contributions/wedding-fund', { fromMonth: '2026-13', amount: 1 })).status).toBe(400)
   })
 })

@@ -7,6 +7,7 @@ import { mcpHandler } from './mcp'
 import { expenses } from './routes/expenses'
 import { expenseForm } from './routes/expenseForm'
 import { home } from './routes/home'
+import { account } from './routes/account'
 import { master } from './routes/master'
 import { receipts } from './routes/receipts'
 import { review } from './routes/review'
@@ -53,6 +54,7 @@ app.route('/push', push)
 app.route('/recurring', recurring)
 app.route('/contributions', contributions)
 app.route('/home', home)
+app.route('/account', account)
 app.route('/expense-form', expenseForm)
 app.route('/', master)
 // Claude Code からの入力の口(基盤 §5)。中から上の API を呼ぶ

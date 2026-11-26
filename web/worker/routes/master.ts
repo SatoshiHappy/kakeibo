@@ -36,7 +36,7 @@ master.post('/item-categories', async (c) => {
   // 種類の値は参照の表 category_kinds が正本(§1.3)。書く前に確かめ、無ければ 400(結果の優先順は §1.3)
   if (!(await first(c.var.db, kindExists(parsed.data.kind)))) return c.json({ error: 'invalid_kind' }, 400)
   try {
-    const [res] = await run(c.var.db, insertItemCategory(parsed.data.name, parsed.data.kind))
+    const [res] = await run(c.var.db, insertItemCategory(parsed.data.name, parsed.data.kind, parsed.data.carriesOver ?? false))
     return c.json({ id: res.lastRowId }, 201)
   } catch (e) {
     if (e instanceof Error && e.message.includes('UNIQUE constraint failed')) return c.json({ error: 'duplicate_name' }, 409)
@@ -93,7 +93,7 @@ master.get('/prefs', async (c) => {
   const results = await all(c.var.db, itemCategoryPrefs(m.data))
   return c.json({
     month: m.data,
-    itemCategories: results.map((r) => ({ ...r, retired: r.retired === 1 })),
+    itemCategories: results.map((r) => ({ ...r, retired: r.retired === 1, carriesOver: r.carriesOver === 1 })),
   })
 })
 

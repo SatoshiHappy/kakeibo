@@ -1,6 +1,7 @@
 // ホームの口(設計書 §4.5)
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { SavingsMonth } from '../shared/savings'
+import { savings as savingsSummary } from '../worker/domain/savings'
 import { dateIn } from '../worker/domain/recurring'
 import { addMonths, jstDate } from '../shared/dates'
 import { accessToken, atTime, request, serveTestCerts, statementCsv, uploadReceipt } from './helpers'
@@ -22,7 +23,7 @@ type Home = {
   draftCount: number
   reviewCount: number
   stockSoon: { id: number; name: string; quantity: number; forecast: { daysLeft: number } | null }[]
-  savings: { total: number; months: number; current: number | null } | null
+  account: unknown
 }
 const home = async (month: string) => (await (await get(`/api/home?month=${month}`)).json<Home>())
 
@@ -101,7 +102,13 @@ const shift = (n: number) => addMonths(thisMonth, n)
 const lastDay = (month: string) => dateIn(month, 31)
 const budget = async (itemCategoryId: number, fromMonth: string, amount: number | null) =>
   expect((await request('/api/budgets', json('PUT', { itemCategoryId, fromMonth, amount }))).status).toBe(200)
-const savingsOf = async () => (await home(thisMonth)).savings!
+// 月ごとの予算残の積み上げ(表 P・表 Z)は推移の口が返す(ホームのへそくりは 2026-11-26 から口座の内訳 = 表 AB)
+const savingsOf = async () => {
+  const trend = await (await get(`/api/summary/trend?from=${shift(-36)}&to=${thisMonth}`)).json<{ savings: SavingsMonth[]; savingsTotal: number }>()
+  const s = savingsSummary(trend.savings)
+  expect(s.total).toBe(trend.savingsTotal)
+  return s
+}
 
 describe('へそくりの積み上げ(表 P)', () => {
   it('予算が無ければ累計 0・足した月 0・今月の見込みなし', async () => {
@@ -171,11 +178,11 @@ describe('へそくりの積み上げ(表 P)', () => {
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ error: 'future_date' })
   })
-  it('X5: 今月でない月を見ているときはへそくりを返さない(前の月・先の月)', async () => {
+  it('表 AB: 今月でない月を見ているときは口座の内訳を返さない(前の月・先の月)', async () => {
     await budget(1, shift(-1), 10000)
     await expense(`${shift(-1)}-03`, 1, 4000)
-    expect((await home(shift(-1))).savings).toBeNull()
-    expect((await home(shift(1))).savings).toBeNull()
+    expect((await home(shift(-1))).account).toBeNull()
+    expect((await home(shift(1))).account).toBeNull()
     expect(await savingsOf()).toMatchObject({ total: 6000, months: 1 })
   })
   it('予算の変わった月はその月の予算で数え、やめた商品カテゴリの前の月の予算は残る', async () => {
@@ -233,7 +240,7 @@ describe('表 Z へそくりの累計から引く支出', () => {
     await expense(`${thisMonth}-01`, 1, 1000)
     expect(await savingsOf()).toEqual({ total: 10000 - 4000, months: 1, current: 9000 })
   })
-  it('§4.13: 予算が無くても、へそくりから使えば累計は負になる(画面は表 X の X6 で出す)', async () => {
+  it('§4.13: 予算が無くても、へそくりから使えば累計は負になる(推移の累計)', async () => {
     await expense(`${thisMonth}-01`, await savingsId(), 4000)
     expect(await savingsOf()).toEqual({ total: -4000, months: 0, current: null })
   })

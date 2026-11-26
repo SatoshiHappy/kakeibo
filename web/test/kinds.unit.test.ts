@@ -5,21 +5,24 @@ import { KIND_CODES, KIND_RULES, kindRule, kindsWith } from '../shared/kinds'
 
 describe('表 M 商品カテゴリの種類ごとの扱い', () => {
   it('M1: variable は変動費に数える', () => {
-    expect(KIND_RULES.variable).toEqual({ label: '変動費', monthly: true, fixedLine: false, extraColumn: false, withdraw: false, totalsOrder: 2, help: 'ホームの合計と円グラフに出し、予算と比べます。' })
+    expect(KIND_RULES.variable).toEqual({ label: '変動費', monthly: true, fixedLine: false, extraColumn: false, withdraw: false, topUp: false, fromWedding: false, totalsOrder: 2, help: 'ホームの合計と円グラフに出し、予算と比べます。' })
   })
   it('M2: fixed は固定費の 1 行に入れる', () => {
-    expect(KIND_RULES.fixed).toEqual({ label: '固定費', monthly: false, fixedLine: true, extraColumn: false, withdraw: false, totalsOrder: 3, help: 'ホームの合計の下の 1 行に出します。' })
+    expect(KIND_RULES.fixed).toEqual({ label: '固定費', monthly: false, fixedLine: true, extraColumn: false, withdraw: false, topUp: false, fromWedding: false, totalsOrder: 3, help: 'ホームの合計の下の 1 行に出します。' })
   })
   it('M3: extra は特別費の列に足す', () => {
-    expect(KIND_RULES.extra).toEqual({ label: '特別費', monthly: false, fixedLine: false, extraColumn: true, withdraw: false, totalsOrder: 1, help: '推移の表の特別費の列と、商品カテゴリごとの合計の画面に出します。' })
+    expect(KIND_RULES.extra).toEqual({ label: '特別費', monthly: false, fixedLine: false, extraColumn: true, withdraw: false, topUp: true, fromWedding: false, totalsOrder: 1, help: '推移の表の特別費の列と、商品カテゴリごとの合計の画面に出します。次の振込に、負担額の比で上乗せします。' })
   })
   it('M4: savings はへそくりの累計から引く(変動費・固定費の 1 行・特別費の列のどれにも入れない)', () => {
-    expect(KIND_RULES.savings).toEqual({ label: 'へそくりから', monthly: false, fixedLine: false, extraColumn: false, withdraw: true, totalsOrder: 4, help: 'へそくりの累計から引きます。' })
+    expect(KIND_RULES.savings).toEqual({ label: 'へそくりから', monthly: false, fixedLine: false, extraColumn: false, withdraw: true, topUp: false, fromWedding: false, totalsOrder: 4, help: '毎月の予算と合計に入れず、へそくりから使ったお金として扱います。' })
   })
-  it('1 つの種類で monthly・fixedLine・extraColumn・withdraw のうち立つのは多くて 1 つ', () => {
+  it('M5: wedding は口座の内訳の結婚資金から引く(ほかの印は立てない)', () => {
+    expect(KIND_RULES.wedding).toEqual({ label: '結婚資金から', monthly: false, fixedLine: false, extraColumn: false, withdraw: false, topUp: false, fromWedding: true, totalsOrder: 5, help: '口座の結婚資金から引きます。' })
+  })
+  it('1 つの種類で monthly・fixedLine・extraColumn・withdraw・topUp を除く行き先の印(monthly・fixedLine・extraColumn・withdraw・fromWedding)のうち立つのは多くて 1 つ', () => {
     for (const k of KIND_CODES) {
       const r = KIND_RULES[k]
-      expect([r.monthly, r.fixedLine, r.extraColumn, r.withdraw].filter(Boolean).length, k).toBeLessThanOrEqual(1)
+      expect([r.monthly, r.fixedLine, r.extraColumn, r.withdraw, r.fromWedding].filter(Boolean).length, k).toBeLessThanOrEqual(1)
     }
   })
   it('総計の並びは重ならない', () => {
@@ -27,7 +30,7 @@ describe('表 M 商品カテゴリの種類ごとの扱い', () => {
   })
   it('M0: 表 M に無い code(古い画面に新しい種類が来たとき)は印を立てず、名前は code のまま。Object の名前も同じ', () => {
     for (const code of ['nope', 'constructor', 'toString', '__proto__']) {
-      expect(kindRule(code), code).toEqual({ label: code, monthly: false, fixedLine: false, extraColumn: false, withdraw: false, totalsOrder: Number.MAX_SAFE_INTEGER, help: '' })
+      expect(kindRule(code), code).toEqual({ label: code, monthly: false, fixedLine: false, extraColumn: false, withdraw: false, topUp: false, fromWedding: false, totalsOrder: Number.MAX_SAFE_INTEGER, help: '' })
     }
   })
   it('印の立つ種類の一覧', () => {
@@ -35,5 +38,7 @@ describe('表 M 商品カテゴリの種類ごとの扱い', () => {
     expect(kindsWith('fixedLine')).toEqual(['fixed'])
     expect(kindsWith('extraColumn')).toEqual(['extra'])
     expect(kindsWith('withdraw')).toEqual(['savings'])
+    expect(kindsWith('topUp')).toEqual(['extra'])
+    expect(kindsWith('fromWedding')).toEqual(['wedding'])
   })
 })

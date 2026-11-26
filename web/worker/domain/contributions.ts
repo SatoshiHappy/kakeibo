@@ -1,11 +1,54 @@
-// 次に振り込む額(表 TR)。計算だけ(D1 を読まない)。口が読んだ行を渡す
+// 次に振り込む額(表 TR)と特別費の上乗せ(表 TX)。計算だけ(D1 を読まない)。口が読んだ行を渡す
 import { contributionAt, type ContributionAmount } from '../../shared/contributions'
 import { addMonths } from '../../shared/dates'
 
-/** advancesTotal = 記録したときのその人の立て替えの和 */
-export type Payment = { month: string; due: number; paid: number; advancesTotal: number; createdAt: string }
+/** advancesTotal = 記録したときのその人の立て替えの和・extrasTotal = 記録したときのその人の上乗せの和 */
+export type Payment = { month: string; due: number; paid: number; advancesTotal: number; extrasTotal: number; createdAt: string }
 /** updatedAt = 立て替えを入れた・直した時刻(支出の版) */
 export type Advance = { expenseId: number; occurredOn: string; storeName: string; amount: number; updatedAt: string }
+/** 特別費の支出 1 件(amount = その支出の、上乗せする種類の商品の額の和。updatedAt = 支出の版) */
+export type Extra = { expenseId: number; occurredOn: string; storeName: string; amount: number; updatedAt: string }
+/** その人の上乗せ 1 件(share = その人の分) */
+export type ExtraShare = Extra & { share: number }
+
+/**
+ * 表 TX: 特別費 amount を、その月に効く負担額(0 より大きい人だけ)の比で人ごとに分ける。分ける人がいなければ空(上乗せしない = 口座のお金から出たもの)。
+ * 円未満は、切り捨てた残りの大きい人から 1 円ずつ配って和を amount に合わせる(同じなら負担額の大きい人、さらに同じなら userId の小さい人)。負の額(返金)も同じ規則
+ */
+export function splitExtra(amount: number, contributions: { userId: number; contribution: number }[]): Map<number, number> {
+  const payers = contributions.filter((c) => c.contribution > 0)
+  const total = BigInt(payers.reduce((s, c) => s + c.contribution, 0))
+  const result = new Map<number, number>()
+  if (total === 0n) return result
+  const a = BigInt(amount)
+  // floor(a × c / total) と、その残り(BigInt の割り算は 0 へ丸めるので、負の額は 1 つ下げて床にする)
+  const parts = payers.map((c) => {
+    const num = a * BigInt(c.contribution)
+    let base = num / total
+    if (num % total !== 0n && num < 0n) base -= 1n
+    return { ...c, base, rest: num - base * total }
+  })
+  let left = a - parts.reduce((s, p) => s + p.base, 0n)
+  const order = [...parts].sort((x, y) => (x.rest !== y.rest ? (y.rest > x.rest ? 1 : -1) : y.contribution !== x.contribution ? y.contribution - x.contribution : x.userId - y.userId))
+  for (const p of order) {
+    if (left <= 0n) break
+    p.base += 1n
+    left -= 1n
+  }
+  for (const p of parts) result.set(p.userId, Number(p.base))
+  return result
+}
+
+/** 表 TX を全部の特別費に掛け、人ごとの上乗せの一覧(分が 0 の件は除く)を返す。amounts = 人ごとの負担額の履歴 */
+export function extraShares(extras: Extra[], people: { userId: number; amounts: ContributionAmount[] }[]): Map<number, ExtraShare[]> {
+  const byUser = new Map<number, ExtraShare[]>(people.map((p) => [p.userId, []]))
+  for (const e of extras) {
+    const month = e.occurredOn.slice(0, 7)
+    const contributions = people.map((p) => ({ userId: p.userId, contribution: contributionAt(p.amounts, month) ?? 0 }))
+    for (const [userId, share] of splitExtra(e.amount, contributions)) if (share !== 0) byUser.get(userId)?.push({ ...e, share })
+  }
+  return byUser
+}
 /**
  * 次の月(表 TR)= 起点の月以後で、効く負担額が NULL でない最初の月。起点 = 最後の記録の次の月(記録が無ければ履歴の最初の月)。
  * そういう月が無ければ null(TR1)。負担額が「なし」の期間の月は記録の対象でないので飛ばす
@@ -29,30 +72,49 @@ type Before = { prev: Payment | null; diffBefore: number }
  * 表 TR の内訳(次の振込と、記録の内訳が同じ規則を使う)。advancesTotal = 今(記録なら記録したとき)の立て替えの和・
  * until = 一覧の終わり(記録の created_at。次の振込は null = 今まで)
  */
-function breakdown({ due, before, advancesTotal, advances, until }: { due: number; before: Before; advancesTotal: number; advances: Advance[]; until: string | null }) {
+function breakdown({
+  due,
+  before,
+  advancesTotal,
+  advances,
+  extrasTotal,
+  extras,
+  until,
+}: {
+  due: number
+  before: Before
+  advancesTotal: number
+  advances: Advance[]
+  extrasTotal: number
+  extras: ExtraShare[]
+  until: string | null
+}) {
   const { prev, diffBefore } = before
   const atPrev = prev?.advancesTotal ?? 0
-  // 繰り越し(正 = 足りなかった分、負 = 多く振り込んだ・引ききれなかった立て替え)と、前の記録の後に増えた(負なら減った)立て替え
-  const carried = diffBefore - atPrev
+  const extrasAtPrev = prev?.extrasTotal ?? 0
+  // 繰り越し(正 = 足りなかった分、負 = 多く振り込んだ・引ききれなかった立て替え)と、前の記録の後に増えた(負なら減った)立て替え・上乗せ
+  const carried = diffBefore - atPrev + extrasAtPrev
   const advanceChange = advancesTotal - atPrev
+  const extraChange = extrasTotal - extrasAtPrev
+  // 前の記録の後に入れた・直したもの(確かめる一覧。境の同じ秒は後に数える。和は増減と合うとは限らない)
+  const inWindow = (updatedAt: string) => (prev === null || updatedAt >= prev.createdAt) && (until === null || updatedAt < until)
   return {
     carried,
     advanceChange,
-    amount: due + carried - advanceChange,
-    // 前の記録の後に入れた・直した立て替え(確かめる一覧。境の同じ秒は後に数える。和は advanceChange と合うとは限らない)
-    advances: advances
-      .filter((a) => (prev === null || a.updatedAt >= prev.createdAt) && (until === null || a.updatedAt < until))
-      .map((a) => ({ expenseId: a.expenseId, occurredOn: a.occurredOn, storeName: a.storeName, amount: a.amount })),
+    extraChange,
+    amount: due + carried - advanceChange + extraChange,
+    advances: advances.filter((a) => inWindow(a.updatedAt)).map((a) => ({ expenseId: a.expenseId, occurredOn: a.occurredOn, storeName: a.storeName, amount: a.amount })),
+    extras: extras.filter((x) => inWindow(x.updatedAt)).map((x) => ({ expenseId: x.expenseId, occurredOn: x.occurredOn, storeName: x.storeName, amount: x.amount, share: x.share })),
   }
 }
 
 /** 記録を月の順にたどり、各記録の内訳と、最後の記録の後の材料(次の振込が使う)を返す */
-function walk(payments: Payment[], advances: Advance[]) {
+function walk(payments: Payment[], advances: Advance[], extras: ExtraShare[]) {
   const ordered = [...payments].sort((a, b) => (a.month < b.month ? -1 : 1))
   let before: Before = { prev: null, diffBefore: 0 }
   const records = []
   for (const p of ordered) {
-    const { amount, ...rest } = breakdown({ due: p.due, before, advancesTotal: p.advancesTotal, advances, until: p.createdAt })
+    const { amount, ...rest } = breakdown({ due: p.due, before, advancesTotal: p.advancesTotal, advances, extrasTotal: p.extrasTotal, extras, until: p.createdAt })
     // expected = 記録したときの振り込む額(負もある = 引く額が多かった月)
     records.push({ month: p.month, due: p.due, paid: p.paid, createdAt: p.createdAt, expected: amount, ...rest })
     before = { prev: p, diffBefore: before.diffBefore + p.due - p.paid }
@@ -60,15 +122,37 @@ function walk(payments: Payment[], advances: Advance[]) {
   return { records, after: before }
 }
 
-/** 記録の内訳(表 TR の「記録の内訳」)。payments はその人の記録(順は問わない)、advances はその人の今の立て替えの全部。新しい月の順に返す */
-export const recordedContributions = (payments: Payment[], advances: Advance[]) => walk(payments, advances).records.reverse()
+/** 記録の内訳(表 TR の「記録の内訳」)。payments はその人の記録(順は問わない)、advances・extras はその人の今の立て替え・上乗せの全部。新しい月の順に返す */
+export const recordedContributions = (payments: Payment[], advances: Advance[], extras: ExtraShare[]) => walk(payments, advances, extras).records.reverse()
+
+/** その人の上乗せの和(記録の extras_total に書く値) */
+export const extrasTotalOf = (extras: ExtraShare[]) => extras.reduce((s, x) => s + x.share, 0)
 
 /**
- * 表 TR の 2〜4 行。month = 次の月(nextMonth)、contribution = その月に効く負担額。payments はその人の記録(順は問わない)、advances はその人の今の立て替えの全部。
- * 次に振り込む額 = 負担額 + 記録の差の和(due − paid) − 立て替えの和 = 負担額 + carried − advanceChange
+ * 表 TR の 2〜4 行。month = 次の月(nextMonth)、contribution = その月に効く負担額。payments はその人の記録(順は問わない)、advances・extras はその人の今の立て替え・上乗せの全部。
+ * 次に振り込む額 = 負担額 + 記録の差の和(due − paid) + 上乗せの和 − 立て替えの和 = 負担額 + carried − advanceChange + extraChange
  */
-export function nextContribution(month: string, contribution: number, payments: Payment[], advances: Advance[]) {
+export function nextContribution(month: string, contribution: number, payments: Payment[], advances: Advance[], extras: ExtraShare[]) {
   const advancesTotal = advances.reduce((s, a) => s + a.amount, 0)
-  const { amount, carried, advanceChange, advances: list } = breakdown({ due: contribution, before: walk(payments, advances).after, advancesTotal, advances, until: null })
-  return { month, amount, carried, advanceChange, advances: list }
+  const { amount, carried, advanceChange, extraChange, advances: list, extras: extraList } = breakdown({
+    due: contribution,
+    before: walk(payments, advances, extras).after,
+    advancesTotal,
+    advances,
+    extrasTotal: extrasTotalOf(extras),
+    extras,
+    until: null,
+  })
+  return { month, amount, carried, advanceChange, extraChange, advances: list, extras: extraList }
+}
+
+/**
+ * 表 AB の「今月分までのまだ入っていない振込」(1 人分)。next = 表 TR の次の振込(無ければ 0)。
+ * = 次の振込のうち負担額でない分(前の差・上乗せ・立て替え。今月分を記録した後もここに残る) + 次の月から今月までの各月の負担額(記録していない月の分)
+ */
+export function receivableOf(next: { month: string; amount: number } | null, amounts: ContributionAmount[], thisMonth: string): number {
+  if (next === null) return 0
+  let total = next.amount - (contributionAt(amounts, next.month) ?? 0)
+  for (let m = next.month; m <= thisMonth; m = addMonths(m, 1)) total += contributionAt(amounts, m) ?? 0
+  return total
 }

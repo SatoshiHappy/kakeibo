@@ -29,8 +29,8 @@ describe('負担額の画面(§4.16)', () => {
   })
 })
 
-const rec = (month: string, expected: number, paid: number) => ({ month, due: 1000, paid, createdAt: `${month}-25T00:00:00Z`, carried: 0, advanceChange: 1000 - expected, expected, advances: [] })
-const nx = (month: string) => ({ month, amount: 500, carried: 0, advanceChange: 500, advances: [] })
+const rec = (month: string, expected: number, paid: number) => ({ month, due: 1000, paid, createdAt: `${month}-25T00:00:00Z`, carried: 0, advanceChange: 1000 - expected, extraChange: 0, expected, advances: [], extras: [] })
+const nx = (month: string) => ({ month, amount: 500, carried: 0, advanceChange: 500, extraChange: 0, advances: [], extras: [] })
 
 describe('表 TM 振込の画面の月ごとの人の行', () => {
   // 11 月分・12 月分を記録し、次は 2027-01
