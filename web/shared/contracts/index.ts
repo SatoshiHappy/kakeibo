@@ -115,7 +115,7 @@ export const contracts = {
   'PATCH /api/item-categories/:id': { body: input.updateItemCategoryBody, response: json(idOnly) },
   'GET /api/prefs': {
     query: input.monthQuery,
-    response: json(z.strictObject({ month: isoMonth, itemCategories: z.array(z.strictObject({ ...itemCategoryRow.shape, budget: int.nullable() })) })),
+    response: json(z.strictObject({ month: isoMonth, itemCategories: z.array(z.strictObject({ ...itemCategoryRow.shape, budget: int.nullable(), budgetFrom: isoMonth.nullable() })) })),
   },
   'PUT /api/budgets': { body: input.budgetBody, response: json(ok) },
   'GET /api/summary': { query: input.monthQuery, response: json(z.strictObject({ month: isoMonth, itemCategories: z.array(itemCategoryAmount) })) },

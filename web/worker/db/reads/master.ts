@@ -2,16 +2,16 @@
 import { z } from 'zod'
 import { flag, int, intOrNull, text, textOrNull } from '../columns'
 import { addMonths } from '../../../shared/dates'
-import { BUDGET_SQL, COUNTED_SQL } from '../parts'
+import { BUDGET_FROM_SQL, BUDGET_SQL, COUNTED_SQL } from '../parts'
 import { read } from '../run'
 
-/** 商品カテゴリと、month に効く予算 */
+/** 商品カテゴリと、month に効く予算とその行の月(どの月から続く額か) */
 export const itemCategoryPrefs = read(
   `SELECT c.id, c.name, c.kind, c.retired_at IS NOT NULL AS retired, sc.role AS systemRole,
-          ${BUDGET_SQL} AS budget
+          ${BUDGET_SQL} AS budget, ${BUDGET_FROM_SQL} AS budgetFrom
    FROM item_categories c LEFT JOIN system_categories sc ON sc.category_id = c.id ORDER BY c.sort_order, c.id`,
-  z.strictObject({ id: int, name: text, kind: text, retired: flag, systemRole: textOrNull, budget: intOrNull }),
-  (month: string) => [month],
+  z.strictObject({ id: int, name: text, kind: text, retired: flag, systemRole: textOrNull, budget: intOrNull, budgetFrom: textOrNull }),
+  (month: string) => [month, month],
 )
 
 /**

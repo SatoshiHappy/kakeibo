@@ -1,5 +1,5 @@
 // 商品カテゴリ・予算・集計の口
-import { jstDate } from '../shared/dates'
+import { addMonths, jstDate } from '../shared/dates'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { accessToken, request, serveTestCerts } from './helpers'
 import { addUser, budgetRowCount, clearTables } from './db'
@@ -231,7 +231,36 @@ describe('種類を変えると、その月から予算なし(§1.4・§4.11)', 
 })
 
 describe('商品カテゴリと予算の画面の口(データと照合 §4.11)', () => {
-  type Prefs = { month: string; itemCategories: { id: number; name: string; kind: string; retired: boolean; systemRole: string | null; budget: number | null }[] }
+  type Prefs = { month: string; itemCategories: { id: number; name: string; kind: string; retired: boolean; systemRole: string | null; budget: number | null; budgetFrom: string | null }[] }
+  const prefsOf = async (month: string, id: number) => (await (await get(`/api/prefs?month=${month}`)).json<Prefs>()).itemCategories.find((c) => c.id === id)!
+  it('予算は入れた月から次に入れた月の前まで効き、どの月から続く額かを添える(先の月にも入れられる。§1.4)', async () => {
+    await request('/api/budgets', json('PUT', { itemCategoryId: 1, fromMonth: '2026-08', amount: 30000 }))
+    await request('/api/budgets', json('PUT', { itemCategoryId: 1, fromMonth: '2026-11', amount: 12000 }))
+    await request('/api/budgets', json('PUT', { itemCategoryId: 1, fromMonth: '2026-12', amount: null }))
+    await request('/api/budgets', json('PUT', { itemCategoryId: 1, fromMonth: '2027-02', amount: 40000 }))
+    expect(await prefsOf('2026-07', 1)).toMatchObject({ budget: null, budgetFrom: null })
+    expect(await prefsOf('2026-10', 1)).toMatchObject({ budget: 30000, budgetFrom: '2026-08' })
+    expect(await prefsOf('2026-11', 1)).toMatchObject({ budget: 12000, budgetFrom: '2026-11' })
+    expect(await prefsOf('2027-01', 1)).toMatchObject({ budget: null, budgetFrom: '2026-12' })
+    expect(await prefsOf('2027-03', 1)).toMatchObject({ budget: 40000, budgetFrom: '2027-02' })
+  })
+  it('やめる・種類を変えると、その月から予算なしにし、先の月に入れた予算の行も消す(前の月は当時のまま。戻しても戻らない)', async () => {
+    const thisMonth = jstDate().slice(0, 7)
+    for (const [id, change] of [[1, { retired: true }], [2, { kind: 'fixed' }]] as const) {
+      await request('/api/budgets', json('PUT', { itemCategoryId: id, fromMonth: addMonths(thisMonth, -1), amount: 30000 }))
+      await request('/api/budgets', json('PUT', { itemCategoryId: id, fromMonth: addMonths(thisMonth, 2), amount: 40000 }))
+      expect((await request(`/api/item-categories/${id}`, json('PATCH', change))).status).toBe(200)
+      try {
+        expect(await prefsOf(addMonths(thisMonth, -1), id)).toMatchObject({ budget: 30000 })
+        expect(await prefsOf(thisMonth, id)).toMatchObject({ budget: null, budgetFrom: thisMonth })
+        expect(await prefsOf(addMonths(thisMonth, 3), id)).toMatchObject({ budget: null, budgetFrom: thisMonth })
+        expect(await budgetRowCount([id], addMonths(thisMonth, 2))).toBe(0)
+      } finally {
+        await request(`/api/item-categories/${id}`, json('PATCH', 'retired' in change ? { retired: false } : { kind: 'variable' }))
+      }
+      expect(await prefsOf(addMonths(thisMonth, 3), id)).toMatchObject({ budget: null })
+    }
+  })
   it('やめた商品カテゴリも返し、その月に効く予算を添える(やめると、やめた月から予算なし。前の月は当時の予算のまま)', async () => {
     const thisMonth = jstDate().slice(0, 7)
     const prev = new Date(Date.parse(`${thisMonth}-01T00:00:00Z`) - 86_400_000).toISOString().slice(0, 7)

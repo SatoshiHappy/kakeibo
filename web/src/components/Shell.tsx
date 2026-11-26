@@ -1,8 +1,8 @@
 // 画面の外枠: 上の帯・中身・下のタブ(基盤 §2.1・§2.2)
-import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { addMonths } from '../../shared/dates'
 import { Link, NavLink, useSearchParams } from 'react-router'
-import { currentMonth, isMonth } from '../lib/format'
+import { currentMonth, isMonth, monthLabel } from '../lib/format'
 import { useBadgeCounts } from '../lib/home'
 import { api } from '../lib/query'
 import { hasRejected, isStalled, useTray } from '../lib/trayStore'
@@ -96,6 +96,43 @@ export function useMonthParam({ ahead = 0, home, latest: last }: { ahead?: numbe
       return next
     })
   return { month, thisMonth, latest, go, params }
+}
+
+/**
+ * 題のバーの下に置く月の切り替え(設定の値を月ごとに直す画面 = 予算・負担額)。移る前に入力欄を離れさせ(iPhone の Safari は押してもフォーカスが動かない)、
+ * 入れかけの額をその月で保存する。fields の中に読めない値(readable が偽)の入力欄が残っていれば移らず、その欄にフォーカスを移して onUnreadable で知らせる
+ * (値と誤りをその月の画面に残す。誤りを閉じた後に押しても、なぜ移らないかが分かるように)
+ */
+export function MonthSwitch({
+  nav,
+  fields,
+  readable,
+  onUnreadable,
+}: {
+  nav: MonthNav
+  fields: RefObject<HTMLElement | null>
+  readable: (value: string) => boolean
+  onUnreadable: (input: HTMLInputElement) => void
+}) {
+  const { month, latest } = nav
+  const go = (m: string) => {
+    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
+    const bad = [...(fields.current?.querySelectorAll('input') ?? [])].find((i) => !readable(i.value))
+    if (!bad) return nav.go(m)
+    bad.focus()
+    onUnreadable(bad)
+  }
+  return (
+    <div className="monthsw">
+      <button className="iconbtn" type="button" aria-label="前の月" onClick={() => go(addMonths(month, -1))}>
+        <Icon name="back" />
+      </button>
+      <b>{monthLabel(month)}</b>
+      <button className="iconbtn" type="button" aria-label="次の月" disabled={month >= latest} onClick={() => go(addMonths(month, 1))}>
+        <Icon name="next" />
+      </button>
+    </div>
+  )
 }
 
 /** 月を 1 か月ずつ送る上の帯。‹ と › は両端で、› は進める最後の月(nav.latest。ふつうは今月)で止まる。題と aside は ‹ と › の間に並ぶ(aside は › の手前)。

@@ -1,10 +1,11 @@
-// 商品カテゴリと月の予算(見本はモック 14 版の prefs)。正本: データと照合 §1.3・§1.4・§4.11
+// 商品カテゴリと月の予算(見本はモック 14 版の prefs)。上の月の切り替えで月を選び、その月から効く予算を直す(負担額の画面と同じ形)。正本: データと照合 §1.3・§1.4・§4.11
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { InfoTip } from '../components/InfoTip'
-import { Screen, TopBar } from '../components/Shell'
+import { MonthSwitch, Screen, TopBar, useMonthParam } from '../components/Shell'
 import { ApiError, BAR_ERROR_TEXT, shownInBar, pathOf } from '../lib/api'
-import { currentMonth, yen } from '../lib/format'
+import { EFFECTIVE_AHEAD, fromMonthText } from '../lib/effectiveFrom'
+import { monthLabel, yen } from '../lib/format'
 import { EditWaiting } from '../components/EditWaiting'
 import { fetchedOf, useEditTarget, type Fetched } from '../lib/editView'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
@@ -34,7 +35,8 @@ function errorText(e: unknown) {
 }
 
 export function Prefs() {
-  const month = currentMonth()
+  const nav = useMonthParam({ ahead: EFFECTIVE_AHEAD })
+  const { month } = nav
   const path = pathOf('GET /api/prefs', { month })
   const q = useApiQuery('GET /api/prefs', { month })
   const qc = useQueryClient()
@@ -45,17 +47,18 @@ export function Prefs() {
   const save = useMutation({
     // 続けて直しても、口へは直した順に 1 つずつ送る(前の額が後から書かれないように)
     scope: { id: 'budget' },
-    mutationFn: ({ id, amount }: { id: number; amount: number | null }) =>
-      api.request('PUT /api/budgets', {}, { itemCategoryId: id, fromMonth: month, amount }),
-    onMutate: async ({ id, amount }) => {
+    // 月を移した後に届く失敗も、保存した月の cache を戻す(path は送った時の月で持つ)
+    mutationFn: ({ id, amount, fromMonth }: { id: number; amount: number | null; fromMonth: string; path: string }) =>
+      api.request('PUT /api/budgets', {}, { itemCategoryId: id, fromMonth, amount }),
+    onMutate: async ({ id, amount, fromMonth, path }) => {
       setError(null)
       await qc.cancelQueries({ queryKey: [path] })
       const before = qc.getQueryData<PrefsResponse>([path])
-      if (before) qc.setQueryData<PrefsResponse>([path], { ...before, itemCategories: before.itemCategories.map((c) => (c.id === id ? { ...c, budget: amount } : c)) })
-      return { before }
+      if (before) qc.setQueryData<PrefsResponse>([path], { ...before, itemCategories: before.itemCategories.map((c) => (c.id === id ? { ...c, budget: amount, budgetFrom: fromMonth } : c)) })
+      return { before, path }
     },
     onError: (e, _v, ctx) => {
-      if (ctx?.before) qc.setQueryData([path], ctx.before)
+      if (ctx?.before) qc.setQueryData([ctx.path], ctx.before)
       setError(errorText(e))
     },
     onSettled: refetchAll,
@@ -88,10 +91,18 @@ export function Prefs() {
     if (next !== ids) order.mutate(next)
   }
 
+  const unreadableText = (name: string) => `${name}: 予算は 0 以上の数で入れてください(空なら予算なし)。`
   const onBlur = (c: PrefItemCategory, value: string) => {
     const amount = parseBudget(value)
-    if (amount === undefined) return setError(`${c.name}: 予算は 0 以上の数で入れてください(空なら予算なし)。`)
-    if (amount !== c.budget) save.mutate({ id: c.id, amount })
+    if (amount === undefined) return setError(unreadableText(c.name))
+    if (amount !== c.budget) save.mutate({ id: c.id, amount, fromMonth: month, path })
+  }
+
+  // 読めない値が入力欄に残っていれば月を移らない(MonthSwitch)
+  const budgetsRef = useRef<HTMLUListElement>(null)
+  const onUnreadable = (input: HTMLInputElement) => {
+    const c = q.data?.itemCategories.find((x) => `bud-${x.id}` === input.id)
+    if (c) setError(unreadableText(c.name))
   }
 
   const live = q.data?.itemCategories.filter((c) => !c.retired) ?? []
@@ -106,12 +117,14 @@ export function Prefs() {
           left={{ to: '/settings', label: '設定に戻る' }}
           right={
             <InfoTip label="予算の説明">
-              <p>入力欄を離れると保存します。直した予算は今月から効き、前の月は当時の予算のままです。</p>
+              <p>入力欄を離れると保存します。入れた予算はこの月から効き、次に予算を変えた月の前まで続きます。前の月はそのままです。</p>
+              <p>空にすると、この月から予算なしにします。</p>
             </InfoTip>
           }
         />
       }
     >
+      <MonthSwitch nav={nav} fields={budgetsRef} readable={(v) => parseBudget(v) !== undefined} onUnreadable={onUnreadable} />
       {error && (
         <div className="errline" role="alert">
           <span>{error}</span>
@@ -121,12 +134,12 @@ export function Prefs() {
         </div>
       )}
       {q.data ? (
-        <section className="panel" aria-label="月の予算">
+        <section className="panel" aria-label={`${monthLabel(month)}の予算`}>
           <h2>
             <span>予算の計</span>
             <span className="num">{yen(total)}</span>
           </h2>
-          <ul className="plain sgrid">
+          <ul className="plain sgrid" ref={budgetsRef}>
             {live.map((c) =>
               c.systemRole === 'uncategorized' ? (
                 <li key={c.id} className="scard fixed">
@@ -149,9 +162,9 @@ export function Prefs() {
                   </label>
                   <span className="yen">
                     <span aria-hidden="true">¥</span>
-                    {/* key: 保存の失敗で戻したとき・読み直したときに入力欄を今の額から作り直す */}
+                    {/* key: 月を移したとき・保存の失敗で戻したとき・読み直したときに入力欄を今の額から作り直す */}
                     <input
-                      key={`${c.id}:${c.budget}`}
+                      key={`${c.id}:${month}:${c.budget}`}
                       id={`bud-${c.id}`}
                       inputMode="numeric"
                       defaultValue={c.budget === null ? '' : c.budget.toLocaleString('en-US')}
@@ -159,6 +172,8 @@ export function Prefs() {
                       onBlur={(e) => onBlur(c, e.currentTarget.value)}
                     />
                   </span>
+                  {/* この月の予算がどの月から続いているか */}
+                  <span className="sub">{fromMonthText(c.budgetFrom, month)}</span>
                 </li>
               ),
             )}

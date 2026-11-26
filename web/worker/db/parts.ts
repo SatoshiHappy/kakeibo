@@ -66,12 +66,15 @@ export const COUNTED_SQL = `(SELECT i.entry_id, e.occurred_on, i.category_id, k.
  */
 export const DIFF_SQL = `((SELECT CASE WHEN count(*) > 0 THEN COALESCE(SUM(amount), 0) END FROM statement_rows WHERE entry_id = e.id) - ${AMOUNT_SQL})`
 
-/** 商品カテゴリ c の、月 month(YYYY-MM の式)に効く予算(from_month がその月以前で最も新しい行。データと照合 §1.4)。`c` は item_categories の別名 */
-const budgetAt = (month: string) => `(SELECT b.amount FROM budgets b WHERE b.category_id = c.id AND b.from_month <= ${month} ORDER BY b.from_month DESC LIMIT 1)`
+/** 商品カテゴリ c の、月 month(YYYY-MM の式)に効く予算の行(from_month がその月以前で最も新しい行。データと照合 §1.4)の列 col。`c` は item_categories の別名 */
+const budgetAt = (col: 'amount' | 'from_month', month: string) =>
+  `(SELECT b.${col} FROM budgets b WHERE b.category_id = c.id AND b.from_month <= ${month} ORDER BY b.from_month DESC LIMIT 1)`
 /** 月 ?(束ねる値)に効く予算 */
-export const BUDGET_SQL = budgetAt('?')
+export const BUDGET_SQL = budgetAt('amount', '?')
+/** 月 ?(束ねる値)に効く予算の行の from_month(どの月から続く額か。行が無ければ NULL。予算の画面 §4.11) */
+export const BUDGET_FROM_SQL = budgetAt('from_month', '?')
 /** 月の列 months.m に効く予算(月を並べる読みが使う) */
-export const BUDGET_OF_MONTH_SQL = budgetAt('months.m')
+export const BUDGET_OF_MONTH_SQL = budgetAt('amount', 'months.m')
 
 // 自然な鍵で行を指す副問い合わせ。同じ batch で前の文が入れた行も既にある行も、いつもこれで引く(基盤 §8.1)
 

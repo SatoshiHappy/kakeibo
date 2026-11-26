@@ -1,8 +1,9 @@
 // 商品カテゴリと予算(データと照合 §4.11)。予算は入力欄を離れると保存し、商品カテゴリの名前は小窓で直す。終わったら元に戻す
 import { expect, test } from '@playwright/test'
-import { currentMonth } from '../src/lib/format'
+import { addMonths } from '../shared/dates'
+import { currentMonth, monthLabel } from '../src/lib/format'
 
-type Prefs = { itemCategories: { id: number; name: string; budget: number | null }[] }
+type Prefs = { itemCategories: { id: number; name: string; budget: number | null; budgetFrom: string | null }[] }
 
 test('予算を入れて離れると保存し、空にすると予算なし。商品カテゴリの名前を直せ、重なる名前は断られる', async ({ page }, info) => {
   // 390px と 402px が並んで走るので、端末の幅ごとに別の商品カテゴリを使う
@@ -35,6 +36,44 @@ test('予算を入れて離れると保存し、空にすると予算なし。�
     await expect(dialog).toBeHidden()
   } finally {
     await page.request.patch(`/api/item-categories/${id}`, { headers: { origin }, data: { name } })
+  }
+})
+
+test('‹ 月 › で次の月へ移って予算を入れると、その月から効き、前の月は変わらない。読めない値が残っていれば移らない', async ({ page }, info) => {
+  const [id, name] = info.project.name.endsWith('390') ? [11, '教育'] : [12, '交際']
+  const thisMonth = currentMonth()
+  const next = addMonths(thisMonth, 1)
+  const prefsOf = async (month: string) => ((await (await page.request.get(`/api/prefs?month=${month}`)).json()) as Prefs).itemCategories.find((c) => c.id === id)!
+  const before = await prefsOf(thisMonth)
+  // 予算の行は消せない(§1.4)ので、終わったら次の月に前から効いていた額を入れ直す(効く額は前と同じ。前の月から続いていた額なら、次の月の行が残る = 負担額の E2E と同じ)
+  const nextBefore = await prefsOf(next)
+  await page.goto('/prefs')
+  const origin = new URL(page.url()).origin
+  try {
+    await page.getByLabel(name, { exact: true }).fill('abc')
+    await page.getByRole('button', { name: '次の月' }).click()
+    await expect(page.getByRole('alert')).toContainText(`${name}: 予算は 0 以上の数で`)
+    // 誤りを閉じた後に押しても移らず、誤りを出し直して読めない欄にフォーカスを移す
+    await page.getByRole('button', { name: '閉じる' }).click()
+    await page.getByRole('button', { name: '次の月' }).click()
+    await expect(page.getByRole('alert')).toContainText(`${name}: 予算は 0 以上の数で`)
+    await expect(page.getByLabel(name, { exact: true })).toBeFocused()
+    await expect(page.getByRole('region', { name: `${monthLabel(thisMonth)}の予算` })).toBeVisible()
+    await expect(page.getByLabel(name, { exact: true })).toHaveValue('abc')
+    await page.getByLabel(name, { exact: true }).fill(before.budget === null ? '' : String(before.budget))
+    await page.getByRole('button', { name: '次の月' }).click()
+    await expect(page.getByRole('region', { name: `${monthLabel(next)}の予算` })).toBeVisible()
+    const input = page.getByLabel(name, { exact: true })
+    await input.fill('2,345')
+    await input.blur()
+    await expect.poll(async () => prefsOf(next)).toMatchObject({ budget: 2345, budgetFrom: next })
+    await expect(page.locator('.scard', { has: page.getByLabel(name, { exact: true }) }).locator('.sub')).toHaveText('この月から')
+    await page.getByRole('button', { name: '前の月' }).click()
+    await expect(page.getByRole('region', { name: `${monthLabel(thisMonth)}の予算` })).toBeVisible()
+    await expect(page.getByLabel(name, { exact: true })).toHaveValue(before.budget === null ? '' : before.budget.toLocaleString('en-US'))
+    expect(await prefsOf(thisMonth)).toMatchObject({ budget: before.budget, budgetFrom: before.budgetFrom })
+  } finally {
+    expect((await page.request.put('/api/budgets', { headers: { origin }, data: { itemCategoryId: id, fromMonth: next, amount: nextBefore.budget } })).ok()).toBe(true)
   }
 })
 

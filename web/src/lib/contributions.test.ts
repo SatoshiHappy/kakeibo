@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { amountSource, carriedLabel, diffText, homeMonth, latestMonth, monthCard, monthNumber, nextView, withAmount } from './contributions'
+import { carriedLabel, diffText, homeMonth, latestMonth, monthCard, monthNumber, nextView, withAmount } from './contributions'
 
 describe('表 TR の出し方(画面)', () => {
   it('TR2・TR3: 0 以上ならその額を出し、「振り込んだ」の初めの値もその額', () => {
@@ -26,14 +26,6 @@ describe('負担額の画面(§4.16)', () => {
       { fromMonth: '2027-04', amount: 200000 },
       { fromMonth: '2026-11', amount: null },
     ])
-  })
-})
-
-describe('負担額の画面の「どの月から」(§4.16)', () => {
-  it('行が無ければまだ入れていない・この月の行ならこの月から・前の月の行ならその月から(なしの行でも同じ)', () => {
-    expect(amountSource(null, '2026-11')).toEqual({ kind: 'none' })
-    expect(amountSource({ fromMonth: '2026-11' }, '2026-11')).toEqual({ kind: 'this' })
-    expect(amountSource({ fromMonth: '2026-10' }, '2026-11')).toEqual({ kind: 'from', fromMonth: '2026-10' })
   })
 })
 

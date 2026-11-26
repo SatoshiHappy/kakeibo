@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { budgetTotal, kindOptions, moveId, parseBudget, type PrefItemCategory } from './prefs'
 
-const c = (id: number, kind: string, budget: number | null, retired = false): PrefItemCategory => ({ id, name: `c${id}`, kind, retired, systemRole: null, budget })
+const c = (id: number, kind: string, budget: number | null, retired = false): PrefItemCategory => ({ id, name: `c${id}`, kind, retired, systemRole: null, budget, budgetFrom: budget === null ? null : '2026-11' })
 
 describe('予算の計', () => {
   it('やめていない変動費の商品カテゴリの予算だけを足す(固定費・特別費・やめた商品カテゴリに残った予算は数えない)', () => {

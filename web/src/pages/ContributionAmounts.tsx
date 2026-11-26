@@ -1,14 +1,13 @@
-// 負担額(設定の「家族で共通」から開く)。上の月の帯で月を選び、家族の全員のその月の負担額を並べて直す(予算の画面と同じ形)。
+// 負担額(設定の「家族で共通」から開く)。上の月の切り替えで月を選び、家族の全員のその月の負担額を並べて直す(予算の画面と同じ形)。
 // 正本: データと照合 §4.16・§1.20・表 TD
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { addMonths } from '../../shared/dates'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { InfoTip } from '../components/InfoTip'
-import { Icon } from '../components/Icon'
-import { Screen, TopBar, useMonthParam } from '../components/Shell'
+import { MonthSwitch, Screen, TopBar, useMonthParam } from '../components/Shell'
 import { CONTRIBUTION_MAX, effectiveAmountRow } from '../../shared/contributions'
 import { ApiError, BAR_ERROR_TEXT, shownInBar, pathOf } from '../lib/api'
-import { amountSource, withAmount, type Member } from '../lib/contributions'
+import { withAmount, type Member } from '../lib/contributions'
+import { EFFECTIVE_AHEAD, fromMonthText } from '../lib/effectiveFrom'
 import { monthLabel } from '../lib/format'
 import { parseBudget } from '../lib/prefs'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
@@ -16,8 +15,6 @@ import type { Res } from '../../shared/contracts'
 
 const PATH = pathOf('GET /api/contributions')
 type Response = Res<'GET /api/contributions'>
-/** 先の月の負担額も入れられるように、月の帯は 12 か月先まで進める */
-const AHEAD = 12
 
 function errorText(e: unknown): string {
   if (shownInBar(e)) return BAR_ERROR_TEXT
@@ -26,10 +23,14 @@ function errorText(e: unknown): string {
   return '保存できませんでした。もう一度入れてください。'
 }
 
-const sourceText = (s: ReturnType<typeof amountSource>) => (s.kind === 'none' ? 'まだ入れていない' : s.kind === 'this' ? 'この月から' : `${monthLabel(s.fromMonth)}から`)
+/** 負担額の入力欄の値: 空なら null(対象にしない)、0 から CONTRIBUTION_MAX の整数ならその額、ほかは読めない(undefined) */
+function readAmount(value: string): number | null | undefined {
+  const amount = parseBudget(value)
+  return amount !== undefined && amount !== null && amount > CONTRIBUTION_MAX ? undefined : amount
+}
 
 export function ContributionAmounts() {
-  const nav = useMonthParam({ ahead: AHEAD })
+  const nav = useMonthParam({ ahead: EFFECTIVE_AHEAD })
   const { month } = nav
   const q = useApiQuery('GET /api/contributions', {})
   const qc = useQueryClient()
@@ -58,15 +59,17 @@ export function ContributionAmounts() {
     onSettled: () => refetchAfterSave({ predicate: (x) => x.queryKey[0] === PATH }),
   })
 
-  const goMonth = (m: string) => {
-    // iPhone の Safari は押してもフォーカスが動かないので、入力欄を作り直す前に離れさせて保存する
-    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
-    nav.go(m)
+  // 読めない値が入力欄に残っていれば月を移らない(MonthSwitch)
+  const amountsRef = useRef<HTMLElement>(null)
+  const unreadableText = (name: string) => `${name}: 負担額は 0 から 1 億までの数で入れてください(空ならこの月から対象にしない)。`
+  const onUnreadable = (input: HTMLInputElement) => {
+    const m = q.data?.members.find((x) => `contrib-${x.userId}` === input.id)
+    if (m) setError(unreadableText(m.name))
   }
 
   const onBlur = (m: Member, current: number | null, value: string) => {
-    const amount = parseBudget(value)
-    if (amount === undefined || (amount !== null && amount > CONTRIBUTION_MAX)) return setError(`${m.name}: 負担額は 0 から 1 億までの数で入れてください(空ならこの月から対象にしない)。`)
+    const amount = readAmount(value)
+    if (amount === undefined) return setError(unreadableText(m.name))
     if (amount !== current) save.mutate({ userId: m.userId, fromMonth: month, contribution: amount })
   }
 
@@ -87,16 +90,7 @@ export function ContributionAmounts() {
         />
       }
     >
-      {/* 月の切り替え(題の帯の戻ると並べない)。移る前に入力欄を離れさせ、入れかけの額をその月で保存する */}
-      <div className="monthsw">
-        <button className="iconbtn" type="button" aria-label="前の月" onClick={() => goMonth(addMonths(month, -1))}>
-          <Icon name="back" />
-        </button>
-        <b>{monthLabel(month)}</b>
-        <button className="iconbtn" type="button" aria-label="次の月" disabled={month >= nav.latest} onClick={() => goMonth(addMonths(month, 1))}>
-          <Icon name="next" />
-        </button>
-      </div>
+      <MonthSwitch nav={nav} fields={amountsRef} readable={(v) => readAmount(v) !== undefined} onUnreadable={onUnreadable} />
       {error && (
         <div className="errline" role="alert">
           <span>{error}</span>
@@ -106,7 +100,7 @@ export function ContributionAmounts() {
         </div>
       )}
       {q.data ? (
-        <section className="panel" aria-label={`${monthLabel(month)}の負担額`}>
+        <section className="panel" ref={amountsRef} aria-label={`${monthLabel(month)}の負担額`}>
           {q.data.members.map((m) => {
             const row = effectiveAmountRow(m.amounts, month)
             const current = row?.amount ?? null
@@ -118,7 +112,7 @@ export function ContributionAmounts() {
                     {m.name}
                     <br />
                     {/* この月の額がどの月から続いているか */}
-                    <span className="sub">{sourceText(amountSource(row, month))}</span>
+                    <span className="sub">{fromMonthText(row?.fromMonth ?? null, month)}</span>
                   </label>
                 </span>
                 <span className="yen">

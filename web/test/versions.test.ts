@@ -1,6 +1,7 @@
 // 表 VR: 読んだ後に変わった記録への書き込み(消す・商品カテゴリだけ直す・繰り返し入力の直し・紐づける・別の買い物・自動の紐づけ・予算)。
 // 正本: docs/設計/データと照合.md の表 VR。守りの条件は層の文に古い読みの値を渡して流し(runWrites)、口の返し方(読み直しの規則・やり直し)は
 // テストの間だけ置くトリガーで書く時の状態を変えて確かめる(withInterrupt。口では書く前の割り込みを起こせない)
+import { addMonths } from '../shared/dates'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { kindsWith } from '../shared/kinds'
 import { clearBudgetOnChange, upsertBudget } from '../worker/db/budgets'
@@ -338,6 +339,44 @@ describe('予算(表 VR の VR25〜VR28)と、やめる・種類を変えると�
   const budgetOf = async (id: number) =>
     (await get<{ itemCategories: { id: number; budget: number | null }[] }>(`/api/prefs?month=${thisMonth}`)).itemCategories.find((c) => c.id === id)!.budget
 
+  // 表 BC: 前の月・直した月・先の月に予算の行を置き(withM = false なら直した月の行を置かない)、直した後に各月に効く額とその行の月を見る
+  const bcMonths = [addMonths(thisMonth, -1), thisMonth, addMonths(thisMonth, 1)]
+  const seedBudgets = async (id: number, withM: boolean) => {
+    for (const fromMonth of bcMonths.filter((m) => withM || m !== thisMonth))
+      expect((await request('/api/budgets', json('PUT', { itemCategoryId: id, fromMonth, amount: 1000 }))).status).toBe(200)
+  }
+  const budgetsByMonth = (id: number) =>
+    Promise.all(
+      bcMonths.map(async (m) => {
+        const c = (await get<{ itemCategories: { id: number; budget: number | null; budgetFrom: string | null }[] }>(`/api/prefs?month=${m}`)).itemCategories.find((x) => x.id === id)!
+        return [c.budget, c.budgetFrom]
+      }),
+    )
+  const clearedAt = () => [[1000, bcMonths[0]], [null, thisMonth], [null, thisMonth]]
+  it('BC1・BC2・BC3 やめる(書く時にやめていない)→ 前の月の行は残し、直した月を予算なしにし(行が無くても足す)、先の月の行を消す', async () => {
+    for (const withM of [true, false]) {
+      const id = await newItemCategory('variable')
+      await seedBudgets(id, withM)
+      expect((await request(`/api/item-categories/${id}`, json('PATCH', { retired: true }))).status).toBe(200)
+      expect(await budgetsByMonth(id)).toEqual(clearedAt())
+    }
+  })
+  it('BC4・BC5・BC6 種類を変える(書く時の種類と違う)→ やめるときと同じ', async () => {
+    for (const withM of [true, false]) {
+      const id = await newItemCategory('variable')
+      await seedBudgets(id, withM)
+      expect((await request(`/api/item-categories/${id}`, json('PATCH', { kind: 'fixed' }))).status).toBe(200)
+      expect(await budgetsByMonth(id)).toEqual(clearedAt())
+    }
+  })
+  it('BC7 やめるも種類を変えるも当たらない(送らない・同じ種類・やめない)→ 予算の行を変えない', async () => {
+    const id = await newItemCategory('variable')
+    await seedBudgets(id, true)
+    for (const body of [{ name: `予算の確かめ${++seq}` }, { kind: 'variable' }, { retired: false }]) {
+      expect((await request(`/api/item-categories/${id}`, json('PATCH', body))).status).toBe(200)
+      expect(await budgetsByMonth(id)).toEqual(bcMonths.map((m) => [1000, m]))
+    }
+  })
   it('VR25 やめた商品カテゴリ → 409 retired_item_category で書かない(やめた月から予算なしのまま)', async () => {
     const id = await newItemCategory('variable')
     expect((await putBudget(id, 3000)).status).toBe(200)
@@ -371,7 +410,7 @@ describe('予算(表 VR の VR25〜VR28)と、やめる・種類を変えると�
   it('やめる・種類を変えるときの予算なしは、書く時の状態で決める(今やめていない・今の種類と違うときだけ書く)', async () => {
     const id = await newItemCategory('variable')
     const write = async (change: { retire: boolean; kind: string | null }) => {
-      await runWrites(clearBudgetOnChange(id, thisMonth, change))
+      await runWrites(...clearBudgetOnChange(id, thisMonth, change))
       return budgetRowCount([id], thisMonth)
     }
     expect(await write({ retire: false, kind: null })).toBe(0)

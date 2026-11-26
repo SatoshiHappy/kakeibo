@@ -65,16 +65,17 @@ master.patch('/item-categories/:id{[0-9]+}', async (c) => {
   const id = Number(c.req.param('id'))
   const b = parsed.data
   if (b.kind !== undefined && !(await first(db, kindExists(b.kind)))) return c.json({ error: 'invalid_kind' }, 400)
-  // やめる・種類を変える = その月(日本時間)から予算なし(§1.4 の「この月から予算なし」の行を書く)。前の月は当時の予算のまま。戻しても予算は戻らない
+  // やめる・種類を変える = その月(日本時間)から予算なし(§1.4 の「この月から予算なし」の行を書き、先の月に入れた予算の行を消す)。前の月は当時の予算のまま。戻しても予算は戻らない
   // (種類を変えたときも書くのは、予算は変動費の商品カテゴリだけが持ち、固定費・特別費から戻したときに前の予算が出てこないように。§4.11)。
   // 書くかは書く時の状態で決めるので、書き換える文の前に置く
   try {
-    const [, res] = await run(
+    const results = await run(
       db,
-      clearBudgetOnChange(id, jstDate().slice(0, 7), { retire: b.retired === true, kind: b.kind ?? null }),
+      ...clearBudgetOnChange(id, jstDate().slice(0, 7), { retire: b.retired === true, kind: b.kind ?? null }),
       updateItemCategory(id, b, nowIso()),
     )
-    if (res.changes === 0) return c.json({ error: 'not_found' }, 404)
+    // 最後の文 = 商品カテゴリの書き換え(予算の文の数によらない)
+    if (results.at(-1)!.changes === 0) return c.json({ error: 'not_found' }, 404)
   } catch (e) {
     const msg = e instanceof Error ? e.message : ''
     if (msg.includes('UNIQUE constraint failed')) return c.json({ error: 'duplicate_name' }, 409)
