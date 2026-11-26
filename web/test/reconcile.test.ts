@@ -97,6 +97,18 @@ describe('取り込み(表 C)', () => {
     expect(await statementRows()).toHaveLength(1)
     expect(await expenseRows()).toHaveLength(1)
   })
+  it('同じ中身(同じ日・店・額)の行が 2 つあるファイルは、2 回の買い物として 2 行入れ、未登録の支出も 2 件作る。取り込み直しても増えない(M-6)', async () => {
+    const twin = { date: day(10), shop: 'コンビニ', amount: 300 }
+    const r = await importCsv([twin, twin])
+    expect(r).toMatchObject({ status: 201, body: { rowsNew: 2 } })
+    expect(await statementRows()).toHaveLength(2)
+    expect((await expenseRows()).filter((e) => e.origin === 'statement_purchase').map((e) => e.amount)).toEqual([300, 300])
+    const again = await importCsv([twin, twin])
+    expect(again.body).toMatchObject({ rowsNew: 0, rowsChanged: 0, rowsMissing: 0 })
+    expect(await statementRows()).toHaveLength(2)
+    // 後のファイルで 1 行に減ったら、2 つ目を「前回にあって今回に無い行」に数える(消さない)
+    expect((await importCsv([twin])).body).toMatchObject({ rowsNew: 0, rowsMissing: 1 })
+  })
   it('C11: 支払方法・手数料が変わった行は飛ばして「変わった行」に数える', async () => {
     await importCsv([{ date: day(10), amount: 1200 }])
     const r = await importCsv([{ date: day(10), amount: 1200, payment: '分割', fee: 30 }])
@@ -386,6 +398,29 @@ describe('取り込みの画面の結果と取り込み済みの一覧(データ
     const body = await (await request('/api/statements', { headers: { 'cf-access-jwt-assertion': token } })).json<{ imports: { billingMonth: string; rows: number; lastImportedAt: string }[] }>()
     expect(body.imports).toHaveLength(1)
     expect(body.imports[0]).toMatchObject({ billingMonth: thisMonth, rows: 2 })
+  })
+})
+
+describe('突き合わせを掛け直しても変わらない(M-6)', () => {
+  it('紐づいた行・未登録の支出の行・候補が 2 つで止めた行・額 - の行に、同じ日で突き合わせをもう一度掛けても、紐づけと支出は同じ', async () => {
+    const linked = await saveExpense(day(10), 1200)
+    await saveExpense(day(15), 700)
+    await saveExpense(day(15), 700)
+    await importCsv([
+      { date: day(10), amount: 1200, shop: 'A' },
+      { date: day(12), amount: 500, shop: 'B' },
+      { date: day(15), amount: 700, shop: 'C' },
+      { date: day(16), amount: '-', shop: 'D' },
+    ])
+    const rows = await statementRows()
+    expect(rows.find((r) => r.amount === 1200)).toMatchObject({ expense_id: linked, expense_origin: 'person' })
+    expect(rows.find((r) => r.amount === 500)).toMatchObject({ expense_origin: 'statement_purchase' })
+    expect(rows.find((r) => r.amount === 700)!.expense_id).toBeNull()
+    const before = { rows, expenses: await expenseRows() }
+    for (let i = 0; i < 2; i++) {
+      await runWrites(...(await reconcileStatements(householdDb(), env, [day(10), day(12), day(15), day(16)])))
+      expect({ rows: await statementRows(), expenses: await expenseRows() }).toEqual(before)
+    }
   })
 })
 

@@ -1,6 +1,7 @@
 // Service Worker。正本: docs/設計/基盤.md §2.3 の 1(画面のファイルを端末に置く)・表 SW(読み込みの答え方)・§7(在庫の通知を受け取る)
-// 本番のビルドだけで登録する(src/main.tsx)。版を変えたら CACHE の名前を上げる(古いキャッシュは activate で消す)
-const CACHE = 'kakeibo-shell-v5'
+// 本番のビルドだけで登録する(src/main.tsx)。CACHE の名前は、この名前を除いた sw.js の sha256 の頭 12 字(中身を変えたら名前も変わり、古いキャッシュは activate で消す。
+// 違えば test/version-hash.test.ts が落ちて入れる値を出す)
+const CACHE = 'kakeibo-shell-208b954c4146'
 const SHELL = '/' // 画面(SPA の HTML)は 1 つなので、この鍵に置く
 
 /**

@@ -80,7 +80,13 @@ test('推移: グラフを押すと額の札が出て、フォーカスの枠は
   await expect(chart.locator('svg').first()).toBeVisible()
   await expect(page.locator('.trendchart [tabindex]:not([tabindex="-1"])')).toHaveCount(0)
   const box = (await chart.boundingBox())!
+  // 帯の上・帯の無い所(額 0 の月・グラフの上の余白 = Recharts の tabindex="-1" の層)のどこを押しても、フォーカスを取らない
+  for (const fy of [0.1, 0.5, 0.9]) {
+    for (const fx of [0.15, 0.35, 0.6, 0.85]) {
+      await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy)
+      expect(await chart.evaluate((el) => el.contains(document.activeElement)), `${fx},${fy}`).toBe(false)
+    }
+  }
   await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.5)
-  expect(await chart.evaluate((el) => el.contains(document.activeElement))).toBe(false)
   await expect(chart.locator('.recharts-tooltip-wrapper')).toContainText('¥')
 })

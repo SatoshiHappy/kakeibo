@@ -96,6 +96,40 @@ describe('§3.1 の 7 行: 全部の世帯が答え、ちょうど 1 つで見�
   })
 })
 
+describe('レシートの画像(R2 は全部の世帯で 1 つのバケット。基盤 §3.3。M-6)', () => {
+  const jpeg = (mark: number) => new Uint8Array([0xff, 0xd8, mark, 0xff, 0xd9])
+  async function upload(email: string, mark: number) {
+    const form = new FormData()
+    form.set('clientRequestId', `img-${++seq}`)
+    form.append('images', new File([jpeg(mark)], 'r.jpg', { type: 'image/jpeg' }))
+    const res = await request('/api/receipts', { method: 'POST', headers: { 'cf-access-jwt-assertion': await accessToken({ email }) }, body: form })
+    expect(res.status).toBe(201)
+    return (await res.json<{ id: number }>()).id
+  }
+  const image = async (email: string, id: number) => request(`/api/receipts/${id}/images/1`, { headers: await as(email) })
+
+  it('ほかの世帯のレシートの id を指しても、その画像と下書きに届かない(404)', async () => {
+    const familyId = await upload(FAMILY, 1)
+    expect((await image(MOTHER, familyId)).status).toBe(404)
+    expect((await request(`/api/receipts/${familyId}`, { headers: await as(MOTHER) })).status).toBe(404)
+    const own = await image(FAMILY, familyId)
+    expect(own.status).toBe(200)
+    expect(new Uint8Array(await own.arrayBuffer())).toEqual(jpeg(1))
+  })
+
+  it('両方の世帯に同じ id のレシートがあっても、それぞれ自分の世帯の写真だけを返す', async () => {
+    // 世帯ごとに id の続きが違うので、同じ id になるまで足す(どちらの D1 も AUTOINCREMENT。片方だけ進める)
+    let familyId = await upload(FAMILY, 1)
+    let motherId = await upload(MOTHER, 2)
+    while (familyId !== motherId) {
+      if (familyId < motherId) familyId = await upload(FAMILY, 1)
+      else motherId = await upload(MOTHER, 2)
+    }
+    expect(new Uint8Array(await (await image(FAMILY, familyId)).arrayBuffer())).toEqual(jpeg(1))
+    expect(new Uint8Array(await (await image(MOTHER, motherId)).arrayBuffer())).toEqual(jpeg(2))
+  })
+})
+
 describe('§3.1 の 4 行: 全部の世帯が答え、どこにも無い → 403', () => {
   it('どの世帯の利用者の表にも無いメール', async () => {
     const res = await me('stranger@example.com')

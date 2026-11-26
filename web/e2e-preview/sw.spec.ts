@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 
-// 今の画面の箱の名前は public/sw.js の CACHE から読む(sw.js を変えるたびに名前を上げるので、決め打ちしない。古い箱を読んで通らないように完全一致で開く)
+// 今の画面の箱の名前は public/sw.js の CACHE から読む(名前は sw.js の中身の hash で sw.js を変えるたびに変わるので、決め打ちしない。古い箱を読んで通らないように完全一致で開く)
 const CACHE = /const CACHE = '([^']+)'/.exec(readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8'))![1]!
 
 test('K2 → K3: 401 で _login=1 を付けて Service Worker を通さず読み直し、また 401 なら帯を出して止まる', async ({ page }) => {

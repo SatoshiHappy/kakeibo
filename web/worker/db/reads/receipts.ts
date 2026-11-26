@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { int, intOrNull, text, textOrNull } from '../columns'
 import { read } from '../run'
 
-const aiStatus = z.enum(['waiting', 'read', 'failed'])
+/** 読み取りの状態(参照の表 ai_read_states と同じ値 = test/reference-codes.test.ts) */
+export const aiStatus = z.enum(['waiting', 'read', 'failed'])
 
 const receiptRowSchema = z.strictObject({
   id: int,

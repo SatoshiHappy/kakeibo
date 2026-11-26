@@ -1,7 +1,11 @@
 // レシートの画像を AI で読む。結果の形は確かめる画面の初期値になる(人が直して保存する)。
 import { APICallError, generateText, NoObjectGeneratedError, Output } from 'ai'
 import { z } from 'zod'
+import type { AiErrorKind } from '../../shared/contracts/common'
 import { models, type AiEnv } from './model'
+
+/** AI が読む決済方法(参照の表 payment_methods の code の中にある = test/reference-codes.test.ts。財布・その他の家計は人が選ぶ支払元なので読まない) */
+export const AI_PAYMENT_METHODS = ['rakuten_card', 'credit', 'unknown', 'other_card', 'cash', 'emoney', 'point', 'other'] as const
 
 export const receiptReadSchema = z.object({
   storeName: z.string().describe('店名(支店名があれば含める)。読めなければ空文字'),
@@ -11,7 +15,7 @@ export const receiptReadSchema = z.object({
     .nullable()
     .describe('買った日 YYYY-MM-DD。通販は注文日。読めなければ null'),
   paymentMethod: z
-    .enum(['rakuten_card', 'credit', 'unknown', 'other_card', 'cash', 'emoney', 'point', 'other'])
+    .enum(AI_PAYMENT_METHODS)
     .describe('決済方法。楽天カードと読めれば rakuten_card、カード会社が分からないクレジットは credit、読めなければ unknown'),
   items: z
     .array(
@@ -46,8 +50,6 @@ export const receiptReadSchema = z.object({
 })
 
 export type ReceiptRead = z.infer<typeof receiptReadSchema>
-
-export type AiErrorKind = 'invalid_output' | 'quota' | 'timeout' | 'other'
 
 export type ReadOutcome =
   | { ok: true; result: ReceiptRead; model: string }

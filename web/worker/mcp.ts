@@ -7,6 +7,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { KIND_CODES, KIND_RULES, kindsWith } from '../shared/kinds'
+import { formBody } from '../shared/form'
 import { createBody, deleteExpenseQuery, expectedFields, expenseBody, itemCategoryBody, month } from '../shared/contracts/inputs'
 import type { AppEnv } from './types'
 
@@ -130,10 +131,11 @@ function buildServer(call: ReturnType<typeof caller>) {
       },
     },
     async ({ csv, expectedRows, expectedTotal }) => {
-      const form = new FormData()
-      form.set('file', new File([csv], 'statement.csv', { type: 'text/csv' }))
-      form.set('expectedRows', String(expectedRows))
-      form.set('expectedTotal', String(expectedTotal))
+      const form = formBody('POST /api/statements', {
+        file: new File([csv], 'statement.csv', { type: 'text/csv' }),
+        expectedRows: String(expectedRows),
+        expectedTotal: String(expectedTotal),
+      })
       return call('/statements', { method: 'POST', form })
     },
   )

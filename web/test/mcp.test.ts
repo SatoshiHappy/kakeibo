@@ -118,6 +118,36 @@ describe('範囲(ユーザー回答 M1)', () => {
   })
 })
 
+describe('MCP の読むツール(D-2): 画面の API と同じ応答を返す', () => {
+  const screenApi = async (path: string) => {
+    const res = await request(path, { headers: { 'cf-access-jwt-assertion': token } })
+    expect(res.status).toBe(200)
+    return res.json<Record<string, unknown>>()
+  }
+
+  it('list_item_categories: 商品カテゴリの一覧(画面の GET /api/item-categories と同じ)', async () => {
+    const out = await callTool('list_item_categories', {})
+    expect(out).toMatchObject({ isError: false, status: 200 })
+    expect(out.body).toEqual(await screenApi('/api/item-categories'))
+    expect((out.body!.itemCategories as { id: number; name: string }[]).length).toBeGreaterThan(0)
+  })
+
+  it('list_payment_methods: 支払元の組と決済方法の名前(画面の GET /api/payment-methods と同じ)', async () => {
+    const out = await callTool('list_payment_methods', {})
+    expect(out).toMatchObject({ isError: false, status: 200 })
+    expect(out.body).toEqual(await screenApi('/api/payment-methods'))
+    expect(out.body!.paidFrom).toContainEqual(expect.objectContaining({ paymentMethod: 'rakuten_card', fromAssetId: null }))
+  })
+
+  it('get_summary: その月の商品カテゴリごとの額(足した支出が入る。画面の GET /api/summary と同じ)', async () => {
+    await callTool('add_expense', expense({ items: [{ name: '牛乳', itemCategoryId: 1, taxRate: 8, baseAmount: 200, stockItemId: null, stockQuantity: null }] }))
+    const out = await callTool('get_summary', { month: prevMonth })
+    expect(out).toMatchObject({ isError: false, status: 200, body: { month: prevMonth } })
+    expect(out.body).toEqual(await screenApi(`/api/summary?month=${prevMonth}`))
+    expect(out.body!.itemCategories).toContainEqual(expect.objectContaining({ itemCategoryId: 1, amount: 200 }))
+  })
+})
+
 describe('画面の API と同じ規則が掛かる', () => {
   it('add_expense: ログインした人の支出として保存し、同じ clientRequestId は 1 件にしかならない', async () => {
     const body = expense()

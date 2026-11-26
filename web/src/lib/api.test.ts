@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CONTRACT_VERSION, CONTRACT_VERSION_HEADER } from '../../shared/contract-version'
 import { ApiError, createApi, DRAFT_SAVE_TIMEOUT_MS, pathOf, RELOAD_FLAG, shownInBar, UPDATE_FLAG, type ApiDeps } from './api'
+import { formBody } from '../../shared/form'
 
 function setup(responses: (Response | Error)[], flag = false, updateFlag = false) {
   const store = new Map<string, string>([...(flag ? [[RELOAD_FLAG, '1'] as const] : []), ...(updateFlag ? [[UPDATE_FLAG, '1'] as const] : [])])
@@ -206,7 +207,7 @@ describe('契約の鍵で呼ぶ', () => {
     const { api, calls } = setup([json(201, { id: 1 }), json(201, { id: 2 })])
     await api.request('POST /api/stock', {}, { name: '紙', count: 1 })
     expect(calls[0]).toMatchObject({ path: '/api/stock', init: { method: 'POST', body: '{"name":"紙","count":1}' } })
-    const form = new FormData()
+    const form = formBody('POST /api/receipts', { clientRequestId: 'r1', images: [] })
     await api.request('POST /api/receipts', {}, form)
     expect(calls[1]!.init.body).toBe(form)
     expect((calls[1]!.init.headers as Record<string, string>)['Content-Type']).toBeUndefined()

@@ -1,5 +1,5 @@
 // 月ごとの推移(見本はモック 14 版の trend。特別費の印・額の札・凡例は 2026-11-20 のユーザー指示で外した = 表 G の G4 がモックより優先)。正本: データと照合 §4.1・表 G
-import { useState, type CSSProperties } from 'react'
+import { useState, type CSSProperties, type MouseEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps, type TooltipValueType } from 'recharts'
 import { Screen, TopBar } from '../components/Shell'
@@ -11,6 +11,13 @@ import { axisTicks, manYen, monthBreakdown, monthRows, periodMonths, savingsBrea
 const PERIODS = [6, 12, 24] as const
 type TrendResponse = { points: TrendPoint[]; lastMonth: ItemCategoryAmount[]; itemCategories: NamedItemCategory[]; savings: SavingsMonth[]; savingsTotal: number }
 const short = (m: string) => `${Number(m.slice(5, 7))}月`
+
+/**
+ * グラフは押して操作するものでない(値は role="img" の説明と下の表で読める)ので、押してもフォーカスを取らせない。
+ * Recharts は層に tabindex="-1" を付け、帯の無い所を押すとその層がフォーカスを取る(押す所によって枠が出る)。
+ * 押した時のフォーカスの移動だけを止める(額の札は mousemove・touch で出るので止まらない)
+ */
+const noFocus = (e: MouseEvent) => e.preventDefault()
 
 export function Trend() {
   const [n, setN] = useState<(typeof PERIODS)[number]>(6)
@@ -61,7 +68,7 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
         <h2>
           <span>変動費 · {monthLabel(months[0]!)}〜{short(months.at(-1)!)}</span>
         </h2>
-        <div className="trendchart" role="img" aria-label={`${top}の変動費の積み上げ。値は下の表`}>
+        <div className="trendchart" role="img" aria-label={`${top}の変動費の積み上げ。値は下の表`} onMouseDown={noFocus}>
           <ResponsiveContainer width="100%" height={180}>
             {/* 値は外の role="img" の説明と下の表で読める。Recharts の既定のキーボードの層(svg の tabindex="0")は、押すとフォーカスの枠が出るので外す */}
             <ComposedChart data={chartData} margin={{ top: 12, right: 8, bottom: 0, left: 0 }} accessibilityLayer={false}>
@@ -188,7 +195,7 @@ function SavingsPanel({ line, total }: { line: NonNullable<ReturnType<typeof sav
         <span>へそくりの累計</span>
         <span className={`num${total < 0 ? ' bad' : ''}`}>{yen(total)}</span>
       </h2>
-      <div className="trendchart savingschart" role="img" aria-label={`へそくりの累計の線。今の累計は ${yen(total)}${estimate ? `、今月の見込みは ${yen(estimate.value)}` : ''}。月ごとの額は内訳`}>
+      <div className="trendchart savingschart" onMouseDown={noFocus} role="img" aria-label={`へそくりの累計の線。今の累計は ${yen(total)}${estimate ? `、今月の見込みは ${yen(estimate.value)}` : ''}。月ごとの額は内訳`}>
         <ResponsiveContainer width="100%" height={160}>
           <ComposedChart data={data} margin={{ top: 12, right: 8, bottom: 0, left: 0 }} accessibilityLayer={false}>
             <CartesianGrid vertical={false} style={{ stroke: 'var(--border)' }} />

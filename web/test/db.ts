@@ -46,6 +46,23 @@ export async function kindCodes() {
   return results.map((r) => r.code)
 }
 
+/** 読み取りの状態・失敗の種類の参照テーブルの code(読む API が無い値。test/reference-codes.test.ts) */
+export async function aiCodes(table: 'ai_read_states' | 'ai_error_kinds') {
+  const { results } = await env.DB.prepare(`SELECT code FROM ${table} ORDER BY code`).all<{ code: string }>()
+  return results.map((r) => r.code)
+}
+
+/** 決済方法の参照テーブル(読む API は選べるものと名前だけを返す) */
+export async function paymentMethodRows() {
+  const { results } = await env.DB.prepare('SELECT code, card_compatible, statement_expected, selectable FROM payment_methods ORDER BY code').all<{
+    code: string
+    card_compatible: number
+    statement_expected: number
+    selectable: number
+  }>()
+  return results
+}
+
 /** 出所の参照の表(entry_origins)の code。並べて返す(shared/origins.ts との一致を確かめる。読む口は無い) */
 export async function originCodes() {
   const { results } = await env.DB.prepare('SELECT code FROM entry_origins ORDER BY code').all<{ code: string }>()
@@ -122,7 +139,7 @@ export async function expenseRows() {
 
 /**
  * 収入・資金移動の入出金を 1 件入れる(収入・資金移動を作る口はまだ無い。基盤 §8.4 の E7 を確かめるため)。
- * 資金移動は出る資産・入る資産の片方が要る(表 AS)ので、資産を 1 つ作って出る資産にする
+ * 資金移動は出る資産・入る資産の片方が要る(表 AS)ので、資産を 1 つ作って出る資産にする。入れた入出金の id を返す
  */
 export async function seedNonExpense(kind: 'income' | 'transfer', occurredOn: string, amount: number, key: string) {
   let from: number | null = null
@@ -130,12 +147,13 @@ export async function seedNonExpense(kind: 'income' | 'transfer', occurredOn: st
     await env.DB.prepare("INSERT INTO assets (name, kind, sort_order, created_at) VALUES (?, 'wallet', 1, '2026-01-01T00:00:00Z') ON CONFLICT DO NOTHING").bind('E7 の財布').run()
     from = (await env.DB.prepare('SELECT id FROM assets WHERE name = ?').bind('E7 の財布').first<{ id: number }>())!.id
   }
-  await env.DB.prepare(
+  const inserted = await env.DB.prepare(
     `INSERT INTO entries (kind, origin, client_request_id, occurred_on, from_asset_id, amount, registered_by, created_at, updated_at)
      VALUES (?, 'person', ?, ?, ?, ?, (SELECT MIN(id) FROM users), '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
   )
     .bind(kind, key, occurredOn, from, amount)
     .run()
+  return inserted.meta.last_row_id
 }
 
 /** やめた商品カテゴリを全部戻す(テストの間の後始末。全部を戻す口は無い) */

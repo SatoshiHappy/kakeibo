@@ -17,8 +17,9 @@ export const adjustmentKind = z.enum(['discount', 'tax'])
 export const systemRole = z.literal('uncategorized').nullable()
 /** 支出の出どころ(参照の表 entry_origins。扱いは shared/origins.ts) */
 export const expenseOrigin = z.enum(ORIGIN_CODES)
-/** 読み取りの誤り(参照の表 ai_error_kinds) */
+/** 読み取りの誤り(参照の表 ai_error_kinds と同じ値 = test/reference-codes.test.ts)。Worker と画面の型もここから取る */
 export const aiErrorKind = z.enum(['invalid_output', 'quota', 'timeout', 'other'])
+export type AiErrorKind = z.infer<typeof aiErrorKind>
 
 export const idOnly = z.strictObject({ id: int })
 export const ok = z.strictObject({ ok: z.literal(true) })

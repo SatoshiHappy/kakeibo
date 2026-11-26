@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { app } from '../worker/app'
 import { accessToken, ORIGIN, request, serveTestCerts } from './helpers'
 import { addUser } from './db'
+import { contracts } from '../shared/contracts'
 
 beforeEach(async () => {
   serveTestCerts()
@@ -35,6 +36,17 @@ describe('§3.1 の 1 行: JWT の検証に失敗 → 401(世帯の引き・CSRF
   })
   it('形が壊れている', async () => {
     expect((await withToken('not-a-jwt')).status).toBe(401)
+  })
+  it('契約の対応表の全部の API(メソッド + パス)が、証明の無い要求を 401 で断る(認証の外に置いた API を落とす。M-6)', async () => {
+    const keys = Object.keys(contracts)
+    expect(keys.length).toBeGreaterThan(40)
+    const passed: string[] = []
+    for (const key of keys) {
+      const [method, path] = key.split(' ') as [string, string]
+      const res = await request(path.replace(/:[a-zA-Z]+/g, '1'), { method, headers: { origin: ORIGIN } })
+      if (res.status !== 401) passed.push(`${key} → ${res.status}`)
+    }
+    expect(passed).toEqual([])
   })
   it('利用者の表に無いメールでも 401 が先(優先順)', async () => {
     const token = await accessToken({ email: 'stranger@example.com', aud: 'other-app' })

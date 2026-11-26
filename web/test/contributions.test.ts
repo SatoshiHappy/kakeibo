@@ -1,6 +1,6 @@
 // 支払元(表 PF)・振込の画面(表 TR)・振込の記録の口(表 TD)を口で確かめる。正本: docs/設計/データと照合.md
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { addUser, clearTables } from './db'
+import { addUser, clearTables, countRows } from './db'
 import { addMonths, jstDate } from '../worker/time'
 import { accessToken, atTime, request, serveTestCerts, statementCsv, versionOf } from './helpers'
 
@@ -143,6 +143,19 @@ describe('表 PF 支出の支払元(口)', () => {
     const rowId = (await (await send(alice, 'GET', `/api/expenses/${unregistered.id}`)).json<{ statementRows: { id: number }[] }>()).statementRows[0]!.id
     const found = await (await send(alice, 'GET', `/api/review/search?statementRow=${rowId}`)).json<{ expenses: { id: number }[] }>()
     expect(found.expenses.map((e) => e.id)).not.toContain(wallet)
+  })
+  it('PF7: 「どれでもない」で候補を全部「別の買い物」にするとき、同じ日・同じ額の立て替えは候補に数えない(拒否の組を作らない)', async () => {
+    const day = prevDay.replace(/-10$/, '-14')
+    // その他の家計の支出(カードと合わない)は自動で紐づけない = 明細データは候補 1 つのまま自由に残る
+    await createId(alice, expenseBody('household_other', null, 2600, day))
+    await createId(alice, expenseBody('wallet', await walletOf(alice), 2600, day))
+    const form = new FormData()
+    form.set('file', new File([statementCsv([{ date: day, amount: 2600 }], thisMonth)], 'c.csv'))
+    expect((await request('/api/statements', { method: 'POST', headers: { 'cf-access-jwt-assertion': alice }, body: form })).status).toBe(201)
+    type Item = { type: string; statementRow?: { id: number }; candidates?: { id: number }[] }
+    const item = (await (await send(alice, 'GET', '/api/review')).json<{ items: Item[] }>()).items.find((i) => i.candidates?.length)!
+    expect((await send(alice, 'POST', '/api/review/none', { statementRowId: item.statementRow!.id })).status).toBe(200)
+    expect(await countRows('match_rejections')).toBe(1)
   })
   it('PF7: 明細データの相手の候補だった支出を立て替えに直すと、候補から外れて明細データは未登録の支出になる', async () => {
     const day = prevDay.replace(/-10$/, '-12')

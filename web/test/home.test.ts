@@ -4,7 +4,8 @@ import type { SavingsMonth } from '../shared/savings'
 import { dateIn } from '../worker/recurring'
 import { addMonths, jstDate } from '../worker/time'
 import { accessToken, atTime, request, serveTestCerts, statementCsv, uploadReceipt } from './helpers'
-import { addUser, clearTables, seedNonExpense } from './db'
+import { contracts } from '../shared/contracts'
+import { addUser, clearTables, seedNonExpense, statementRowsInDb } from './db'
 
 let token: string
 let seq = 0
@@ -46,6 +47,7 @@ async function expense(occurredOn: string, itemCategoryId: number, amount: numbe
     }),
   )
   expect(res.status).toBe(201)
+  return (await res.json<{ id: number }>()).id
 }
 
 describe('ホームの口', () => {
@@ -318,24 +320,59 @@ describe('推移のへそくり(§4.1・表 I の元)', () => {
   })
 })
 
-describe('収入・資金移動を入れても支出の数字は変わらない(基盤 §8.4 の E7)', () => {
-  it('収入と資金移動を 1 件ずつ入れても、ホームの合計・予算残・へそくり・支出の一覧・集計・推移・総計が同じ', async () => {
+describe('収入・資金移動を入れても支出の読みは変わらない(基盤 §8.4 の E7)', () => {
+  it('収入と資金移動を 1 件ずつ入れても、契約の全部の GET の API が同じ応答を返す(収入の API を足す前の守り。C-6)', async () => {
     await budget(1, shift(-1), 10000)
-    await expense(`${shift(-1)}-03`, 1, 7000)
+    const card = await expense(`${shift(-1)}-03`, 1, 7000, 'rakuten_card')
     await expense(`${thisMonth}-01`, 1, 2000)
-    const paths = [
-      `/api/home?month=${thisMonth}`,
-      `/api/home?month=${shift(-1)}`,
-      `/api/expenses?month=${thisMonth}`,
-      `/api/summary?month=${thisMonth}`,
-      `/api/summary/totals`,
-      `/api/summary/trend?from=${shift(-1)}&to=${thisMonth}`,
-      `/api/review`,
-    ]
-    const read = async () => Promise.all(paths.map(async (p) => (await get(p)).json()))
+    const receipt = await uploadReceipt(token, `e7-r-${++seq}`)
+    // 資金移動と同じ日・同じ額の明細データ(要確認の候補を探す読みに、資金移動が混ざれば出る)
+    const form = new FormData()
+    form.set('file', new File([statementCsv([{ date: `${shift(-1)}-05`, shop: 'shop', amount: 50000 }], thisMonth)], 'a.csv'))
+    expect((await request('/api/statements', { method: 'POST', headers: { 'cf-access-jwt-assertion': token }, body: form })).status).toBe(201)
+    const row = (await statementRowsInDb()).find((r) => r.amount === 50000)!
+    // 契約の GET の API ごとに読むパス(全部の API を載せる。足した API が漏れれば落ちる)。画像は JPEG の本体で入出金を読まないので外す
+    const paths: Record<string, string[]> = {
+      'GET /api/me': ['/api/me'],
+      'GET /api/home': [`/api/home?month=${thisMonth}`, `/api/home?month=${shift(-1)}`],
+      'GET /api/expense-form': ['/api/expense-form', `/api/expense-form?expense=${card}`, `/api/expense-form?receipt=${receipt}`],
+      'GET /api/expenses': [`/api/expenses?month=${thisMonth}`, `/api/expenses?month=${shift(-1)}`],
+      'GET /api/expenses/:id': [`/api/expenses/${card}`],
+      'GET /api/payment-methods': ['/api/payment-methods'],
+      'GET /api/item-categories': ['/api/item-categories'],
+      'GET /api/prefs': [`/api/prefs?month=${thisMonth}`],
+      'GET /api/summary': [`/api/summary?month=${thisMonth}`, `/api/summary?month=${shift(-1)}`],
+      'GET /api/summary/totals': ['/api/summary/totals', `/api/summary/totals?year=${thisMonth.slice(0, 4)}`],
+      'GET /api/summary/trend': [`/api/summary/trend?from=${shift(-1)}&to=${thisMonth}`],
+      'GET /api/stock': ['/api/stock'],
+      'GET /api/push/key': ['/api/push/key'],
+      'GET /api/recurring': ['/api/recurring'],
+      'GET /api/contributions': ['/api/contributions'],
+      'GET /api/review': ['/api/review'],
+      'GET /api/review/search': [`/api/review/search?statementRow=${row.id}`, `/api/review/search?expense=${card}`],
+      'GET /api/receipts': ['/api/receipts'],
+      'GET /api/receipts/:id': [`/api/receipts/${receipt}`],
+      'GET /api/statements': ['/api/statements'],
+    }
+    const getKeys = Object.keys(contracts).filter((k) => k.startsWith('GET ') && k !== 'GET /api/receipts/:id/images/:position')
+    expect(Object.keys(paths).sort()).toEqual(getKeys.sort())
+    const read = async () =>
+      Promise.all(
+        Object.values(paths).flat().map(async (p) => {
+          const res = await get(p)
+          return { p, status: res.status, body: await res.json() }
+        }),
+      )
     const before = await read()
-    await seedNonExpense('income', `${thisMonth}-01`, 300000, 'e7-income')
-    await seedNonExpense('transfer', `${shift(-1)}-05`, 50000, 'e7-transfer')
+    expect(before.filter((r) => r.status !== 200)).toEqual([])
+    const income = await seedNonExpense('income', `${thisMonth}-01`, 2000, 'e7-income')
+    const transfer = await seedNonExpense('transfer', `${shift(-1)}-05`, 50000, 'e7-transfer')
+    // どの支出より前の年の収入(総計の「最初の年」に混ざれば出る)
+    const old = await seedNonExpense('income', `${Number(thisMonth.slice(0, 4)) - 1}-01-15`, 1000, 'e7-income-old')
     expect(await read()).toEqual(before)
+    // 支出の id で読む API は、収入・資金移動の id を支出として出さない
+    for (const id of [income, transfer, old]) {
+      for (const p of [`/api/expenses/${id}`, `/api/expense-form?expense=${id}`, `/api/review/search?expense=${id}`]) expect((await get(p)).status, p).toBe(404)
+    }
   })
 })

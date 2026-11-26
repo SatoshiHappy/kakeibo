@@ -14,15 +14,14 @@ import { insertExpense } from '../db/entries'
 import { insertItem } from '../db/items'
 import { importDestinations, importedMonths } from '../db/reads/statements'
 import { all, first, run, type Write } from '../db/run'
+import { readForm } from '../form'
 import { insertImport } from '../db/statement_imports'
 
 const MAX_FILE_BYTES = 1024 * 1024
 
 
 /** フォームの期待値。両方とも無ければ null、片方だけ・整数でない・型に外れるなら 'invalid'(表 C の前の要求の形の検査)。 */
-function expectedOf(form: FormData): z.infer<typeof expectedSchema> | null | 'invalid' {
-  const rows = form.get('expectedRows')
-  const total = form.get('expectedTotal')
+function expectedOf(rows: string | File | null, total: string | File | null): z.infer<typeof expectedSchema> | null | 'invalid' {
   if (rows === null && total === null) return null
   if (typeof rows !== 'string' || typeof total !== 'string' || !/^-?\d+$/.test(rows) || !/^-?\d+$/.test(total)) return 'invalid'
   const parsed = expectedSchema.safeParse({ expectedRows: Number(rows), expectedTotal: Number(total) })
@@ -34,10 +33,9 @@ export const statements = new Hono<AppEnv>()
 // 取り込み。自動の紐づけが読んだ後の変化で断られたら 1 回やり直す(表 VR の VR22・VR23)
 statements.post('/', (c) => retryOnStaleAutoLink(() => importStatement(c), () => changed(c)))
 async function importStatement(c: Context<AppEnv>) {
-  const form = await c.req.formData()
-  const file = form.get('file')
+  const { file, expectedRows, expectedTotal } = readForm('POST /api/statements', await c.req.formData())
   if (!(file instanceof File) || file.size === 0 || file.size > MAX_FILE_BYTES) return c.json({ error: 'invalid_file' }, 400)
-  const expected = expectedOf(form)
+  const expected = expectedOf(expectedRows, expectedTotal)
   if (expected === 'invalid') return c.json({ error: 'invalid_expected' }, 400)
 
   const parsed = parseStatementCsv(await file.arrayBuffer(), jstDate())

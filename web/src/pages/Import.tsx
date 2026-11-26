@@ -8,6 +8,7 @@ import { Screen, TopBar } from '../components/Shell'
 import { ApiError, BAR_ERROR_TEXT, shownInBar, pathOf } from '../lib/api'
 import { jstToday, shortDate } from '../lib/format'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
+import { formBody } from '../../shared/form'
 import { billingLabel, importErrorText, resultLines, type ImportResult } from '../lib/statementImport'
 
 const PATH = pathOf('GET /api/statements')
@@ -17,11 +18,7 @@ export function Import() {
   const historyId = useId()
   const history = useApiQuery('GET /api/statements', {})
   const send = useMutation({
-    mutationFn: (file: File) => {
-      const form = new FormData()
-      form.set('file', file)
-      return api.request('POST /api/statements', {}, form)
-    },
+    mutationFn: (file: File) => api.request('POST /api/statements', {}, formBody('POST /api/statements', { file })),
     // 取り込みで突き合わせが変わるので、明細・支出・確かめる・ホームを読み直す
     onSettled: () =>
       refetchAfterSave({

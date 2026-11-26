@@ -2,6 +2,8 @@
 import { useSyncExternalStore } from 'react'
 import { get, update } from 'idb-keyval'
 import { shrinkToJpeg } from './photo'
+import type { Body } from '../../shared/contracts'
+import { formBody } from '../../shared/form'
 import { ApiError, pathOf } from './api'
 import { api, refetchAfterSave } from './query'
 import { groupPhotos, MAX_PHOTOS_PER_RECEIPT, requestIdOf, type SendFailure, type TrayPhoto } from './tray'
@@ -205,7 +207,7 @@ const refetchDrafts = () => refetchAfterSave({ predicate: (q) => q.queryKey[0] =
  * 大きな送信が 1 回目だけ通信の失敗になることがある(2026-11-17 本番。送り直すと通る)。口は clientRequestId で同じ送信を
  * 1 件にまとめる(データと照合 §2.1)ので、1 回目が実は届いていても二重にならない
  */
-async function postReceipt(form: FormData): Promise<{ id: number }> {
+async function postReceipt(form: Body<'POST /api/receipts'>): Promise<{ id: number }> {
   try {
     return await api.request('POST /api/receipts', {}, form)
   } catch (e) {
@@ -284,9 +286,10 @@ async function drain() {
       publish(state.photos)
       return
     }
-    const form = new FormData()
-    form.set('clientRequestId', await requestIdOf(group))
-    group.forEach((p, i) => form.append('images', new File([p.blob], `${i + 1}.jpg`, { type: 'image/jpeg' })))
+    const form = formBody('POST /api/receipts', {
+      clientRequestId: await requestIdOf(group),
+      images: group.map((p, i) => new File([p.blob], `${i + 1}.jpg`, { type: 'image/jpeg' })),
+    })
     const sent = new Set(group.map((p) => p.id))
     let id: number
     const started = Date.now()

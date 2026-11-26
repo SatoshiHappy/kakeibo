@@ -13,7 +13,7 @@ import { withTimeout } from './timeout'
 /** 端末に残した応答を使う期間。gcTime はこれ以上にする(公式の注意: gcTime < maxAge だと早く捨てられる)。応答ごとの期間は persistable */
 export const PERSIST_MAX_AGE = 30 * 24 * 60 * 60 * 1000
 
-/** 端末に残した応答の版。契約の版と同じ値(契約の応答の形を変えたら上げる = 端末に残った古い形の応答を捨てる。shared/contract-version.ts) */
+/** 端末に残した応答のバージョン。契約のバージョンと同じ値(契約の形の hash。応答の形が変われば値も変わり、端末に残った古い形の応答を捨てる。shared/contract-version.ts) */
 export const CACHE_VERSION = CONTRACT_VERSION
 
 export const api = createApi({

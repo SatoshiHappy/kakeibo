@@ -11,6 +11,7 @@ import { deleteUnsavedReceipt, insertReceipt, receiptIdByRequest, restartRead, w
 import { drafts, receiptRow, type ReceiptRow } from '../db/reads/receipts'
 import { all, first, run } from '../db/run'
 import { activeStockItems } from '../db/stock_items'
+import { readForm } from '../form'
 
 export const READ_TIMEOUT_SECONDS = 5 * 60
 const MAX_IMAGES = 10
@@ -50,9 +51,8 @@ export const receipts = new Hono<AppEnv>()
 
 // 画像を送る: 先に D1 に行を入れ、次に R2 に置き、置けた画像ごとに stored_at を入れる(§1.7 の置く順)
 receipts.post('/', async (c) => {
-  const form = await c.req.formData()
-  const clientRequestId = form.get('clientRequestId')
-  const files = form.getAll('images').filter((f): f is File => f instanceof File)
+  const { clientRequestId, images: sent } = readForm('POST /api/receipts', await c.req.formData())
+  const files = sent.filter((f): f is File => f instanceof File)
   if (typeof clientRequestId !== 'string' || !clientRequestIdSchema.safeParse(clientRequestId).success)
     return c.json({ error: 'invalid_request_id' }, 400)
   if (files.length === 0 || files.length > MAX_IMAGES) return c.json({ error: 'invalid_image_count' }, 400)

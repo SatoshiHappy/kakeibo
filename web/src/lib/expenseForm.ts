@@ -1,4 +1,5 @@
 // 確かめて保存の画面の計算(DOM を使わない)。正本: データと照合 §4.7・表 V・表 T・§5
+import type { AiErrorKind } from '../../shared/contracts/common'
 import { isRealDate } from '../../shared/dates'
 import { ORIGIN_RULES, type OriginCode } from '../../shared/origins'
 import { jstToday, yen } from './format'
@@ -18,8 +19,6 @@ export type AiRead = {
   adjustments: { kind: 'discount' | 'tax'; amount: number; taxRate: Rate }[]
   printedTotal: number | null
 }
-/** 読めなかった種類(表 R の R4。口の ai_error_kinds) */
-export type AiErrorKind = 'invalid_output' | 'quota' | 'timeout' | 'other'
 
 /** 読めなかったときの短い札(撮るのカード)と、何をすればよいかの文(確かめて保存の上)。時間切れの表示(5 分)は種類より先に見る */
 export function readFailure(read: 'timed_out' | 'failed', kind: AiErrorKind | null): { tag: string; text: string } {

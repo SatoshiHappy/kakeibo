@@ -36,8 +36,14 @@ type ResponseSpec =
   | { kind: 'body'; contentType: string }
   | { kind: 'jsonRpc' }
 
-/** query = 問い合わせの値 / body = JSON の体 / form = 体が FormData(写真・明細のファイル) */
-type Contract = { query?: z.ZodType; body?: z.ZodType; form?: true; response: ResponseSpec }
+/**
+ * FormData の欄の種類: text = 文字 1 つ / text? = 省ける文字 1 つ / file = ファイル 1 つ / files = ファイルの並び(同じ名前で足す)。
+ * 欄の名前と種類は契約のバージョンの hash に入る(test/version-hash.test.ts)。画面と MCP は shared/form.ts の formBody で作り、Worker は worker/form.ts の readForm で読む
+ */
+export type FormFieldKind = 'text' | 'text?' | 'file' | 'files'
+
+/** query = 問い合わせの値 / body = JSON の体 / form = 体が FormData(写真・明細のファイル)の欄 */
+type Contract = { query?: z.ZodType; body?: z.ZodType; form?: Record<string, FormFieldKind>; response: ResponseSpec }
 
 const json = <S extends z.ZodType>(schema: S) => ({ kind: 'json', schema }) as const
 const empty = { kind: 'empty' } as const
@@ -245,7 +251,7 @@ export const contracts = {
   'POST /api/review/ack-diff': { body: input.reviewAckDiffBody, response: json(ok) },
 
   // 201 = 新しいレシート / 200 = 同じ clientRequestId の送り直し
-  'POST /api/receipts': { form: true, response: json(idOnly) },
+  'POST /api/receipts': { form: { clientRequestId: 'text', images: 'files' }, response: json(idOnly) },
   'GET /api/receipts': {
     response: json(
       z.strictObject({
@@ -269,7 +275,8 @@ export const contracts = {
   'DELETE /api/receipts/:id': { response: empty },
 
   'POST /api/statements': {
-    form: true,
+    // 期待の行数・合計額は外の AI のツールだけが渡す(表 C の C17)
+    form: { file: 'file', expectedRows: 'text?', expectedTotal: 'text?' },
     response: json(
       z.strictObject({
         billingMonth: isoMonth,
@@ -300,7 +307,20 @@ type PathParamNames<P extends string> = P extends `${string}:${infer N}/${infer 
 /** 呼ぶときの params = パスの中の値と問い合わせの値 */
 export type Params<K extends ContractKey> = { [N in PathParamNames<PathOf<K>>]: string | number } & (C<K> extends { query: infer S extends z.ZodType } ? z.input<S> : unknown)
 /** 呼ぶときの体(JSON の体・FormData・無し) */
-export type Body<K extends ContractKey> = C<K> extends { body: infer S extends z.ZodType } ? z.input<S> : C<K> extends { form: true } ? FormData : undefined
+export type Body<K extends ContractKey> = C<K> extends { body: infer S extends z.ZodType } ? z.input<S> : C<K> extends { form: object } ? FormBody<K> : undefined
+
+/** 体が FormData の API */
+export type FormKey = { [K in ContractKey]: C<K> extends { form: object } ? K : never }[ContractKey]
+type FormSpecOf<K extends FormKey> = C<K>['form']
+type FieldValue<T> = T extends 'text' | 'text?' ? string : T extends 'file' ? File : File[]
+/** 契約の欄の値(省ける欄は省ける) */
+export type FormFields<K extends FormKey> = { [N in keyof FormSpecOf<K> as FormSpecOf<K>[N] extends 'text?' ? never : N]: FieldValue<FormSpecOf<K>[N]> } & {
+  [N in keyof FormSpecOf<K> as FormSpecOf<K>[N] extends 'text?' ? N : never]?: string
+}
+/** 契約の欄から作った FormData(shared/form.ts の formBody だけが作る = 欄の名前を契約に縛る) */
+export type FormBody<K extends ContractKey> = FormData & { readonly __formOf: K }
+/** Worker が読む欄の値(text・file は 1 つ = 無ければ null、files は並び。値の検査は API の側がする) */
+export type FormRead<K extends FormKey> = { [N in keyof FormSpecOf<K>]: FormSpecOf<K>[N] extends 'files' ? (string | File)[] : string | File | null }
 
 /** 口の成功の応答の型(JSON でない口は undefined) */
 export type Res<K extends ContractKey> = (typeof contracts)[K]['response'] extends { kind: 'json'; schema: infer S extends z.ZodType } ? z.infer<S> : undefined
