@@ -1,6 +1,6 @@
 // 在庫のペース・なくなる日・状態。正本: docs/設計/データと照合.md §2.5・表 S
 // 在庫の一覧の口と通知の判定(表 N)の両方がここを使う。日付はどれも日本時間の YYYY-MM-DD。
-import { nowIso } from '../../shared/dates'
+import { addDays, daysBetween, nowIso } from '../../shared/dates'
 
 /** 窓 = 「使った」の新しい方から最大この数(§2.5) */
 export const PACE_WINDOW = 4
@@ -30,28 +30,23 @@ export type StockStatus = {
   forecast: Forecast | null
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000
-const dayNumber = (date: string) => Date.parse(`${date}T00:00:00Z`) / DAY_MS
-const fromDayNumber = (n: number) => new Date(n * DAY_MS).toISOString().slice(0, 10)
-
 /** 表 S */
 export function stockStatus(input: StockInput): StockStatus {
   const window = input.useDatesNewestFirst.slice(0, PACE_WINDOW)
   const k = window.length
-  const span = k >= 2 ? dayNumber(window[0]!) - dayNumber(window[k - 1]!) : 0
+  const span = k >= 2 ? daysBetween(window[k - 1]!, window[0]!) : 0
   if (k < 2 || span < 1) {
     // S1・S2: ペースなし。残りが 0 以下のときだけそろそろ買う
     return { state: input.quantity <= 0 ? 'soon' : 'ok', forecast: null }
   }
   // なくなる日 = 最新の使った日 + ⌊p × (max(n, 0) + 1)⌋。p = span / (k − 1) を整数のまま割って誤差を出さない
   const packs = Math.max(input.quantity, 0) + 1
-  const last = dayNumber(window[0]!)
-  const runOut = last + Math.floor((span * packs) / (k - 1))
-  const daysLeft = runOut - dayNumber(input.today)
+  const runOutOn = addDays(window[0]!, Math.floor((span * packs) / (k - 1)))
+  const daysLeft = daysBetween(input.today, runOutOn)
   return {
     // S3・S4
     state: daysLeft <= input.notifyDays ? 'soon' : 'ok',
-    forecast: { paceDays: span / (k - 1), runOutOn: fromDayNumber(runOut), daysLeft },
+    forecast: { paceDays: span / (k - 1), runOutOn, daysLeft },
   }
 }
 

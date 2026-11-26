@@ -1,6 +1,6 @@
 // ホームの口(1 つの画面は API 1 回。基盤 §2.3)。正本: docs/設計/データと照合.md §4.5
 import { Hono } from 'hono'
-import { matchWindowDays } from '../domain/match'
+import { matchWindowDays } from '../services/reconcile'
 import { savings } from '../domain/savings'
 import { soonOrder } from '../domain/stock'
 import { month } from '../../shared/contracts/inputs'

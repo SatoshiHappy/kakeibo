@@ -18,7 +18,6 @@ import { readForm } from '../http/form'
 const MAX_IMAGES = 10
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024 // Claude API の 1 枚の上限(基盤 §4)
 
-
 export const receipts = new Hono<AppEnv>()
 
 // 画像を送る: 先に D1 に行を入れ、次に R2 に置き、置けた画像ごとに stored_at を入れる(§1.7 の置く順)

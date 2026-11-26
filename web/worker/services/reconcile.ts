@@ -10,10 +10,16 @@ import type { RowKey } from '../db/parts'
 import { freeExpensesInRange, reconcileRows, rejectionsInRange } from '../db/reads/reconcile'
 import { STATEMENT_PAYMENT_METHOD } from '../domain/statement-csv'
 import { run, type Write } from '../db/run'
-import { dayDiff, Matcher, type FreeExpense, type FreeRow, matchWindowDays } from '../domain/match'
+import { dayDiff, Matcher, type FreeExpense, type FreeRow } from '../domain/match'
 import { addDays, nowIso } from '../../shared/dates'
 
 type Env = { MATCH_WINDOW_DAYS: string }
+
+/** 突き合わせの日の幅 w(設定の MATCH_WINDOW_DAYS を数にする。API と突き合わせが同じ読み方をする)。0 以上の整数でなければ設定の誤りとして投げる */
+export function matchWindowDays(env: Env): number {
+  if (typeof env.MATCH_WINDOW_DAYS !== 'string' || !/^\d+$/.test(env.MATCH_WINDOW_DAYS)) throw new Error(`MATCH_WINDOW_DAYS が 0 以上の整数でない: ${env.MATCH_WINDOW_DAYS}`)
+  return Number(env.MATCH_WINDOW_DAYS)
+}
 
 export type Overlay = {
   /** 同じ batch で入る新しい明細データ(id は負の仮の番号。key は自然な鍵、description は相手の名前) */

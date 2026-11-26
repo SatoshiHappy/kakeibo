@@ -20,9 +20,16 @@ export function addMonths(month: string, n: number): string {
   return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7)
 }
 
+const DAY_MS = 86_400_000
+
 /** YYYY-MM-DD に n 日を足す(負なら引く。月・年をまたぐ) */
 export function addDays(date: string, n: number): string {
-  return new Date(Date.parse(date) + n * 86_400_000).toISOString().slice(0, 10)
+  return new Date(Date.parse(date) + n * DAY_MS).toISOString().slice(0, 10)
+}
+
+/** from から to までの日数(YYYY-MM-DD。to が前なら負) */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS)
 }
 
 /** 本当にある日か(YYYY-MM-DD の形で、2026-02-30 などを断る) */

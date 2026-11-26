@@ -1,4 +1,4 @@
-// レシートの読み取りの表示(表 R)と、保存した AI の読み取りを今の名前にする計算(worker/domain/receipts.ts)。口を通す確かめは receipts.test.ts
+// レシートの読み取りの表示(表 R)と、保存した AI の読み取りを今の名前にする計算(worker/domain/receipts.ts)。API を通す確かめは receipts.test.ts
 import { describe, expect, it } from 'vitest'
 import { aiResultOf, readDisplay } from '../worker/domain/receipts'
 

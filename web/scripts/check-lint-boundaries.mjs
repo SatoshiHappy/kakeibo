@@ -1,5 +1,5 @@
 // 依存の向きの lint(.oxlintrc.json の no-restricted-imports。web/CLAUDE.md「Worker の置き場と依存の向き」)が効いているかを、
-// 違反の見本で毎回確かめる(npm test の前段)。override の files の直し・規則の重なりで黙って外れたら落ちる。
+// 違反の見本で毎回確かめる(npm test の最初のステップ)。override の files の直し・規則の重なりで黙って外れたら落ちる。
 // 見本のファイルをその置き場に一時に作り、oxlint を掛けて、破る見本は落ち、許す見本は通ることを見る(終わったら必ず消す)
 import { execFileSync } from 'node:child_process'
 import { rmSync, writeFileSync } from 'node:fs'
@@ -37,6 +37,14 @@ const PROBES = [
   ['worker/ai', "import { x } from '../db/run'", true],
   ['worker/ai', "import { x } from '../domain/match'", true],
   ['worker/ai', "import { x } from './model'", false],
+  ['worker/db', "import { x } from '../recurring'", true],
+  ['worker/db/reads', "import { x } from '../../notify'", true],
+  ['worker/db', "import { x } from '../ai/reader'", true],
+  ['worker/services', "import { x } from '../ai/reader'", true],
+  ['worker/http', "import { x } from '../ai/reader'", true],
+  ['worker/domain', "import { x } from '../households'", true],
+  ['worker/routes', "import { x } from '../ai/reader'", false],
+  ['worker/services', "import { x } from '../domain/recurring'", false],
 ]
 
 const files = PROBES.map(([dir], i) => join(dir, `${NAME}${i}.ts`))

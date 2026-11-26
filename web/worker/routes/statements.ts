@@ -1,9 +1,8 @@
 // 明細の取り込みの口。正本: docs/設計/データと照合.md 表 C・§1.8・§1.9・§2.3
 import { SERVER_KEY } from '../../shared/server-keys'
-import { matchWindowDays } from '../domain/match'
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
-import { reconcileStatements, retryOnStaleAutoLink } from '../services/reconcile'
+import { reconcileStatements, retryOnStaleAutoLink, matchWindowDays } from '../services/reconcile'
 import { changed } from '../http/refused'
 import { parseStatementCsv, rowKeyOf, STATEMENT_PAYMENT_METHOD, STATEMENT_SOURCE } from '../domain/statement-csv'
 import { reviewItems } from '../services/review'

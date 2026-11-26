@@ -1,4 +1,4 @@
-// 商品カテゴリごとの額と予算(§4.2・§4.4)を読む。集計の口(routes/master.ts)とホームの口(routes/home.ts)が使う
+// 商品カテゴリごとの額と予算(§4.2・§4.4)を読む。集計の API(routes/master.ts)とホームの API(routes/home.ts)が使う
 import { itemCategoryAmountRows } from '../db/reads/master'
 import { all } from '../db/run'
 

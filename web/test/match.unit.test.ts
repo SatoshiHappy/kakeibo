@@ -1,6 +1,6 @@
 // 表 A-1 の評価(純粋な関数)と、日の差の境(0・1・29・30・31 日、前後の両方の向き)
 import { describe, expect, it } from 'vitest'
-import { couldBeSamePurchase, matchWindowDays, Matcher, type FreeExpense, type FreeRow } from '../worker/domain/match'
+import { couldBeSamePurchase, Matcher, type FreeExpense, type FreeRow } from '../worker/domain/match'
 
 const R = (id: number, occurredOn: string, amount = 1000, unregisteredExpenseId: number | null = null): FreeRow => ({ id, occurredOn, amount, unregisteredExpenseId })
 const P = (id: number, occurredOn: string, amount = 1000, cardCompatible = true): FreeExpense => ({ id, occurredOn, amount, cardCompatible })
@@ -76,7 +76,7 @@ describe('日の差の境(突き合わせの日の幅 30 日。境は含む)', (
   })
 })
 
-describe('同じ買い物でありうるか(候補の条件)と日の幅', () => {
+describe('同じ買い物でありうるか(候補の条件)', () => {
   const r = { occurredOn: '2026-11-10', amount: 1000 }
   const card = (occurredOn: string, amount = 1000) => ({ occurredOn, amount, cardCompatible: true })
   it('額が違えば同じ日でも違う', () => expect(couldBeSamePurchase(r, card('2026-11-10', 999), 3)).toBe(false))
@@ -90,5 +90,4 @@ describe('同じ買い物でありうるか(候補の条件)と日の幅', () =>
     expect(couldBeSamePurchase(r, cash('2026-11-10'), 3)).toBe(true)
     expect(couldBeSamePurchase(r, cash('2026-11-11'), 3)).toBe(false)
   })
-  it('日の幅は設定の文字を数にする', () => expect(matchWindowDays({ MATCH_WINDOW_DAYS: '3' })).toBe(3))
 })

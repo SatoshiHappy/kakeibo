@@ -223,7 +223,7 @@
                   "**/routes/**",
                   "**/routes"
                 ],
-                "message": "口(routes)を読まない。口を束ねるのは worker/app.ts だけ。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+                "message": "API のルーター(routes)を読まない。ルーターを束ねるのは worker/app.ts だけ。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
               },
               {
                 "group": [
@@ -271,7 +271,14 @@
                 "group": [
                   "./*"
                 ],
-                "message": "口は別の口のファイルを読まない(2 つ以上の口が使う読みは services、計算は domain へ)。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+                "message": "ルーターは別のルーターのファイルを読まない(2 つ以上の API が使う読みは services、計算は domain へ)。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/src/**",
+                  "**/src"
+                ],
+                "message": "画面(src)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
               },
               {
                 "group": [
@@ -280,16 +287,17 @@
                   "../mcp",
                   "../recurring",
                   "../notify",
-                  "../auth"
+                  "../auth",
+                  "../households",
+                  "../../app",
+                  "../../index",
+                  "../../mcp",
+                  "../../recurring",
+                  "../../notify",
+                  "../../auth",
+                  "../../households"
                 ],
-                "message": "入口(worker 直下の app・index・mcp・毎日の判定・auth)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
-              },
-              {
-                "group": [
-                  "**/src/**",
-                  "**/src"
-                ],
-                "message": "画面(src)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+                "message": "入口(worker 直下の app・index・mcp・毎日の判定・auth・households)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
               }
             ]
           }
@@ -310,7 +318,7 @@
                   "**/routes/**",
                   "**/routes"
                 ],
-                "message": "口(routes)を読まない。口を束ねるのは worker/app.ts だけ。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+                "message": "API のルーター(routes)を読まない。ルーターを束ねるのは worker/app.ts だけ。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
               },
               {
                 "group": [
@@ -321,21 +329,36 @@
               },
               {
                 "group": [
+                  "**/src/**",
+                  "**/src"
+                ],
+                "message": "画面(src)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
                   "../app",
                   "../index",
                   "../mcp",
                   "../recurring",
                   "../notify",
-                  "../auth"
+                  "../auth",
+                  "../households",
+                  "../../app",
+                  "../../index",
+                  "../../mcp",
+                  "../../recurring",
+                  "../../notify",
+                  "../../auth",
+                  "../../households"
                 ],
-                "message": "入口(worker 直下の app・index・mcp・毎日の判定・auth)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+                "message": "入口(worker 直下の app・index・mcp・毎日の判定・auth・households)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
               },
               {
                 "group": [
-                  "**/src/**",
-                  "**/src"
+                  "**/ai/**",
+                  "**/ai"
                 ],
-                "message": "画面(src)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+                "message": "外の AI の部品(ai)を読まない(読んでよいのはルーターと毎日の判定)。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
               }
             ]
           }
@@ -356,7 +379,7 @@
                   "**/routes/**",
                   "**/routes"
                 ],
-                "message": "口(routes)を読まない。口を束ねるのは worker/app.ts だけ。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+                "message": "API のルーター(routes)を読まない。ルーターを束ねるのは worker/app.ts だけ。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
               },
               {
                 "group": [
@@ -374,21 +397,36 @@
               },
               {
                 "group": [
+                  "**/src/**",
+                  "**/src"
+                ],
+                "message": "画面(src)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
                   "../app",
                   "../index",
                   "../mcp",
                   "../recurring",
                   "../notify",
-                  "../auth"
+                  "../auth",
+                  "../households",
+                  "../../app",
+                  "../../index",
+                  "../../mcp",
+                  "../../recurring",
+                  "../../notify",
+                  "../../auth",
+                  "../../households"
                 ],
-                "message": "入口(worker 直下の app・index・mcp・毎日の判定・auth)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+                "message": "入口(worker 直下の app・index・mcp・毎日の判定・auth・households)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
               },
               {
                 "group": [
-                  "**/src/**",
-                  "**/src"
+                  "**/ai/**",
+                  "**/ai"
                 ],
-                "message": "画面(src)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+                "message": "外の AI の部品(ai)を読まない(読んでよいのはルーターと毎日の判定)。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
               }
             ]
           }
@@ -409,7 +447,7 @@
                   "**/db/**",
                   "**/db"
                 ],
-                "message": "計算(domain)は層(db)を値で読まない(行の型は import type で可)。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)",
+                "message": "計算(domain)は DB のレイヤー(db)を値で読まない(行の型は import type で可)。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)",
                 "allowTypeImports": true
               },
               {
@@ -417,7 +455,7 @@
                   "**/routes/**",
                   "**/routes"
                 ],
-                "message": "口(routes)を読まない。口を束ねるのは worker/app.ts だけ。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+                "message": "API のルーター(routes)を読まない。ルーターを束ねるのは worker/app.ts だけ。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
               },
               {
                 "group": [
@@ -435,21 +473,36 @@
               },
               {
                 "group": [
+                  "**/src/**",
+                  "**/src"
+                ],
+                "message": "画面(src)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
                   "../app",
                   "../index",
                   "../mcp",
                   "../recurring",
                   "../notify",
-                  "../auth"
+                  "../auth",
+                  "../households",
+                  "../../app",
+                  "../../index",
+                  "../../mcp",
+                  "../../recurring",
+                  "../../notify",
+                  "../../auth",
+                  "../../households"
                 ],
-                "message": "入口(worker 直下の app・index・mcp・毎日の判定・auth)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+                "message": "入口(worker 直下の app・index・mcp・毎日の判定・auth・households)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
               },
               {
                 "group": [
-                  "**/src/**",
-                  "**/src"
+                  "**/ai/**",
+                  "**/ai"
                 ],
-                "message": "画面(src)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+                "message": "外の AI の部品(ai)を読まない(読んでよいのはルーターと毎日の判定)。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
               }
             ]
           }
@@ -484,7 +537,7 @@
                   "**/routes/**",
                   "**/routes"
                 ],
-                "message": "口(routes)を読まない。口を束ねるのは worker/app.ts だけ。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+                "message": "API のルーター(routes)を読まない。ルーターを束ねるのは worker/app.ts だけ。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
               },
               {
                 "group": [
@@ -499,6 +552,39 @@
                   "**/src"
                 ],
                 "message": "画面(src)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "../app",
+                  "../index",
+                  "../mcp",
+                  "../recurring",
+                  "../notify",
+                  "../auth",
+                  "../households",
+                  "../../app",
+                  "../../index",
+                  "../../mcp",
+                  "../../recurring",
+                  "../../notify",
+                  "../../auth",
+                  "../../households",
+                  "../../../app",
+                  "../../../index",
+                  "../../../mcp",
+                  "../../../recurring",
+                  "../../../notify",
+                  "../../../auth",
+                  "../../../households"
+                ],
+                "message": "入口(worker 直下の app・index・mcp・毎日の判定・auth・households)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/ai/**",
+                  "**/ai"
+                ],
+                "message": "外の AI の部品(ai)を読まない(読んでよいのはルーターと毎日の判定)。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
               }
             ]
           }
@@ -526,14 +612,14 @@
                   "**/db/**",
                   "**/db"
                 ],
-                "message": "外の AI の部品は層(db)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+                "message": "外の AI の部品は DB のレイヤー(db)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
               },
               {
                 "group": [
                   "**/routes/**",
                   "**/routes"
                 ],
-                "message": "口(routes)を読まない。口を束ねるのは worker/app.ts だけ。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+                "message": "API のルーター(routes)を読まない。ルーターを束ねるのは worker/app.ts だけ。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
               },
               {
                 "group": [
@@ -551,21 +637,29 @@
               },
               {
                 "group": [
+                  "**/src/**",
+                  "**/src"
+                ],
+                "message": "画面(src)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
                   "../app",
                   "../index",
                   "../mcp",
                   "../recurring",
                   "../notify",
-                  "../auth"
+                  "../auth",
+                  "../households",
+                  "../../app",
+                  "../../index",
+                  "../../mcp",
+                  "../../recurring",
+                  "../../notify",
+                  "../../auth",
+                  "../../households"
                 ],
-                "message": "入口(worker 直下の app・index・mcp・毎日の判定・auth)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
-              },
-              {
-                "group": [
-                  "**/src/**",
-                  "**/src"
-                ],
-                "message": "画面(src)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+                "message": "入口(worker 直下の app・index・mcp・毎日の判定・auth・households)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
               }
             ]
           }

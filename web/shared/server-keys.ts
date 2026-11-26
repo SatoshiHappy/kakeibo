@@ -1,5 +1,5 @@
 // 口が自分で作る要求の鍵(client_request_id)の前置き。利用者・外の AI が送る鍵はこれで始められない(先に取られると、口の作る入出金が「もうある」として飛ばされる)。
-// 口の鍵はここの前置きで作る(worker/recurring.ts・worker/routes/statements.ts・worker/services/reconcile.ts)
+// サーバーが作る要求のキーはここの前置きで作る(worker/recurring.ts・worker/routes/statements.ts・worker/services/reconcile.ts)
 export const SERVER_KEY = {
   recurring: 'recurring-',
   import: 'import-',

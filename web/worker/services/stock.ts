@@ -1,4 +1,4 @@
-// 品物と在庫の見込み(表 S)を読んで組む。在庫の口(routes/stock.ts)と在庫の通知(notify.ts・表 N)が使う。正本: docs/設計/データと照合.md §1.14・§2.5
+// 品物と在庫の見込み(表 S)を読んで組む。在庫の API(routes/stock.ts)と在庫の通知(notify.ts・表 N)が使う。正本: docs/設計/データと照合.md §1.14・§2.5
 import { stockStatus, type StockStatus } from '../domain/stock'
 import { stockWithQuantity } from '../db/reads/stock'
 import { run } from '../db/run'

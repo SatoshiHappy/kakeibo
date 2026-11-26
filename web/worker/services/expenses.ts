@@ -1,4 +1,4 @@
-// 支出の行を口の形にする・支出 1 件を読んで組む。支出の口(routes/expenses.ts)と確かめて保存の画面の口(routes/expenseForm.ts)が使う。正本: docs/設計/データと照合.md §4.7
+// 支出の行を API の応答の形にする・支出 1 件を読んで組む。支出の API(routes/expenses.ts)と確かめて保存の画面の API(routes/expenseForm.ts)が使う。正本: docs/設計/データと照合.md §4.7
 import { adjustmentsOfExpense } from '../db/entry_adjustments'
 import { itemsOfExpense } from '../db/items'
 import { expenseRow, type ExpenseRow } from '../db/reads/expenses'
@@ -26,7 +26,6 @@ export function presentRow(r: ExpenseRow) {
     recurring: r.recurring_id !== null,
   }
 }
-
 
 /** 支出 1 件の詳しい形(`GET /api/expenses/:id` と確かめて保存の画面の口 §4.7)。無ければ null */
 export async function expenseDetail(db: D1Database, id: number) {

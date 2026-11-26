@@ -1,6 +1,6 @@
 // 表 VR の VR22・VR23: 自動の紐づけが読んだ後の変化で断られたら、口の本体を 1 回だけやり直す(retryOnStaleAutoLink)
 import { describe, expect, it } from 'vitest'
-import { retryOnStaleAutoLink } from '../worker/services/reconcile'
+import { matchWindowDays, retryOnStaleAutoLink } from '../worker/services/reconcile'
 
 const stale = () => new Error('D1_ERROR: NOT NULL constraint failed: statement_rows.source: SQLITE_CONSTRAINT')
 
@@ -40,5 +40,15 @@ describe('retryOnStaleAutoLink', () => {
       ),
     ).rejects.toThrow('entries.updated_at')
     expect(calls).toBe(1)
+  })
+})
+
+describe('突き合わせの日の幅', () => {
+  it('設定の文字を数にする(0 も可)', () => {
+    expect(matchWindowDays({ MATCH_WINDOW_DAYS: '3' })).toBe(3)
+    expect(matchWindowDays({ MATCH_WINDOW_DAYS: '0' })).toBe(0)
+  })
+  it('無い・数でない・負・小数は設定の誤りとして投げる(幅が無限になって何年も離れた組を候補にしない)', () => {
+    for (const v of ['', 'x', '-1', '1.5', undefined as unknown as string]) expect(() => matchWindowDays({ MATCH_WINDOW_DAYS: v })).toThrow('MATCH_WINDOW_DAYS')
   })
 })

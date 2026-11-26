@@ -57,10 +57,9 @@ export const COUNTED_SQL = `(SELECT i.entry_id, e.occurred_on, i.category_id, k.
 
 /**
  * 支出 e の紐づいた明細データの額の和と支出の額の差(金額不一致。表 A-3)。紐づいた明細データが無ければ NULL。`e` は entries の別名。
- * 差を出すのはこの部品だけ(口の JS で額から引き直さない。突き合わせの定義を 1 つに = 棚卸し C-1)
+ * 差を出すのはこの部品だけ(API の JS で額から引き直さない。突き合わせの定義を 1 つに = 棚卸し C-1)
  */
-export const DIFF_SQL = `CASE WHEN EXISTS (SELECT 1 FROM statement_rows WHERE entry_id = e.id)
-  THEN COALESCE((SELECT SUM(amount) FROM statement_rows WHERE entry_id = e.id), 0) - ${AMOUNT_SQL} END`
+export const DIFF_SQL = `((SELECT CASE WHEN count(*) > 0 THEN COALESCE(SUM(amount), 0) END FROM statement_rows WHERE entry_id = e.id) - ${AMOUNT_SQL})`
 
 /** 商品カテゴリ c の、月 month(YYYY-MM の式)に効く予算(from_month がその月以前で最も新しい行。データと照合 §1.4)。`c` は item_categories の別名 */
 const budgetAt = (month: string) => `(SELECT b.amount FROM budgets b WHERE b.category_id = c.id AND b.from_month <= ${month} ORDER BY b.from_month DESC LIMIT 1)`

@@ -1,4 +1,4 @@
-// レシート(下書き)を口の形にする・1 枚を読んで組む。レシートの口(routes/receipts.ts)と確かめて保存の画面の口(routes/expenseForm.ts)が使う。正本: docs/設計/データと照合.md §1.7・§4.7
+// レシート(下書き)を API の応答の形にする・1 枚を読んで組む。レシートの API(routes/receipts.ts)と確かめて保存の画面の API(routes/expenseForm.ts)が使う。正本: docs/設計/データと照合.md §1.7・§4.7
 import { aiResultOf, readDisplay } from '../domain/receipts'
 import { imagesOf } from '../db/receipt_images'
 import { receiptRow, type ReceiptRow } from '../db/reads/receipts'

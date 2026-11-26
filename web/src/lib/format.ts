@@ -1,5 +1,5 @@
 // 表示の書き方(金額・月)。業務の日付は日本時間(設計 §1.1)
-import { JST_OFFSET_MS, jstDate } from '../../shared/dates'
+import { addDays, JST_OFFSET_MS, jstDate } from '../../shared/dates'
 
 /** ¥48,800 / −¥300(モック 14 版の書き方) */
 export function yen(n: number): string {
@@ -25,7 +25,7 @@ export function whenLabel(iso: string, now = new Date()): string {
   const d = new Date(iso)
   const day = jstDate(d)
   const today = jstDate(now)
-  const yesterday = jstDate(new Date(now.getTime() - 24 * 60 * 60 * 1000))
+  const yesterday = addDays(today, -1)
   const prefix = day === today ? '今日' : day === yesterday ? '昨日' : shortDate(day)
   return `${prefix} ${jstTime(d)}`
 }

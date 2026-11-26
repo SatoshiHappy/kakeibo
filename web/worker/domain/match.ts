@@ -1,5 +1,6 @@
 // 照合の評価(純粋な関数)。正本: docs/設計/データと照合.md §3.0・表 A-1・表 B
 // 読む → 評価する → 書く の「評価する」だけを担う。DB には触れない。
+import { daysBetween } from '../../shared/dates'
 
 export type FreeRow = {
   id: number
@@ -20,11 +21,8 @@ export type Decision =
   | { kind: 'link'; rowId: number; expenseId: number; unregisteredExpenseId: number | null }
   | { kind: 'create_unregistered_expense'; rowId: number }
 
-const DAY = 24 * 60 * 60 * 1000
-export const dayDiff = (a: string, b: string) => Math.round(Math.abs(Date.parse(a) - Date.parse(b)) / DAY)
-
-/** 突き合わせの日の幅 w(設定の MATCH_WINDOW_DAYS。口・突き合わせが同じ読み方をする) */
-export const matchWindowDays = (env: { MATCH_WINDOW_DAYS: string }) => Number(env.MATCH_WINDOW_DAYS)
+/** 2 つの日付の日の差(向きによらない) */
+export const dayDiff = (a: string, b: string) => Math.abs(daysBetween(a, b))
 
 /**
  * 明細データの行と支出が同じ買い物でありうるか(候補の条件。§3.0): 額が等しく、日の差が w 以下で、同じ日でなければカードと合う決済方法。

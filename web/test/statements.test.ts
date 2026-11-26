@@ -66,11 +66,19 @@ describe('文の検査', () => {
     expect(allStatements().filter(sumsItemAmount)).toEqual([])
   })
 
-  // 棚卸し C-1: 突き合わせの「自由な明細データ」と「明細データとの差」を書くのは部品(FREE_STATEMENT_ROW_SQL・UNREGISTERED_EXPENSE_OF_ROW_SQL・DIFF_SQL)だけ。
-  // 部品を除いた文に、紐づいていない行の条件(entry_id IS NULL OR … entry_origin IN)か、明細データの額の和(SUM(amount) FROM statement_rows)が残れば落とす
+  // 棚卸し C-1: 突き合わせの「自由な明細データ」「未登録の支出の id」「明細データとの差」を書くのは部品(FREE_STATEMENT_ROW_SQL・UNREGISTERED_EXPENSE_OF_ROW_SQL・DIFF_SQL)だけ。
+  // 部品を除いた文に、紐づいていない行の条件(entry_id IS NULL と entry_origin IN の OR。どちらの順でも)・未登録の支出の行から支出の id を取る CASE・
+  // 明細データの額の和(SUM か TOTAL の amount を statement_rows から)が残れば落とす。JS での引き直しは拾わない(規約とレビューで守る)
+  const C = String.raw`(\w+\.)?`
+  const MATCH_RULE_COPIES = [
+    new RegExp(String.raw`${C}entry_id\s+IS\s+NULL\s+OR\s+${C}entry_origin\s+IN`, 'i'),
+    new RegExp(String.raw`${C}entry_origin\s+IN\s*\([^)]*\)\s+OR\s+${C}entry_id\s+IS\s+NULL`, 'i'),
+    new RegExp(String.raw`CASE\s+WHEN\s+${C}entry_origin\s+IN\s*\([^)]*\)\s+THEN\s+${C}entry_id`, 'i'),
+    new RegExp(String.raw`(SUM|TOTAL)\(\s*${C}amount\s*\)\s+FROM\s+statement_rows`, 'i'),
+  ]
   const definesMatchRule = (sql: string) => {
     const rest = [FREE_STATEMENT_ROW_SQL, UNREGISTERED_EXPENSE_OF_ROW_SQL, DIFF_SQL].reduce((t, part) => t.replaceAll(part, ''), sql)
-    return /entry_id\s+IS\s+NULL\s+OR\s+(\w+\.)?entry_origin\s+IN/i.test(rest) || /SUM\(\s*(\w+\.)?amount\s*\)\s+FROM\s+statement_rows/i.test(rest)
+    return MATCH_RULE_COPIES.some((re) => re.test(rest))
   }
 
   it('C-1 の検査が効く: 部品の外で自由な明細データ・明細データとの差を書く文を見つけ、部品を使う文は通す', () => {
@@ -79,13 +87,16 @@ describe('文の検査', () => {
       "SELECT id FROM statement_rows ch WHERE (ch.entry_id IS NULL OR ch.entry_origin IN ('statement_purchase'))",
       'SELECT (SELECT SUM(amount) FROM statement_rows WHERE entry_id = e.id) - 1 FROM entries e',
       'SELECT (SELECT SUM(c.amount) FROM statement_rows c WHERE c.entry_id = e.id) FROM entries e',
+      "SELECT id FROM statement_rows x WHERE x.entry_origin IN ('statement_purchase') OR x.entry_id IS NULL",
+      "SELECT CASE WHEN x.entry_origin IN ('statement_purchase') THEN x.entry_id END FROM statement_rows x",
+      'SELECT (SELECT TOTAL(amount) FROM statement_rows WHERE entry_id = e.id) FROM entries e',
     ])
       expect(definesMatchRule(bad), bad).toBe(true)
     expect(definesMatchRule(`SELECT ${UNREGISTERED_EXPENSE_OF_ROW_SQL} FROM statement_rows sr WHERE ${FREE_STATEMENT_ROW_SQL}`)).toBe(false)
     expect(definesMatchRule(`SELECT ${DIFF_SQL} FROM entries e`)).toBe(false)
   })
 
-  it('C-1: 層の文が自由な明細データ・明細データとの差を書くのは部品だけ', () => {
+  it('C-1: DB のレイヤーの文が自由な明細データ・明細データとの差を書くのは部品だけ', () => {
     expect(allStatements().filter(definesMatchRule)).toEqual([])
   })
 

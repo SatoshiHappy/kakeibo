@@ -1,6 +1,6 @@
 // 日付の計算だけの関数(shared/dates.ts)の単体テスト。D1 を使わず Node でも走る(名前が *.unit.test.ts = ミューテーションテストの対象)
 import { describe, expect, it } from 'vitest'
-import { addDays, addMonths, isRealDate, jstDate, nowIso } from '../shared/dates'
+import { addDays, addMonths, daysBetween, isRealDate, jstDate, nowIso } from '../shared/dates'
 
 describe('本当にある日か', () => {
   it('ある日は通す(月の終わり・閏年の 2 月 29 日を含む)', () => {
@@ -43,5 +43,15 @@ describe('月と日を足す', () => {
     expect(addDays('2026-03-01', -1)).toBe('2026-02-28')
     expect(addDays('2027-01-01', -1)).toBe('2026-12-31')
     expect(addDays('2026-11-26', 0)).toBe('2026-11-26')
+  })
+})
+
+describe('日数', () => {
+  it('from から to までの日数(向きで符号が変わる・月と年とうるう年をまたぐ)', () => {
+    expect(daysBetween('2026-11-26', '2026-11-26')).toBe(0)
+    expect(daysBetween('2026-11-26', '2026-11-27')).toBe(1)
+    expect(daysBetween('2026-11-27', '2026-11-26')).toBe(-1)
+    expect(daysBetween('2026-12-31', '2027-01-01')).toBe(1)
+    expect(daysBetween('2028-02-28', '2028-03-01')).toBe(2)
   })
 })

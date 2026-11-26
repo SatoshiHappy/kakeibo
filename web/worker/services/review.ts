@@ -1,4 +1,4 @@
-// 確かめる一覧の項目(表 L)を読んで組む。一覧の口(routes/review.ts)とホームの件数(routes/home.ts)が使う。正本: docs/設計/データと照合.md 表 A-2・表 A-3・表 L
+// 確かめる一覧の項目(表 L)を読んで組む。一覧の API(routes/review.ts)とホームの件数(routes/home.ts)が使う。正本: docs/設計/データと照合.md 表 A-2・表 A-3・表 L
 import { addMonths } from '../../shared/dates'
 import { originHas } from '../../shared/origins'
 import { couldBeSamePurchase, Matcher, type FreeExpense, type FreeRow } from '../domain/match'

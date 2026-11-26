@@ -84,7 +84,6 @@ expenses.get('/', async (c) => {
   })
 })
 
-
 expenses.get('/:id{[0-9]+}', async (c) => {
   const detail = await expenseDetail(c.var.db, Number(c.req.param('id')))
   return detail ? c.json(detail) : c.json({ error: 'not_found' }, 404)

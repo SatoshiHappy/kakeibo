@@ -66,23 +66,23 @@
 ## Worker の置き場と依存の向き(2026-11-26。基盤 §8.1)
 | 置き場 | 置くもの | 読んでよい先 |
 |---|---|---|
-| `worker/routes/` | Hono のルーターだけ(1 ファイル = `new Hono` 1 つ)。入力の検査・HTTP の応答への写し | `services`・`http`・`domain`・`db`・`shared` |
-| `worker/` 直下 | 入口: `index.ts`・`app.ts`(ルーターを束ねる。ほかの口を読むのはここだけ)・`auth.ts`・`mcp.ts`・`households.ts`・毎日の判定(`recurring.ts`・`notify.ts`)。型(`types.ts`。どこからも `import type` で読んでよい) | `routes`(`app.ts` だけ)・`services`・`http`・`domain`・`db`・`shared` |
-| `worker/http/` | 口が使う HTTP の部品(Context・FormData を受ける。`refused.ts`・`form.ts`) | `db`・`shared` |
-| `worker/services/` | 2 つ以上の口・入口が使う「層の読みを束ねて流し、計算に渡す」関数。D1 を引数で受け、データか書く文(`Write[]`)を返す。Context と Hono を受けない | `domain`・`db`・`shared` |
-| `worker/domain/` | 計算だけ(D1・Context・`env` に触れない。ミューテーションテストの対象) | `shared`(層の行の型は `import type` で可) |
+| `worker/routes/` | Hono のルーターだけ(1 ファイル = `new Hono` 1 つ)。入力の検査・HTTP の応答への写し | `services`・`http`・`domain`・`db`・`ai`・`shared` |
+| `worker/` 直下 | 入口: `index.ts`・`app.ts`(ルーターを束ねる。ルーターを読むのはここだけ)・`auth.ts`・`mcp.ts`・`households.ts`・毎日の判定(`recurring.ts`・`notify.ts`)。型(`types.ts`。どこからも `import type` で読んでよい) | `routes`(`app.ts` だけ)・`services`・`http`・`domain`・`db`・`shared` |
+| `worker/http/` | ルーターが使う HTTP の部品(Context・FormData を受ける。`refused.ts`・`form.ts`) | `db`・`shared` |
+| `worker/services/` | 2 つ以上の API・入口が使う「DB のレイヤーの読みを束ねて流し、計算に渡す」関数。D1 を引数で受け、データか書く文(`Write[]`)を返す。Context と Hono を受けない | `domain`・`db`・`shared` |
+| `worker/domain/` | 計算だけ(D1・Context・`env` に触れない。ミューテーションテストの対象) | `shared`(DB のレイヤーの行の型は `import type` で可) |
 | `shared/dates.ts` | 日付の基礎(今の時刻・日本時間の日付・月と日の足し算)。画面と Worker の両方がここだけを使う(写さない。請求月の推定・月末への丸めのような規則は使う所に置く) | — |
 | `worker/db/` | SQL(下の「Worker の SQL」) | `shared` |
-| `worker/ai/` | 外の AI を呼ぶ部品(レシートの読み取り) | `shared` |
-- 向きは lint(`.oxlintrc.json` の置き場ごとの `no-restricted-imports`。1 つのファイルに同じ規則の override を 2 つ当てない = 後の override が前を置き換える)が落とし、`npm test` の前段が違反の見本で lint が効いていることを確かめる(置き場を足したら見本も足す)。
-- 口だけが使う読みと計算は、その口のファイルに置いてよい。2 つ目の口・入口が使うようになったら `services/`(計算だけなら `domain/`)へ移す(口のファイルから export して読ませない)。
+| `worker/ai/` | 外の AI を呼ぶ部品(レシートの読み取り)。読んでよいのはルーターと入口 | `shared` |
+- 向きは lint(`.oxlintrc.json` の置き場ごとの `no-restricted-imports`。1 つのファイルに同じ規則の override を 2 つ当てない = 後の override が前を置き換える)が落とし、`npm test` の最初のステップが違反の見本で lint が効いていることを確かめる(置き場を足したら見本も足す)。
+- 1 つの API だけが使う読みと計算は、そのルーターのファイルに置いてよい。2 つ目の API・入口が使うようになったら `services/`(計算だけなら `domain/`)へ移す(ルーターのファイルから export して読ませない)。
 
 ## Worker の SQL
 - SQL を書くのは `worker/db/` だけ。D1 に流すのは `worker/db/run.ts` の `run`(と、それを使う `all`・`first`)だけで、何文でも 1 つの batch で流し、読む文の結果の行を schema に通す(lint の `no-restricted-properties` が `run.ts` の外の `.prepare`・`.batch`・`.exec` を落とす。基盤 §8.1)。
 - 層の関数は `read(文, 行の schema, 束ねる値を作る関数)`・`write(文, 束ねる値を作る関数)` で定義し、文・束ねる値・schema のただのデータを返す。口・突き合わせ・Cron はそれを集めて `run(db, ...)` に渡す。行の型は手で書かず、schema(`z.strictObject`。列の型は `worker/db/columns.ts`)から取る(`RowOf<typeof 読む文>`)。
 - 文は定数(実行時の値で文を変えない)。有無で変わる条件は束ねる値で分ける(`? IS NULL OR …`)。同じ batch で前の文が入れた行も既にある行も、自然な鍵の副問い合わせ(`worker/db/parts.ts` の `ENTRY_BY_KEY`・`ROW_BY_KEY` など)で引く。
 - 置き場: 書く文(INSERT・UPDATE・DELETE)は書く表のファイル `worker/db/<表>.ts`。読む文は、文の中(副問い合わせを含む)に出る表が 1 つならその表のファイル、2 つ以上なら `worker/db/reads/<使う口・処理のファイル名>.ts`(2 つ以上の口が使う読みは、その 1 つのファイルに置き、ほかの口はそれを読む)。ファイルをまたいで埋める部品は `worker/db/parts.ts`。同じファイルに入る同じ文(空白の違いだけ)は 1 つにする。
-- 写しを作らない: 商品の額を足すのは `parts.ts` の額の部品だけ: 「支出の額」(`AMOUNT_SQL` = 1 件の支出の商品の額の和。商品カテゴリごとの内訳は `AMOUNT_BY_CATEGORY_SQL`)と「数える額」(`COUNTED_SQL` = 月の合計・予算残・へそくり・推移・総計が足す商品の行)。効く予算は `BUDGET_SQL`(月を束ねる値で渡す)・`BUDGET_OF_MONTH_SQL`(月を並べる読みの列で渡す)だけ(どちらも `parts.ts` の同じ式。JS に効く予算の規則を写さない)。支出と商品を作る文は出所によらず `insertExpense`・`insertItem` の 1 つずつ(列を足すときはそこだけ。基盤 §8.4 の E3)。突き合わせの定義も 1 つずつ(棚卸し C-1): 自由な人の支出 = `FREE_PERSON_EXPENSE_SQL`・自由な明細データ = `FREE_STATEMENT_ROW_SQL`(未登録の支出の id = `UNREGISTERED_EXPENSE_OF_ROW_SQL`)・明細データとの差 = `DIFF_SQL`(どれも `parts.ts`。口の JS は読んだ列を使い、条件を引き直さない。`test/statements.test.ts` が部品の外の写しを落とす)、候補の条件 = `domain/match.ts` の `couldBeSamePurchase`、日の幅 = `matchWindowDays`。
+- 写しを作らない: 商品の額を足すのは `parts.ts` の額の部品だけ: 「支出の額」(`AMOUNT_SQL` = 1 件の支出の商品の額の和。商品カテゴリごとの内訳は `AMOUNT_BY_CATEGORY_SQL`)と「数える額」(`COUNTED_SQL` = 月の合計・予算残・へそくり・推移・総計が足す商品の行)。効く予算は `BUDGET_SQL`(月を束ねる値で渡す)・`BUDGET_OF_MONTH_SQL`(月を並べる読みの列で渡す)だけ(どちらも `parts.ts` の同じ式。JS に効く予算の規則を写さない)。支出と商品を作る文は出所によらず `insertExpense`・`insertItem` の 1 つずつ(列を足すときはそこだけ。基盤 §8.4 の E3)。突き合わせの定義も 1 つずつ(棚卸し C-1): 自由な人の支出 = `FREE_PERSON_EXPENSE_SQL`・自由な明細データ = `FREE_STATEMENT_ROW_SQL`(未登録の支出の id = `UNREGISTERED_EXPENSE_OF_ROW_SQL`)・明細データとの差 = `DIFF_SQL`(どれも `parts.ts`。API の JS は読んだ列を使い、条件を引き直さない。`test/statements.test.ts` が部品の外の SQL の写しの典型の書き方を落とす。JS での引き直しはレビューで守る)、候補の条件 = `domain/match.ts` の `couldBeSamePurchase`、日の幅 = `matchWindowDays`。
 - 入出金の表(`entries`)は支出・収入・資金移動を持つ。支出として読む文は `kind = 'expense'` で絞る(収入・資金移動を支出の一覧・集計・突き合わせに混ぜない = 基盤 §8.4 の E7。`test/home.test.ts` が確かめる)。制約の誤りの文で表の名前を見る判定は層に置く(`isRefusedEdit`・`isDuplicateEntryRequest` など)。
 - 表を作り直す移行を足したら、本番の写しで前後を比べる: `MIGRATE_BACKUP=<書き出した .sql> npm run check:migrate`(`scripts/migrate.check.mjs`。確かめの一覧は `scripts/migrate.checks.mjs` を移行ごとに書き直す。本番の写しは npm test に入れない)。 本番の写しに無い行の形は、合成の写し `scripts/fixtures/ledger-before-0004.sql`(移行 0004 の前の形。家族の記録を使わない)を同じ `MIGRATE_BACKUP`・`ROWS_BACKUP` に渡して通す(移行の前の形の写しを足すときは同じ所に置く)。
 - 文の検査: `test/statements.test.ts` が層の全部の文に、移行を当てた D1 で `EXPLAIN` を掛ける(表・列の名前と値の数の誤りを落とす)。文の中の文字に `?` を書かない(値の数を `?` で数えるため)。

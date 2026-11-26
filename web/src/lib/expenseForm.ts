@@ -1,7 +1,6 @@
 // 確かめて保存の画面の計算(DOM を使わない)。正本: データと照合 §4.7・表 V・表 T・§5
+import { isRealDate, jstDate } from '../../shared/dates'
 import type { AiErrorKind } from '../../shared/contracts/common'
-import { jstDate } from '../../shared/dates'
-import { isRealDate } from '../../shared/dates'
 import { ORIGIN_RULES, type OriginCode } from '../../shared/origins'
 import { yen } from './format'
 import { defaultPaidFrom, type PaidFromOption } from './paidFrom'
