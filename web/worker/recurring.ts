@@ -6,28 +6,11 @@ import { dueRecurring, type DueRecurringRow as Row } from './db/reads/recurring'
 import { claimNext, isRefusedNext, recurringVersion, refuseUnclaimedNext } from './db/recurring_entries'
 import { isStaleAutoLink } from './db/statement_rows'
 import { all, run } from './db/run'
-import { reconcileStatements } from './domain/reconcile'
+import { reconcileStatements } from './services/reconcile'
 import { SERVER_KEY } from '../shared/server-keys'
-import { addMonths, jstDate, nowIso } from './time'
+import { jstDate, nowIso } from '../shared/dates'
+import { nextAfter } from './domain/recurring'
 import type { Bindings } from './types'
-
-/** 月 `YYYY-MM` の day 日。その月に無い日は月末 */
-export function dateIn(month: string, day: number): string {
-  const [y, m] = month.split('-').map(Number) as [number, number]
-  const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
-  return `${month}-${String(Math.min(day, last)).padStart(2, '0')}`
-}
-
-/** 次の月の day 日(作った後に next_on を進める先) */
-export function nextAfter(date: string, day: number): string {
-  return dateIn(addMonths(date.slice(0, 7), 1), day)
-}
-
-/** 登録した日(today)以後で最初の day 日(next_on の初めの値) */
-export function firstOn(today: string, day: number): string {
-  const here = dateIn(today.slice(0, 7), day)
-  return here >= today ? here : nextAfter(today, day)
-}
 
 /** 1 回の判定で作る支出の数の上限(全部の登録で合わせて)。1 つ作るのに D1 を 3 回呼ぶので、Worker の 1 回の呼び出しの上限(無料の 50 回)と在庫の通知の分を残す */
 export const MAX_TOTAL_PER_RUN = 10

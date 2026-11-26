@@ -1,7 +1,7 @@
 // 取り込み(表 C の C10〜C16)と突き合わせ(表 A-1・表 B・§2.2〜§2.4)を口から通す
 import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { reconcileStatements } from '../worker/domain/reconcile'
+import { reconcileStatements } from '../worker/services/reconcile'
 import { accessToken, deletePathOf, request, serveTestCerts, statementCsv, type StatementLine, versionOf } from './helpers'
 import { addUser, clearTables, householdDb, deleteUncategorizedRole, expenseRows, integrityCounts, runWrites, statementRowsInDb, withoutUncategorized, statementRawCells } from './db'
 

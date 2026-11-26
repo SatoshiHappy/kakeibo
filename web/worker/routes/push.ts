@@ -1,7 +1,7 @@
 // 通知の宛先(購読)の口。正本: docs/設計/データと照合.md §1.16、基盤 §7
 // §3.1 の入口の判定をそのまま通る(例外の経路を作らない)
 import { Hono } from 'hono'
-import { nowIso } from '../time'
+import { nowIso } from '../../shared/dates'
 import type { AppEnv } from '../types'
 import { subscriptionBody, unsubscribeBody } from '../../shared/contracts/inputs'
 import { deleteSubscriptionByEndpoint, upsertSubscription } from '../db/push_subscriptions'

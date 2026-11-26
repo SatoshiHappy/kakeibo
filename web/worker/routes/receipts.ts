@@ -3,49 +3,21 @@ import { clientRequestId as clientRequestIdSchema } from '../../shared/contracts
 import { kindsWith } from '../../shared/kinds'
 import { Hono } from 'hono'
 import { readReceipt } from '../ai/reader'
-import { nowIso } from '../time'
+import { nowIso } from '../../shared/dates'
 import type { AppEnv } from '../types'
 import { activeItemCategoriesExceptKinds } from '../db/item_categories'
 import { imagesOf, insertImage, markImageStored, storedImageKey } from '../db/receipt_images'
 import { deleteUnsavedReceipt, insertReceipt, receiptIdByRequest, restartRead, writeReadFailure, writeReadResult } from '../db/receipts'
-import { drafts, receiptRow, type ReceiptRow } from '../db/reads/receipts'
+import { drafts, receiptRow } from '../db/reads/receipts'
 import { all, first, run } from '../db/run'
 import { activeStockItems } from '../db/stock_items'
-import { readForm } from '../form'
+import { readDisplay } from '../domain/receipts'
+import { presentReceipt, receiptDetail } from '../services/receipts'
+import { readForm } from '../http/form'
 
-export const READ_TIMEOUT_SECONDS = 5 * 60
 const MAX_IMAGES = 10
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024 // Claude API の 1 枚の上限(基盤 §4)
 
-export type ReadDisplay = 'reading' | 'timed_out' | 'read' | 'failed'
-
-/** 表 R: 読み取りの状態の表示。5 分以下は読み取り中、5 分を超えると時間切れ。 */
-export function readDisplay(status: ReceiptRow['ai_status'], requestedAt: string, now: Date): ReadDisplay {
-  if (status === 'read') return 'read'
-  if (status === 'failed') return 'failed'
-  const elapsed = (now.getTime() - Date.parse(requestedAt)) / 1000
-  return elapsed > READ_TIMEOUT_SECONDS ? 'timed_out' : 'reading'
-}
-
-/** 保存した AI の読み取りを今の口の名前にする(段 7 の前に読んだものは、商品の商品カテゴリが `categoryId`。保存した値は書き換えない) */
-export function aiResultOf(text: string) {
-  const r = JSON.parse(text) as { items?: unknown }
-  if (!Array.isArray(r.items)) return r // 商品の無い形は契約の検査に任せる(500 で止まり、記録に残る)
-  return { ...r, items: (r.items as Record<string, unknown>[]).map(({ categoryId, ...it }) => ('itemCategoryId' in it ? it : { ...it, itemCategoryId: categoryId })) }
-}
-
-function present(row: ReceiptRow, images: { position: number; stored_at: string | null }[], now: Date) {
-  return {
-    id: row.id,
-    uploadedAt: row.uploaded_at,
-    read: readDisplay(row.ai_status, row.ai_requested_at, now),
-    errorKind: row.ai_error_kind,
-    result: row.ai_result ? aiResultOf(row.ai_result) : null,
-    model: row.ai_model,
-    expenseId: row.entry_id,
-    images: images.map((i) => ({ position: i.position, stored: i.stored_at !== null })),
-  }
-}
 
 export const receipts = new Hono<AppEnv>()
 
@@ -102,12 +74,6 @@ receipts.get('/', async (c) => {
     })),
   })
 })
-
-/** レシート 1 枚の詳しい形(`GET /api/receipts/:id` と確かめて保存の画面の口 §4.7)。無ければ null */
-export async function receiptDetail(db: D1Database, id: number) {
-  const row = await first(db, receiptRow(id))
-  return row ? present(row, await all(db, imagesOf(id)), new Date()) : null
-}
 
 receipts.get('/:id{[0-9]+}', async (c) => {
   const detail = await receiptDetail(c.var.db, Number(c.req.param('id')))
@@ -174,7 +140,7 @@ receipts.post('/:id{[0-9]+}/read', async (c) => {
   const [[after], afterImages] = await run(db, receiptRow(id), imagesOf(id))
   // 読む間に捨てられた(作り直した別のレシートを含む)なら、頼んだレシートはもう無い
   if (!after || after.client_request_id !== row.client_request_id) return c.json({ error: 'not_found' }, 404)
-  return c.json(present(after, afterImages, new Date()))
+  return c.json(presentReceipt(after, afterImages, new Date()))
 })
 
 // 下書きを捨てる: 保存されていないときだけ行を消し、消せたら R2 の画像を消す(§1.7)。

@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { contracts, type ContractKey } from '../shared/contracts'
 import { models } from '../worker/ai/model'
 import { app } from '../worker/app'
-import { jstDate } from '../worker/time'
+import { jstDate } from '../shared/dates'
 import { addUser, clearTables, statementRowsInDb } from './db'
 import { accessToken, calledContracts, deletePathOf, request, serveTestCerts, statementCsv, uploadReceipt, versionOf } from './helpers'
 

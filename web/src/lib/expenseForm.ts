@@ -1,8 +1,9 @@
 // 確かめて保存の画面の計算(DOM を使わない)。正本: データと照合 §4.7・表 V・表 T・§5
 import type { AiErrorKind } from '../../shared/contracts/common'
+import { jstDate } from '../../shared/dates'
 import { isRealDate } from '../../shared/dates'
 import { ORIGIN_RULES, type OriginCode } from '../../shared/origins'
-import { jstToday, yen } from './format'
+import { yen } from './format'
 import { defaultPaidFrom, type PaidFromOption } from './paidFrom'
 
 export type Rate = 0 | 8 | 10 | null
@@ -167,7 +168,7 @@ function aiStock(i: AiRead['items'][number], stock: StockChoice[]): Pick<ItemDra
 /** 表 V(V8 を除く)。manual = 読み取り中に「待たずに手で入力する」を押した */
 export function startOf(mode: Mode, data: FormResponse, now = new Date(), manual = false): Start {
   const cats = data.itemCategories
-  if (mode.kind === 'new') return { row: 'V5', draft: blank(jstToday(now), data) }
+  if (mode.kind === 'new') return { row: 'V5', draft: blank(jstDate(now), data) }
   if (mode.kind === 'expense') {
     const e = data.expense!
     if (!ORIGIN_RULES[e.origin].byPerson) return { row: 'V7' }
@@ -195,7 +196,7 @@ export function startOf(mode: Mode, data: FormResponse, now = new Date(), manual
   }
   const r = data.receipt!
   if (r.expenseId !== null) return { row: 'V4', to: `/expenses/${r.expenseId}` }
-  const uploadedOn = jstToday(new Date(r.uploadedAt))
+  const uploadedOn = jstDate(new Date(r.uploadedAt))
   if (r.read === 'reading' && !manual) return { row: 'V2' }
   if (r.read !== 'read' || r.result === null) return { row: 'V3', draft: blank(uploadedOn, data) }
   const ai = r.result
@@ -275,7 +276,7 @@ export type Body = {
 }
 
 /** 保存の体を作る。入力の誤りがあれば、人に見せる文の並びを返す(口の検査 §2.2 と同じ条件を先に見る) */
-export function toBody(d: ExpenseDraft, today = jstToday(new Date())): { ok: true; body: Body } | { ok: false; errors: string[] } {
+export function toBody(d: ExpenseDraft, today = jstDate(new Date())): { ok: true; body: Body } | { ok: false; errors: string[] } {
   const errors: string[] = []
   if (!isRealDate(d.occurredOn)) errors.push('日付を入れてください。')
   else if (d.occurredOn > today) errors.push('日付が今日より後です。買った日を入れてください。')

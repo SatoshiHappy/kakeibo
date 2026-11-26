@@ -3,24 +3,25 @@ import { Hono, type Context } from 'hono'
 import { ORIGIN_RULES } from '../../shared/origins'
 import { z } from 'zod'
 import { distribute, NoDistributionTarget } from '../domain/distribute'
-import { reconcileStatements, retryOnStaleAutoLink } from '../domain/reconcile'
-import { changed, refusedResponse } from '../domain/refused'
-import { jstDate, nowIso } from '../time'
+import { reconcileStatements, retryOnStaleAutoLink } from '../services/reconcile'
+import { changed, refusedResponse } from '../http/refused'
+import { jstDate, nowIso } from '../../shared/dates'
 import { createBody, deleteExpenseQuery, expenseBody, itemCategoryBody, month, type ExpenseContent } from '../../shared/contracts/inputs'
 import type { AppEnv } from '../types'
-import { statementRowsOfExpense, countStatementRowsOfExpense, occurredOnOfExpenseStatementRows } from '../db/statement_rows'
+import { countStatementRowsOfExpense, occurredOnOfExpenseStatementRows } from '../db/statement_rows'
 import { itemCategoryRetirements } from '../db/item_categories'
-import { adjustmentsOfExpense, deleteAdjustments, insertAdjustment } from '../db/entry_adjustments'
+import { deleteAdjustments, insertAdjustment } from '../db/entry_adjustments'
 import { claimVersion, claimVersionOf, deleteExpense, expenseCreatedByRequest, expenseForEdit, insertExpense, isChangedAfterRead, isDuplicateEntryRequest, isReceiptAlreadySaved } from '../db/entries'
-import { deleteItems, insertItem, itemCategory, itemRefsOfExpense, itemsOfExpense, setItemCategory } from '../db/items'
+import { deleteItems, insertItem, itemCategory, itemRefsOfExpense, setItemCategory } from '../db/items'
 import { methodsWithStatementExpected } from '../db/payment_methods'
 import { wallets } from '../db/assets'
-import { checkPaidFrom, paidFromCheckReads } from './paidFrom'
+import { checkPaidFrom, paidFromCheckReads } from '../services/paidFrom'
 import { WALLET } from '../domain/paidFrom'
 import { markFirstSaved } from '../db/receipts'
-import { itemCategoriesWithRole, expenseRow, expensesInMonth, itemCategoriesInMonth, receiptForSave, type ExpenseRow } from '../db/reads/expenses'
+import { itemCategoriesWithRole, expensesInMonth, itemCategoriesInMonth, receiptForSave } from '../db/reads/expenses'
 import { all, first, run } from '../db/run'
 import { stockRetirements } from '../db/stock_items'
+import { expenseDetail, presentRow } from '../services/expenses'
 
 // 新しく付ける品物はやめていないものだけ。直すときは、直す前に付いていた品物ならやめていても付けられる(商品カテゴリと同じ。§1.6)
 async function validStockItemIds(db: D1Database, ids: (number | null)[], allowRetired: Set<number>) {
@@ -54,28 +55,6 @@ async function parse<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
   return schema.safeParse(json)
 }
 
-function presentRow(r: ExpenseRow) {
-  return {
-    id: r.id,
-    origin: r.origin,
-    receiptId: r.receipt_id,
-    occurredOn: r.occurred_on,
-    storeName: r.store_name,
-    paymentMethod: r.payment_method,
-    fromAssetId: r.from_asset_id,
-    registeredBy: r.registered_by_name,
-    amount: r.amount,
-    statementRowCount: r.charge_count,
-    diff: r.charge_count > 0 ? (r.charge_total ?? 0) - r.amount : null,
-    updatedAt: r.updated_at,
-    // 確かめる一覧で人が片付けたか(表 W の W6・W7)
-    noStatementAcked: r.no_statement_acked === 1,
-    acceptedDiff: r.accepted_diff,
-    // 毎月決まった支出から自動で作った(一覧の「自動」の印。データと照合 §4.12)
-    recurring: r.recurring_id !== null,
-  }
-}
-
 export const expenses = new Hono<AppEnv>()
 
 expenses.get('/', async (c) => {
@@ -105,34 +84,6 @@ expenses.get('/', async (c) => {
   })
 })
 
-/** 支出 1 件の詳しい形(`GET /api/expenses/:id` と確かめて保存の画面の口 §4.7)。無ければ null */
-export async function expenseDetail(db: D1Database, id: number) {
-  const row = await first(db, expenseRow(id))
-  if (!row) return null
-  const [items, adjustments, statementRows] = await run(db, itemsOfExpense(id), adjustmentsOfExpense(id), statementRowsOfExpense(id))
-  return {
-    ...presentRow(row),
-    items: items.map((i) => ({
-      position: i.position,
-      name: i.name,
-      itemCategoryId: i.category_id,
-      taxRate: i.tax_rate,
-      baseAmount: i.base_amount,
-      amount: i.amount,
-      stockItemId: i.stock_item_id,
-      stockQuantity: i.stock_quantity,
-    })),
-    adjustments: adjustments.map((a) => ({ kind: a.kind, amount: a.amount, taxRate: a.tax_rate })),
-    statementRows: statementRows.map((ch) => ({
-      id: ch.id,
-      billingMonth: ch.billing_month,
-      occurredOn: ch.occurred_on,
-      description: ch.description,
-      cardUser: ch.card_user,
-      amount: ch.amount,
-    })),
-  }
-}
 
 expenses.get('/:id{[0-9]+}', async (c) => {
   const detail = await expenseDetail(c.var.db, Number(c.req.param('id')))

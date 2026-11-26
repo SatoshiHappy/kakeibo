@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { claimVersion, isRefusedEdit } from '../worker/db/entries'
 import { deleteItems, insertItem } from '../worker/db/items'
-import { jstDate } from '../worker/time'
+import { jstDate } from '../shared/dates'
 import { accessToken, deletePathOf, request, serveTestCerts, uploadReceipt, versionOf } from './helpers'
 import { addUser, clearTables, countRows, createdAtOf, runWrites, setExpenseVersion, unretireItemCategories } from './db'
 

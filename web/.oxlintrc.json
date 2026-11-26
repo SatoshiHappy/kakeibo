@@ -94,7 +94,44 @@
     {
       "files": [
         "src/**/*.ts",
-        "src/**/*.tsx",
+        "src/**/*.tsx"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/shared/contracts",
+                  "**/shared/contracts/**"
+                ],
+                "allowTypeImports": true,
+                "message": "画面と shared の計算は契約を型だけ読む(import type)。zod を画面の束に入れない(基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "zod",
+                  "zod/**"
+                ],
+                "allowTypeImports": true,
+                "message": "画面と shared の計算は zod を値で読まない(画面の束に入れない。基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/worker/**",
+                  "**/worker"
+                ],
+                "message": "画面と shared は Worker を読まない(画面のバンドルに Worker のコードを入れない。基盤 §8.1)"
+              }
+            ]
+          }
+        ],
+        "typescript/no-import-type-side-effects": "error"
+      }
+    },
+    {
+      "files": [
         "shared/**/*.ts"
       ],
       "excludeFiles": [
@@ -120,11 +157,419 @@
                 ],
                 "allowTypeImports": true,
                 "message": "画面と shared の計算は zod を値で読まない(画面の束に入れない。基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/worker/**",
+                  "**/worker"
+                ],
+                "message": "画面と shared は Worker を読まない(画面のバンドルに Worker のコードを入れない。基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/src/**",
+                  "**/src"
+                ],
+                "message": "画面(src)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
               }
             ]
           }
         ],
         "typescript/no-import-type-side-effects": "error"
+      }
+    },
+    {
+      "files": [
+        "shared/contracts/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/worker/**",
+                  "**/worker"
+                ],
+                "message": "画面と shared は Worker を読まない(画面のバンドルに Worker のコードを入れない。基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/src/**",
+                  "**/src"
+                ],
+                "message": "画面(src)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "worker/*.ts"
+      ],
+      "excludeFiles": [
+        "worker/app.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/routes/**",
+                  "**/routes"
+                ],
+                "message": "口(routes)を読まない。口を束ねるのは worker/app.ts だけ。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/src/**",
+                  "**/src"
+                ],
+                "message": "画面(src)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "worker/app.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/src/**",
+                  "**/src"
+                ],
+                "message": "画面(src)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "worker/routes/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "./*"
+                ],
+                "message": "口は別の口のファイルを読まない(2 つ以上の口が使う読みは services、計算は domain へ)。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "../app",
+                  "../index",
+                  "../mcp",
+                  "../recurring",
+                  "../notify",
+                  "../auth"
+                ],
+                "message": "入口(worker 直下の app・index・mcp・毎日の判定・auth)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/src/**",
+                  "**/src"
+                ],
+                "message": "画面(src)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "worker/services/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/routes/**",
+                  "**/routes"
+                ],
+                "message": "口(routes)を読まない。口を束ねるのは worker/app.ts だけ。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/http/**",
+                  "**/http"
+                ],
+                "message": "HTTP の部品(http)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "../app",
+                  "../index",
+                  "../mcp",
+                  "../recurring",
+                  "../notify",
+                  "../auth"
+                ],
+                "message": "入口(worker 直下の app・index・mcp・毎日の判定・auth)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/src/**",
+                  "**/src"
+                ],
+                "message": "画面(src)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "worker/http/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/routes/**",
+                  "**/routes"
+                ],
+                "message": "口(routes)を読まない。口を束ねるのは worker/app.ts だけ。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/services/**",
+                  "**/services"
+                ],
+                "message": "共有の読み(services)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/domain/**",
+                  "**/domain"
+                ],
+                "message": "計算(domain)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "../app",
+                  "../index",
+                  "../mcp",
+                  "../recurring",
+                  "../notify",
+                  "../auth"
+                ],
+                "message": "入口(worker 直下の app・index・mcp・毎日の判定・auth)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/src/**",
+                  "**/src"
+                ],
+                "message": "画面(src)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "worker/domain/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/db/**",
+                  "**/db"
+                ],
+                "message": "計算(domain)は層(db)を値で読まない(行の型は import type で可)。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)",
+                "allowTypeImports": true
+              },
+              {
+                "group": [
+                  "**/routes/**",
+                  "**/routes"
+                ],
+                "message": "口(routes)を読まない。口を束ねるのは worker/app.ts だけ。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/services/**",
+                  "**/services"
+                ],
+                "message": "共有の読み(services)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/http/**",
+                  "**/http"
+                ],
+                "message": "HTTP の部品(http)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "../app",
+                  "../index",
+                  "../mcp",
+                  "../recurring",
+                  "../notify",
+                  "../auth"
+                ],
+                "message": "入口(worker 直下の app・index・mcp・毎日の判定・auth)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/src/**",
+                  "**/src"
+                ],
+                "message": "画面(src)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "worker/db/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/domain/**",
+                  "**/domain"
+                ],
+                "message": "計算(domain)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/services/**",
+                  "**/services"
+                ],
+                "message": "共有の読み(services)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/routes/**",
+                  "**/routes"
+                ],
+                "message": "口(routes)を読まない。口を束ねるのは worker/app.ts だけ。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/http/**",
+                  "**/http"
+                ],
+                "message": "HTTP の部品(http)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/src/**",
+                  "**/src"
+                ],
+                "message": "画面(src)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "worker/ai/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/domain/**",
+                  "**/domain"
+                ],
+                "message": "計算(domain)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/db/**",
+                  "**/db"
+                ],
+                "message": "外の AI の部品は層(db)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/routes/**",
+                  "**/routes"
+                ],
+                "message": "口(routes)を読まない。口を束ねるのは worker/app.ts だけ。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/services/**",
+                  "**/services"
+                ],
+                "message": "共有の読み(services)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/http/**",
+                  "**/http"
+                ],
+                "message": "HTTP の部品(http)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "../app",
+                  "../index",
+                  "../mcp",
+                  "../recurring",
+                  "../notify",
+                  "../auth"
+                ],
+                "message": "入口(worker 直下の app・index・mcp・毎日の判定・auth)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              },
+              {
+                "group": [
+                  "**/src/**",
+                  "**/src"
+                ],
+                "message": "画面(src)を読まない。依存の向き(web/CLAUDE.md「Worker の置き場と依存の向き」・基盤 §8.1)"
+              }
+            ]
+          }
+        ]
       }
     }
   ]

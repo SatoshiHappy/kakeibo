@@ -1,10 +1,11 @@
 // ホーム(見本はモック 14 版・15 版の home)。正本: データと照合 §4.5・表 G・表 H、要求の集計・在庫
 import { Pie, PieChart, Sector, type PieSectorShapeProps } from 'recharts'
+import { jstDate } from '../../shared/dates'
 import { Link } from 'react-router'
 import { Icon } from '../components/Icon'
 import { MonthBar, Screen, useMonthParam } from '../components/Shell'
 import { homeRows, pieSlices, type HomeRows, type Slice } from '../lib/itemCategories'
-import { jstToday, monthLabel, shortDate, yen } from '../lib/format'
+import { monthLabel, shortDate, yen } from '../lib/format'
 import type { HomeResponse } from '../lib/home'
 import { useApiQuery } from '../lib/query'
 import { savingsLine } from '../lib/savings'
@@ -40,7 +41,7 @@ function HomeBody({ data, month, isCurrent }: { data: HomeResponse; month: strin
       <section className="panel" aria-label="変動費">
         <div className="summary">
           <div className="lines">
-            {isCurrent && <span className="sub">{shortDate(jstToday())} 時点</span>}
+            {isCurrent && <span className="sub">{shortDate(jstDate())} 時点</span>}
             <span className="big num">{yen(rows.variableTotal)}</span>
             {rows.budgetTotal > 0 && (
               <span className="sub num">

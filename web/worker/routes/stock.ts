@@ -1,46 +1,14 @@
 // 消耗品の在庫の口。正本: docs/設計/データと照合.md §1.14・§1.15・§2.5・表 S・表 U
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
-import { stockStatus, undoCutoff, type StockStatus } from '../domain/stock'
-import { jstDate, nowIso } from '../time'
+import { undoCutoff } from '../domain/stock'
+import { nowIso } from '../../shared/dates'
 import type { AppEnv } from '../types'
 import { createStockBody, stockCountBody, updateStockBody } from '../../shared/contracts/inputs'
-import { stockWithQuantity } from '../db/reads/stock'
 import { all, first, run } from '../db/run'
 import { insertStockItem, stockItemIdByName, stockRetiredAt, updateStockItem } from '../db/stock_items'
-import { deleteUse, insertCount, insertFirstCount, insertUse, latestMoves, recentUses, useMove } from '../db/stock_moves'
-
-export type StockOverviewItem = {
-  id: number
-  name: string
-  notifyDays: number
-  retired: boolean
-  alerted: boolean
-  quantity: number
-  /** やめた品物は null(表 S に掛けない) */
-  status: StockStatus | null
-}
-
-/** すべての品物と、やめていない品物の表 S。一覧の口と通知の判定(表 N)が使う */
-export async function stockOverview(db: D1Database, now: Date): Promise<StockOverviewItem[]> {
-  // 窓 = 品物ごとに新しい「使った」最大 4 つ(§2.5)
-  const [items, uses] = await run(db, stockWithQuantity(), recentUses())
-  const dates = new Map<number, string[]>()
-  for (const u of uses) dates.set(u.stock_item_id, [...(dates.get(u.stock_item_id) ?? []), jstDate(new Date(u.moved_at))])
-  const today = jstDate(now)
-  return items.map((r) => {
-    const retired = r.retired_at !== null
-    return {
-      id: r.id,
-      name: r.name,
-      notifyDays: r.notify_days,
-      retired,
-      alerted: r.alerted_at !== null,
-      quantity: r.quantity,
-      status: retired ? null : stockStatus({ quantity: r.quantity, useDatesNewestFirst: dates.get(r.id) ?? [], notifyDays: r.notify_days, today }),
-    }
-  })
-}
+import { deleteUse, insertCount, insertFirstCount, insertUse, latestMoves, useMove } from '../db/stock_moves'
+import { stockOverview } from '../services/stock'
 
 async function body<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
   return schema.safeParse(await c.req.json().catch(() => undefined))

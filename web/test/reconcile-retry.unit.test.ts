@@ -1,6 +1,6 @@
 // 表 VR の VR22・VR23: 自動の紐づけが読んだ後の変化で断られたら、口の本体を 1 回だけやり直す(retryOnStaleAutoLink)
 import { describe, expect, it } from 'vitest'
-import { retryOnStaleAutoLink } from '../worker/domain/reconcile'
+import { retryOnStaleAutoLink } from '../worker/services/reconcile'
 
 const stale = () => new Error('D1_ERROR: NOT NULL constraint failed: statement_rows.source: SQLITE_CONSTRAINT')
 

@@ -1,14 +1,15 @@
 // 商品カテゴリごとの総計(見本はモック 14 版の totals)。正本: 要求「商品カテゴリごとの総計」・データと照合 §4.4
 import { keepPreviousData } from '@tanstack/react-query'
+import { jstDate } from '../../shared/dates'
 import { useState } from 'react'
 import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
-import { jstToday, shortDate, yen } from '../lib/format'
+import { shortDate, yen } from '../lib/format'
 import { useApiQuery } from '../lib/query'
 import { totalsByKind } from '../lib/trend'
 
 export function Totals() {
-  const today = jstToday()
+  const today = jstDate()
   const thisYear = Number(today.slice(0, 4))
   const choices = [
     { key: String(thisYear), label: `${thisYear}年`, note: `1/1〜${shortDate(today)}` },

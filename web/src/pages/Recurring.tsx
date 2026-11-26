@@ -1,11 +1,12 @@
 // 毎月決まった支出(家賃・ネット代など)。正本: データと照合 §1.17・表 Q・§4.12
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { jstDate } from '../../shared/dates'
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { Confirm } from '../components/Confirm'
 import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
 import { ApiError, BAR_ERROR_TEXT, shownInBar, pathOf } from '../lib/api'
-import { jstToday, yen } from '../lib/format'
+import { yen } from '../lib/format'
 import { EditWaiting } from '../components/EditWaiting'
 import { useEditDialog } from '../components/useEditDialog'
 import { fetchedOf, useEditTarget, type EditView } from '../lib/editView'
@@ -158,7 +159,7 @@ function RecurringDialog({
     const nextOn = String(f.get('nextOn') ?? '') || null
     // 口と同じ規則: 日を変えたときだけ今日以後(作り残しで過ぎた日は、変えなければそのままでよい)。
     // 今日は一覧を読んだ時の日と端末の日の遅い方(開いたまま日をまたいでも、送ってから断られない)
-    const now = jstToday()
+    const now = jstDate()
     const today = now > data.today ? now : data.today
     if (nextOn !== null && nextOn !== item?.nextOn && nextOn < today) {
       setError('次に作る日は今日以後にしてください。')

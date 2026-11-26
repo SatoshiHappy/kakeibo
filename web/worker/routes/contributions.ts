@@ -9,7 +9,7 @@ import { run } from '../db/run'
 import { members } from '../db/users'
 import { contributionAt } from '../../shared/contributions'
 import { nextContribution, nextMonth } from '../domain/contributions'
-import { nowIso } from '../time'
+import { nowIso } from '../../shared/dates'
 import type { AppEnv } from '../types'
 
 async function parse<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {

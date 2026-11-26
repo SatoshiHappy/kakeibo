@@ -1,7 +1,8 @@
 // 毎月決まった支出(データと照合 §1.17・表 Q・§4.12)。表 Q の各行と、月末・日 31・止まっていた日の分の境
 import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { createOne, dateIn, firstOn, MAX_TOTAL_PER_RUN, nextAfter, runRecurring } from '../worker/recurring'
+import { firstOn } from '../worker/domain/recurring'
+import { createOne, MAX_TOTAL_PER_RUN, runRecurring } from '../worker/recurring'
 import type { Bindings } from '../worker/types'
 import { accessToken, deletePathOf, request, serveTestCerts, statementCsv } from './helpers'
 import { addUser, clearTables, householdDb, deleteStatementPurchases, endRecurring, FAILING_ITEM_NAME, recurringExpenseCount, recurringMade, recurringNextOn, renameRecurring, seedRecurring, setRecurringItemCategory, setRecurringNextOn, unretireItemCategories, withFailingItems } from './db'
@@ -36,24 +37,6 @@ beforeEach(async () => {
 const seed = (o: { day: number; nextOn: string; ended?: boolean; amount?: number; payment?: string; fromAssetId?: number; itemCategory?: number }) => seedRecurring({ ...o, key: `seed-${++seq}` })
 const made = recurringMade
 const nextOn = recurringNextOn
-
-describe('日付の計算', () => {
-  it('その月に無い日は月末(2 月 31 日 → 28 日、うるう年 → 29 日)', () => {
-    expect(dateIn('2026-02', 31)).toBe('2026-02-28')
-    expect(dateIn('2028-02', 31)).toBe('2028-02-29')
-    expect(dateIn('2026-04', 31)).toBe('2026-04-30')
-    expect(dateIn('2026-11', 27)).toBe('2026-11-27')
-  })
-  it('次の月は登録の日で決める(月末に寄せた後も 31 日に戻る)・年をまたぐ', () => {
-    expect(nextAfter('2026-02-28', 31)).toBe('2026-03-31')
-    expect(nextAfter('2026-12-27', 27)).toBe('2027-01-27')
-  })
-  it('最初の日: 今日がその日なら今日、過ぎていれば次の月', () => {
-    expect(firstOn('2026-11-16', 16)).toBe('2026-11-16')
-    expect(firstOn('2026-11-16', 15)).toBe('2026-12-15')
-    expect(firstOn('2026-11-16', 27)).toBe('2026-11-27')
-  })
-})
 
 describe('表 Q 毎月決まった支出を作るか', () => {
   it('Q1: next_on が今日なら作り、次の月へ進める(人の支出と同じ形・突き合わせも掛かる)', async () => {

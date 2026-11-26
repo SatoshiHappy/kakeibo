@@ -1,7 +1,8 @@
 // 画面の外枠: 上の帯・中身・下のタブ(基盤 §2.1・§2.2)
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
+import { addMonths } from '../../shared/dates'
 import { Link, NavLink, useSearchParams } from 'react-router'
-import { currentMonth, isMonth, shiftMonth } from '../lib/format'
+import { currentMonth, isMonth } from '../lib/format'
 import { useBadgeCounts } from '../lib/home'
 import { api } from '../lib/query'
 import { hasRejected, isStalled, useTray } from '../lib/trayStore'
@@ -82,7 +83,7 @@ export type MonthNav = { month: string; thisMonth: string; latest: string; go: (
 export function useMonthParam(ahead = 0): MonthNav {
   const [params, setParams] = useSearchParams()
   const thisMonth = currentMonth()
-  const latest = shiftMonth(thisMonth, ahead)
+  const latest = addMonths(thisMonth, ahead)
   const raw = params.get('month')
   const month = isMonth(raw) && raw <= latest ? raw : thisMonth
   const go = (m: string) =>
@@ -101,12 +102,12 @@ export function MonthBar({ nav, title, layout, aside }: { nav: MonthNav; title: 
   const { month, latest, go } = nav
   return (
     <header className="bar-top">
-      <button className="iconbtn" type="button" aria-label="前の月" onClick={() => go(shiftMonth(month, -1))}>
+      <button className="iconbtn" type="button" aria-label="前の月" onClick={() => go(addMonths(month, -1))}>
         <Icon name="back" />
       </button>
       <h1 className={layout === 'center' ? 'center' : 'mhead'}>{title}</h1>
       {aside}
-      <button className="iconbtn" type="button" aria-label="次の月" disabled={month >= latest} onClick={() => go(shiftMonth(month, 1))}>
+      <button className="iconbtn" type="button" aria-label="次の月" disabled={month >= latest} onClick={() => go(addMonths(month, 1))}>
         <Icon name="next" />
       </button>
     </header>

@@ -1,12 +1,13 @@
 // 明細の取り込み(見本はモック 14 版の import)。正本: データと照合 表 C・§4.10
 import { useMutation } from '@tanstack/react-query'
+import { jstDate } from '../../shared/dates'
 import { useId, useRef, type ChangeEvent } from 'react'
 import { Link } from 'react-router'
 import { Icon } from '../components/Icon'
 import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
 import { ApiError, BAR_ERROR_TEXT, shownInBar, pathOf } from '../lib/api'
-import { jstToday, shortDate } from '../lib/format'
+import { shortDate } from '../lib/format'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import { formBody } from '../../shared/form'
 import { billingLabel, importErrorText, resultLines, type ImportResult } from '../lib/statementImport'
@@ -77,7 +78,7 @@ export function Import() {
                 <li key={i.billingMonth} className="lrow">
                   <span>{billingLabel(i.billingMonth)}</span>
                   <span className="faint num">
-                    {i.rows} 行 · {shortDate(jstToday(new Date(i.lastImportedAt)))}
+                    {i.rows} 行 · {shortDate(jstDate(new Date(i.lastImportedAt)))}
                   </span>
                 </li>
               ))}

@@ -1,7 +1,7 @@
 // 商品カテゴリ・予算・集計の口の読み(2 つ以上の表に触れるもの)。正本: docs/設計/データと照合.md §1.3・§4.1・§4.2・§4.4・§4.11
 import { z } from 'zod'
 import { flag, int, intOrNull, text, textOrNull } from '../columns'
-import { addMonths } from '../../time'
+import { addMonths } from '../../../shared/dates'
 import { BUDGET_SQL, COUNTED_SQL } from '../parts'
 import { read } from '../run'
 

@@ -3,7 +3,7 @@
 正本: `../docs/仕様/要求.md`・`../docs/設計/基盤.md`・`../docs/設計/データと照合.md`。画面の見本はモック 14 版(生成元 `../docs/work/2026111501_方針検討/outputs/モック_スマホ版_生成.py`)。
 
 ## 検査のコマンド(完了の前に全部走らせる)
-- `npm test` = 表の行の検査 → Worker の結合テスト(`test/`)→ 画面の単体テスト(`src/**/*.test.ts`)
+- `npm test` = 依存の向きの lint の見本(`scripts/check-lint-boundaries.mjs`)→ 表の行の検査 → Worker の結合テスト(`test/`)→ 画面の単体テスト(`src/**/*.test.ts`)
 - `npm run typecheck`(`tsc -b`)・`npm run lint`(`oxlint`)
 - `npm run e2e` = 開発サーバーを相手にする E2E(`e2e/`。WebKit の 390px・402px)→ 本番のビルドを相手にする E2E(`e2e-preview/`。Service Worker と表 K)。WebKit は WSL に OS のライブラリが要る(入れ済み。入れ直すなら `sudo env "PATH=$PATH" npx playwright install-deps webkit`)
 
@@ -41,7 +41,7 @@
 - 保存の後の読み直しは `refetchAfterSave`(`src/lib/query.ts`)で行う。`invalidateQueries` だけだと、最初の読み込みの途中に保存したとき保存の前の内容が出たままになる。
 - 口が断る誤り(名前の重なり・配る先の無い外税など)をその場で直させる入力(品物の小窓・確かめて保存)の保存は、応答を待ってから閉じる・移る(誤りは入力の中に出す。データと照合 §4.7)。
 - 入力の画面は `api.registerDraftSaver` で、401 の再読み込みの前に下書きを IndexedDB に残す関数を登録する(基盤 §3.2)。
-- `shared/contract-version.ts` の `CONTRACT_VERSION` は契約(`shared/contracts/`)の入力・FormData の欄・応答の形の hash。形を変えると `test/version-hash.test.ts` が落ちて入れる値を出すので、それに直す(FormData は `shared/form.ts` の `formBody` で作り、Worker は `worker/form.ts` の `readForm` で読む。開いたままの古い画面は口に 409 で断られて読み込み直す = 基盤の表 K の K7・表 KV。バージョンを送る前の画面は画面のフラグがあってバージョンが無いので 401 = 表 KV の 3 行。画面のフラグとバージョンの見出しは `src/lib/api.ts` が全部の呼び出しに付ける。端末に残った古い形の応答も捨てる = `CACHE_VERSION` は同じ値)。
+- `shared/contract-version.ts` の `CONTRACT_VERSION` は契約(`shared/contracts/`)の入力・FormData の欄・応答の形の hash。形を変えると `test/version-hash.test.ts` が落ちて入れる値を出すので、それに直す(FormData は `shared/form.ts` の `formBody` で作り、Worker は `worker/http/form.ts` の `readForm` で読む。開いたままの古い画面は口に 409 で断られて読み込み直す = 基盤の表 K の K7・表 KV。バージョンを送る前の画面は画面のフラグがあってバージョンが無いので 401 = 表 KV の 3 行。画面のフラグとバージョンの見出しは `src/lib/api.ts` が全部の呼び出しに付ける。端末に残った古い形の応答も捨てる = `CACHE_VERSION` は同じ値)。
 - IndexedDB に Blob を入れない(WebKit の使い捨ての環境で入らない)。写真などは `ArrayBuffer` にして置く(`src/lib/trayStore.ts`)。
 - `public/sw.js` の `CACHE` の名前は sw.js の中身の hash。sw.js を変えると `test/version-hash.test.ts` が落ちて入れる値を出すので、それに直す。`/api/*`・`/cdn-cgi/*` と、`_login` の付いた読み込み(表 K)は Service Worker に通させない(基盤 §2.3 の 1)。
 
@@ -62,6 +62,20 @@
 - 世帯ごとに D1 を 1 つ持つ(`DB` = 家族・`DB_MOTHER` = 母)。一覧は `worker/households.ts` の `HOUSEHOLDS` だけ(wrangler の D1 の束縛と過不足があると型が落ちる。毎日の判定の時刻 = `triggers.crons` と同じ値。ずれは `test/households.test.ts` が落とす)。
 - 口は入口(`worker/auth.ts`)が選んだ `c.var.db` だけを使う。毎日の判定は `households.ts` が渡す D1 を使う。`env.DB` を読むと lint が落とす。D1 を使う層・突き合わせの関数は D1 を引数で受ける(`env` から取らない)。
 - 移行は全部の世帯の D1 に当てる(`npm run dev:setup`・本番の手順。テストは `test/apply-migrations.ts` が一覧の全部に当てる)。世帯を足すときは `npm run dev:setup` と、`.oxlintrc.json` の D1 の束縛の禁止(worker・run.ts・テストの 3 か所。漏れは `test/households.test.ts` が落とす)にも足す。本番の写しの確かめ(`check:migrate`・`check:rows`)も世帯ごとに、`npm run backup:d1` が作る世帯ごとの写しを 1 つずつ渡して走らせる。
+
+## Worker の置き場と依存の向き(2026-11-26。基盤 §8.1)
+| 置き場 | 置くもの | 読んでよい先 |
+|---|---|---|
+| `worker/routes/` | Hono のルーターだけ(1 ファイル = `new Hono` 1 つ)。入力の検査・HTTP の応答への写し | `services`・`http`・`domain`・`db`・`shared` |
+| `worker/` 直下 | 入口: `index.ts`・`app.ts`(ルーターを束ねる。ほかの口を読むのはここだけ)・`auth.ts`・`mcp.ts`・`households.ts`・毎日の判定(`recurring.ts`・`notify.ts`)。型(`types.ts`。どこからも `import type` で読んでよい) | `routes`(`app.ts` だけ)・`services`・`http`・`domain`・`db`・`shared` |
+| `worker/http/` | 口が使う HTTP の部品(Context・FormData を受ける。`refused.ts`・`form.ts`) | `db`・`shared` |
+| `worker/services/` | 2 つ以上の口・入口が使う「層の読みを束ねて流し、計算に渡す」関数。D1 を引数で受け、データか書く文(`Write[]`)を返す。Context と Hono を受けない | `domain`・`db`・`shared` |
+| `worker/domain/` | 計算だけ(D1・Context・`env` に触れない。ミューテーションテストの対象) | `shared`(層の行の型は `import type` で可) |
+| `shared/dates.ts` | 日付の基礎(今の時刻・日本時間の日付・月と日の足し算)。画面と Worker の両方がここだけを使う(写さない。請求月の推定・月末への丸めのような規則は使う所に置く) | — |
+| `worker/db/` | SQL(下の「Worker の SQL」) | `shared` |
+| `worker/ai/` | 外の AI を呼ぶ部品(レシートの読み取り) | `shared` |
+- 向きは lint(`.oxlintrc.json` の置き場ごとの `no-restricted-imports`。1 つのファイルに同じ規則の override を 2 つ当てない = 後の override が前を置き換える)が落とし、`npm test` の前段が違反の見本で lint が効いていることを確かめる(置き場を足したら見本も足す)。
+- 口だけが使う読みと計算は、その口のファイルに置いてよい。2 つ目の口・入口が使うようになったら `services/`(計算だけなら `domain/`)へ移す(口のファイルから export して読ませない)。
 
 ## Worker の SQL
 - SQL を書くのは `worker/db/` だけ。D1 に流すのは `worker/db/run.ts` の `run`(と、それを使う `all`・`first`)だけで、何文でも 1 つの batch で流し、読む文の結果の行を schema に通す(lint の `no-restricted-properties` が `run.ts` の外の `.prepare`・`.batch`・`.exec` を落とす。基盤 §8.1)。

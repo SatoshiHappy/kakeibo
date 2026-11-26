@@ -1,5 +1,6 @@
 // 在庫のペース・なくなる日・状態。正本: docs/設計/データと照合.md §2.5・表 S
 // 在庫の一覧の口と通知の判定(表 N)の両方がここを使う。日付はどれも日本時間の YYYY-MM-DD。
+import { nowIso } from '../../shared/dates'
 
 /** 窓 = 「使った」の新しい方から最大この数(§2.5) */
 export const PACE_WINDOW = 4
@@ -59,7 +60,7 @@ export const UNDO_WINDOW_SECONDS = 10 * 60
 
 /** この時刻以降に押した「使った」なら取り消せる(`moved_at >= cutoff`。日時は秒までの UTC の ISO 8601) */
 export function undoCutoff(now: Date): string {
-  return new Date(now.getTime() - UNDO_WINDOW_SECONDS * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z')
+  return nowIso(new Date(now.getTime() - UNDO_WINDOW_SECONDS * 1000))
 }
 
 /** ホームの「そろそろ買う」の並び(表 S の脚注): 予測なし(S1)を先に、続けて d の小さい順、同じなら id */

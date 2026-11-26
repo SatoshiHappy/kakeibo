@@ -1,13 +1,13 @@
 // 推移の画面の表と内訳(データと照合 §4.1・表 G)。表は負の額のまま出す(§6 の J10)
 import { KIND_CODES, kindRule } from '../../shared/kinds'
+import { addMonths } from '../../shared/dates'
 import type { SavingsMonth } from '../../shared/savings'
 import type { TrendPoint } from './itemCategories'
-import { shiftMonth } from './format'
 
 export type NamedItemCategory = { id: number; name: string; kind: string }
 
 /** 今月で終わる n か月 */
-export const periodMonths = (to: string, n: number) => Array.from({ length: n }, (_, i) => shiftMonth(to, i - n + 1))
+export const periodMonths = (to: string, n: number) => Array.from({ length: n }, (_, i) => addMonths(to, i - n + 1))
 
 /** 月ごとの変動費の計・前の月との差・特別費の計 */
 export function monthRows(months: string[], points: TrendPoint[]) {
@@ -45,7 +45,6 @@ export function axisTicks(max: number): number[] {
 
 /** 目盛りの字: 万の単位で小数 1 桁まで(「5万」「0.5万」。千の単位は使わない = 2026-11-17 ユーザー指示) */
 export const manYen = (v: number) => (v === 0 ? '0' : `${Number((v / 10_000).toFixed(1))}万`)
-
 
 export type { SavingsMonth }
 

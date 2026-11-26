@@ -1,6 +1,7 @@
 // 負担額(設定の「家族で共通」から開く)。上の月の帯で月を選び、家族の全員のその月の負担額を並べて直す(予算の画面と同じ形)。
 // 正本: データと照合 §4.16・§1.20・表 TD
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { addMonths } from '../../shared/dates'
 import { useState } from 'react'
 import { InfoTip } from '../components/InfoTip'
 import { Icon } from '../components/Icon'
@@ -8,7 +9,7 @@ import { Screen, TopBar, useMonthParam } from '../components/Shell'
 import { CONTRIBUTION_MAX, effectiveAmountRow } from '../../shared/contributions'
 import { ApiError, BAR_ERROR_TEXT, shownInBar, pathOf } from '../lib/api'
 import { amountSource, withAmount, type Member } from '../lib/contributions'
-import { monthLabel, shiftMonth } from '../lib/format'
+import { monthLabel } from '../lib/format'
 import { parseBudget } from '../lib/prefs'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import type { Res } from '../../shared/contracts'
@@ -88,11 +89,11 @@ export function ContributionAmounts() {
     >
       {/* 月の切り替え(題の帯の戻ると並べない)。移る前に入力欄を離れさせ、入れかけの額をその月で保存する */}
       <div className="monthsw">
-        <button className="iconbtn" type="button" aria-label="前の月" onClick={() => goMonth(shiftMonth(month, -1))}>
+        <button className="iconbtn" type="button" aria-label="前の月" onClick={() => goMonth(addMonths(month, -1))}>
           <Icon name="back" />
         </button>
         <b>{monthLabel(month)}</b>
-        <button className="iconbtn" type="button" aria-label="次の月" disabled={month >= nav.latest} onClick={() => goMonth(shiftMonth(month, 1))}>
+        <button className="iconbtn" type="button" aria-label="次の月" disabled={month >= nav.latest} onClick={() => goMonth(addMonths(month, 1))}>
           <Icon name="next" />
         </button>
       </div>

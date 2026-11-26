@@ -1,7 +1,7 @@
 // 支払元(表 PF)・振込の画面(表 TR)・振込の記録の口(表 TD)を口で確かめる。正本: docs/設計/データと照合.md
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { addUser, clearTables, countRows } from './db'
-import { addMonths, jstDate } from '../worker/time'
+import { addMonths, jstDate } from '../shared/dates'
 import { accessToken, atTime, request, serveTestCerts, statementCsv, versionOf } from './helpers'
 
 const thisMonth = jstDate().slice(0, 7)

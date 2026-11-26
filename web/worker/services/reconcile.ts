@@ -8,9 +8,10 @@ import { deleteOrphanUnregisteredExpense, deleteUnlinkedCreated, insertExpense }
 import { insertItem } from '../db/items'
 import type { RowKey } from '../db/parts'
 import { freeExpensesInRange, reconcileRows, rejectionsInRange } from '../db/reads/reconcile'
-import { STATEMENT_PAYMENT_METHOD } from './statement-csv'
+import { STATEMENT_PAYMENT_METHOD } from '../domain/statement-csv'
 import { run, type Write } from '../db/run'
-import { Matcher, type FreeExpense, type FreeRow } from './match'
+import { dayDiff, Matcher, type FreeExpense, type FreeRow } from '../domain/match'
+import { addDays, nowIso } from '../../shared/dates'
 
 type Env = { MATCH_WINDOW_DAYS: string }
 
@@ -33,14 +34,6 @@ export type Overlay = {
   extraRejections?: { rowId: number; expenseId: number }[]
 }
 
-function shift(date: string, days: number) {
-  return new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10)
-}
-
-function nowIso() {
-  return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')
-}
-
 /**
  * dates の各日の前後(突き合わせの日の幅)に入る自由な行に表 A-1 を掛ける文を返す。
  * 呼ぶ側は、操作の前と後の支出の日付と、操作で人の支出から外れた行の利用日を dates に入れる(§3.0 の掛け直す範囲)。
@@ -50,8 +43,8 @@ export async function reconcileStatements(db: D1Database, env: Env, dates: strin
   const w = Number(env.MATCH_WINDOW_DAYS)
   const sorted = [...dates].sort()
   // 対象の行は ±w、その候補の支出と D(P) の行は ±2w の中にある
-  const from = shift(sorted[0], -2 * w)
-  const to = shift(sorted[sorted.length - 1], 2 * w)
+  const from = addDays(sorted[0], -2 * w)
+  const to = addDays(sorted[sorted.length - 1], 2 * w)
   const removed = overlay.removedExpenseId ?? -1
   const freed = overlay.freedRowIds ?? []
 
@@ -89,7 +82,7 @@ export async function reconcileStatements(db: D1Database, env: Env, dates: strin
     .filter((r) => r.expenseId !== removed)
     .concat(overlay.extraRejections ?? [])
 
-  const inRange = (r: FreeRow) => dates.some((d) => Math.abs(Date.parse(r.occurredOn) - Date.parse(d)) <= w * 86_400_000)
+  const inRange = (r: FreeRow) => dates.some((d) => dayDiff(r.occurredOn, d) <= w)
   const targetIds = new Set(rows.filter(inRange).map((r) => r.id))
   const decisions = new Matcher(rows, expenses, rejections, w).evaluate(targetIds)
 

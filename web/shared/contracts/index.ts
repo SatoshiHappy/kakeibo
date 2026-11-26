@@ -38,7 +38,7 @@ type ResponseSpec =
 
 /**
  * FormData の欄の種類: text = 文字 1 つ / text? = 省ける文字 1 つ / file = ファイル 1 つ / files = ファイルの並び(同じ名前で足す)。
- * 欄の名前と種類は契約のバージョンの hash に入る(test/version-hash.test.ts)。画面と MCP は shared/form.ts の formBody で作り、Worker は worker/form.ts の readForm で読む
+ * 欄の名前と種類は契約のバージョンの hash に入る(test/version-hash.test.ts)。画面と MCP は shared/form.ts の formBody で作り、Worker は worker/http/form.ts の readForm で読む
  */
 export type FormFieldKind = 'text' | 'text?' | 'file' | 'files'
 

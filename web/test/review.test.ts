@@ -87,6 +87,15 @@ describe('表 A-2(自由な支出 P の側)', () => {
     await importCsv([{ date: day(1), amount: 999 }])
     expect((await list()).filter((i) => i.type === 'no_statement')).toEqual([])
   })
+  it('A-2 の 3 行・4 行(年の境): 請求月 1 月の明細は前の年の 12 月を覆う(12 月の支出は「明細に無い」、1 月の支出は「まだ来ていない」)', async () => {
+    const dec = await saveExpense('2025-12-10', 700)
+    await saveExpense('2026-01-05', 900)
+    const form = new FormData()
+    form.set('file', new File([statementCsv([{ date: '2025-12-20', shop: 'S', amount: 123 }], '2026-01')], 'jan.csv'))
+    expect((await request('/api/statements', { method: 'POST', headers: { 'cf-access-jwt-assertion': token }, body: form })).status).toBe(201)
+    const noStatement = (await list()).filter((i) => i.type === 'no_statement').map((i) => i.expense!.id)
+    expect(noStatement).toEqual([dec])
+  })
   it('A-2 の 4 行: 期間に入る楽天カードの支出で行が無い → L3 明細に無い。A-2 の 5 行: 確認済みで消える', async () => {
     const p = await saveExpense(day(20), 100)
     await importCsv([{ date: day(1), amount: 999 }])

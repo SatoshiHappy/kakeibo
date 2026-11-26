@@ -9,7 +9,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "node scripts/check-table-rows.mjs && vitest run && vitest run -c vitest.web.config.ts",
+    "test": "node scripts/check-lint-boundaries.mjs && node scripts/check-table-rows.mjs && vitest run && vitest run -c vitest.web.config.ts",
     "check:tables": "node scripts/check-table-rows.mjs",
     "backup:d1": "node scripts/backup-d1.mjs",
     "typecheck": "tsc -b",

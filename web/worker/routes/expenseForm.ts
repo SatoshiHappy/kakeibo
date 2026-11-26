@@ -1,14 +1,14 @@
 // 確かめて保存の画面の口(1 つの画面は API 1 回。基盤 §2.3)。正本: docs/設計/データと照合.md §4.7・表 V
 import { Hono } from 'hono'
 import type { AppEnv } from '../types'
-import { expenseDetail } from './expenses'
-import { receiptDetail } from './receipts'
+import { expenseDetail } from '../services/expenses'
+import { receiptDetail } from '../services/receipts'
 import { expenseFormQuery } from '../../shared/contracts/inputs'
 import { methodsWithCardCompatible } from '../db/payment_methods'
 import { itemCategoriesWithRole } from '../db/reads/expenses'
 import { run } from '../db/run'
 import { stockChoices } from '../db/stock_items'
-import { paidFromChoices, paidFromReads } from './paidFrom'
+import { paidFromChoices, paidFromReads } from '../services/paidFrom'
 
 export const expenseForm = new Hono<AppEnv>()
 

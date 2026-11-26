@@ -1,20 +1,21 @@
 // 商品カテゴリ・予算・決済方法・集計の口。正本: docs/仕様/要求.md の集計・docs/設計/データと照合.md §1.3・§1.4・§4
 import { Hono } from 'hono'
 import { kindRule, kindsWith } from '../../shared/kinds'
-import { jstDate, nowIso } from '../time'
+import { jstDate, nowIso } from '../../shared/dates'
 import { budgetBody, itemCategoryOrderBody, createItemCategoryBody, month, totalsQuery, trendQuery, updateItemCategoryBody } from '../../shared/contracts/inputs'
 import type { AppEnv } from '../types'
 import { savings as savingsOf } from '../domain/savings'
-import { readSavingsMonths } from './savings'
+import { readSavingsMonths } from '../services/savings'
 import { clearBudgetOnChange, upsertBudget } from '../db/budgets'
 import { itemCategoryIds, itemCategoryNames, itemCategoryState, insertItemCategory, setSortOrder, updateItemCategory } from '../db/item_categories'
 import { kindExists } from '../db/item_category_kinds'
 import { firstOccurredOn } from '../db/entries'
 import { methodLabels } from '../db/payment_methods'
-import { paidFromChoices, paidFromReads } from './paidFrom'
+import { paidFromChoices, paidFromReads } from '../services/paidFrom'
 import { itemCategoriesWithRole } from '../db/reads/expenses'
-import { itemCategoryAmountRows, itemCategoryPrefs, trendPoints } from '../db/reads/master'
+import { itemCategoryPrefs, trendPoints } from '../db/reads/master'
 import { all, first, run } from '../db/run'
+import { itemCategoryAmounts } from '../services/itemCategories'
 
 export const master = new Hono<AppEnv>()
 
@@ -110,18 +111,6 @@ master.put('/budgets', async (c) => {
   if (res.changes === 0) return c.json({ error: 'changed' }, 409)
   return c.json({ ok: true })
 })
-
-/**
- * 商品カテゴリごとの額(§4.2・§4.4)。期間は [start, start の months か月後)、range が null なら通算。budgetMonth を渡せばその月に効く予算も付ける。
- * やめた商品カテゴリは額が 0 でないか、budgetMonth に効く予算があるときだけ返す。種類で合計を分けるのは画面(表 G・表 H)。
- */
-export async function itemCategoryAmounts(db: D1Database, range: { start: string; months: 1 | 12 } | null, budgetMonth: string | null) {
-  const results = await all(db, itemCategoryAmountRows(range, budgetMonth))
-  // やめた商品カテゴリは、額が 0 でないか、その月に効く予算があるときだけ返す(やめる前の月の予算の計を変えない。§4.2)
-  return results
-    .filter((r) => r.retired === 0 || r.amount !== 0 || r.budget !== null)
-    .map((r) => ({ itemCategoryId: r.itemCategoryId, name: r.name, kind: r.kind, amount: r.amount, ...(budgetMonth ? { budget: r.budget } : {}) }))
-}
 
 // 月の商品カテゴリ別の合計と予算(円グラフ・予算との比較。§4.2)
 master.get('/summary', async (c) => {

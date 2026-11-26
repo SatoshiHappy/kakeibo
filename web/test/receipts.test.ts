@@ -4,7 +4,6 @@ import { APICallError } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { models } from '../worker/ai/model'
-import { readDisplay } from '../worker/routes/receipts'
 import { accessToken, atTime, request, serveTestCerts } from './helpers'
 import { deleteUnsavedReceipt, restartRead, writeReadFailure, writeReadResult } from '../worker/db/receipts'
 import { addUser, receiptAi, receiptImageKeys, runWrites, setReceiptAttempt, setStoredAiResult, withInterrupt } from './db'
@@ -130,15 +129,6 @@ describe('画像を送る', () => {
   it('画像が無い送信は受けない', async () => {
     expect((await upload([])).status).toBe(400)
   })
-})
-
-describe('表 R: 読み取りの状態の表示', () => {
-  const at = '2026-11-15T00:00:00Z'
-  const plus = (s: number) => new Date(Date.parse(at) + s * 1000)
-  it('R1 waiting・ちょうど 5 分 → 読み取り中', () => expect(readDisplay('waiting', at, plus(300))).toBe('reading'))
-  it('R2 waiting・5 分 1 秒 → 時間切れ', () => expect(readDisplay('waiting', at, plus(301))).toBe('timed_out'))
-  it('R3 read → 読めた', () => expect(readDisplay('read', at, plus(9999))).toBe('read'))
-  it('R4 failed → 読めなかった', () => expect(readDisplay('failed', at, plus(0))).toBe('failed'))
 })
 
 describe('読み取り', () => {

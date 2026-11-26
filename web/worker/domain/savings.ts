@@ -2,7 +2,7 @@
 // 月のへそくり = 変動費の商品カテゴリの予算の計 − 変動費(ホームの「残り」と同じ。表 H)
 // 累計 = 終わった月のへそくりの和 − へそくりから引く種類の支出の和(表 Z)
 import type { SavingsMonth } from '../../shared/savings'
-import { addMonths } from '../time'
+import { addMonths } from '../../shared/dates'
 
 export type { SavingsMonth }
 
