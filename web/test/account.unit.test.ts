@@ -1,6 +1,6 @@
 // 口座の内訳の計算(表 AB・表 AD)と、振込予定(receivableOf)。正本: docs/設計/データと照合.md §4.17・表 AB
 import { describe, expect, it } from 'vitest'
-import { aMonthLater, account, cardDebitOn, snapshotOf, weddingTotal, type SnapshotInput } from '../worker/domain/account'
+import { account, cardDebitOn, snapshotOf, weddingTotal, type SnapshotInput } from '../worker/domain/account'
 import { receivableOf } from '../worker/domain/contributions'
 
 const base = (over: Partial<SnapshotInput> = {}): SnapshotInput => ({
@@ -63,19 +63,6 @@ describe('表 AD 残高を入れたときの内訳', () => {
       }),
     )
     expect(s).toEqual({ emergency: 0, wedding: 20000 - 4000 + 200, fixed: 5000, cardUnbilled: 5000 - 300 - 200, receivable: 50000 - 300, reserved: 7000, budgetRest: 6000 })
-  })
-})
-
-describe('固定費を数える最後の日', () => {
-  it('残高を入れた日の 1 か月後の同じ日。その月に無い日は月末(うるう年を含む)', () => {
-    expect(aMonthLater('2026-11-27')).toBe('2026-12-27')
-    expect(aMonthLater('2026-12-15')).toBe('2027-01-15')
-    expect(aMonthLater('2027-01-28')).toBe('2027-02-28')
-    expect(aMonthLater('2027-01-31')).toBe('2027-02-28')
-    expect(aMonthLater('2028-01-30')).toBe('2028-02-29')
-    expect(aMonthLater('2027-03-31')).toBe('2027-04-30')
-    expect(aMonthLater('2027-05-31')).toBe('2027-06-30')
-    expect(aMonthLater('2027-07-31')).toBe('2027-08-31')
   })
 })
 

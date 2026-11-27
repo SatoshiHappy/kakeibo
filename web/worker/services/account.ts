@@ -1,13 +1,13 @@
 // 口座の内訳(表 AB・表 AD)を読む・固める。残高を入れる口(routes/account.ts)とホームの口(routes/home.ts)が使う。計算は domain/account.ts
 import { kindsWith } from '../../shared/kinds'
-import { addMonths } from '../../shared/dates'
+import { addDays, addMonths } from '../../shared/dates'
 import { insertAccountSnapshot } from '../db/account_snapshots'
 import { insertHouseholdBalance } from '../db/asset_balances'
-import { cardExpensesByBilling, carriedReserve, fixedWithinAMonth, latestAccount, monthRestNotCarried, spentOfKindsUntil } from '../db/reads/account'
+import { cardExpensesByBilling, carriedReserve, fixedAheadThisMonth, latestAccount, monthRestNotCarried, spentOfKindsUntil } from '../db/reads/account'
 import { weddingFundAmounts } from '../db/wedding_fund_amounts'
 import { emergencyFund } from '../db/emergency_fund'
 import { run, type Write } from '../db/run'
-import { aMonthLater, account, snapshotOf } from '../domain/account'
+import { account, snapshotOf } from '../domain/account'
 
 /**
  * 表 AD の AD1: 今日(日本時間 today)の残高 amount を入れ、その時の内訳を固める書く文。
@@ -23,6 +23,7 @@ export async function recordBalance(
   now: string,
 ): Promise<Write[]> {
   const thisMonth = today.slice(0, 7)
+  const monthEnd = addDays(`${addMonths(thisMonth, 1)}-01`, -1)
   const [card, [wedding], [reserve], [rest], [fixed], fund, [emergency]] = await run(
     db,
     // 先々月以前の請求月は今日までに引き落とされている(先月の請求月は、27 日が土日で今月の 1 日にずれることがある。済んだかは snapshotOf が日で決める)
@@ -30,7 +31,7 @@ export async function recordBalance(
     spentOfKindsUntil(kindsWith('fromWedding'), today),
     carriedReserve(kindsWith('monthly'), thisMonth),
     monthRestNotCarried(kindsWith('monthly'), thisMonth),
-    fixedWithinAMonth(kindsWith('fixedLine'), aMonthLater(today)),
+    fixedAheadThisMonth(kindsWith('fixedLine'), monthEnd),
     weddingFundAmounts(),
     emergencyFund(),
   )

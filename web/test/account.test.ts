@@ -193,16 +193,15 @@ describe('表 AB 口座の内訳', () => {
     await balance(100000)
     expect(await accountOf()).toMatchObject({ reserved: 0, hesokuri: 100000 })
   })
-  it('固定費は次の日が 1 か月後(1/10)以前のまだ作っていない繰り返し入力: 先月の末(判定の遅れ)・今日(毎日の判定の前)・翌日・1 か月後の前日と当日は入れ、その翌日は入れない', async () => {
+  it('固定費は次の日が月末以前のまだ作っていない繰り返し入力: 先月の末(判定の遅れ)・今日(毎日の判定の前)・翌日・月末は入れ、来月 1 日は入れない', async () => {
     const rec = (amount: number, dayOfMonth: number, nextOn: string | null, when = T) =>
       at(() => ok(send(alice, 'POST', '/api/recurring', { clientRequestId: `acct-r-${++seq}`, name: '固定', itemCategoryId: 4, amount, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth, nextOn })), when)
     await rec(1000, 10, null) // 次の日 = 今日 12/10(毎日の判定がまだ作っていない)
     await rec(100, 11, '2026-12-11') // 翌日
-    await rec(10, 9, '2027-01-09') // 1 か月後の前日
-    await rec(1, 10, '2027-01-10') // 1 か月後の当日
-    await rec(100000, 11, '2027-01-11') // 1 か月後の翌日
+    await rec(10, 31, '2026-12-31') // 月末
+    await rec(1, 1, '2027-01-01') // 来月 1 日
     await rec(10000, 30, '2026-11-30', '2026-11-20T03:00:00Z') // 先月の末(毎日の判定が月をまたいで遅れ、まだ作っていない)
     await balance(100000)
-    expect(await accountOf()).toMatchObject({ fixed: 11111 })
+    expect(await accountOf()).toMatchObject({ fixed: 11110 })
   })
 })

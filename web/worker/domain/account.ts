@@ -17,16 +17,6 @@ export function cardDebitOn(billingMonth: string): string {
   return weekday === 6 ? addDays(day, 2) : weekday === 0 ? addDays(day, 1) : day
 }
 
-/**
- * 固定費を数える最後の日(残高を入れた日 today の 1 か月後の同じ日。その月に無い日なら月末。2026-11-27 ユーザー回答「これから1か月の分」)
- */
-export function aMonthLater(today: string): string {
-  const month = addMonths(today.slice(0, 7), 1)
-  const lastDay = addDays(`${addMonths(month, 1)}-01`, -1)
-  const day = `${month}-${today.slice(8)}`
-  return day > lastDay ? lastDay : day
-}
-
 export type SnapshotInput = {
   /** もしもの時のお金(§1.26。入れていなければ 0) */
   emergency: number
@@ -46,7 +36,7 @@ export type SnapshotInput = {
   reserved: number
   /** max(繰り越さない変動費の今月の予算の計 − 今月の支出, 0) */
   budgetRest: number
-  /** 今日から 1 か月の間(aMonthLater まで)に出る分のうち、まだ支出を作っていない固定費(繰り返し入力。家計の口座・カードから出るもの) */
+  /** 月末以前に出る分のうち、まだ支出を作っていない固定費(繰り返し入力。家計の口座・カードから出るもの) */
   fixed: number
 }
 

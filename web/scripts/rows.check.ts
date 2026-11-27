@@ -169,7 +169,7 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   // 口座の内訳(表 AB)。写しに残高の更新が無ければホームの口が読まないので、直接流す
   direct.push(readsContributions.extras(['extra']), weddingFund.weddingFundAmounts(), readsAccount.latestAccount(), emergencyFundDb.emergencyFund())
   direct.push(readsAccount.cardExpensesByBilling(['extra'], ['wedding'], '2000-01'), readsAccount.spentOfKindsUntil(['wedding'], to))
-  direct.push(readsAccount.carriedReserve(['variable'], thisMonth), readsAccount.monthRestNotCarried(['variable'], thisMonth), readsAccount.fixedWithinAMonth(['fixed'], '2100-12-31'))
+  direct.push(readsAccount.carriedReserve(['variable'], thisMonth), readsAccount.monthRestNotCarried(['variable'], thisMonth), readsAccount.fixedAheadThisMonth(['fixed'], '2100-12-31'))
   for (const r of direct) {
     try {
       await run(db, r)
