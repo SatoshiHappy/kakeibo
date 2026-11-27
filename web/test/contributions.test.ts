@@ -87,7 +87,7 @@ beforeAll(async () => {
   bob = await accessToken({ email: 'bob@example.com' })
 })
 beforeEach(async () => {
-  await clearTables('match_rejections', 'entries', 'statement_rows', 'statement_imports', 'receipt_images', 'receipts', 'recurring_entries', 'contribution_payments', 'contribution_amounts', 'wedding_fund_amounts', 'extra_settlements')
+  await clearTables('match_rejections', 'entries', 'statement_rows', 'statement_imports', 'receipt_images', 'receipts', 'recurring_entries', 'contribution_payments', 'contribution_amounts', 'wedding_fund_amounts', 'extra_settlements', 'emergency_fund')
 })
 
 describe('表 PF 支出の支払元(口)', () => {
@@ -355,6 +355,17 @@ describe('表 TR・表 TD 振込', () => {
     const del = await send(alice, 'DELETE', `/api/expenses/${settled}?baseUpdatedAt=${encodeURIComponent(await versionOf(settled, alice))}`)
     expect(del.status).toBe(204)
     expect(await countRows('extra_settlements')).toBe(0)
+  })
+  it('TD13・TD14(§1.26 もしもの時のお金): 形の誤り(負・小数・1 億超・欄の過不足)は 400、正しければ 1 つの額を置き換える。入れていなければ 0', async () => {
+    const amount = async () => (await (await send(alice, 'GET', '/api/contributions')).json<{ emergencyFund: number }>()).emergencyFund
+    expect(await amount()).toBe(0)
+    for (const bad of [{ amount: -1 }, { amount: 1.5 }, { amount: 100_000_001 }, {}, { amount: 1, fromMonth: '2026-12' }])
+      expect((await send(alice, 'PUT', '/api/contributions/emergency-fund', bad)).status).toBe(400)
+    expect((await send(alice, 'PUT', '/api/contributions/emergency-fund', { amount: 100_000_000 })).status).toBe(200)
+    expect((await send(bob, 'PUT', '/api/contributions/emergency-fund', { amount: 0 })).status).toBe(200)
+    expect(await amount()).toBe(0)
+    expect((await send(alice, 'PUT', '/api/contributions/emergency-fund', { amount: 200000 })).status).toBe(200)
+    expect(await amount()).toBe(200000)
   })
   it('TD11・TD12(§1.22 結婚資金の月の額): 月から効く履歴で、同じ月は置き換え、null は「この月から積み立てない」。応答は新しい月の順', async () => {
     const fund = async () => (await (await send(alice, 'GET', '/api/contributions')).json<{ weddingFund: { fromMonth: string; amount: number | null }[] }>()).weddingFund

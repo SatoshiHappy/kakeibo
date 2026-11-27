@@ -9,12 +9,13 @@ import { read } from '../run'
  * 内訳の無い行(移行 0015 の前に入れた行)は使わない
  */
 export const latestAccount = read(
-  `SELECT b.recorded_on, b.amount, s.wedding, s.fixed, s.card_unbilled, s.receivable, s.reserved, s.budget_rest
+  `SELECT b.recorded_on, b.amount, s.emergency, s.wedding, s.fixed, s.card_unbilled, s.receivable, s.reserved, s.budget_rest
    FROM asset_balances b JOIN account_snapshots s ON s.balance_id = b.id
    WHERE b.asset_id = ${HOUSEHOLD_ACCOUNT_SQL} ORDER BY b.recorded_on DESC, b.id DESC LIMIT 1`,
   z.strictObject({
     recorded_on: text,
     amount: int,
+    emergency: int,
     wedding: int,
     fixed: int,
     card_unbilled: int,

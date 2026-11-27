@@ -617,17 +617,22 @@ describe('口座の内訳の表(移行 0014。データと照合 §1.3・§1.5�
       db.prepare("INSERT INTO asset_balances (asset_id, recorded_on, amount, registered_by, created_at) VALUES (?, '2026-02-30', 1, ?, ?)").bind(assetA, userId, now).run(),
     ).rejects.toThrow(/CHECK constraint failed/)
   })
+  it('もしもの時のお金は 1 行だけで、額は 0 以上', async () => {
+    await expect(db.prepare("INSERT INTO emergency_fund (id, amount, updated_at) VALUES (2, 1, ?)").bind(now).run()).rejects.toThrow(/CHECK constraint failed/)
+    await expect(db.prepare("INSERT INTO emergency_fund (id, amount, updated_at) VALUES (1, -1, ?)").bind(now).run()).rejects.toThrow(/CHECK constraint failed/)
+  })
   it('特別費の精算済みは支出を指し、精算した日は本当の日', async () => {
     await expect(db.prepare("INSERT INTO extra_settlements (entry_id, settled_on, created_at) VALUES (999999, '2026-11-27', ?)").bind(now).run()).rejects.toThrow(/FOREIGN KEY constraint failed/)
     const e = await insertEntry()
     await expect(db.prepare("INSERT INTO extra_settlements (entry_id, settled_on, created_at) VALUES (?, '2026-02-30', ?)").bind(e, now).run()).rejects.toThrow(/CHECK constraint failed/)
   })
-  it('口座の内訳の固めた値は残高の行を指し、残り予算は 0 以上', async () => {
+  it('口座の内訳の固めた値は残高の行を指し、残り予算ともしもの時のお金は 0 以上', async () => {
     const b = await db.prepare("INSERT INTO asset_balances (asset_id, recorded_on, amount, registered_by, created_at) VALUES (?, '2026-11-28', 1, ?, ?)").bind(assetA, userId, now).run()
     const id = b.meta.last_row_id
     const ins = (balanceId: number, budgetRest: number) =>
       db.prepare('INSERT INTO account_snapshots (balance_id, wedding, fixed, card_unbilled, receivable, reserved, budget_rest) VALUES (?, 0, 0, 0, 0, 0, ?)').bind(balanceId, budgetRest).run()
     await expect(ins(id, -1)).rejects.toThrow(/CHECK constraint failed/)
+    await expect(db.prepare('INSERT INTO account_snapshots (balance_id, emergency, wedding, fixed, card_unbilled, receivable, reserved, budget_rest) VALUES (?, -1, 0, 0, 0, 0, 0, 0)').bind(id).run()).rejects.toThrow(/CHECK constraint failed/)
     await expect(ins(id + 1000, 0)).rejects.toThrow(/FOREIGN KEY constraint failed/)
     await ins(id, 0)
     await db.prepare('DELETE FROM account_snapshots').run()

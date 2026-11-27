@@ -25,6 +25,7 @@ const CLEAR_ORDER = [
   'contribution_amounts',
   'wedding_fund_amounts',
   'account_snapshots',
+  'emergency_fund',
   'extra_settlements',
   'asset_balances',
 ] as const

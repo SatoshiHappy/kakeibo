@@ -1,6 +1,6 @@
 // 口座の内訳(表 AB・表 AD)。計算だけ(D1 を読まない)。正本: docs/設計/データと照合.md §4.17・表 AB
 // 残高を入れたときに内訳を固め(snapshotOf)、次に入れるまでその値からへそくりを出す(account)。
-// へそくり = 口座残高 − 結婚資金 − 固定費 − 今月の支出 + 振込予定 − 取り置き − 残り予算
+// へそくり = 口座残高 − もしもの時のお金 − 結婚資金 − 固定費 − 今月の支出 + 振込予定 − 取り置き − 残り予算
 import { addDays, addMonths, weekdayOf } from '../../shared/dates'
 import { contributionAt, type ContributionAmount } from '../../shared/contributions'
 
@@ -18,6 +18,8 @@ export function cardDebitOn(billingMonth: string): string {
 }
 
 export type SnapshotInput = {
+  /** もしもの時のお金(§1.26。入れていなければ 0) */
+  emergency: number
   /** 残高を入れた日(日本時間の今日。YYYY-MM-DD) */
   today: string
   /** カードの支出 1 件ずつ(支出の id・請求月・額・その中の特別費の額・結婚資金からの額)。引き落としの日 = 請求月の 27 日(土日は月曜にずらす = cardDebitOn) */
@@ -39,12 +41,12 @@ export type SnapshotInput = {
 }
 
 /** 残高を入れたときに固める内訳(account_snapshots の 1 行) */
-export type Snapshot = { wedding: number; fixed: number; cardUnbilled: number; receivable: number; reserved: number; budgetRest: number }
+export type Snapshot = { emergency: number; wedding: number; fixed: number; cardUnbilled: number; receivable: number; reserved: number; budgetRest: number }
 
 export type Account = Snapshot & {
   balance: { recordedOn: string; amount: number }
   hesokuri: number
-  /** 口座残高が結婚資金に足りない額(足りていれば 0) */
+  /** 口座残高からもしもの時のお金を除いた額が、結婚資金に足りない額(足りていれば 0。結婚資金の額まで = もしもの時のお金の足りない分は数えない) */
   weddingShortage: number
 }
 
@@ -68,6 +70,7 @@ export function snapshotOf(i: SnapshotInput): Snapshot {
   const pendingExtra = sum((e) => Math.max(Math.min(e.extra, i.pendingExtras.get(e.id) ?? 0), 0))
   const wedding = sum((e) => e.wedding)
   return {
+    emergency: i.emergency,
     wedding: weddingTotal(i.weddingFund, i.today.slice(0, 7)) - i.weddingSpent + wedding,
     fixed: i.fixed,
     cardUnbilled: sum((e) => e.amount) - extra - wedding,
@@ -82,7 +85,7 @@ export function account(balance: { recordedOn: string; amount: number }, s: Snap
   return {
     balance,
     ...s,
-    hesokuri: balance.amount - s.wedding - s.fixed - s.cardUnbilled + s.receivable - s.reserved - s.budgetRest,
-    weddingShortage: Math.max(s.wedding - balance.amount, 0),
+    hesokuri: balance.amount - s.emergency - s.wedding - s.fixed - s.cardUnbilled + s.receivable - s.reserved - s.budgetRest,
+    weddingShortage: Math.max(Math.min(s.wedding, s.wedding - (balance.amount - s.emergency)), 0),
   }
 }

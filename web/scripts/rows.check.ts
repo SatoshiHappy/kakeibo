@@ -35,6 +35,7 @@ import * as contributionAmounts from '../worker/db/contribution_amounts'
 import * as contributionPayments from '../worker/db/contribution_payments'
 import * as readsContributions from '../worker/db/reads/contributions'
 import * as readsAccount from '../worker/db/reads/account'
+import * as emergencyFundDb from '../worker/db/emergency_fund'
 import * as weddingFund from '../worker/db/wedding_fund_amounts'
 import { contributions } from '../worker/routes/contributions'
 import { expenseForm } from '../worker/routes/expenseForm'
@@ -166,7 +167,7 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   direct.push(readsReconcile.reconcileRows(from, to, -1, []), readsReconcile.freeExpensesInRange(from, to), readsReconcile.rejectionsInRange(from, to))
   direct.push(readsRecurring.dueRecurring('2100-12-31'))
   // 口座の内訳(表 AB)。写しに残高の更新が無ければホームの口が読まないので、直接流す
-  direct.push(readsContributions.extras(['extra']), weddingFund.weddingFundAmounts(), readsAccount.latestAccount())
+  direct.push(readsContributions.extras(['extra']), weddingFund.weddingFundAmounts(), readsAccount.latestAccount(), emergencyFundDb.emergencyFund())
   direct.push(readsAccount.cardExpensesByBilling(['extra'], ['wedding'], '2000-01'), readsAccount.spentOfKindsUntil(['wedding'], to))
   direct.push(readsAccount.carriedReserve(['variable'], thisMonth), readsAccount.monthRestNotCarried(['variable'], thisMonth), readsAccount.fixedAheadThisMonth(['fixed'], '2100-12-31'))
   for (const r of direct) {

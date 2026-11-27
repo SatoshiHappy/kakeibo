@@ -1,5 +1,5 @@
-// 負担額(設定の「家族で共通」から開く)。上の月の切り替えで月を選び、家族の全員のその月の負担額と、世帯の結婚資金の月の額を並べて直す(予算の画面と同じ形)。
-// 正本: データと照合 §4.16・§1.20・§1.22・表 TD
+// 負担額(設定の「家族で共通」から開く)。上の月の切り替えで月を選び、家族の全員のその月の負担額と、世帯の結婚資金の月の額・もしもの時のお金を並べて直す(予算の画面と同じ形)。
+// 正本: データと照合 §4.16・§1.20・§1.22・§1.26・表 TD
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { InfoTip } from '../components/InfoTip'
@@ -52,6 +52,42 @@ function FundRow({ fund, month, onSave, onUnreadable }: { fund: Response['weddin
               const amount = readAmount(e.currentTarget.value)
               if (amount === undefined) return onUnreadable()
               if (amount !== current) onSave(amount)
+            }}
+          />
+        </span>
+      </div>
+    </section>
+  )
+}
+
+const EMERGENCY_ID = 'emergency-fund'
+const emergencyUnreadable = 'もしもの時のお金: 0 から 1 億までの数で入れてください(空なら 0)。'
+
+/** もしもの時のお金の行(§1.26。月によらない 1 つの額)。入力欄を離れたら保存。空は 0 */
+function EmergencyRow({ amount, onSave, onUnreadable }: { amount: number; onSave: (amount: number) => void; onUnreadable: () => void }) {
+  return (
+    <section className="panel" aria-label="もしもの時のお金">
+      <div className="lrow contrib">
+        <span className="mi">
+          <label htmlFor={EMERGENCY_ID}>
+            もしもの時のお金
+            <br />
+            <span className="sub">月によらない</span>
+          </label>
+        </span>
+        <span className="yen">
+          <span aria-hidden="true">¥</span>
+          <input
+            key={`emergency:${amount}`}
+            id={EMERGENCY_ID}
+            inputMode="numeric"
+            defaultValue={amount === 0 ? '' : amount.toLocaleString('en-US')}
+            placeholder="0"
+            onBlur={(e) => {
+              const read = readAmount(e.currentTarget.value)
+              if (read === undefined) return onUnreadable()
+              const next = read ?? 0
+              if (next !== amount) onSave(next)
             }}
           />
         </span>
@@ -115,11 +151,30 @@ export function ContributionAmounts() {
     onSettled: () => refetchAfterSave({ predicate: (x) => x.queryKey[0] === PATH }),
   })
 
+  // もしもの時のお金(世帯で 1 つの額。押した時点で画面に出す)
+  const saveEmergency = useMutation({
+    scope: { id: 'contribution-amount' },
+    mutationFn: (amount: number) => api.request('PUT /api/contributions/emergency-fund', {}, { amount }),
+    onMutate: async (amount) => {
+      setError(null)
+      await qc.cancelQueries({ queryKey: [PATH] })
+      const before = qc.getQueryData<Response>([PATH])
+      if (before) qc.setQueryData<Response>([PATH], { ...before, emergencyFund: amount })
+      return { before }
+    },
+    onError: (e, _v, ctx) => {
+      if (ctx?.before) qc.setQueryData([PATH], ctx.before)
+      setError(errorText(e))
+    },
+    onSettled: () => refetchAfterSave({ predicate: (x) => x.queryKey[0] === PATH }),
+  })
+
   // 読めない値が入力欄に残っていれば月を移らない(MonthSwitch)
   const amountsRef = useRef<HTMLDivElement>(null)
   const unreadableText = (name: string) => `${name}: 負担額は 0 から 1 億までの数で入れてください(空ならこの月から対象にしない)。`
   const onUnreadable = (input: HTMLInputElement) => {
     if (input.id === FUND_ID) return setError(fundUnreadable)
+    if (input.id === EMERGENCY_ID) return setError(emergencyUnreadable)
     const m = q.data?.members.find((x) => `contrib-${x.userId}` === input.id)
     if (m) setError(unreadableText(m.name))
   }
@@ -143,6 +198,7 @@ export function ContributionAmounts() {
               <p>入れた額はこの月から効き、次に額を変えた月の前まで続きます。前の月はそのままです。</p>
               <p>空にすると、この月から振込の対象にしません。</p>
               <p>結婚資金は、家族の振込のうち結婚資金に取っておく毎月の額です。ホームの口座の内訳で、口座の残高から先に除きます。</p>
+              <p>もしもの時のお金は、口座に置いておく一時金の額です。口座の残高からいちばん先に除きます。変えると、次に残高を入れたときから効きます。</p>
             </InfoTip>
           }
         />
@@ -192,6 +248,7 @@ export function ContributionAmounts() {
           })}
         </section>
         <FundRow fund={q.data.weddingFund} month={month} onSave={(amount) => saveFund.mutate({ fromMonth: month, amount })} onUnreadable={() => setError(fundUnreadable)} />
+        <EmergencyRow amount={q.data.emergencyFund} onSave={(amount) => saveEmergency.mutate(amount)} onUnreadable={() => setError(emergencyUnreadable)} />
         </div>
       ) : (
         <p className="note">{q.isError ? '読み込めませんでした。通信のある所で開き直してください。' : '読み込み中…'}</p>

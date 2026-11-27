@@ -50,6 +50,7 @@ test('URL で先の月を渡しても今月を出す(画面の月は今月で止
 test('口座の内訳: へそくりが負なら赤、結婚資金に足りなければその額を出す(表 AB の AB3・AB4)。内訳はその場で開く', async ({ page }) => {
   const account = {
     balance: { recordedOn: '2026-11-20', amount: 50000 },
+    emergency: 0,
     wedding: 75000,
     fixed: 0,
     cardUnbilled: 0,

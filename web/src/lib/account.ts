@@ -5,10 +5,11 @@ export type Account = NonNullable<Res<'GET /api/home'>['account']>
 
 export type AccountRow = { label: string; amount: number }
 
-/** 表 AB の内訳の行(上から 口座残高・結婚資金・固定費・今月の支出・振込予定・取り置き・残り予算。引く行は負の額)。0 の振込予定は出さない */
+/** 表 AB の内訳の行(上から 口座残高・もしもの時のお金・結婚資金・固定費・今月の支出・振込予定・取り置き・残り予算。引く行は負の額)。0 のもしもの時のお金・振込予定は出さない */
 export function accountRows(a: Account): AccountRow[] {
   return [
     { label: '口座残高', amount: a.balance.amount },
+    ...(a.emergency !== 0 ? [{ label: 'もしもの時のお金', amount: -a.emergency }] : []),
     { label: '結婚資金', amount: -a.wedding },
     { label: '固定費', amount: -a.fixed },
     { label: '今月の支出', amount: -a.cardUnbilled },

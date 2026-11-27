@@ -28,6 +28,7 @@ const ok = async (res: Promise<Response>) => {
 }
 type Account = {
   balance: { recordedOn: string; amount: number }
+  emergency: number
   wedding: number
   fixed: number
   cardUnbilled: number
@@ -64,7 +65,7 @@ beforeAll(async () => {
   await addUser('bob@example.com', 'ボブ')
 })
 beforeEach(async () => {
-  await clearTables('entries', 'statement_rows', 'statement_imports', 'receipt_images', 'receipts', 'recurring_entries', 'budgets', 'contribution_payments', 'contribution_amounts', 'wedding_fund_amounts', 'account_snapshots', 'asset_balances')
+  await clearTables('entries', 'statement_rows', 'statement_imports', 'receipt_images', 'receipts', 'recurring_entries', 'budgets', 'contribution_payments', 'contribution_amounts', 'wedding_fund_amounts', 'account_snapshots', 'asset_balances', 'emergency_fund')
   // 繰り越す・種類は前のテストの値を戻す
   await at(() => ok(send(alice, 'PATCH', '/api/item-categories/5', { carriesOver: false })))
   await at(() => ok(send(alice, 'PATCH', '/api/item-categories/16', { kind: 'extra' })))
@@ -114,6 +115,7 @@ describe('表 AB 口座の内訳', () => {
     // まだ入っていない振込: アリス 12 月分 186,000(上乗せ 6,000)・ボブ 11 月分 124,000(上乗せ 4,000)と 12 月分 120,000 = 430,000。引き落とし前のカードの特別費 10,000 を除く
     expect(await accountOf()).toEqual({
       balance: { recordedOn: '2026-12-10', amount: 400000 },
+      emergency: 0,
       wedding: 75000 - 20000 + 20000,
       fixed: 100000,
       cardUnbilled: 8000 + 3000,
@@ -133,6 +135,15 @@ describe('表 AB 口座の内訳', () => {
     // 引き落としで減るのを数えないので、へそくりがその分多く出る = §4.17 の代償)
     await ok(balance(524000, '2026-12-10T03:02:00Z'))
     expect(await accountOf('2026-12-10T03:02:00Z')).toMatchObject({ receivable: 430000 - 124000 - 6000, cardUnbilled: 8000 + 3000 + 9000, budgetRest: 36000, hesokuri: 547000 + 4000 })
+  })
+  it('AB2: もしもの時のお金は残高を入れたときの額で口座残高から先に引く(後で変えても、次に残高を入れるまで変わらない)', async () => {
+    await at(() => ok(send(alice, 'PUT', '/api/contributions/emergency-fund', { amount: 200000 })))
+    await balance(500000)
+    expect(await accountOf()).toMatchObject({ emergency: 200000, hesokuri: 300000 })
+    await at(() => ok(send(alice, 'PUT', '/api/contributions/emergency-fund', { amount: 100000 })))
+    expect(await accountOf()).toMatchObject({ emergency: 200000, hesokuri: 300000 })
+    await balance(500000)
+    expect(await accountOf()).toMatchObject({ emergency: 100000, hesokuri: 400000 })
   })
   it('AB4: 口座残高が結婚資金に 1 円足りなければ 1、ちょうどなら 0。へそくりは −1・0・1', async () => {
     await at(() => ok(send(alice, 'PUT', '/api/contributions/wedding-fund', { fromMonth: '2026-12', amount: 75000 })))

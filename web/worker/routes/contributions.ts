@@ -1,11 +1,12 @@
 // 振込の画面の口(負担額・振込の記録)。正本: docs/設計/データと照合.md §1.19・表 TR・表 TX・表 TD・§4.15
 import { Hono, type Context } from 'hono'
 import type { z } from 'zod'
-import { contributionBody, contributionPaymentBody, contributionPaymentDeleteQuery, month as monthSchema, weddingFundBody } from '../../shared/contracts/inputs'
+import { contributionBody, contributionPaymentBody, contributionPaymentDeleteQuery, emergencyFundBody, month as monthSchema, weddingFundBody } from '../../shared/contracts/inputs'
 import { upsertContributionAmount } from '../db/contribution_amounts'
 import { contributionPayments, deleteLatestContributionPayment, insertContributionPayment } from '../db/contribution_payments'
 import { contributionsView as view } from '../services/contributions'
 import { upsertWeddingFundAmount, weddingFundAmounts } from '../db/wedding_fund_amounts'
+import { emergencyFund, upsertEmergencyFund } from '../db/emergency_fund'
 import { run } from '../db/run'
 import { nowIso } from '../../shared/dates'
 import type { AppEnv } from '../types'
@@ -18,8 +19,8 @@ async function parse<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
 export const contributions = new Hono<AppEnv>()
 
 contributions.get('/', async (c) => {
-  const [views, [fund]] = await Promise.all([view(c.var.db), run(c.var.db, weddingFundAmounts())])
-  return c.json({ weddingFund: fund.map((r) => ({ fromMonth: r.from_month, amount: r.amount })), members: views.map((v) => v.m) })
+  const [views, [fund, [emergency]]] = await Promise.all([view(c.var.db), run(c.var.db, weddingFundAmounts(), emergencyFund())])
+  return c.json({ weddingFund: fund.map((r) => ({ fromMonth: r.from_month, amount: r.amount })), emergencyFund: emergency?.amount ?? 0, members: views.map((v) => v.m) })
 })
 
 // 結婚資金の月の額(§1.22)。fromMonth から効く額を書く(同じ月は置き換える)
@@ -27,6 +28,14 @@ contributions.put('/wedding-fund', async (c) => {
   const parsed = await parse(c, weddingFundBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   await run(c.var.db, upsertWeddingFundAmount(parsed.data.fromMonth, parsed.data.amount))
+  return c.json({ ok: true as const })
+})
+
+// 表 TD の TD13・TD14: もしもの時のお金(§1.26。世帯で 1 つの額を置き換える。次に残高を入れたときから内訳に効く)
+contributions.put('/emergency-fund', async (c) => {
+  const parsed = await parse(c, emergencyFundBody)
+  if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
+  await run(c.var.db, upsertEmergencyFund(parsed.data.amount, nowIso()))
   return c.json({ ok: true as const })
 })
 

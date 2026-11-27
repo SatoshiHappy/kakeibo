@@ -5,6 +5,7 @@ import { receivableOf } from '../worker/domain/contributions'
 
 const base = (over: Partial<SnapshotInput> = {}): SnapshotInput => ({
   today: '2026-12-10',
+  emergency: 0,
   cardExpenses: [],
   receivable: 0,
   pendingExtras: new Map(),
@@ -61,12 +62,12 @@ describe('表 AD 残高を入れたときの内訳', () => {
         fixed: 5000,
       }),
     )
-    expect(s).toEqual({ wedding: 20000 - 4000 + 200, fixed: 5000, cardUnbilled: 5000 - 300 - 200, receivable: 50000 - 300, reserved: 7000, budgetRest: 6000 })
+    expect(s).toEqual({ emergency: 0, wedding: 20000 - 4000 + 200, fixed: 5000, cardUnbilled: 5000 - 300 - 200, receivable: 50000 - 300, reserved: 7000, budgetRest: 6000 })
   })
 })
 
 describe('表 AB へそくり', () => {
-  const s = { wedding: 16000, fixed: 5000, cardUnbilled: 3000, receivable: 50000, reserved: 7000, budgetRest: 6000 }
+  const s = { emergency: 0, wedding: 16000, fixed: 5000, cardUnbilled: 3000, receivable: 50000, reserved: 7000, budgetRest: 6000 }
   it('へそくり = 口座残高 − 結婚資金 − 固定費 − 今月の支出 + 振込予定 − 取り置き − 残り予算', () => {
     expect(account({ recordedOn: '2026-12-10', amount: 100000 }, s)).toEqual({
       balance: { recordedOn: '2026-12-10', amount: 100000 },
@@ -74,6 +75,17 @@ describe('表 AB へそくり', () => {
       hesokuri: 100000 - 16000 - 5000 - 3000 + 50000 - 7000 - 6000,
       weddingShortage: 0,
     })
+  })
+  it('AB4: もしもの時のお金は固めた額のまま口座残高から先に引き、結婚資金に足りない額も残高から除いて比べる(差 −1・0・1)。足りない額は結婚資金の額まで', () => {
+    expect(snapshotOf(base({ emergency: 200000 })).emergency).toBe(200000)
+    const e = { ...s, emergency: 200000 }
+    expect(account({ recordedOn: '2026-12-10', amount: 300000 }, e).hesokuri).toBe(300000 - 200000 - 16000 - 5000 - 3000 + 50000 - 7000 - 6000)
+    expect(account({ recordedOn: '2026-12-10', amount: 215999 }, e).weddingShortage).toBe(1)
+    expect(account({ recordedOn: '2026-12-10', amount: 216000 }, e).weddingShortage).toBe(0)
+    expect(account({ recordedOn: '2026-12-10', amount: 216001 }, e).weddingShortage).toBe(0)
+    // 残高がもしもの時のお金より少なくても、結婚資金に足りない額は結婚資金の額(16,000)まで。結婚資金が 0 なら 0
+    expect(account({ recordedOn: '2026-12-10', amount: 100000 }, e).weddingShortage).toBe(16000)
+    expect(account({ recordedOn: '2026-12-10', amount: 100000 }, { ...e, wedding: 0 }).weddingShortage).toBe(0)
   })
   it('AB4: 結婚資金に足りない額(口座残高との差 −1・0・1)', () => {
     expect(account({ recordedOn: '2026-12-10', amount: 15999 }, s).weddingShortage).toBe(1)

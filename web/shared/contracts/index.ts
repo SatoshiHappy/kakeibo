@@ -205,6 +205,7 @@ export const contracts = {
       z.strictObject({
         // 結婚資金の月の額の履歴(新しい月の順。§1.22)
         weddingFund: z.array(z.strictObject({ fromMonth: isoMonth, amount: int.nullable() })),
+        emergencyFund: int,
         members: z.array(
           z.strictObject({
             userId: int,
@@ -247,6 +248,7 @@ export const contracts = {
   'PUT /api/contributions/:userId': { body: input.contributionBody, response: json(ok) },
   // 結婚資金の月の額(世帯で 1 つ。§1.22。負担額の画面で入れる)
   'PUT /api/contributions/wedding-fund': { body: input.weddingFundBody, response: json(ok) },
+  'PUT /api/contributions/emergency-fund': { body: input.emergencyFundBody, response: json(ok) },
   'POST /api/contributions/:userId/payments': { body: input.contributionPaymentBody, response: json(ok) },
   'DELETE /api/contributions/:userId/payments/:month': { query: input.contributionPaymentDeleteQuery, response: empty },
 

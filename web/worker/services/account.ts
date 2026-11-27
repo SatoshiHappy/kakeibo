@@ -5,6 +5,7 @@ import { insertAccountSnapshot } from '../db/account_snapshots'
 import { insertHouseholdBalance } from '../db/asset_balances'
 import { cardExpensesByBilling, carriedReserve, fixedAheadThisMonth, latestAccount, monthRestNotCarried, spentOfKindsUntil } from '../db/reads/account'
 import { weddingFundAmounts } from '../db/wedding_fund_amounts'
+import { emergencyFund } from '../db/emergency_fund'
 import { run, type Write } from '../db/run'
 import { account, snapshotOf } from '../domain/account'
 
@@ -23,7 +24,7 @@ export async function recordBalance(
 ): Promise<Write[]> {
   const thisMonth = today.slice(0, 7)
   const monthEnd = addDays(`${addMonths(thisMonth, 1)}-01`, -1)
-  const [card, [wedding], [reserve], [rest], [fixed], fund] = await run(
+  const [card, [wedding], [reserve], [rest], [fixed], fund, [emergency]] = await run(
     db,
     // 先々月以前の請求月は今日までに引き落とされている(先月の請求月は、27 日が土日で今月の 1 日にずれることがある。済んだかは snapshotOf が日で決める)
     cardExpensesByBilling(kindsWith('topUp'), kindsWith('fromWedding'), addMonths(thisMonth, -1)),
@@ -32,9 +33,11 @@ export async function recordBalance(
     monthRestNotCarried(kindsWith('monthly'), thisMonth),
     fixedAheadThisMonth(kindsWith('fixedLine'), monthEnd),
     weddingFundAmounts(),
+    emergencyFund(),
   )
   const snapshot = snapshotOf({
     today,
+    emergency: emergency?.amount ?? 0,
     cardExpenses: card.map((e) => ({ id: e.id, billingMonth: e.billing_month, amount: e.amount, extra: e.extra, wedding: e.wedding })),
     ...transfers,
     weddingFund: fund.map((r) => ({ fromMonth: r.from_month, amount: r.amount })),
@@ -52,6 +55,6 @@ export async function readAccount(db: D1Database) {
   if (!r) return null
   return account(
     { recordedOn: r.recorded_on, amount: r.amount },
-    { wedding: r.wedding, fixed: r.fixed, cardUnbilled: r.card_unbilled, receivable: r.receivable, reserved: r.reserved, budgetRest: r.budget_rest },
+    { emergency: r.emergency, wedding: r.wedding, fixed: r.fixed, cardUnbilled: r.card_unbilled, receivable: r.receivable, reserved: r.reserved, budgetRest: r.budget_rest },
   )
 }

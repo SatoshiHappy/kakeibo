@@ -17,6 +17,7 @@ export const HOME_RESPONSE = {
   reviewCount: 1,
   account: {
     balance: { recordedOn: '2026-11-20', amount: 600000 },
+    emergency: 0,
     wedding: 75000,
     fixed: 80000,
     cardUnbilled: 60000,
