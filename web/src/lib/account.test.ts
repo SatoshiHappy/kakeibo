@@ -27,11 +27,11 @@ describe('表 AB 口座の内訳の出し方', () => {
     ])
   })
   it('AB2: もしもの時のお金は 0 でなければ口座残高の次に出す', () => {
-    expect(accountRows(a({ emergency: 200000 }))[1]).toEqual({ label: 'もしもの時のお金', amount: -200000 })
+    expect(accountRows(a({ emergency: 200000 }))[1]).toMatchObject({ label: 'もしもの時のお金', amount: -200000 })
   })
   it('振込予定は正でも負でも今月の支出の次に出す', () => {
-    expect(accountRows(a({ receivable: 1 }))[4]).toEqual({ label: '振込予定', amount: 1 })
-    expect(accountRows(a({ receivable: -1 }))[4]).toEqual({ label: '振込予定', amount: -1 })
+    expect(accountRows(a({ receivable: 1 }))[4]).toMatchObject({ label: '振込予定', amount: 1 })
+    expect(accountRows(a({ receivable: -1 }))[4]).toMatchObject({ label: '振込予定', amount: -1 })
   })
   it('AB2・AB3: へそくりは 0 なら赤くせず、−1 なら赤', () => {
     expect(accountAlerts(a({ hesokuri: 0 })).hesokuriBad).toBe(false)

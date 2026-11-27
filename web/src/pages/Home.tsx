@@ -172,20 +172,11 @@ function Donut({ slices }: { slices: Slice[] }) {
   )
 }
 
-/** へそくりの計算式の説明(AB1・AB2〜AB4 の両方。§4.17 の言葉を平易に) */
+/** へそくりの計算式の説明(AB1・AB2〜AB4 の両方。各行の中身は内訳の行の i ボタン) */
 function HesokuriTip() {
   return (
     <InfoTip label="へそくりの説明">
       <p>へそくり = 口座残高 − もしもの時のお金 − 結婚資金 − 固定費 − 今月の支出 + 振込予定 − 取り置き − 残り予算</p>
-      <ol>
-        <li>もしもの時のお金: 負担額の画面で決めた、口座に置いておく額</li>
-        <li>結婚資金: 負担額の画面の結婚資金の月の額を今月まで足し、結婚資金から払った分を引いた額</li>
-        <li>固定費: 残高を入れた日から 1 か月の間に出る固定費(家賃など)</li>
-        <li>今月の支出: カードで払い、まだ引き落とされていない額(特別費を除く)</li>
-        <li>振込予定: まだ口座に振り込まれていない負担額</li>
-        <li>取り置き: 繰り越す商品カテゴリの予算の残り</li>
-        <li>残り予算: 今月の変動費の予算の残り</li>
-      </ol>
       <p>月末に残高を入れた時点の額で固まり、次に入れるまで変わりません。</p>
     </InfoTip>
   )
@@ -239,7 +230,12 @@ function AccountPanel({ account }: { account: Account | null }) {
           <dl className="plain acct">
             {rows.map((r) => (
               <div key={r.label} className="lrow sub">
-                <dt>{r.label}</dt>
+                <dt className="infoline">
+                  {r.label}
+                  <InfoTip label={`${r.label}の説明`}>
+                    <p>{r.note}</p>
+                  </InfoTip>
+                </dt>
                 <dd className="num">{yen(r.amount)}</dd>
               </div>
             ))}

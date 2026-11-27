@@ -71,11 +71,14 @@ test('口座の内訳: へそくりが負なら赤、結婚資金に足りなけ
   await expect(card.getByText(`結婚資金に ${yen(25000)} 足りません`)).toBeVisible()
   await card.getByText('内訳', { exact: true }).click()
   const rows = card.locator('dl.acct')
-  await expect(rows.getByText('口座残高', { exact: true })).toBeVisible()
-  await expect(rows.getByText('残り予算', { exact: true })).toBeVisible()
-  // 内訳のある時も i ボタンで計算式を出す
+  await expect(rows.getByRole('button', { name: '口座残高の説明' })).toBeVisible()
+  await expect(rows.getByRole('button', { name: '残り予算の説明' })).toBeVisible()
+  // 内訳の行ごとの i ボタンでその行の中身を、へそくりの i ボタンで計算式を出す
+  await rows.getByRole('button', { name: '固定費の説明' }).click()
+  await expect(page.getByRole('note', { name: '固定費の説明' })).toContainText('1 か月の間に出る固定費')
+  await page.keyboard.press('Escape')
   await card.getByRole('button', { name: 'へそくりの説明' }).click()
-  await expect(page.getByRole('note', { name: 'へそくりの説明' }).getByText('へそくり = 口座残高 − もしもの時のお金', { exact: false })).toBeVisible()
+  await expect(page.getByRole('note', { name: 'へそくりの説明' })).toContainText('へそくり = 口座残高 − もしもの時のお金')
 })
 
 test('口座の内訳: 残高を入れると、今日の残高からへそくりを出す(表 AD の AD1)', async ({ page }) => {
