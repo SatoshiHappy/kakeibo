@@ -1,6 +1,6 @@
 // 商品カテゴリと予算の画面の計算(データと照合 §4.11)
 import type { Res } from '../../shared/contracts'
-import { KIND_CODES, kindRule } from '../../shared/kinds'
+import { kindRule, kindsWith } from '../../shared/kinds'
 import { parseYen } from './expenseForm'
 
 export type PrefsResponse = Res<'GET /api/prefs'>
@@ -30,10 +30,11 @@ export function moveId(ids: number[], id: number, dir: -1 | 1): number[] {
 }
 
 /**
- * 商品カテゴリの小窓の種類の選択肢(表 M の並び)。直す商品カテゴリの種類が表 M に無い(M0)ときは、その code も選択肢に残す
- * (無いとブラウザが最初の種類を選び、名前だけ直しても種類を書き換えてしまう)
+ * 商品カテゴリの小窓の種類の選択肢(表 M の並びの、選べる種類)。直す商品カテゴリの種類が選べない(表 M の selectable でない・表 M に無い M0)ときは、
+ * その code も選択肢に残す(無いとブラウザが最初の種類を選び、名前だけ直しても種類を書き換えてしまう)
  */
 export function kindOptions(current: string | null): { code: string; label: string }[] {
-  const codes: string[] = current === null || (KIND_CODES as string[]).includes(current) ? KIND_CODES : [...KIND_CODES, current]
+  const selectable: string[] = kindsWith('selectable')
+  const codes = current === null || selectable.includes(current) ? selectable : [...selectable, current]
   return codes.map((code) => ({ code, label: kindRule(code).label }))
 }

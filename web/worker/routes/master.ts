@@ -33,8 +33,8 @@ master.get('/item-categories', async (c) => {
 master.post('/item-categories', async (c) => {
   const parsed = createItemCategoryBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
-  // 種類の値は参照の表 category_kinds が正本(§1.3)。書く前に確かめ、無ければ 400(結果の優先順は §1.3)
-  if (!(await first(c.var.db, kindExists(parsed.data.kind)))) return c.json({ error: 'invalid_kind' }, 400)
+  // 種類の値は参照の表 category_kinds が正本(§1.3)。書く前に確かめ、無い・選べない(表 M の selectable でない)なら 400(結果の優先順は §1.3)
+  if (!kindRule(parsed.data.kind).selectable || !(await first(c.var.db, kindExists(parsed.data.kind)))) return c.json({ error: 'invalid_kind' }, 400)
   try {
     const [res] = await run(c.var.db, insertItemCategory(parsed.data.name, parsed.data.kind, parsed.data.carriesOver ?? false))
     return c.json({ id: res.lastRowId }, 201)
@@ -64,7 +64,7 @@ master.patch('/item-categories/:id{[0-9]+}', async (c) => {
   const db = c.var.db
   const id = Number(c.req.param('id'))
   const b = parsed.data
-  if (b.kind !== undefined && !(await first(db, kindExists(b.kind)))) return c.json({ error: 'invalid_kind' }, 400)
+  if (b.kind !== undefined && (!kindRule(b.kind).selectable || !(await first(db, kindExists(b.kind))))) return c.json({ error: 'invalid_kind' }, 400)
   // やめる・種類を変える = その月(日本時間)から予算なし(§1.4 の「この月から予算なし」の行を書き、先の月に入れた予算の行を消す)。前の月は当時の予算のまま。戻しても予算は戻らない
   // (種類を変えたときも書くのは、予算は変動費の商品カテゴリだけが持ち、固定費・特別費から戻したときに前の予算が出てこないように。§4.11)。
   // 書くかは書く時の状態で決めるので、書き換える文の前に置く

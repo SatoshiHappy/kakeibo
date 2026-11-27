@@ -26,29 +26,21 @@ export const latestAccount = read(
 )
 
 /**
- * カードの支出(決済方法の account_flow = card)1 件ずつの id・請求月・額と、その中の種類が extraKinds(表 M の topUp)・weddingKinds(fromWedding)の商品の額の和(請求月が fromMonth 以後)。
+ * カードの支出(決済方法の account_flow = card)1 件ずつの id・請求月・額と、その中の種類が extraKinds(表 M の topUp)の商品の額の和(請求月が fromMonth 以後)。
  * 請求月 = 紐づいた明細データの請求月(手数料の支出は元の明細データの請求月)。明細データが無ければ利用月の翌月(楽天カードの月末締め)
  */
 export const cardExpensesByBilling = read(
-  `SELECT b.id, b.billing_month, b.amount, b.extra, b.wedding
+  `SELECT b.id, b.billing_month, b.amount, b.extra
    FROM (SELECT e.id, COALESCE((SELECT MIN(sr.billing_month) FROM statement_rows sr WHERE sr.entry_id = e.id),
                          (SELECT sr.billing_month FROM statement_rows sr WHERE sr.id = e.fee_row_id),
                          strftime('%Y-%m', e.occurred_on, 'start of month', '+1 month')) AS billing_month,
                 COALESCE(${AMOUNT_SQL}, 0) AS amount,
-                ${AMOUNT_OF_KINDS_SQL} AS extra,
-                ${AMOUNT_OF_KINDS_SQL} AS wedding
+                ${AMOUNT_OF_KINDS_SQL} AS extra
          FROM entries e JOIN payment_methods p ON p.code = e.payment_method
          WHERE e.kind = 'expense' AND p.account_flow = 'card') b
    WHERE b.billing_month >= ?`,
-  z.strictObject({ id: int, billing_month: text, amount: int, extra: int, wedding: int }),
-  (extraKinds: string[], weddingKinds: string[], fromMonth: string) => [JSON.stringify(extraKinds), JSON.stringify(weddingKinds), fromMonth],
-)
-
-/** 種類が kinds(表 M の fromWedding)の商品の、日 until までの額の和 */
-export const spentOfKindsUntil = read(
-  `SELECT COALESCE(SUM(n.amount), 0) AS amount FROM ${COUNTED_SQL} n WHERE n.kind IN (SELECT value FROM json_each(?)) AND n.occurred_on <= ?`,
-  z.strictObject({ amount: int }),
-  (kinds: string[], until: string) => [JSON.stringify(kinds), until],
+  z.strictObject({ id: int, billing_month: text, amount: int, extra: int }),
+  (extraKinds: string[], fromMonth: string) => [JSON.stringify(extraKinds), fromMonth],
 )
 
 /**

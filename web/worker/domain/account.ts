@@ -22,16 +22,14 @@ export type SnapshotInput = {
   emergency: number
   /** 残高を入れた日(日本時間の今日。YYYY-MM-DD) */
   today: string
-  /** カードの支出 1 件ずつ(支出の id・請求月・額・その中の特別費の額・結婚資金からの額)。引き落としの日 = 請求月の 27 日(土日は月曜にずらす = cardDebitOn) */
-  cardExpenses: { id: number; billingMonth: string; amount: number; extra: number; wedding: number }[]
+  /** カードの支出 1 件ずつ(支出の id・請求月・額・その中の特別費の額)。引き落としの日 = 請求月の 27 日(土日は月曜にずらす = cardDebitOn) */
+  cardExpenses: { id: number; billingMonth: string; amount: number; extra: number }[]
   /** 今月分までのまだ入っていない振込の和(上乗せ・立て替えの差し引き・前の差を含む。負もある) */
   receivable: number
   /** receivable の中の、まだ振り込まれていない特別費の上乗せ(支出の id ごとの、全員の分の和。最後の記録の後に入れた特別費 = pendingExtraShares) */
   pendingExtras: Map<number, number>
   /** 結婚資金の月の額の履歴 */
   weddingFund: ContributionAmount[]
-  /** 種類「結婚資金から」の今日までの商品の額の和 */
-  weddingSpent: number
   /** 繰り越す商品カテゴリの、予算を入れた最初の月から今月までの予算の計 − 支出の計の和 */
   reserved: number
   /** max(繰り越さない変動費の今月の予算の計 − 今月の支出, 0) */
@@ -61,19 +59,18 @@ export function weddingTotal(fund: ContributionAmount[], thisMonth: string): num
 /**
  * 表 AD の AD1: 残高を入れたときの内訳。引き落とし前のカードの支出(引き落としの日が今日以後)のうち、
  * 特別費は全部を今月の支出から除き(2026-11-27 ユーザー回答「楽天カードだろうとも特別費は除外するべき」)、1 件ずつ、まだ振り込まれていない上乗せの分(その特別費の額まで)を振込予定からも除く。
- * 結婚資金からは今月の支出から除いて結婚資金に足す(へそくりを変えない)
+ * 結婚資金は月の額の計だけ(結婚資金から払うことは無い = 2026-11-28 ユーザー)
  */
 export function snapshotOf(i: SnapshotInput): Snapshot {
   const unbilled = i.cardExpenses.filter((e) => cardDebitOn(e.billingMonth) >= i.today)
   const sum = (pick: (e: SnapshotInput['cardExpenses'][number]) => number) => unbilled.reduce((s, e) => s + pick(e), 0)
   const extra = sum((e) => e.extra)
   const pendingExtra = sum((e) => Math.max(Math.min(e.extra, i.pendingExtras.get(e.id) ?? 0), 0))
-  const wedding = sum((e) => e.wedding)
   return {
     emergency: i.emergency,
-    wedding: weddingTotal(i.weddingFund, i.today.slice(0, 7)) - i.weddingSpent + wedding,
+    wedding: weddingTotal(i.weddingFund, i.today.slice(0, 7)),
     fixed: i.fixed,
-    cardUnbilled: sum((e) => e.amount) - extra - wedding,
+    cardUnbilled: sum((e) => e.amount) - extra,
     receivable: i.receivable - pendingExtra,
     reserved: i.reserved,
     budgetRest: i.budgetRest,

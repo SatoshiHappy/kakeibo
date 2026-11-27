@@ -89,7 +89,7 @@ describe('表 AD 残高の更新', () => {
 })
 
 describe('表 AB 口座の内訳', () => {
-  it('口座残高 − 結婚資金 − 固定費 − 今月の支出 + 振込予定 − 取り置き − 残り予算 = へそくり。引き落とし前のカードの特別費は今月の支出から全部除き、まだの上乗せは振込予定からも除く。結婚資金からは結婚資金に足す', async () => {
+  it('口座残高 − 結婚資金 − 固定費 − 今月の支出 + 振込予定 − 取り置き − 残り予算 = へそくり。引き落とし前のカードの特別費は今月の支出から全部除き、まだの上乗せは振込予定からも除く。結婚資金は月の額の計だけ', async () => {
     const a = await me(alice)
     const b = await me(bob)
     await at(() => ok(send(alice, 'PUT', `/api/contributions/${a}`, { fromMonth: '2026-11', contribution: 180000 })))
@@ -100,13 +100,11 @@ describe('表 AB 口座の内訳', () => {
     await at(() => ok(send(alice, 'PUT', '/api/budgets', { itemCategoryId: 1, fromMonth: '2026-11', amount: 50000 })))
     await at(() => ok(send(alice, 'PUT', '/api/budgets', { itemCategoryId: 5, fromMonth: '2026-11', amount: 25000 })))
     await at(() => ok(send(alice, 'PATCH', '/api/item-categories/5', { carriesOver: true })))
-    await at(() => ok(send(alice, 'PATCH', '/api/item-categories/16', { kind: 'wedding' })))
     await expense('2026-11-15', 5, 8000, 'rakuten_card') // 12 月の請求 = 12/27 に引き落とし(まだ)。取り置き 25,000 × 2 − 8,000
     await expense('2026-12-05', 1, 3000, 'rakuten_card') // 1 月の請求(まだ)
     await expense('2026-12-03', 1, 2000, 'household_other') // 口座から出た(残高に入っている)
     await expense('2026-10-20', 1, 5000, 'rakuten_card') // 11/27 に引き落とし済み(残高に入っている)
     await expense('2026-12-02', 14, 10000, 'rakuten_card') // 特別費: 振込に 6,000 + 4,000 を上乗せ
-    await expense('2026-12-04', 16, 20000, 'rakuten_card') // 結婚資金から
     // 家賃の繰り返し入力(12/27。固定費)
     await at(() =>
       ok(send(alice, 'POST', '/api/recurring', { clientRequestId: `acct-r-${++seq}`, name: '家賃', itemCategoryId: 4, amount: 100000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 27 })),
@@ -116,7 +114,7 @@ describe('表 AB 口座の内訳', () => {
     expect(await accountOf()).toEqual({
       balance: { recordedOn: '2026-12-10', amount: 400000 },
       emergency: 0,
-      wedding: 75000 - 20000 + 20000,
+      wedding: 75000,
       fixed: 100000,
       cardUnbilled: 8000 + 3000,
       receivable: 420000,

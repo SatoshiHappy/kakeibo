@@ -3,7 +3,7 @@ import { kindsWith } from '../../shared/kinds'
 import { addDays, addMonths } from '../../shared/dates'
 import { insertAccountSnapshot } from '../db/account_snapshots'
 import { insertHouseholdBalance } from '../db/asset_balances'
-import { cardExpensesByBilling, carriedReserve, fixedAheadThisMonth, latestAccount, monthRestNotCarried, spentOfKindsUntil } from '../db/reads/account'
+import { cardExpensesByBilling, carriedReserve, fixedAheadThisMonth, latestAccount, monthRestNotCarried, } from '../db/reads/account'
 import { weddingFundAmounts } from '../db/wedding_fund_amounts'
 import { emergencyFund } from '../db/emergency_fund'
 import { run, type Write } from '../db/run'
@@ -24,11 +24,10 @@ export async function recordBalance(
 ): Promise<Write[]> {
   const thisMonth = today.slice(0, 7)
   const monthEnd = addDays(`${addMonths(thisMonth, 1)}-01`, -1)
-  const [card, [wedding], [reserve], [rest], [fixed], fund, [emergency]] = await run(
+  const [card, [reserve], [rest], [fixed], fund, [emergency]] = await run(
     db,
     // 先々月以前の請求月は今日までに引き落とされている(先月の請求月は、27 日が土日で今月の 1 日にずれることがある。済んだかは snapshotOf が日で決める)
-    cardExpensesByBilling(kindsWith('topUp'), kindsWith('fromWedding'), addMonths(thisMonth, -1)),
-    spentOfKindsUntil(kindsWith('fromWedding'), today),
+    cardExpensesByBilling(kindsWith('topUp'), addMonths(thisMonth, -1)),
     carriedReserve(kindsWith('monthly'), thisMonth),
     monthRestNotCarried(kindsWith('monthly'), thisMonth),
     fixedAheadThisMonth(kindsWith('fixedLine'), monthEnd),
@@ -38,10 +37,9 @@ export async function recordBalance(
   const snapshot = snapshotOf({
     today,
     emergency: emergency?.amount ?? 0,
-    cardExpenses: card.map((e) => ({ id: e.id, billingMonth: e.billing_month, amount: e.amount, extra: e.extra, wedding: e.wedding })),
+    cardExpenses: card.map((e) => ({ id: e.id, billingMonth: e.billing_month, amount: e.amount, extra: e.extra })),
     ...transfers,
     weddingFund: fund.map((r) => ({ fromMonth: r.from_month, amount: r.amount })),
-    weddingSpent: wedding!.amount,
     reserved: reserve!.reserved,
     budgetRest: rest!.rest,
     fixed: fixed!.amount,

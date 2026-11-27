@@ -168,7 +168,7 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   direct.push(readsRecurring.dueRecurring('2100-12-31'))
   // 口座の内訳(表 AB)。写しに残高の更新が無ければホームの口が読まないので、直接流す
   direct.push(readsContributions.extras(['extra']), weddingFund.weddingFundAmounts(), readsAccount.latestAccount(), emergencyFundDb.emergencyFund())
-  direct.push(readsAccount.cardExpensesByBilling(['extra'], ['wedding'], '2000-01'), readsAccount.spentOfKindsUntil(['wedding'], to))
+  direct.push(readsAccount.cardExpensesByBilling(['extra'], '2000-01'))
   direct.push(readsAccount.carriedReserve(['variable'], thisMonth), readsAccount.monthRestNotCarried(['variable'], thisMonth), readsAccount.fixedAheadThisMonth(['fixed'], '2100-12-31'))
   for (const r of direct) {
     try {

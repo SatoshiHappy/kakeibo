@@ -31,13 +31,17 @@ describe('商品カテゴリの並びを動かす', () => {
 })
 
 describe('商品カテゴリの小窓の種類の選択肢(表 M)', () => {
-  it('足すとき・表 M の種類の商品カテゴリを直すときは表 M の並び', () => {
-    const all = [['variable', '変動費'], ['fixed', '固定費'], ['extra', '特別費'], ['wedding', '結婚資金から'], ['savings', 'へそくりから']]
-    expect(kindOptions(null).map((k) => [k.code, k.label])).toEqual(all)
-    expect(kindOptions('savings').map((k) => [k.code, k.label])).toEqual(all)
+  it('足すとき・選べる種類の商品カテゴリを直すときは、表 M の並びの選べる種類だけ(結婚資金からは出さない)', () => {
+    const selectable = [['variable', '変動費'], ['fixed', '固定費'], ['extra', '特別費'], ['savings', 'へそくりから']]
+    expect(kindOptions(null).map((k) => [k.code, k.label])).toEqual(selectable)
+    expect(kindOptions('savings').map((k) => [k.code, k.label])).toEqual(selectable)
+  })
+  it('M5: 選べない種類(結婚資金から)の商品カテゴリを直すときは、その code も選択肢の最後に残す', () => {
+    expect(kindOptions('wedding').at(-1)).toEqual({ code: 'wedding', label: '結婚資金から' })
+    expect(kindOptions('wedding')).toHaveLength(5)
   })
   it('M0: 表 M に無い種類の商品カテゴリを直すときは、その code も選択肢に残す(名前だけ直して種類を書き換えないため)', () => {
     expect(kindOptions('loan').at(-1)).toEqual({ code: 'loan', label: 'loan' })
-    expect(kindOptions('loan')).toHaveLength(6)
+    expect(kindOptions('loan')).toHaveLength(5)
   })
 })

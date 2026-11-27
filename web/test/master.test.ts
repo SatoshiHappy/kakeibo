@@ -65,6 +65,9 @@ describe('商品カテゴリ', () => {
     expect((await request('/api/item-categories', json('POST', { name: '犬' }))).status).toBe(400)
     expect(await (await request('/api/item-categories', json('POST', { name: '犬', kind: 'monthly' }))).json()).toEqual({ error: 'invalid_kind' })
     expect(await (await request('/api/item-categories/1', json('PATCH', { kind: 'monthly' }))).json()).toEqual({ error: 'invalid_kind' })
+    // 表 M の M5: 参照の表にあっても、選べない種類(結婚資金から)には足す・変えるとも 400
+    expect(await (await request('/api/item-categories', json('POST', { name: '犬', kind: 'wedding' }))).json()).toEqual({ error: 'invalid_kind' })
+    expect(await (await request('/api/item-categories/1', json('PATCH', { kind: 'wedding' }))).json()).toEqual({ error: 'invalid_kind' })
     const { itemCategories } = await (await get('/api/item-categories')).json<{ itemCategories: { id: number; kind: string }[] }>()
     expect(itemCategories.find((c) => c.id === 1)!.kind).toBe('variable')
   })

@@ -11,9 +11,9 @@ export function accountRows(a: Account): AccountRow[] {
   return [
     { label: '口座残高', amount: a.balance.amount, formula: null },
     ...(a.emergency !== 0 ? [{ label: 'もしもの時のお金', amount: -a.emergency, formula: null }] : []),
-    { label: '結婚資金', amount: -a.wedding, formula: '結婚資金 = 今月までの結婚資金の月の額の計 − 結婚資金から払った額' },
+    { label: '結婚資金', amount: -a.wedding, formula: '結婚資金 = 今月までの結婚資金の月の額の計' },
     { label: '固定費', amount: -a.fixed, formula: '固定費 = 今月の固定費のうち、まだ出ていない分の計' },
-    { label: '今月の支出', amount: -a.cardUnbilled, formula: '今月の支出 = まだ引き落とされていないカードの支出 − 特別費 − 結婚資金から払った額' },
+    { label: '今月の支出', amount: -a.cardUnbilled, formula: '今月の支出 = まだ引き落とされていないカードの支出 − 特別費' },
     ...(a.receivable !== 0 ? [{ label: '振込予定', amount: a.receivable, formula: '振込予定 = 今月までの負担額(上乗せ・立て替えを含む)− 振り込んだ額' }] : []),
     { label: '取り置き', amount: -a.reserved, formula: '取り置き = 繰り越す商品カテゴリの、最初の月から今月までの予算の計 − 支出の計' },
     { label: '残り予算', amount: -a.budgetRest, formula: '残り予算 = 今月の変動費の予算 − 今月の変動費の支出(負なら 0)' },
