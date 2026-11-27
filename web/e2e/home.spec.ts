@@ -69,9 +69,13 @@ test('口座の内訳: へそくりが負なら赤、結婚資金に足りなけ
   await expect(card.locator('.savings-total')).toHaveText(yen(-25000))
   await expect(card.locator('.savings-total')).toHaveClass(/\bbad\b/)
   await expect(card.getByText(`結婚資金に ${yen(25000)} 足りません`)).toBeVisible()
-  await card.getByText('内訳').click()
-  await expect(card.getByText('口座残高')).toBeVisible()
-  await expect(card.getByText('残り予算')).toBeVisible()
+  await card.getByText('内訳', { exact: true }).click()
+  const rows = card.locator('dl.acct')
+  await expect(rows.getByText('口座残高', { exact: true })).toBeVisible()
+  await expect(rows.getByText('残り予算', { exact: true })).toBeVisible()
+  // 内訳のある時も i ボタンで計算式を出す
+  await card.getByRole('button', { name: 'へそくりの説明' }).click()
+  await expect(page.getByRole('note', { name: 'へそくりの説明' }).getByText('へそくり = 口座残高 − もしもの時のお金', { exact: false })).toBeVisible()
 })
 
 test('口座の内訳: 残高を入れると、今日の残高からへそくりを出す(表 AD の AD1)', async ({ page }) => {
