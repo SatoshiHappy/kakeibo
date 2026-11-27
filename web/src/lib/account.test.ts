@@ -26,6 +26,11 @@ describe('表 AB 口座の内訳の出し方', () => {
       ['残り予算', -10000],
     ])
   })
+  it('AB2: 計算式(i ボタン)は計算する行だけ。入れた額そのままの口座残高・もしもの時のお金には無い', () => {
+    const rows = accountRows(a({ emergency: 1, receivable: 1 }))
+    expect(rows.filter((r) => r.formula === null).map((r) => r.label)).toEqual(['口座残高', 'もしもの時のお金'])
+    for (const r of rows) if (r.formula !== null) expect(r.formula.startsWith(`${r.label} = `)).toBe(true)
+  })
   it('AB2: もしもの時のお金は 0 でなければ口座残高の次に出す', () => {
     expect(accountRows(a({ emergency: 200000 }))[1]).toMatchObject({ label: 'もしもの時のお金', amount: -200000 })
   })

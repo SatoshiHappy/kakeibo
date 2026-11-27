@@ -172,12 +172,11 @@ function Donut({ slices }: { slices: Slice[] }) {
   )
 }
 
-/** へそくりの計算式の説明(AB1・AB2〜AB4 の両方。各行の中身は内訳の行の i ボタン) */
+/** へそくりの計算式(AB1・AB2〜AB4 の両方。各行の式は内訳の行の i ボタン) */
 function HesokuriTip() {
   return (
-    <InfoTip label="へそくりの説明">
+    <InfoTip label="へそくりの計算式">
       <p>へそくり = 口座残高 − もしもの時のお金 − 結婚資金 − 固定費 − 今月の支出 + 振込予定 − 取り置き − 残り予算</p>
-      <p>月末に残高を入れた時点の額で固まり、次に入れるまで変わりません。</p>
     </InfoTip>
   )
 }
@@ -232,9 +231,11 @@ function AccountPanel({ account }: { account: Account | null }) {
               <div key={r.label} className="lrow sub">
                 <dt className="infoline">
                   {r.label}
-                  <InfoTip label={`${r.label}の説明`}>
-                    <p>{r.note}</p>
-                  </InfoTip>
+                  {r.formula !== null && (
+                    <InfoTip label={`${r.label}の計算式`}>
+                      <p>{r.formula}</p>
+                    </InfoTip>
+                  )}
                 </dt>
                 <dd className="num">{yen(r.amount)}</dd>
               </div>
