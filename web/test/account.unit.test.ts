@@ -35,15 +35,15 @@ describe('表 AD 残高を入れたときの内訳', () => {
     expect(snapshotOf(base({ cardExpenses: feb, today: '2027-03-01' })).cardUnbilled).toBe(50)
     expect(snapshotOf(base({ cardExpenses: feb, today: '2027-03-02' })).cardUnbilled).toBe(0)
   })
-  it('引き落とし前のカードの特別費は 1 件ずつ、まだ振り込まれていない上乗せの分(その特別費の額まで)を今月の支出と振込予定から除く(額との差 −1・0・1)', () => {
+  it('引き落とし前のカードの特別費は全部を今月の支出から除き、1 件ずつ、まだ振り込まれていない上乗せの分(その特別費の額まで)を振込予定からも除く(額との差 −1・0・1)', () => {
     const at = (pending: number) => snapshotOf(base({ cardExpenses: [card('2027-01', 5000, 300, 0, 1)], receivable: 1000, pendingExtras: new Map([[1, pending]]) }))
-    expect(at(299)).toMatchObject({ cardUnbilled: 5000 - 299, receivable: 1000 - 299 })
+    expect(at(299)).toMatchObject({ cardUnbilled: 5000 - 300, receivable: 1000 - 299 })
     expect(at(300)).toMatchObject({ cardUnbilled: 5000 - 300, receivable: 1000 - 300 })
     expect(at(301)).toMatchObject({ cardUnbilled: 5000 - 300, receivable: 1000 - 300 })
-    // 上乗せを振り込み済み(まだの上乗せが 0)なら除かない(お金は口座にあり、引き落としを待つ)
-    expect(at(0)).toMatchObject({ cardUnbilled: 5000, receivable: 1000 })
-    // ほかの支出(財布で払った特別費など)のまだの上乗せは、このカードの特別費から除かない
-    expect(snapshotOf(base({ cardExpenses: [card('2027-01', 5000, 300, 0, 1)], receivable: 1000, pendingExtras: new Map([[2, 10000]]) }))).toMatchObject({ cardUnbilled: 5000, receivable: 1000 })
+    // 上乗せを振り込み済み・精算済み(まだの上乗せが 0)でも今月の支出から除き、振込予定は変えない
+    expect(at(0)).toMatchObject({ cardUnbilled: 5000 - 300, receivable: 1000 })
+    // ほかの支出(財布で払った特別費など)のまだの上乗せは、振込予定から除かない
+    expect(snapshotOf(base({ cardExpenses: [card('2027-01', 5000, 300, 0, 1)], receivable: 1000, pendingExtras: new Map([[2, 10000]]) }))).toMatchObject({ cardUnbilled: 5000 - 300, receivable: 1000 })
   })
   it('引き落とし前のカードの特別費は今月の支出と振込予定から、結婚資金からは今月の支出から除き結婚資金に足す(引き落とし済みの分は除かない)', () => {
     const s = snapshotOf(

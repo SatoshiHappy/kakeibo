@@ -88,7 +88,7 @@ describe('表 AD 残高の更新', () => {
 })
 
 describe('表 AB 口座の内訳', () => {
-  it('口座残高 − 結婚資金 − 固定費 − 今月の支出 + 振込予定 − 取り置き − 残り予算 = へそくり。引き落とし前のカードの特別費・結婚資金からは 2 つの行から同じ額を除く', async () => {
+  it('口座残高 − 結婚資金 − 固定費 − 今月の支出 + 振込予定 − 取り置き − 残り予算 = へそくり。引き落とし前のカードの特別費は今月の支出から全部除き、まだの上乗せは振込予定からも除く。結婚資金からは結婚資金に足す', async () => {
     const a = await me(alice)
     const b = await me(bob)
     await at(() => ok(send(alice, 'PUT', `/api/contributions/${a}`, { fromMonth: '2026-11', contribution: 180000 })))
@@ -129,9 +129,10 @@ describe('表 AB 口座の内訳', () => {
     await expense('2026-12-06', 1, 9000, 'rakuten_card')
     expect(await accountOf()).toMatchObject({ receivable: 420000, cardUnbilled: 11000, budgetRest: 45000 })
     // 振込が入った残高を入れ直すと、口座残高と振込予定が同じ額だけ動く(使った 9,000 は今月の支出と残り予算で打ち消す)。
-    // ボブの上乗せ 4,000 は振り込み済みなので、引き落とし前の特別費のうち除くのはアリスの 6,000 だけ
+    // 特別費は全部を今月の支出から除く。振込予定から除くのはまだのアリスの上乗せ 6,000 だけ(ボブの 4,000 は振り込み済みで口座にあり、
+    // 引き落としで減るのを数えないので、へそくりがその分多く出る = §4.17 の代償)
     await ok(balance(524000, '2026-12-10T03:02:00Z'))
-    expect(await accountOf('2026-12-10T03:02:00Z')).toMatchObject({ receivable: 430000 - 124000 - 6000, cardUnbilled: 8000 + 3000 + 9000 + 4000, budgetRest: 36000, hesokuri: 547000 })
+    expect(await accountOf('2026-12-10T03:02:00Z')).toMatchObject({ receivable: 430000 - 124000 - 6000, cardUnbilled: 8000 + 3000 + 9000, budgetRest: 36000, hesokuri: 547000 + 4000 })
   })
   it('AB4: 口座残高が結婚資金に 1 円足りなければ 1、ちょうどなら 0。へそくりは −1・0・1', async () => {
     await at(() => ok(send(alice, 'PUT', '/api/contributions/wedding-fund', { fromMonth: '2026-12', amount: 75000 })))

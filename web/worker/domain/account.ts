@@ -58,18 +58,20 @@ export function weddingTotal(fund: ContributionAmount[], thisMonth: string): num
 
 /**
  * 表 AD の AD1: 残高を入れたときの内訳。引き落とし前のカードの支出(引き落としの日が今日以後)のうち、
- * 特別費は 1 件ずつ、まだ振り込まれていない上乗せの分(その特別費の額まで)を今月の支出と振込予定から、結婚資金からは今月の支出から除いて結婚資金に足す(どちらもへそくりを変えない)
+ * 特別費は全部を今月の支出から除き(2026-11-27 ユーザー回答「楽天カードだろうとも特別費は除外するべき」)、1 件ずつ、まだ振り込まれていない上乗せの分(その特別費の額まで)を振込予定からも除く。
+ * 結婚資金からは今月の支出から除いて結婚資金に足す(へそくりを変えない)
  */
 export function snapshotOf(i: SnapshotInput): Snapshot {
   const unbilled = i.cardExpenses.filter((e) => cardDebitOn(e.billingMonth) >= i.today)
   const sum = (pick: (e: SnapshotInput['cardExpenses'][number]) => number) => unbilled.reduce((s, e) => s + pick(e), 0)
-  const extra = sum((e) => Math.max(Math.min(e.extra, i.pendingExtras.get(e.id) ?? 0), 0))
+  const extra = sum((e) => e.extra)
+  const pendingExtra = sum((e) => Math.max(Math.min(e.extra, i.pendingExtras.get(e.id) ?? 0), 0))
   const wedding = sum((e) => e.wedding)
   return {
     wedding: weddingTotal(i.weddingFund, i.today.slice(0, 7)) - i.weddingSpent + wedding,
     fixed: i.fixed,
     cardUnbilled: sum((e) => e.amount) - extra - wedding,
-    receivable: i.receivable - extra,
+    receivable: i.receivable - pendingExtra,
     reserved: i.reserved,
     budgetRest: i.budgetRest,
   }
