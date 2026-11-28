@@ -1,14 +1,14 @@
 // 世帯ごとの SQLite の DO(基盤 §9)。起きる時に表 IM(取り込み)と移行(§9.4)を当て、書き出し(§9.5)を運用のバケットに置く。
-// ctx.storage と運用のバケット(env.OPS)に触れてよいのは、このファイルと db/run.ts(と Cron の一覧の 1 つのファイル)だけ(lint)
+// ctx.storage に触れてよいのはこのファイルと db/run.ts の tx だけ、運用のバケット(env.OPS)はこのファイルと Cron の 1 つのファイルだけ(lint)
 import { DurableObject } from 'cloudflare:workers'
 import { CONTRACT_VERSION } from '../shared/contract-version'
 import { nowIso } from '../shared/dates'
 import { must } from '../shared/must'
 import { MIGRATIONS } from './db/migration-files'
 import { tx } from './db/run'
-import { AFTER_IMPORT, afterImportPending, appliedMigrations, applyMigration, clearAfterImport, ensureInternal, importSnapshot, isBlank, metaValue, readSnapshot, snapshotSchema, type Snapshot } from './db/store'
-import { importRefusal, migrationPlan, parseStoreName, type HouseholdKey } from './domain/store'
-import type { Bindings } from './types'
+import { AFTER_IMPORT, afterImportPending, appliedMigrations, applyMigration, clearAfterImport, ensureInternal, importSnapshot, isBlank, metaValue, opRecord, readSnapshot, recordOp, snapshotSchema, type Snapshot } from './db/store'
+import { importRefusal, isListedStore, migrationPlan, parseOpFile, parseStoreName, writesRecords, type HouseholdKey } from './domain/store'
+import { writesFrozen, type Bindings } from './types'
 
 /** 名前ごとに残す書き出しの履歴の数(§9.5。最後の 1 つは消さない) */
 const HISTORY_KEEP = 30
@@ -23,6 +23,9 @@ async function sha256(text: string): Promise<string> {
 }
 
 export type ExportResult = { key: string; fingerprint: string }
+
+/** 世帯の DO の stub を取る 1 つの関数(置き場所の希望を渡す。DO はできた後に動かない = 基盤 §9.3) */
+export const storeStub = (env: Bindings, name: string) => env.HOUSEHOLD.getByName(name, { locationHint: 'apac' })
 
 export class HouseholdStore extends DurableObject<Bindings> {
   private readonly name: string
@@ -41,6 +44,43 @@ export class HouseholdStore extends DurableObject<Bindings> {
   async exportNow(): Promise<ExportResult> {
     await this.ready()
     return this.writeExport()
+  }
+
+  /**
+   * 運用の操作のファイルを 1 つ流す(表 OW の OW2〜OW5)。呼ぶのは Cron のファイルだけ(呼べる名前は呼ぶ側が見る = OW1)。
+   * 1 つの操作の正本は記録の表で、結果のファイルはその写し(何度置き直しても同じ中身)。投げたら呼ぶ側が do_failed を置く(OW6)
+   */
+  async runOp(fileKey: string): Promise<void> {
+    await this.ready()
+    const dir = `ops/${this.name}/`
+    const file = fileKey.slice(dir.length)
+    if (!fileKey.startsWith(dir) || file === '' || file.includes('/')) throw new Error('op_not_mine')
+    const { kind, suffix } = parseOpFile(file)
+    // OW2(Cron も飛ばすが、凍結を出す前に始まった回の呼び出しもここで止める)
+    if (writesFrozen(this.env) && isListedStore(this.name) && writesRecords(suffix)) return
+    const obj = await this.env.OPS.get(fileKey)
+    if (!obj) return // 前の呼び出しが流してどけた
+    const body = await obj.text()
+    const resultKey = `results/${this.name}/${file}`
+    const finish = async (content: Record<string, unknown>) => {
+      await this.env.OPS.put(`${resultKey}.result.json`, JSON.stringify({ file, ...content }))
+      await this.env.OPS.delete(`${resultKey}.do_failed.json`) // 結果は 1 つだけ残す(Cron は結果が無いときだけ do_failed を置く)
+      // どけ先に前の同じ名前があれば残す(OW4 で置き直された中身は流していない = どけ先は流した文のまま)
+      if ((await this.env.OPS.head(`${dir}done/${file}`)) === null) await this.env.OPS.put(`${dir}done/${file}`, body)
+      await this.env.OPS.delete(fileKey)
+    }
+    if (kind === null) return finish({ ok: false, error: 'invalid_op' }) // OW3(記録しない。中身はファイルの名前だけで決まる)
+    if (tx(this.ctx.storage, (db) => opRecord(db, file)) === null) {
+      const exported = await this.writeExport() // OW5
+      // 回が重なって先に記録があれば、先の記録を残す(結果は記録を読み直して作る)
+      tx(this.ctx.storage, (db) => recordOp(db, file, { kind, ok: true, error: null, result: { export: exported } }, nowIso()))
+    }
+    // OW4 と、流した後: 記録から結果を作る
+    const rec = must(
+      tx(this.ctx.storage, (db) => opRecord(db, file)),
+      '流したか、前に流した記録がある',
+    )
+    return finish({ kind: rec.kind, ok: rec.ok, error: rec.error, ...rec.result, ranAt: rec.ranAt })
   }
 
   /**
@@ -161,7 +201,8 @@ export class HouseholdStore extends DurableObject<Bindings> {
     const prev = await this.env.OPS.head(latestKey)
     const prevHistory = prev?.customMetadata?.history
     // 同じ指紋の前の履歴が消えていたら(手の後片付けなど)置き直す(結果のキーが無いファイルを指さない)
-    const same = prev?.customMetadata?.fingerprint === fingerprint && prevHistory !== undefined && (await this.env.OPS.head(prevHistory)) !== null
+    const same =
+      prev?.customMetadata?.fingerprint === fingerprint && prevHistory !== undefined && prevHistory.startsWith(dir) && (await this.env.OPS.head(prevHistory)) !== null
     // 履歴のキーは時刻(ミリ秒)と指紋の頭(同じ時刻の違う中身を上書きしない。同じ中身は上で重なりを省く)
     const historyKey = same ? prevHistory : `${dir}${preciseStamp()}-${fingerprint.slice(0, 12)}.json`
     const content = JSON.stringify(snap)

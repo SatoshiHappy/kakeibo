@@ -1,6 +1,6 @@
 // 世帯の DO の名前と移行の段取り(worker/domain/store.ts。基盤 §9.3・§9.4・表 IM)
 import { describe, expect, it } from 'vitest'
-import { importRefusal, migrationPlan, parseStoreName } from '../worker/domain/store'
+import { CURRENT_STORES, importRefusal, isCallableStore, isListedStore, migrationPlan, parseOpFile, parseStoreName, writesRecords } from '../worker/domain/store'
 
 describe('DO の名前', () => {
   it('<世帯のキー>-<1 から始まる番号> を読み、形が違う・知らないキーなら null', () => {
@@ -35,5 +35,43 @@ describe('取り込みファイルの頭(表 IM の IM3)', () => {
     expect(importRefusal({ householdKey: 'mother', migrations: ['x'] }, 'family', code)).toBe('household_key_mismatch')
     expect(importRefusal({ householdKey: 'family', migrations: ['0002_b'] }, 'family', code)).toBe('migrations_not_prefix')
     expect(importRefusal({ householdKey: 'family', migrations: [...code, '0003_c'] }, 'family', code)).toBe('migrations_not_prefix')
+  })
+})
+
+describe('運用が呼べる DO の名前(基盤 §9.3)', () => {
+  const current = { family: 'family-2', mother: 'mother-1' } as const
+  it('一覧の名前と、同じ世帯のキーで一覧の番号より大きい番号は呼べる。小さい番号・形が違う名前は呼べない', () => {
+    expect(isCallableStore('family-2', current)).toBe(true)
+    expect(isCallableStore('family-3', current)).toBe(true)
+    expect(isCallableStore('family-1', current)).toBe(false)
+    expect(isCallableStore('mother-1', current)).toBe(true)
+    expect(isCallableStore('friend-9', current)).toBe(false)
+    expect(isCallableStore('family', current)).toBe(false)
+  })
+  it('凍結が止めるのは一覧の名前だけ', () => {
+    expect(isListedStore('family-2', current)).toBe(true)
+    expect(isListedStore('family-3', current)).toBe(false)
+  })
+})
+
+describe('操作のファイルの名前(表 OW の OW3)', () => {
+  it('<id>.<種類>(id = 英数字・_・-、種類を知っている = export)なら種類を返し、ほかは null(生の SQL の種類は無い)。suffix は最初の . の後', () => {
+    expect(parseOpFile('a1.export')).toEqual({ kind: 'export', suffix: 'export' })
+    expect(parseOpFile('b_2-x.export')).toEqual({ kind: 'export', suffix: 'export' })
+    for (const bad of ['c.api', 'd.sql', 'x.y.export', 'nokind', '.export', 'x.EXPORT', 'x.export.', 'x..export', 'あ.export']) expect(parseOpFile(bad).kind, bad).toBeNull()
+    expect(parseOpFile('x.y.export').suffix).toBe('y.export')
+    expect(parseOpFile('nokind').suffix).toBe('')
+  })
+  it('凍結が止める種類は api だけ(家族の記録を書きうる)', () => {
+    expect(writesRecords('api')).toBe(true)
+    expect(writesRecords('export')).toBe(false)
+    expect(writesRecords('sql')).toBe(false)
+    expect(writesRecords('y.api')).toBe(false)
+  })
+})
+
+describe('世帯のキー → 今の DO の名前(基盤 §9.3)', () => {
+  it('今の名前を固める(名前はデータの宛先。変えるのは戻しの手順 = §8.3 のときだけ、このテストも意図して直す)', () => {
+    expect(CURRENT_STORES).toEqual({ family: 'family-1', mother: 'mother-1' })
   })
 })

@@ -58,5 +58,6 @@
   "observability": { "enabled": true },
   // 毎日の判定(繰り返し入力 = データと照合 表 Q・在庫の通知 = 表 N)。世帯ごとに 1 つ(worker/households.ts の cron と同じ値)。
   // 家族 = 毎日 9 時(日本時間)= 0 時(UTC)、母 = 9 時 5 分
-  "triggers": { "crons": ["0 0 * * *", "5 0 * * *"] }
+  // 10 分おき = 運用の操作のファイルを見る(基盤 §9.5 の規則 W。worker/ops-cron.ts の OPS_CRON と同じ値)
+  "triggers": { "crons": ["0 0 * * *", "5 0 * * *", "3,13,23,33,43,53 * * * *"] }
 }

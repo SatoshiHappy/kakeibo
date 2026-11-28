@@ -36,7 +36,8 @@
       ],
       "excludeFiles": [
         "worker/db/run.ts",
-        "worker/household-store.ts"
+        "worker/household-store.ts",
+        "worker/ops-cron.ts"
       ],
       "rules": {
         "no-restricted-properties": [
@@ -72,6 +73,10 @@
           {
             "property": "transactionSync",
             "message": "transactionSync を呼ぶのは worker/db/run.ts の tx だけ(基盤 §9.2 の R1)"
+          },
+          {
+            "property": "HOUSEHOLD",
+            "message": "世帯の DO の stub は worker/household-store.ts の storeStub だけで取る(置き場所の希望を渡す・呼ぶ所を絞る = 基盤 §9.3)"
           }
         ]
       }
@@ -98,6 +103,10 @@
           {
             "property": "storage",
             "message": "DO のストレージに触れるのは worker/household-store.ts と worker/db/run.ts の tx だけ(基盤 §9.2 の R1)"
+          },
+          {
+            "property": "HOUSEHOLD",
+            "message": "世帯の DO の stub は worker/household-store.ts の storeStub だけで取る(置き場所の希望を渡す・呼ぶ所を絞る = 基盤 §9.3)"
           }
         ]
       }
@@ -132,6 +141,48 @@
           {
             "property": "transactionSync",
             "message": "transactionSync を呼ぶのは worker/db/run.ts の tx だけ(基盤 §9.2 の R1)"
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "worker/ops-cron.ts"
+      ],
+      "rules": {
+        "no-restricted-properties": [
+          "error",
+          {
+            "property": "prepare",
+            "message": "D1 に文を流すのは worker/db/run.ts の run だけ(基盤 §8.1)。文は worker/db/ の層に read・write で置く"
+          },
+          {
+            "property": "batch",
+            "message": "D1 に文を流すのは worker/db/run.ts の run だけ(基盤 §8.1)。文は worker/db/ の層に read・write で置く"
+          },
+          {
+            "property": "exec",
+            "message": "D1 に文を流すのは worker/db/run.ts の run だけ(基盤 §8.1)。文は worker/db/ の層に read・write で置く。正規表現は String.prototype.match を使う"
+          },
+          {
+            "property": "DB",
+            "message": "世帯の D1 は入口が選んだ c.var.db か、worker/households.ts の households が渡すものだけを使う(基盤 §3.3。env.DB を読むと、ほかの世帯の要求が家族の D1 を読む)"
+          },
+          {
+            "property": "DB_MOTHER",
+            "message": "世帯の D1 は入口が選んだ c.var.db か、worker/households.ts の households が渡すものだけを使う(基盤 §3.3)"
+          },
+          {
+            "property": "storage",
+            "message": "DO のストレージに触れるのは worker/household-store.ts と worker/db/run.ts の tx だけ(基盤 §9.2 の R1)"
+          },
+          {
+            "property": "transactionSync",
+            "message": "transactionSync を呼ぶのは worker/db/run.ts の tx だけ(基盤 §9.2 の R1)"
+          },
+          {
+            "property": "HOUSEHOLD",
+            "message": "世帯の DO の stub は worker/household-store.ts の storeStub だけで取る(置き場所の希望を渡す・呼ぶ所を絞る = 基盤 §9.3)"
           }
         ]
       }

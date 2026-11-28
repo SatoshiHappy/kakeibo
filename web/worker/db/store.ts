@@ -4,20 +4,27 @@ import { z } from 'zod'
 import type { MigrationFile } from './migration-files'
 import type { SqlValue, TxDb } from './run'
 
-/** 器の表(書き出しに入れない。名前の頭 `_kakeibo_` で分ける) */
-const INTERNAL_PREFIX = '_kakeibo_'
 const CREATE_INTERNAL = `
 CREATE TABLE IF NOT EXISTS _kakeibo_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL) STRICT;
-CREATE TABLE IF NOT EXISTS _kakeibo_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;`
+CREATE TABLE IF NOT EXISTS _kakeibo_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+CREATE TABLE IF NOT EXISTS _kakeibo_ops (file TEXT PRIMARY KEY, kind TEXT NOT NULL, ok INTEGER NOT NULL CHECK (ok IN (0, 1)), error TEXT, result TEXT NOT NULL, ran_at TEXT NOT NULL) STRICT;`
 
 /** DO の生まれ(表 IM の取り込みファイルの頭)。書き出しの頭はいつも export(§9.5) */
 export const SOURCES = ['d1_copy', 'export', 'blank'] as const
 export type Source = (typeof SOURCES)[number]
 
-/** 書き出しに入れない名前の頭(DO の内部・SQLite の内部・器の表) */
-const EXCLUDED = ['_cf_', 'sqlite_', INTERNAL_PREFIX]
+/** 器の表(ちょうどこの 3 つ。ほかの `_kakeibo_` の名前は家族の記録と同じに書き出す = 隠れた状態を作らない。表 OW) */
+const INTERNAL_TABLES = ['_kakeibo_migrations', '_kakeibo_meta', '_kakeibo_ops'] as const
+/** 書き出しに入れない物(DO の内部・SQLite の内部の名前の頭と、器の 3 つの表そのもの。器の表の上のトリガーなど、ほかの物は書き出す = 表 OW) */
+const isExcluded = (o: { type: string; name: string }) =>
+  o.name.startsWith('_cf_') || o.name.startsWith('sqlite_') || (o.type === 'table' && (INTERNAL_TABLES as readonly string[]).includes(o.name))
 
-const sqlValue = z.union([z.string(), z.number(), z.null()])
+/** 文の中の文字の値・名前の引用・注釈を除く(AUTOINCREMENT の語を、表の定義の語としてだけ見る) */
+const withoutLiterals = (sql: string) => sql.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g, ' ')
+
+/** 取り込みが受ける値 = 書き出しが出しうる値だけ(文字・安全な整数・null。exportable と同じ規則。受けたのに書き出せない DO を作らない) */
+const safeInt = z.number().refine(Number.isSafeInteger)
+const sqlValue = z.union([z.string(), safeInt, z.null()])
 /** 書き出し・取り込みファイルの形(§9.5)。表 IM の IM3 は、この形に合わないファイルを断る */
 export const snapshotSchema = z
   .strictObject({
@@ -25,7 +32,7 @@ export const snapshotSchema = z
     format: z.literal(1),
     householdKey: z.string().min(1),
     migrations: z.array(z.string()),
-    sqliteSequence: z.array(z.tuple([z.string(), z.number().int()])),
+    sqliteSequence: z.array(z.tuple([z.string(), safeInt])),
     source: z.enum(SOURCES),
     codeVersion: z.string(),
     exportedAt: z.string(),
@@ -37,10 +44,18 @@ export const snapshotSchema = z
   // 行の値の数 = 列の数・行を持つ表は schema の表・器の表と内部の表を持たない(表 IM の IM3。器の表の値をファイルが書き換えない)
   .superRefine((snap, ctx) => {
     const tables = new Set(snap.schema.filter((o) => o.type === 'table').map((o) => o.name))
-    for (const o of snap.schema) if (EXCLUDED.some((p) => o.name.startsWith(p))) ctx.addIssue({ code: 'custom', message: `除く表: ${o.name}` })
+    for (const o of snap.schema) if (isExcluded(o)) ctx.addIssue({ code: 'custom', message: `除く表: ${o.name}` })
     for (const t of snap.tables) {
       if (!tables.has(t.name)) ctx.addIssue({ code: 'custom', message: `schema に無い表: ${t.name}` })
       if (t.rows.some((r) => r.length !== t.columns.length)) ctx.addIssue({ code: 'custom', message: `列の数と合わない行: ${t.name}` })
+    }
+    // sqlite_sequence は書き出しが出しうる形だけ: 名前は重ならず、schema の AUTOINCREMENT の表だけを指す(SQLite がほかの表に行を作らない)
+    const autoincrement = new Set(snap.schema.filter((o) => o.type === 'table' && /\bAUTOINCREMENT\b/i.test(withoutLiterals(o.sql))).map((o) => o.name))
+    const seen = new Set<string>()
+    for (const [name] of snap.head.sqliteSequence) {
+      if (!autoincrement.has(name)) ctx.addIssue({ code: 'custom', message: `AUTOINCREMENT の表でない sqlite_sequence: ${name}` })
+      if (seen.has(name)) ctx.addIssue({ code: 'custom', message: `重なる sqlite_sequence: ${name}` })
+      seen.add(name)
     }
   })
 
@@ -107,8 +122,15 @@ function userObjects(db: TxDb) {
   return db
     .query('SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL')
     .map((r) => ({ type: String(r.type) as keyof typeof order, name: String(r.name), sql: String(r.sql) }))
-    .filter((o) => !EXCLUDED.some((p) => o.name.startsWith(p)))
+    .filter((o) => !isExcluded(o))
     .sort((a, b) => order[a.type] - order[b.type] || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+}
+
+/** 書き出しに入る値(文字・安全な整数・null)だけを通す。BLOB(ArrayBuffer)・無限大・大きな整数は JSON で形が変わるので投げる */
+function exportable(table: string, value: unknown): string | number | null {
+  // 表に REAL の列は無いので、数は安全な整数だけ(2^53 を超えると JSON で丸まり、取り込んだ値が元と違う)
+  if (value === null || typeof value === 'string' || (typeof value === 'number' && Number.isSafeInteger(value))) return value
+  throw new Error(`unexportable_value: ${table}`)
 }
 
 const quote = (name: string) => `"${name.replace(/"/g, '""')}"`
@@ -120,19 +142,26 @@ export function readSnapshot(db: TxDb): Omit<Snapshot, 'head'> & { migrations: s
     .filter((o) => o.type === 'table')
     .map((t) => {
       const columns = db.query(`SELECT name FROM pragma_table_info(?) ORDER BY cid`, t.name).map((r) => String(r.name))
-      const rows = db.query(`SELECT * FROM ${quote(t.name)} ORDER BY rowid`).map((r) => columns.map((c) => r[c] ?? null))
+      const rows = db.query(`SELECT * FROM ${quote(t.name)} ORDER BY rowid`).map((r) => columns.map((c) => exportable(t.name, r[c] ?? null)))
       return { name: t.name, columns, rows }
     })
   const hasSequence = db.query("SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'").length > 0
   const sqliteSequence: [string, number][] = hasSequence
-    ? db.query('SELECT name, seq FROM sqlite_sequence ORDER BY name').map((r) => [String(r.name), Number(r.seq)])
+    ? db.query('SELECT name, seq FROM sqlite_sequence ORDER BY name').map((r) => {
+        const name = exportable('sqlite_sequence', r.name)
+        const seq = exportable('sqlite_sequence', r.seq)
+        if (typeof name !== 'string' || typeof seq !== 'number') throw new Error('unexportable_value: sqlite_sequence')
+        return [name, seq]
+      })
     : []
   return { schema, tables, migrations: appliedMigrations(db), sqliteSequence }
 }
 
 /**
  * 表 IM の IM4: まっさらな DO に取り込みファイルを入れ、残りの移行を当てる(1 つの tx の中で呼ぶ)。
- * 順(§9 の表 IM): defer_foreign_keys → 表 → 行 → sqlite_sequence → 索引・トリガー → 版の行 → 残りの移行 → foreign_key_check
+ * 順(§9 の表 IM の IM4): defer_foreign_keys → 表 → 行 → sqlite_sequence(行が入れた値以上を確かめて頭の値に置き換える)→ 版の行と出どころ
+ * → 索引・トリガー・VIEW → 作った物の名前と文がファイルの schema と同じ → 読み戻した行と sqlite_sequence がファイルと同じ → 残りの移行
+ * → foreign_key_check
  */
 export function importSnapshot(db: TxDb, snap: Snapshot, remaining: readonly MigrationFile[], now: string) {
   db.query('PRAGMA defer_foreign_keys = ON')
@@ -142,17 +171,72 @@ export function importSnapshot(db: TxDb, snap: Snapshot, remaining: readonly Mig
     const sql = `INSERT INTO ${quote(t.name)} (${t.columns.map(quote).join(', ')}) VALUES (${t.columns.map(() => '?').join(', ')})`
     for (const row of t.rows) db.query(sql, ...(row as SqlValue[]))
   }
-  if (snap.head.sqliteSequence.length > 0) {
+  // 行を入れると SQLite が seq を自動で入れる(= 表の行の最大の rowid)。頭の値はそれ以上でなければならない(足りないと、消した id を
+  // 使い直す = 移行 0010 が止めていること)。足りなければ形が違うファイルとして断り、合えば頭の値に置き換える(この時点の行はファイルの表だけ)
+  const hasSequence = db.query("SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'").length > 0
+  if (!hasSequence && snap.head.sqliteSequence.length > 0) throw new Error('import_sequence_mismatch')
+  if (hasSequence) {
+    const head = new Map(snap.head.sqliteSequence)
+    for (const r of db.query('SELECT name, seq FROM sqlite_sequence')) {
+      const want = head.get(String(r.name))
+      if (want === undefined || want < Number(r.seq)) throw new Error('import_sequence_mismatch')
+    }
     db.query('DELETE FROM sqlite_sequence')
     for (const [name, seq] of snap.head.sqliteSequence) db.query('INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)', name, seq)
   }
-  for (const o of snap.schema) if (o.type !== 'table') db.query(o.sql)
+  // 器の表は、ファイルの索引・トリガーを作る前に書く(器の表の上のトリガーが取り込みで動かない = 書き出しのとおりに戻る)
   for (const name of snap.head.migrations) db.query('INSERT INTO _kakeibo_migrations (name, applied_at) VALUES (?, ?)', name, now)
   setMeta(db, 'source', snap.head.source)
   setMeta(db, AFTER_IMPORT, now)
+  for (const o of snap.schema) if (o.type !== 'table') db.query(o.sql)
+  // ファイルの文が、名札(type・name)のとおりの物だけを作ったこと(複数の文を書いた sql・取り違えた文を断る)
+  const sig = (o: { type: string; name: string; sql: string }) => `${o.type} ${o.name} ${o.sql}`
+  const made = userObjects(db).map(sig).sort()
+  const declared = snap.schema.map(sig).sort()
+  if (JSON.stringify(made) !== JSON.stringify(declared)) throw new Error('import_schema_mismatch')
+  // 入れた行と sqlite_sequence を書き出しと同じ読み方で読み戻し、ファイルとちょうど同じこと(取り込みが受けるのは書き出しが出しうる形だけ:
+  // 同じ表が 2 つ・表が欠ける・列の並びが違う・型が変わる値・振られた id を、1 つの照らしで断る)
+  // 読み戻しが投げた(型が変わって書き出しに出せない値・rowid の無い表)も、読み戻しがファイルと合わないことにする(理由の名前を 1 つに)
+  let back: ReturnType<typeof readSnapshot>
+  try {
+    back = readSnapshot(db)
+  } catch {
+    throw new Error('import_rows_mismatch')
+  }
+  const byText = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0)
+  const tablesJson = (ts: readonly { name: string }[]) => JSON.stringify([...ts].sort((a, b) => byText(a.name, b.name)))
+  const sequenceJson = (xs: readonly (readonly [string, number])[]) => JSON.stringify([...xs].sort((a, b) => byText(a[0], b[0])))
+  if (tablesJson(back.tables) !== tablesJson(snap.tables) || sequenceJson(back.sqliteSequence) !== sequenceJson(snap.head.sqliteSequence))
+    throw new Error('import_rows_mismatch')
+  // 残りの移行はふだんの起動と同じに当てる(器の表の上のトリガーも、ふだんの移行と同じに動く)
   for (const m of remaining) {
     db.query(m.sql)
     db.query('INSERT INTO _kakeibo_migrations (name, applied_at) VALUES (?, ?)', m.name, now)
   }
   checkForeignKeys(db)
+}
+
+export type OpRecord = { kind: string; ok: boolean; error: string | null; result: Record<string, unknown>; ranAt: string }
+
+/** 運用の操作の記録(表 OW の正本。ファイルの名前ごと。流していなければ null) */
+export function opRecord(db: TxDb, file: string): OpRecord | null {
+  const [row] = db.query('SELECT kind, ok, error, result, ran_at FROM _kakeibo_ops WHERE file = ?', file)
+  if (!row) return null
+  return { kind: String(row.kind), ok: row.ok === 1, error: row.error === null ? null : String(row.error), result: JSON.parse(String(row.result)) as Record<string, unknown>, ranAt: String(row.ran_at) }
+}
+
+/**
+ * 運用の操作を流したことを残す(同じファイルは 2 回流さない = 主キー。既にあれば何もしない = 回が重なったら先の記録を残す)。
+ * ok・error は api(S2.5a-3)の失敗した要求のため(export はいつも ok)
+ */
+export function recordOp(db: TxDb, file: string, op: Omit<OpRecord, 'ranAt'>, now: string) {
+  db.query(
+    'INSERT INTO _kakeibo_ops (file, kind, ok, error, result, ran_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (file) DO NOTHING',
+    file,
+    op.kind,
+    op.ok ? 1 : 0,
+    op.error,
+    JSON.stringify(op.result),
+    now,
+  )
 }

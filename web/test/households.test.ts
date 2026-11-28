@@ -4,6 +4,7 @@ import { env } from 'cloudflare:workers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import worker from '../worker/index'
 import { HOUSEHOLD_KEYS } from '../worker/domain/store'
+import { OPS_CRON } from '../worker/ops-cron'
 import { HOUSEHOLDS, householdForCron, households, LOOKUP_WAIT_MS } from '../worker/households'
 import type { Bindings } from '../worker/types'
 import { accessToken, atTime, ORIGIN, request, serveTestCerts } from './helpers'
@@ -213,7 +214,8 @@ describe('世帯の一覧(基盤 §3.3)', () => {
     const crons = Object.values(HOUSEHOLDS).map((h) => h.cron)
     expect(new Set(crons).size).toBe(crons.length)
     const declared = (env as unknown as { TEST_CRONS: string[] }).TEST_CRONS
-    expect([...declared].sort()).toEqual([...crons].sort())
+    // ほかに運用の操作の Cron が 1 つ(基盤 §9.5)
+    expect([...declared].sort()).toEqual([...crons, OPS_CRON].sort())
   })
   it('DO の世帯のキー(worker/domain/store.ts)は世帯の一覧の名前と同じ(片方だけに足すと、その世帯の DO が起きない)', () => {
     expect([...HOUSEHOLD_KEYS].sort()).toEqual(Object.values(HOUSEHOLDS).map((h) => h.name).sort())
@@ -221,7 +223,7 @@ describe('世帯の一覧(基盤 §3.3)', () => {
   it('lint の D1 の束縛の禁止(worker・run.ts・DO のクラス・テスト)は、どれも世帯の一覧の束縛を全部持つ', () => {
     const restrictions = (env as unknown as { TEST_LINT_RESTRICTIONS: { files: string[]; properties: string[] }[] }).TEST_LINT_RESTRICTIONS
     const bindings = Object.keys(HOUSEHOLDS).sort()
-    const scopes = [['worker/**/*.ts'], ['worker/db/run.ts'], ['worker/household-store.ts'], ['test/**/*.ts']]
+    const scopes = [['worker/**/*.ts'], ['worker/db/run.ts'], ['worker/household-store.ts'], ['worker/ops-cron.ts'], ['test/**/*.ts']]
     for (const files of scopes) {
       const r = restrictions.find((x) => JSON.stringify(x.files) === JSON.stringify(files))
       expect(r, files.join(',')).toBeDefined()

@@ -30,3 +30,39 @@ export function importRefusal(head: { householdKey: string; migrations: readonly
   if (!isPrefix(head.migrations, code)) return 'migrations_not_prefix'
   return null
 }
+
+/**
+ * 世帯のキー → 今の DO の名前(基盤 §9.3。S2.5b で要求を DO に向けるまで、本番のこの名前の DO は起こさない)。
+ * 戻しは、この 1 行を次の名前に替えて出す(§8.3)
+ */
+export const CURRENT_STORES: Readonly<Record<HouseholdKey, string>> = { family: 'family-1', mother: 'mother-1' }
+
+/** 運用が呼べる DO の名前(§9.3): 世帯の一覧の名前と、同じ世帯のキーで一覧の番号より大きい番号の名前 */
+export function isCallableStore(name: string, current: Readonly<Record<HouseholdKey, string>> = CURRENT_STORES): boolean {
+  const n = parseStoreName(name)
+  if (!n) return false
+  const now = parseStoreName(current[n.key])
+  return now !== null && n.no >= now.no
+}
+
+/** 世帯の一覧の名前か(凍結が止める DO = 規則 F) */
+export const isListedStore = (name: string, current: Readonly<Record<HouseholdKey, string>> = CURRENT_STORES) => Object.values(current).includes(name)
+
+/** 運用の操作の種類(基盤 §9.5 の規則 W。生の SQL を流す種類は持たない。api は S2.5a-3 で足す) */
+export const OP_KINDS = ['export'] as const
+export type OpKind = (typeof OP_KINDS)[number]
+
+/**
+ * 操作のファイルの名前 `<id>.<種類>`(表 OW の OW3。id = 英数字・`_`・`-`、種類を知っている)なら種類を返し、ほかは null。
+ * suffix = 最初の `.` の後(凍結が止める種類か = 規則 F の判定に使う)。結果のキーはファイルの名前そのもの(id では分けない)
+ */
+export function parseOpFile(file: string): { kind: OpKind | null; suffix: string } {
+  const dot = file.indexOf('.')
+  const suffix = dot < 0 ? '' : file.slice(dot + 1)
+  const m = file.match(/^[A-Za-z0-9_-]+\.([a-z]+)$/)
+  const kind = m ? (OP_KINDS.find((k) => k === m[1]) ?? null) : null
+  return { kind, suffix }
+}
+
+/** 凍結が止める種類(規則 F。家族の記録を書きうる操作。api は S2.5a-3 で作る) */
+export const writesRecords = (suffix: string) => suffix === 'api'

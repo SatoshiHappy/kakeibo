@@ -64,10 +64,106 @@ describe('表 IM DO が起きるときの取り込み', () => {
     await bootFails('mother-31', 'import_invalid') // schema に無い表の行
     await putImport('mother-31', withTable({ name: '_kakeibo_meta', columns: ['key', 'value'], rows: [['after_import', 'x']] }, [{ type: 'table', name: '_kakeibo_meta', sql: 'CREATE TABLE _kakeibo_meta (key TEXT, value TEXT)' }]))
     await bootFails('mother-31', 'import_invalid') // 器の表をファイルが書き換えない
+    // 名札のとおりの物だけを作る(複数の文の sql・名札と違う物 = import_schema_mismatch。器の表に触れる = 中身の照らし)
+    await putImport('mother-31', { ...blank('mother'), schema: [{ type: 'index', name: 'i', sql: "CREATE TABLE t (x); INSERT INTO _kakeibo_migrations (name, applied_at) VALUES ('zzzz', 'x')" }] })
+    await bootFails('mother-31', 'import_schema_mismatch')
+    await putImport('mother-31', { ...blank('mother'), schema: [{ type: 'table', name: 'a', sql: 'CREATE TABLE b (x)' }] })
+    await bootFails('mother-31', 'import_schema_mismatch')
     expect(await storeObjects('mother-31')).toEqual([])
     await putImport('mother-31', blank('mother'))
     await stub('mother-31').exportNow()
     expect((await latest('mother-31')).head.migrations).toEqual(codeMigrations)
+  })
+
+  it('IM4 器の表の上のトリガーを持つ書き出しも取り込める(器の表はトリガーを作る前に書く)。トリガーは書き出しに出る', async () => {
+    const trigger = { type: 'trigger', name: 'tg', sql: "CREATE TRIGGER tg AFTER INSERT ON _kakeibo_migrations BEGIN INSERT OR REPLACE INTO _kakeibo_meta (key, value) VALUES ('k', 'v'); END" }
+    await putImport('family-47', { ...blank('family'), schema: [trigger] })
+    await stub('family-47').exportNow()
+    const first = await latest('family-47')
+    expect(first.schema.map((o) => o.name)).toContain('tg')
+    // その書き出しを次の名前に取り込める(戻しの道が閉じない)
+    await putImport('family-48', { ...first, head: { ...first.head, householdKey: 'family' } })
+    await stub('family-48').exportNow()
+    expect((await latest('family-48')).head.fingerprint).toBe(first.head.fingerprint)
+  })
+
+  it('IM3 sqlite_sequence が行に足りない(頭に無い・最大の id より小さい)・schema に無い表・AUTOINCREMENT でない表を指す・名前が重なる・値が書き出しに出せない(小数・大きな整数)→ 投げて何も作らない', async () => {
+    const table = { type: 'table', name: 'seqt', sql: 'CREATE TABLE seqt (id INTEGER PRIMARY KEY AUTOINCREMENT, x TEXT) STRICT' }
+    const withSeq = (sqliteSequence: [string, number][], rows: (string | number | null)[][] = [[5, 'a']]) => ({
+      ...blank('family'),
+      head: { ...blank('family').head, sqliteSequence },
+      schema: [table],
+      tables: [{ name: 'seqt', columns: ['id', 'x'], rows }],
+    })
+    await putImport('family-49', withSeq([]))
+    await bootFails('family-49', 'import_sequence_mismatch')
+    await putImport('family-49', withSeq([['seqt', 3]]))
+    await bootFails('family-49', 'import_sequence_mismatch')
+    await putImport('family-49', withSeq([['seqt', 9], ['nothere', 1]]))
+    await bootFails('family-49', 'import_invalid')
+    // 重なる名前・AUTOINCREMENT でない表を指す(書き出しが出さない形)
+    await putImport('family-49', withSeq([['seqt', 3], ['seqt', 9]]))
+    await bootFails('family-49', 'import_invalid')
+    await putImport('family-49', { ...withSeq([['plain', 9]]), schema: [table, { type: 'table', name: 'plain', sql: 'CREATE TABLE plain (id INTEGER PRIMARY KEY, x TEXT) STRICT' }] })
+    await bootFails('family-49', 'import_invalid')
+    await putImport('family-49', withSeq([['seqt', 9]], [[5, 1.5]]))
+    await bootFails('family-49', 'import_invalid')
+    await putImport('family-49', withSeq([['seqt', 2 ** 53]]))
+    await bootFails('family-49', 'import_invalid')
+    expect(await storeObjects('family-49')).toEqual([])
+  })
+
+  it('IM4 sqlite_sequence は頭の値に置き換える(消した id を使い直さない = 最大の id より大きい値を保つ)', async () => {
+    const table = { type: 'table', name: 'seqt', sql: 'CREATE TABLE seqt (id INTEGER PRIMARY KEY AUTOINCREMENT, x TEXT) STRICT' }
+    await putImport('family-50', { ...blank('family'), head: { ...blank('family').head, sqliteSequence: [['seqt', 9]] }, schema: [table], tables: [{ name: 'seqt', columns: ['id', 'x'], rows: [[5, 'a']] }] })
+    await stub('family-50').exportNow()
+    expect((await latest('family-50')).head.sqliteSequence).toContainEqual(['seqt', 9])
+  })
+
+  it('IM4 AUTOINCREMENT の表が空(行を全部消した = 頭に値がある・一度も入れていない = 頭に無い)の書き出しも取り込め、次の id は頭の値の次', async () => {
+    const table = { type: 'table', name: 'seqt', sql: 'CREATE TABLE seqt (id INTEGER PRIMARY KEY AUTOINCREMENT, x TEXT) STRICT' }
+    const file = (sqliteSequence: [string, number][]) => ({ ...blank('family'), head: { ...blank('family').head, sqliteSequence }, schema: [table], tables: [{ name: 'seqt', columns: ['id', 'x'], rows: [] }] })
+    await putImport('family-53', file([['seqt', 7]]))
+    await stub('family-53').exportNow()
+    expect(await inStore('family-53', "INSERT INTO seqt (x) VALUES ('n')", 'SELECT max(id) AS id FROM seqt')).toEqual([{ id: 8 }])
+    await putImport('family-54', file([]))
+    await stub('family-54').exportNow()
+    expect((await latest('family-54')).head.sqliteSequence.find(([name]) => name === 'seqt')).toBeUndefined()
+    expect(await inStore('family-54', "INSERT INTO seqt (x) VALUES ('n')", "SELECT max(id) AS id, (SELECT seq FROM sqlite_sequence WHERE name = 'seqt') AS seq FROM seqt")).toEqual([{ id: 1, seq: 1 }])
+  })
+
+  it('IM3 読み戻した行と sqlite_sequence がファイルと違う(同じ表が 2 つ・表が欠ける・列が欠ける・型が変わる値・振られた id)→ 投げて何も作らない', async () => {
+    const seqt = { type: 'table', name: 'seqt', sql: 'CREATE TABLE seqt (id INTEGER PRIMARY KEY AUTOINCREMENT, x TEXT NOT NULL DEFAULT \'\') STRICT' }
+    const file = (tables: Snapshot['tables'], sqliteSequence: [string, number][] = [['seqt', 9]]) => ({ ...blank('family'), head: { ...blank('family').head, sqliteSequence }, schema: [seqt], tables })
+    const rows = [[5, 'a']]
+    for (const bad of [
+      file([{ name: 'seqt', columns: ['id', 'x'], rows }, { name: 'seqt', columns: ['id', 'x'], rows: [[6, 'b']] }]),
+      file([]),
+      file([{ name: 'seqt', columns: ['id'], rows: [[5]] }]),
+      file([{ name: 'seqt', columns: ['id', 'x'], rows: [['5', 'a']] }]),
+      file([{ name: 'seqt', columns: ['id', 'x'], rows: [[null, 'a']] }]),
+    ]) {
+      await putImport('family-55', bad)
+      await bootFails('family-55', 'import_rows_mismatch')
+    }
+    expect(await storeObjects('family-55')).toEqual([])
+    // AUTOINCREMENT の語が文字の値の中にだけある表は AUTOINCREMENT の表でない(sqlite_sequence を指せない)
+    const plain = { type: 'table', name: 'plain', sql: "CREATE TABLE plain (id INTEGER PRIMARY KEY, note TEXT DEFAULT 'AUTOINCREMENT') STRICT" }
+    await putImport('family-55', { ...blank('family'), head: { ...blank('family').head, sqliteSequence: [['plain', 9]] }, schema: [plain], tables: [{ name: 'plain', columns: ['id', 'note'], rows: [] }] })
+    await bootFails('family-55', 'import_invalid')
+    // 閉じていない注釈の中の語も見ない
+    await putImport('family-55', { ...blank('family'), head: { ...blank('family').head, sqliteSequence: [['plain', 9]] }, schema: [{ ...plain, sql: 'CREATE TABLE plain (id INTEGER PRIMARY KEY, note TEXT) STRICT /* AUTOINCREMENT' }], tables: [{ name: 'plain', columns: ['id', 'note'], rows: [] }] })
+    await bootFails('family-55', 'import_invalid')
+    // 書き出しに出せない形に変わる値(型の緩い列の '1.5' は小数になる)も、読み戻しの違いとして断る
+    const loose = { type: 'table', name: 'loose', sql: 'CREATE TABLE loose (id INTEGER PRIMARY KEY, n INTEGER)' }
+    await putImport('family-55', { ...blank('family'), schema: [loose], tables: [{ name: 'loose', columns: ['id', 'n'], rows: [[1, '1.5']] }] })
+    await bootFails('family-55', 'import_rows_mismatch')
+  })
+
+  it('IM4 器の 3 つの表のほかの _kakeibo_ の名前は、家族の記録と同じに取り込み、書き出しに出す(隠れた状態を作らない)', async () => {
+    await putImport('family-46', { ...blank('family'), schema: [{ type: 'table', name: '_kakeibo_x', sql: 'CREATE TABLE _kakeibo_x (x)' }], tables: [{ name: '_kakeibo_x', columns: ['x'], rows: [] }] })
+    await stub('family-46').exportNow()
+    expect((await latest('family-46')).schema.map((o) => o.name)).toContain('_kakeibo_x')
   })
 
   it('IM4 行の無いファイル → 移行を全部当てて書き出し、取り込みファイルをどける', async () => {
@@ -210,6 +306,10 @@ describe('1 つのトランザクション(基盤 §9.2)', () => {
 })
 
 describe('移行のファイルと DO の宣言(基盤 §9.3・§9.4)', () => {
+  it('移行のファイルは rowid の無い表を作らない(書き出しは rowid の順に読む = 作ると、以後の書き出しと移行の前の書き出しが全部止まる)', () => {
+    for (const m of MIGRATIONS) expect(m.sql, m.name).not.toMatch(/WITHOUT\s+ROWID/i)
+  })
+
   it('移行のファイルは 100 KB 未満で BEGIN・COMMIT を書かない(DO の exec の上限・DO が断る)', () => {
     expect(MIGRATIONS.length).toBeGreaterThan(0)
     for (const m of MIGRATIONS) {
