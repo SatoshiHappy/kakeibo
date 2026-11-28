@@ -21,8 +21,8 @@ account.post('/balance', async (c) => {
   const pendingExtras = new Map<number, number>()
   for (const x of people.flatMap((p) => p.pendingExtras)) pendingExtras.set(x.expenseId, (pendingExtras.get(x.expenseId) ?? 0) + x.share)
   const transfers = { receivable: people.reduce((s, p) => s + receivableOf(p.m.next, p.m.amounts, today.slice(0, 7)), 0), pendingExtras }
-  const [balance, snapshot] = await run(db, ...(await recordBalance(db, today, parsed.data.amount, transfers, c.get('user').id, nowIso())))
+  const written = await run(db, ...(await recordBalance(db, today, parsed.data.amount, transfers, c.get('user').id, nowIso())))
   // 家計の口座は移行 0014 が作るので、無いことは起きない(起きたら設定の誤り。どちらの文も 0 行で、何も残らない)
-  if (balance.changes !== 1 || snapshot.changes !== 1) throw new Error('household account is missing')
+  if (written.length !== 2 || written.some((w) => w.changes !== 1)) throw new Error('household account is missing')
   return c.json({ ok: true as const })
 })

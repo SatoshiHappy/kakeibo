@@ -94,8 +94,8 @@ export class Matcher {
     const linkedExpenses = new Set<number>()
     for (const r of targets) {
       const d = this.sameDay(r)
-      if (d.length !== 1) continue // 表 A-1 の 5・6 行
-      const p = d[0]
+      const p = d.length === 1 ? d[0] : undefined
+      if (!p) continue // 表 A-1 の 5・6 行
       if (this.sameDayRows(p).length !== 1) continue // 4 行
       if (!p.cardCompatible) continue // 3 行
       links.push({ kind: 'link', rowId: r.id, expenseId: p.id, unregisteredExpenseId: r.unregisteredExpenseId })

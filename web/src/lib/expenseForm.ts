@@ -4,6 +4,7 @@ import type { AiErrorKind } from '../../shared/contracts/common'
 import { ORIGIN_RULES, type OriginCode } from '../../shared/origins'
 import { yen } from './format'
 import { defaultPaidFrom, type PaidFromOption } from './paidFrom'
+import { must } from '../../shared/must'
 
 export type Rate = 0 | 8 | 10 | null
 export type ItemCategory = { id: number; name: string; kind: string; retired: boolean; systemRole: string | null }
@@ -169,7 +170,7 @@ export function startOf(mode: Mode, data: FormResponse, now = new Date(), manual
   const cats = data.itemCategories
   if (mode.kind === 'new') return { row: 'V5', draft: blank(jstDate(now), data) }
   if (mode.kind === 'expense') {
-    const e = data.expense!
+    const e = must(data.expense, '支出の画面の応答は支出を持つ')
     if (!ORIGIN_RULES[e.origin].byPerson) return { row: 'V7' }
     return {
       row: 'V6',
@@ -193,7 +194,7 @@ export function startOf(mode: Mode, data: FormResponse, now = new Date(), manual
       },
     }
   }
-  const r = data.receipt!
+  const r = must(data.receipt, 'レシートの画面の応答はレシートを持つ')
   if (r.expenseId !== null) return { row: 'V4', to: `/expenses/${r.expenseId}` }
   const uploadedOn = jstDate(new Date(r.uploadedAt))
   if (r.read === 'reading' && !manual) return { row: 'V2' }

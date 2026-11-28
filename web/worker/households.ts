@@ -3,6 +3,7 @@
 import { all } from './db/run'
 import { userByEmail } from './db/users'
 import type { Bindings, User } from './types'
+import { must } from '../shared/must'
 
 /** wrangler.jsonc の D1 の束縛の名前 */
 type D1Binding = { [K in keyof Bindings]-?: Bindings[K] extends D1Database ? K : never }[keyof Bindings]
@@ -66,18 +67,22 @@ export async function lookupHousehold(env: Bindings, email: string): Promise<Hou
   const found: { household: Household; user: User }[] = []
   let failed = false
   results.forEach((r, i) => {
-    const household = list[i]!
+    const household = must(list[i], 'allSettled は渡した数だけ結果を返す')
     if (r.status === 'rejected') {
       // どの世帯の D1 を直すかが分かるように、世帯の名前と誤りの種類を残す(中身は出さない)
       console.error('household_lookup_failed', household.name, failureKind(r.reason))
       failed = true
-    } else if (r.value.length > 0) found.push({ household, user: r.value[0]! })
+    } else {
+      const [user] = r.value
+      if (user) found.push({ household, user })
+    }
   })
   if (failed) return { kind: 'failed' }
-  if (found.length === 0) return { kind: 'none' }
-  if (found.length > 1) {
+  const [only, ...more] = found
+  if (!only) return { kind: 'none' }
+  if (more.length > 0) {
     console.error('household_conflict', found.map((f) => f.household.name).join(','))
     return { kind: 'conflict' }
   }
-  return { kind: 'found', ...found[0]! }
+  return { kind: 'found', ...only }
 }

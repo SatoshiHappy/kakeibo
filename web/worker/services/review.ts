@@ -7,6 +7,7 @@ import { personExpensesForReview } from '../db/reads/review'
 import { run, type RowOf } from '../db/run'
 import { billingMonths } from '../db/statement_imports'
 import { pricedStatementRows } from '../db/statement_rows'
+import { must } from '../../shared/must'
 
 type PresentedStatementRow = Pick<RowOf<typeof pricedStatementRows>, 'id' | 'occurred_on' | 'description' | 'card_user' | 'amount'>
 type ExpenseRow = Pick<RowOf<typeof personExpensesForReview>, 'id' | 'occurred_on' | 'store_name' | 'payment_method' | 'amount'>
@@ -49,15 +50,15 @@ export async function reviewItems(db: D1Database, w: number) {
   for (const r of freeRows.filter((r) => r.unregisteredExpenseId === null)) {
     const cands = matcher.candidates(r)
     if (cands.length === 0) continue
-    items.push({ type: 'row_candidates', statementRow: presentStatementRow(statementRowById.get(r.id)!), candidates: cands.map((p) => presentExpense(expenseById.get(p.id)!)) })
+    items.push({ type: 'row_candidates', statementRow: presentStatementRow(must(statementRowById.get(r.id), '同じ読みの行を引く')), candidates: cands.map((p) => presentExpense(must(expenseById.get(p.id), '同じ読みの行を引く'))) })
   }
   for (const p of freeExpenses) {
-    const e = expenseById.get(p.id)!
+    const e = must(expenseById.get(p.id), '同じ読みの行を引く')
     const cRows = matcher.candidateRows(p)
     const linkedRows = cRows.filter((r) => r.unregisteredExpenseId !== null)
     if (linkedRows.length > 0) {
       // L2: まとめる候補(表 A-2 の 1 行)
-      items.push({ type: 'merge_candidates', expense: presentExpense(e), statementRows: linkedRows.map((r) => presentStatementRow(statementRowById.get(r.id)!)) })
+      items.push({ type: 'merge_candidates', expense: presentExpense(e), statementRows: linkedRows.map((r) => presentStatementRow(must(statementRowById.get(r.id), '同じ読みの行を引く'))) })
       continue
     }
     if (cRows.length > 0) continue // 表 A-2 の 2 行: L1 の候補として出る

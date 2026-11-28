@@ -1,6 +1,7 @@
 // 層の文を流す 1 つの関数(基盤 §8.1)。層の関数は文・束ねる値・結果の行の schema のただのデータ(Query)を返し、
 // prepare して流すのはここだけ。何文でも 1 つの batch(= 1 つのトランザクション)で流し、読む文の結果の行は schema に通す
 import type { z } from 'zod'
+import { must } from '../../shared/must'
 
 /** 読む文。結果の行を schema に通して返す */
 export type Read<S extends z.ZodType = z.ZodType> = { kind: 'read'; sql: string; binds: unknown[]; schema: S }
@@ -38,7 +39,7 @@ export async function run<const Q extends readonly Query[]>(db: D1Database, ...q
   for (const q of queries) if (!registered.has(q.sql)) throw new Error(`run: 層で定義していない文: ${q.sql.slice(0, 60)}`)
   const results = await db.batch<Record<string, unknown>>(queries.map((q) => db.prepare(q.sql).bind(...q.binds)))
   return queries.map((q, i) => {
-    const r = results[i]!
+    const r = must(results[i], 'batch は文の数だけ結果を返す')
     return q.kind === 'read' ? r.results.map((row) => q.schema.parse(row)) : { changes: r.meta.changes, lastRowId: r.meta.last_row_id }
   }) as { -readonly [K in keyof Q]: Result<Q[K]> }
 }

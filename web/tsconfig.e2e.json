@@ -15,7 +15,8 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "erasableSyntaxOnly": true,
-    "noFallthroughCasesInSwitch": true
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": true
   },
   "include": ["e2e", "e2e-shared", "e2e-preview", "e2e-speed", "playwright.config.ts", "playwright.preview.config.ts", "playwright.speed.config.ts"]
 }

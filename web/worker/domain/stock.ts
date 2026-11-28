@@ -34,14 +34,16 @@ export type StockStatus = {
 export function stockStatus(input: StockInput): StockStatus {
   const window = input.useDatesNewestFirst.slice(0, PACE_WINDOW)
   const k = window.length
-  const span = k >= 2 ? daysBetween(window[k - 1]!, window[0]!) : 0
-  if (k < 2 || span < 1) {
+  const newest = window[0]
+  const oldest = window.at(-1)
+  const span = newest !== undefined && oldest !== undefined ? daysBetween(oldest, newest) : 0
+  if (newest === undefined || k < 2 || span < 1) {
     // S1・S2: ペースなし。残りが 0 以下のときだけそろそろ買う
     return { state: input.quantity <= 0 ? 'soon' : 'ok', forecast: null }
   }
   // なくなる日 = 最新の使った日 + ⌊p × (max(n, 0) + 1)⌋。p = span / (k − 1) を整数のまま割って誤差を出さない
   const packs = Math.max(input.quantity, 0) + 1
-  const runOutOn = addDays(window[0]!, Math.floor((span * packs) / (k - 1)))
+  const runOutOn = addDays(newest, Math.floor((span * packs) / (k - 1)))
   const daysLeft = daysBetween(input.today, runOutOn)
   return {
     // S3・S4

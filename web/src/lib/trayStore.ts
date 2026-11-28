@@ -89,7 +89,7 @@ export const hasRejected = (s: TrayState) => s.photos.some((p) => p.rejected)
  * 残すと、前の写真が消えた・送り終わった・並びに戻った時に、利用者が付けていない続きが現れる
  */
 function normalize(photos: Entry[]): Entry[] {
-  return photos.map((p, i) => (p.cont && (i === 0 || photos[i - 1]!.queued !== p.queued) ? { ...p, cont: false } : p))
+  return photos.map((p, i) => (p.cont && photos[i - 1]?.queued !== p.queued ? { ...p, cont: false } : p))
 }
 
 const apply = (photos: Entry[], changes: Change[]) => changes.reduce((ps, ch) => normalize(ch(ps)), normalize(photos))
@@ -105,7 +105,15 @@ function show() {
   }
   for (const id of blobs.keys()) if (!live.has(id)) blobs.delete(id)
   for (const id of fresh.keys()) if (!live.has(id)) fresh.delete(id)
-  publish(entries.map((e) => ({ ...e, blob: blobs.get(e.id)! })))
+  // 中身の無い写真は配らない(書く時と同じ扱い = persist の tray_photo_without_data。投げると並びの全部の変更が止まる)
+  publish(
+    entries.flatMap((e) => {
+      const blob = blobs.get(e.id)
+      if (blob) return [{ ...e, blob }]
+      console.error('tray_photo_without_data', e.id)
+      return []
+    }),
+  )
 }
 
 /** 端末に置く形。Blob のままだと WebKit の使い捨ての環境(プライベートの閲覧など)で IndexedDB に入らないので、バイト列にする */
@@ -302,7 +310,7 @@ const RETRY_MS = 800
  */
 export async function sendTray() {
   await load()
-  if (groupPhotos(state.photos).some((g) => !g[0]!.queued && g.length > MAX_PHOTOS_PER_RECEIPT)) throw new TooManyPhotos()
+  if (groupPhotos(state.photos).some((g) => !g[0].queued && g.length > MAX_PHOTOS_PER_RECEIPT)) throw new TooManyPhotos()
   // 先に送る処理を動かしてから印を付ける(印を付けた時から「送っています」になる。送る処理は次の段で並びを読む)。
   // 端末に書けなくても手元の並びから送る(書けなかったことは状態の retrying で知らせる = 表 DW の DW2)
   void resumeSending()
@@ -358,7 +366,7 @@ async function drain() {
     throw new TrayReadFailed(e)
   })
   for (;;) {
-    const group = groupPhotos(state.photos).find((g) => g[0]!.queued)
+    const group = groupPhotos(state.photos).find((g) => g[0].queued)
     if (!group) return
     // 帯が出ている間(K3 = ログインを確かめられない・K8 = 新しい版を読み込めない)は送らない(また断られるだけの写真を網に流さない)。帯の押す所の読み込み直しの後に続きから送る
     const auth = api.authState()

@@ -24,6 +24,7 @@ import { itemCategoriesWithRole, expensesInMonth, itemCategoriesInMonth, receipt
 import { all, first, run } from '../db/run'
 import { stockRetirements } from '../db/stock_items'
 import { expenseDetail, presentRow } from '../services/expenses'
+import { must } from '../../shared/must'
 
 // 新しく付ける品物はやめていないものだけ。直すときは、直す前に付いていた品物ならやめていても付けられる(商品カテゴリと同じ。§1.6)
 async function validStockItemIds(db: D1Database, ids: (number | null)[], allowRetired: Set<number>) {
@@ -47,7 +48,7 @@ function amounts(body: ExpenseContent) {
 
 /** 支出(鍵 expenseKey)の商品と調整を入れる文 */
 function itemWrites(expenseKey: string, body: ExpenseContent, dist: Map<number, number>) {
-  return [...body.items.map((it, i) => insertItem(expenseKey, { ...it, position: i + 1, amount: dist.get(i + 1)! })), ...body.adjustments.map((a) => insertAdjustment(expenseKey, a))]
+  return [...body.items.map((it, i) => insertItem(expenseKey, { ...it, position: i + 1, amount: must(dist.get(i + 1), 'distribute は全部の商品の額を返す') })), ...body.adjustments.map((a) => insertAdjustment(expenseKey, a))]
 }
 
 const total = (dist: Map<number, number>) => [...dist.values()].reduce((a, b) => a + b, 0)
@@ -205,9 +206,9 @@ async function updateExpense(c: Context<AppEnv>) {
   const paid = checkPaidFrom(body, await run(db, ...paidFromCheckReads(body)), { paymentMethod: row.payment_method, fromAssetId: row.from_asset_id })
   if (paid === null) return c.json({ error: 'invalid_payment_method' }, 400)
   const compatible = paid.cardCompatible
-  const linked = await first(db, countStatementRowsOfExpense(id))
+  const linked = must(await first(db, countStatementRowsOfExpense(id)), 'COUNT は 1 行を返す')
   // 明細データを紐づけた支出は立て替えにできない(表 PF の PF7。先に明細データを外す)
-  if (body.paymentMethod === WALLET && linked!.n > 0) return c.json({ error: 'wallet_with_statement' }, 409)
+  if (body.paymentMethod === WALLET && linked.n > 0) return c.json({ error: 'wallet_with_statement' }, 409)
   const key = row.client_request_id
   // 直す前と後の日付の周りを掛け直す(§3.0 の掛け直す範囲)。自由な支出なら直した後の値で評価に重ねる。立て替えにしたなら候補から外す(表 PF の PF7)
   const matching = await reconcileStatements(
@@ -216,7 +217,7 @@ async function updateExpense(c: Context<AppEnv>) {
     [row.occurred_on, body.occurredOn],
     body.paymentMethod === WALLET
       ? { excludeExpenseIds: [id] }
-      : linked!.n === 0
+      : linked.n === 0
         ? { expense: { id, occurredOn: body.occurredOn, amount: total(dist), cardCompatible: compatible, key, version: null } }
         : {},
   )

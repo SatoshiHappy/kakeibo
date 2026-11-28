@@ -22,10 +22,11 @@ export type Savings = {
  */
 export function savingsMonths(firstBudget: string | null, budgets: Map<string, number>, spent: Map<string, number>, withdrawn: Map<string, number>, thisMonth: string): SavingsMonth[] {
   const starts = [firstBudget, ...withdrawn.keys()].filter((m): m is string => m !== null).sort()
-  if (starts.length === 0) return []
+  const start = starts[0]
+  if (start === undefined) return []
   let closed = 0 // 終わった月の累計(P1 の和 − 引いた額)
   const out: SavingsMonth[] = []
-  for (let m = starts[0]!; m <= thisMonth; m = addMonths(m, 1)) {
+  for (let m = start; m <= thisMonth; m = addMonths(m, 1)) {
     const budget = budgets.get(m) ?? 0
     const s = spent.get(m) ?? 0
     const saved = budget > 0 ? budget - s : null // P2・P4: 予算の計が 0 の月は数えない

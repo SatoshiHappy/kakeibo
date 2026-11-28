@@ -47,12 +47,14 @@ export type Overlay = {
  * 呼ぶ側は、操作の前と後の支出の日付と、操作で人の支出から外れた行の利用日を dates に入れる(§3.0 の掛け直す範囲)。
  */
 export async function reconcileStatements(db: D1Database, env: Env, dates: string[], overlay: Overlay = {}): Promise<Write[]> {
-  if (dates.length === 0) return []
-  const w = matchWindowDays(env)
   const sorted = [...dates].sort()
+  const first = sorted[0]
+  const last = sorted.at(-1)
+  if (first === undefined || last === undefined) return []
+  const w = matchWindowDays(env)
   // 対象の行は ±w、その候補の支出と D(P) の行は ±2w の中にある
-  const from = addDays(sorted[0], -2 * w)
-  const to = addDays(sorted[sorted.length - 1], 2 * w)
+  const from = addDays(first, -2 * w)
+  const to = addDays(last, 2 * w)
   const removed = overlay.removedExpenseId ?? -1
   const freed = overlay.freedRowIds ?? []
 

@@ -16,6 +16,7 @@ import { itemCategoriesWithRole } from '../db/reads/expenses'
 import { itemCategoryPrefs, trendPoints } from '../db/reads/master'
 import { all, first, run } from '../db/run'
 import { itemCategoryAmounts } from '../services/itemCategories'
+import { must } from '../../shared/must'
 
 export const master = new Hono<AppEnv>()
 
@@ -75,7 +76,7 @@ master.patch('/item-categories/:id{[0-9]+}', async (c) => {
       updateItemCategory(id, b, nowIso()),
     )
     // 最後の文 = 商品カテゴリの書き換え(予算の文の数によらない)
-    if (results.at(-1)!.changes === 0) return c.json({ error: 'not_found' }, 404)
+    if (must(results.at(-1), 'batch は文の数だけ結果を返す').changes === 0) return c.json({ error: 'not_found' }, 404)
   } catch (e) {
     const msg = e instanceof Error ? e.message : ''
     if (msg.includes('UNIQUE constraint failed')) return c.json({ error: 'duplicate_name' }, 409)

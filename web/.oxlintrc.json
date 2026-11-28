@@ -7,6 +7,7 @@
   ],
   "rules": {
     "react/rules-of-hooks": "error",
+    "typescript/no-non-null-assertion": "error",
     "react/only-export-components": [
       "warn",
       {
@@ -15,6 +16,10 @@
     ]
   },
   "overrides": [
+    {
+      "files": ["test/**", "e2e/**", "e2e-preview/**", "e2e-speed/**", "e2e-shared/**", "**/*.test.ts", "**/*.test.tsx"],
+      "rules": { "typescript/no-non-null-assertion": "off" }
+    },
     {
       "files": [
         "worker/**/*.ts"

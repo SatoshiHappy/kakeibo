@@ -1,12 +1,13 @@
 // 画面の外枠: 上の帯・中身・下のタブ(基盤 §2.1・§2.2)
 import { useEffect, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { addMonths } from '../../shared/dates'
-import { Link, NavLink, useSearchParams } from 'react-router'
-import { currentMonth, isMonth, monthLabel } from '../lib/format'
+import { Link, NavLink } from 'react-router'
+import { monthLabel } from '../lib/format'
 import { useBadgeCounts } from '../lib/home'
 import { api } from '../lib/query'
 import { hasRejected, isStalled, useTray } from '../lib/trayStore'
 import { Icon, type IconName } from './Icon'
+import type { MonthNav } from './useMonthParam'
 
 // 5 つ目の「設定」に、たまに使う機能と設定をしまう(基盤 §2.2。2026-11-17 ユーザーがモックの案 10 を採用。在庫は 2026-11-25 に設定へ移し、振込を置いた)
 const TABS: { to: string; icon: IconName; label: string }[] = [
@@ -44,14 +45,17 @@ export function TabBar() {
   ) : null
   return (
     <nav className="tabbar" aria-label="画面の切り替え">
-      {TABS.map((t) => (
-        // NavLink は今いる画面に aria-current="page" を付ける
-        <NavLink key={t.to} to={t.to} end={t.to === '/'}>
-          <Icon name={t.icon} size={22} />
-          <span>{t.label}</span>
-          {(t.to === '/capture' && captureMark) || (badge[t.to] && <Badge {...badge[t.to]!} />)}
-        </NavLink>
-      ))}
+      {TABS.map((t) => {
+        const b = badge[t.to]
+        return (
+          // NavLink は今いる画面に aria-current="page" を付ける
+          <NavLink key={t.to} to={t.to} end={t.to === '/'}>
+            <Icon name={t.icon} size={22} />
+            <span>{t.label}</span>
+            {(t.to === '/capture' && captureMark) || (b && <Badge {...b} />)}
+          </NavLink>
+        )
+      })}
     </nav>
   )
 }
@@ -71,31 +75,6 @@ export function TopBar({ title, left, right }: { title: ReactNode; left?: TopBar
       {right}
     </header>
   )
-}
-
-/** latest = 進める最後の月(ふつうは今月。先の月を入れる画面だけ先まで) */
-export type MonthNav = { month: string; thisMonth: string; latest: string; go: (m: string) => void; params: URLSearchParams }
-
-/**
- * URL の ?month の月。無い・形が違う・進める最後の月より先なら home(ふつうは今月)。
- * 進める最後の月 = latest があればそれ、無ければ今月の ahead か月後(ふつうは 0 = 今月)。
- * 月を移すときは ?month だけを書き換え(home なら消す)、ほかの値(一覧の ?filter など)は残す
- */
-export function useMonthParam({ ahead = 0, home, latest: last }: { ahead?: number; home?: string; latest?: string } = {}): MonthNav {
-  const [params, setParams] = useSearchParams()
-  const thisMonth = currentMonth()
-  const base = home ?? thisMonth
-  const latest = last ?? addMonths(thisMonth, ahead)
-  const raw = params.get('month')
-  const month = isMonth(raw) && raw <= latest ? raw : base
-  const go = (m: string) =>
-    setParams((p) => {
-      const next = new URLSearchParams(p)
-      if (m === base) next.delete('month')
-      else next.set('month', m)
-      return next
-    })
-  return { month, thisMonth, latest, go, params }
 }
 
 /**

@@ -138,7 +138,7 @@ describe('読み取り', () => {
     expect(res.status).toBe(200)
     const body = await res.json<{ read: string; result: typeof goodRead; model: string }>()
     expect(body.read).toBe('read')
-    expect(body.result.items[0].name).toBe('牛乳')
+    expect(body.result.items[0]?.name).toBe('牛乳')
     expect(body.model).toBe('anthropic/claude-sonnet-5-5')
   })
   it('読めたものはもう一度読まない', async () => {

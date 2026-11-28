@@ -9,8 +9,9 @@ import { pathOf } from '../lib/api'
 import { useApiQuery } from '../lib/query'
 import type { AiErrorKind } from '../../shared/contracts/common'
 import { readFailure } from '../lib/expenseForm'
-import { canContinue, failureLabel, groupPhotos, MAX_PHOTOS_PER_RECEIPT, type SendFailure, type TrayPhoto } from '../lib/tray'
+import { canContinue, failureLabel, groupPhotos, MAX_PHOTOS_PER_RECEIPT, type SendFailure, type PhotoGroup, type TrayPhoto } from '../lib/tray'
 import { addPhotos, dismissRejected, hasRejected, isStalled, photoUrl, removePhoto, resumeSending, sendTray, setContinued, TooManyPhotos, useTray } from '../lib/trayStore'
+import { must } from '../../shared/must'
 
 type Draft = {
   id: number
@@ -62,8 +63,8 @@ export function Capture() {
   }
 
   const groups = groupPhotos(tray.photos)
-  const queued = groups.filter((g) => g[0]!.queued)
-  const unsent = groups.filter((g) => !g[0]!.queued)
+  const queued = groups.filter((g) => g[0].queued)
+  const unsent = groups.filter((g) => !g[0].queued)
 
   return (
     <Screen label="撮る" tabs top={<TopBar title="撮る" right={<CaptureInfo />} />}>
@@ -137,7 +138,7 @@ function CaptureInfo() {
 }
 
 /** 送信待ちのレシート(表 D)。裏で送っている間は回る印、止まっていれば(D2・D3)「今送る」 */
-function SendingPanel({ groups, stalled, failure }: { groups: TrayPhoto[][]; stalled: boolean; failure: SendFailure | null }) {
+function SendingPanel({ groups, stalled, failure }: { groups: PhotoGroup[]; stalled: boolean; failure: SendFailure | null }) {
   return (
     <section className="panel sending" aria-labelledby="sending-title">
       <h2 id="sending-title">
@@ -153,8 +154,8 @@ function SendingPanel({ groups, stalled, failure }: { groups: TrayPhoto[][]; sta
         )}
         <ul className="plain sendthumbs">
           {groups.map((g) => (
-            <li key={g[0]!.id}>
-              <img className="thumb" src={photoUrl(g[0]!)} alt="" />
+            <li key={g[0].id}>
+              <img className="thumb" src={photoUrl(g[0])} alt="" />
             </li>
           ))}
         </ul>
@@ -170,7 +171,7 @@ function SendingPanel({ groups, stalled, failure }: { groups: TrayPhoto[][]; sta
 }
 
 /** 送る前の写真。1 枚ずつ別のレシート、「前の続き」で前のレシートにつなぐ。groups = 送る前のレシート(送信待ちは SendingPanel) */
-function TrayPanel({ photos, groups, disabled, onSend }: { photos: TrayPhoto[]; groups: TrayPhoto[][]; disabled: boolean; onSend: () => void }) {
+function TrayPanel({ photos, groups, disabled, onSend }: { photos: TrayPhoto[]; groups: PhotoGroup[]; disabled: boolean; onSend: () => void }) {
   const receiptNo = new Map(groups.flatMap((g, i) => g.map((p) => [p.id, i + 1] as const)))
   const shown = groups.flat()
   return (
@@ -181,8 +182,8 @@ function TrayPanel({ photos, groups, disabled, onSend }: { photos: TrayPhoto[]; 
       </h2>
       <ul className="plain tgrid">
         {shown.map((p, i) => {
-          const no = receiptNo.get(p.id)!
-          const first = groups[no - 1]![0] === p
+          const no = must(receiptNo.get(p.id), '番号は同じ並びから振る')
+          const first = must(groups[no - 1], '番号は同じ並びから振る')[0] === p
           const label = first ? `レシート ${no}` : `レシート ${no} の続き`
           return (
             <li key={p.id} className="tphoto">

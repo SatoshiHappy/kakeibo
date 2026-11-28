@@ -95,6 +95,11 @@
 - 行の schema を変えたら、本番の写しで確かめる: `npm run backup:d1` → `ROWS_BACKUP=<書き出した .sql> npm run check:rows`(`scripts/rows.check.ts`。本番の写しは家族の記録なので npm test に入れない)。
 - 長さの変わる配列は `json_each(?)` で 1 つの値として渡す(`IN (?,?,…)` を組み立てない。D1 は 1 つの文に束ねる値が 100 まで = https://developers.cloudflare.com/d1/platform/limits/ )。
 
+## 型で表せない不変条件(2026-11-28。計画 S2)
+- 型の検査は全部の tsconfig で `noUncheckedIndexedAccess`(配列の添字・`Record` の引きは `T | undefined`)。lint は `--deny-warnings`(警告も落とす)。
+- `!`(non-null assertion)は書かない(lint の `typescript/no-non-null-assertion` が落とす)。無いことが起きうるなら、その場で扱う(404・飛ばす・断る)。起きないなら、まず型で表す(長さを確かめた行はタプル = `statement-csv.ts` の `Cells`、写真のまとまりは空でない配列 = `tray.ts` の `PhotoGroup`、`filter` は型ガード、取り出してから確かめる = `const [x] = xs; if (!x) …`)。型で表すと契約・部品の形を変えることになる不変条件(同じ関数で作った Map を引く・集計の読みは 1 行を返す・batch は文の数だけ結果を返す・画面の種類で決まる応答の欄・ライブラリが渡す値)だけ `must(値, '起きない理由')`(`shared/must.ts`)で確かめる(破れたら黙って undefined を流さずに投げる)。描くたびに通る所(並びの配り・グラフ)で 1 つの行が欠けうるなら、`must` で全体を止めずに、その行を飛ばして記録する(`trayStore.ts` の `tray_photo_without_data`)。
+- テスト(`test/`・`e2e*/`・`*.test.ts`)は `!` を許す(lint の override。値が無ければ確かめ自体が落ちるため)。新しく書くテストは、確かめに `?.`、次の手順の入力に使う値に vitest の `assert(値)`(型を絞る)を使う。
+
 ## テスト
 - 業務の規則は API 側に置き、`test/` の結合テストで守る(`@cloudflare/vitest-plugin`)。
 - 画面が応答から作る規則(表 G・表 H など)は、計算だけの関数にして `src/**/*.test.ts` で通す(DOM を使わない)。

@@ -8,6 +8,7 @@ import { weddingFundAmounts } from '../db/wedding_fund_amounts'
 import { emergencyFund } from '../db/emergency_fund'
 import { run, type Write } from '../db/run'
 import { account, snapshotOf } from '../domain/account'
+import { must } from '../../shared/must'
 
 /**
  * 表 AD の AD1: 今日(日本時間 today)の残高 amount を入れ、その時の内訳を固める書く文。
@@ -40,9 +41,9 @@ export async function recordBalance(
     cardExpenses: card.map((e) => ({ id: e.id, billingMonth: e.billing_month, amount: e.amount, extra: e.extra })),
     ...transfers,
     weddingFund: fund.map((r) => ({ fromMonth: r.from_month, amount: r.amount })),
-    reserved: reserve!.reserved,
-    budgetRest: rest!.rest,
-    fixed: fixed!.amount,
+    reserved: must(reserve, '集計は 1 行を返す').reserved,
+    budgetRest: must(rest, '集計は 1 行を返す').rest,
+    fixed: must(fixed, '集計は 1 行を返す').amount,
   })
   return [insertHouseholdBalance(today, amount, registeredBy, now), insertAccountSnapshot(snapshot, today, registeredBy, now)]
 }

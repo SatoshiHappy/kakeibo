@@ -101,7 +101,7 @@ async function importStatement(c: Context<AppEnv>) {
   }
 
   // 額が '-' の行は表 A-1 に掛けない(C12・C13)
-  const priced = newRows.filter((r) => r.amount !== null)
+  const priced = newRows.filter((r): r is typeof r & { amount: number } => r.amount !== null)
   const matching = await reconcileStatements(
     db,
     c.env,
@@ -110,7 +110,7 @@ async function importStatement(c: Context<AppEnv>) {
       newRows: priced.map((r, i) => ({
         id: -(i + 1),
         occurredOn: r.occurredOn,
-        amount: r.amount!,
+        amount: r.amount,
         unregisteredExpenseId: null,
         key: r.key,
         description: r.description,

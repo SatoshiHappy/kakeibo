@@ -9,6 +9,7 @@ import { ApiError, BAR_ERROR_TEXT, shownInBar, pathOf } from '../lib/api'
 import { shortDate, yen } from '../lib/format'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import { cardOf, confirmOf, type Action, type Card, type ReviewResponse } from '../lib/review'
+import { must } from '../../shared/must'
 
 const PATH = pathOf('GET /api/review')
 type Search = { statementRow: number } | { expense: number }
@@ -119,7 +120,7 @@ export function Review() {
         target={search}
         onClose={() => setSearch(null)}
         onPick={(statementRowId, expenseId) => {
-          const card = search!.card
+          const card = must(search, '選べるのは探す窓が開いている間').card
           setSearch(null)
           setPending({ card, action: { kind: 'link', statementRowId, expenseId, label: '紐づける' } })
         }}

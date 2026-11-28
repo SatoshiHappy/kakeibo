@@ -65,6 +65,8 @@ receipts.post('/', async (c) => {
   for (const img of images) {
     if (img.stored_at !== null) continue
     const file = files[img.position - 1]
+    // 写真の番号は作る文(上の INSERT の i + 1)が 1 から振り、数も上で合わせたので、対応する写真がある
+    if (!file) return c.json({ error: 'image_count_mismatch' }, 409)
     await c.env.RECEIPTS.put(img.r2_key, await file.arrayBuffer(), { httpMetadata: { contentType: 'image/jpeg' } })
     await run(db, markImageStored(receiptId, img.position, nowIso()))
   }

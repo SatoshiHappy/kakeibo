@@ -51,8 +51,8 @@ export type MonthCard =
 /** 表 TM: 見る月 month の人の行。payments は新しい月の順(API の順) */
 export function monthCard(m: Pick<Member, 'next' | 'payments'>, month: string): MonthCard {
   const i = m.payments.findIndex((p) => p.month === month)
-  if (i >= 0) {
-    const record = m.payments[i]!
+  const record = m.payments[i]
+  if (record) {
     // 差 = 振り込む額 − 振り込んだ額(正 = 少なく振り込んだ)
     return { kind: 'recorded', record, prevMonth: m.payments[i + 1]?.month ?? null, latest: i === 0, diff: record.expected - record.paid, shownExpected: Math.max(record.expected, 0) }
   }

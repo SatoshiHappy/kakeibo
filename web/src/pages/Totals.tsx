@@ -7,6 +7,7 @@ import { Screen, TopBar } from '../components/Shell'
 import { shortDate, yen } from '../lib/format'
 import { useApiQuery } from '../lib/query'
 import { totalsByKind } from '../lib/trend'
+import { must } from '../../shared/must'
 
 export function Totals() {
   const today = jstDate()
@@ -16,7 +17,7 @@ export function Totals() {
     { key: String(thisYear - 1), label: `${thisYear - 1}年`, note: '1/1〜12/31' },
     { key: 'all', label: '通算', note: '記録のすべて' },
   ]
-  const [picked, setPicked] = useState(choices[0]!.key)
+  const [picked, setPicked] = useState(must(choices[0], '選ぶ期間は空でない').key)
   // 期間を切り替える間も前の応答を出しておく(前の年の選びが消えないように)
   const q = useApiQuery('GET /api/summary/totals', { year: picked === 'all' ? undefined : String(picked) }, {
     placeholderData: keepPreviousData,

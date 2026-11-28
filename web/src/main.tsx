@@ -17,6 +17,7 @@ import '@fontsource/inter/latin-400.css'
 import '@fontsource/inter/latin-500.css'
 import '@fontsource/inter/latin-700.css'
 import './styles.css'
+import { must } from '../shared/must'
 
 // ログインのための読み込みの印を URL から消す(基盤 §2.3 の 1)
 const cleaned = withoutLoginParam(location.href)
@@ -37,7 +38,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch((e: unknown) => console.error('sw_register_failed', e instanceof Error ? e.name : 'unknown'))
 }
 
-createRoot(document.getElementById('root')!).render(
+createRoot(must(document.getElementById('root'), 'index.html に #root がある')).render(
   <StrictMode>
     <PersistQueryClientProvider
       client={queryClient}

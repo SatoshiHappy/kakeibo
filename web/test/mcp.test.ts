@@ -1,6 +1,6 @@
 // Claude Code からの入力の口(基盤 §5)。入口の判定(基盤 §3.1)が掛かること・範囲(M1)・画面の API と同じ規則が掛かることを通す
 import { env } from 'cloudflare:workers'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { assert, beforeEach, describe, expect, it } from 'vitest'
 import { app } from '../worker/app'
 import { jsonOrText } from '../worker/mcp'
 import { accessToken, ORIGIN, request, serveTestCerts, statementCsv } from './helpers'
@@ -37,7 +37,9 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<To
   const res = await rpc('tools/call', { name, arguments: args })
   expect(res.status).toBe(200)
   const json = await res.json<{ result: { isError?: boolean; content: { type: string; text: string }[] } }>()
-  const payload = JSON.parse(json.result.content[0].text) as { status: number; body: Record<string, unknown> | null }
+  const [content] = json.result.content
+  assert(content, 'MCP の応答に中身が無い')
+  const payload = JSON.parse(content.text) as { status: number; body: Record<string, unknown> | null }
   return { isError: json.result.isError === true, ...payload }
 }
 

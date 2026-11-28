@@ -1,5 +1,5 @@
 // 確かめる一覧(表 L)と表 A-2・表 A-3、一覧での人の操作
-import { beforeEach, describe, expect, it } from 'vitest'
+import { assert, beforeEach, describe, expect, it } from 'vitest'
 import { accessToken, request, serveTestCerts, statementCsv, versionOf } from './helpers'
 import { addUser, clearTables, expenseRows, statementRowsInDb } from './db'
 
@@ -56,7 +56,8 @@ describe('L1 行の候補', () => {
     await importCsv([{ date: day(12), amount: 500 }])
     const [l1] = await list()
     expect(l1).toMatchObject({ type: 'row_candidates', candidates: [{ id: p }] })
-    expect((await send('/api/review/link', 'POST', { statementRowId: l1.statementRow!.id, expenseId: p })).status).toBe(200)
+    assert(l1?.statementRow)
+    expect((await send('/api/review/link', 'POST', { statementRowId: l1.statementRow.id, expenseId: p })).status).toBe(200)
     expect(await list()).toEqual([])
   })
   it('「どれでもない」で候補を拒否し、未登録の支出になる', async () => {
@@ -78,7 +79,9 @@ describe('表 A-2(自由な支出 P の側)', () => {
     const p = await saveExpense(day(13), 800) // 日付ずれ → 自動ではまとめない
     const [l2] = await list()
     expect(l2).toMatchObject({ type: 'merge_candidates', expense: { id: p } })
-    await send('/api/review/link', 'POST', { statementRowId: l2.statementRows![0].id, expenseId: p })
+    const [mergeRow] = l2?.statementRows ?? []
+    assert(mergeRow)
+    await send('/api/review/link', 'POST', { statementRowId: mergeRow.id, expenseId: p })
     const origins = (await expenseRows()).map((r) => r.origin)
     expect(origins).toEqual(['person'])
   })

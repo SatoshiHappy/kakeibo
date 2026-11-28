@@ -7,6 +7,7 @@ import { trend, type ItemCategoryAmount, type TrendPoint } from '../lib/itemCate
 import { currentMonth, monthLabel, yen } from '../lib/format'
 import { useApiQuery } from '../lib/query'
 import { axisTicks, manYen, monthBreakdown, monthRows, periodMonths, savingsBreakdown, savingsLine, type NamedItemCategory, type SavingsMonth } from '../lib/trend'
+import { must } from '../../shared/must'
 
 const PERIODS = [6, 12, 24] as const
 type TrendResponse = { points: TrendPoint[]; lastMonth: ItemCategoryAmount[]; itemCategories: NamedItemCategory[]; savings: SavingsMonth[]; savingsTotal: number }
@@ -23,7 +24,7 @@ export function Trend() {
   const [n, setN] = useState<(typeof PERIODS)[number]>(6)
   const to = currentMonth()
   const months = periodMonths(to, n)
-  const q = useApiQuery('GET /api/summary/trend', { from: months[0]!, to })
+  const q = useApiQuery('GET /api/summary/trend', { from: must(months[0], '期間は 1 か月以上'), to })
   const [picked, setPicked] = useState(to)
   // 設定から開いたら設定へ、ホームのグラフから開いたらホームへ戻る
   const [search] = useSearchParams()
@@ -50,9 +51,9 @@ export function Trend() {
 function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; months: string[]; picked: string; onPick: (m: string) => void }) {
   const t = trend(months, data.points, data.lastMonth)
   const rows = monthRows(months, data.points)
-  const stackTop = (i: number) => t.bands.reduce((a, b) => a + b.values[i]!, 0)
+  const stackTop = (i: number) => t.bands.reduce((a, b) => a + must(b.values[i], '帯は月の数だけ値を持つ'), 0)
   // 横軸の値は年つきの YYYY-MM(24 か月では「11月」が 2 回出るので、字は tickFormatter で月だけにする)
-  const chartData = months.map((m, i) => ({ month: m, ...Object.fromEntries(t.bands.map((b) => [b.key, b.values[i]!])), total: stackTop(i) }))
+  const chartData = months.map((m, i) => ({ month: m, ...Object.fromEntries(t.bands.map((b) => [b.key, must(b.values[i], '帯は月の数だけ値を持つ')])), total: stackTop(i) }))
   const ticks = axisTicks(t.maxStack)
   // 縦軸の幅: 目盛りの字(11px)が切れないよう、いちばん長い字に合わせる(34px より狭くしない)
   const yWidth = Math.max(34, Math.max(...ticks.map((v) => manYen(v).length)) * 8 + 8)
@@ -60,13 +61,15 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
   const isCurrent = picked === currentMonth()
   const saved = savingsLine(months, data.savings)
   const pickedSaved = savingsBreakdown(data.savings.find((s) => s.month === picked))
-  const top = `${short(months[0]!)}〜${monthLabel(months.at(-1)!)}`
+  const first = must(months[0], '期間は 1 か月以上')
+  const last = must(months.at(-1), '期間は 1 か月以上')
+  const top = `${short(first)}〜${monthLabel(last)}`
 
   return (
     <>
       <section className="panel" aria-label="変動費の推移">
         <h2>
-          <span>変動費 · {monthLabel(months[0]!)}〜{short(months.at(-1)!)}</span>
+          <span>変動費 · {monthLabel(first)}〜{short(last)}</span>
         </h2>
         <div className="trendchart" role="img" aria-label={`${top}の変動費の積み上げ。値は下の表`} onMouseDown={noFocus}>
           <ResponsiveContainer width="100%" height={180}>
@@ -74,7 +77,7 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
             <ComposedChart data={chartData} margin={{ top: 12, right: 8, bottom: 0, left: 0 }} accessibilityLayer={false}>
               <CartesianGrid vertical={false} style={{ stroke: 'var(--border)' }} />
               <XAxis dataKey="month" tickFormatter={short} tickLine={false} axisLine={false} padding={{ left: 28, right: 28 }} tick={{ fontSize: 11, style: { fill: 'var(--muted)' } }} interval="preserveStartEnd" />
-              <YAxis width={yWidth} tickLine={false} axisLine={false} ticks={ticks} domain={[0, ticks.at(-1)!]} tickFormatter={manYen} tick={{ fontSize: 11, style: { fill: 'var(--muted)' } }} />
+              <YAxis width={yWidth} tickLine={false} axisLine={false} ticks={ticks} domain={[0, must(ticks.at(-1), '目盛りは空でない')]} tickFormatter={manYen} tick={{ fontSize: 11, style: { fill: 'var(--muted)' } }} />
               <Tooltip cursor={{ style: { stroke: 'var(--faint)' } }} content={(p) => <TrendTip p={p} bands={t.bands.map((b) => b.key)} names={new Map(t.bands.map((b) => [b.key, b.name]))} />} />
               {/* 商品カテゴリの帯を積む(月をまたいで累計しない)。帯の間は地の色の 2px の隙間(dataviz の印の決まり) */}
               {t.bands.map((b) => (
@@ -200,7 +203,7 @@ function SavingsPanel({ line, total }: { line: NonNullable<ReturnType<typeof sav
           <ComposedChart data={data} margin={{ top: 12, right: 8, bottom: 0, left: 0 }} accessibilityLayer={false}>
             <CartesianGrid vertical={false} style={{ stroke: 'var(--border)' }} />
             <XAxis dataKey="month" tickFormatter={short} tickLine={false} axisLine={false} padding={{ left: 28, right: 28 }} tick={{ fontSize: 11, style: { fill: 'var(--muted)' } }} interval="preserveStartEnd" />
-            <YAxis width={yWidth} tickLine={false} axisLine={false} ticks={ticks} domain={[ticks[0]!, ticks.at(-1)!]} tickFormatter={manYen} tick={{ fontSize: 11, style: { fill: 'var(--muted)' } }} />
+            <YAxis width={yWidth} tickLine={false} axisLine={false} ticks={ticks} domain={[must(ticks[0], '目盛りは空でない'), must(ticks.at(-1), '目盛りは空でない')]} tickFormatter={manYen} tick={{ fontSize: 11, style: { fill: 'var(--muted)' } }} />
             <Tooltip cursor={{ style: { stroke: 'var(--faint)' } }} content={(p) => <SavingsTip p={p} />} />
             <Area dataKey="solid" type="linear" isAnimationActive={false} connectNulls={false} baseValue={0} className="saved" dot={{ r: 4 }} activeDot={{ r: 5 }} />
             <Line dataKey="est" type="linear" isAnimationActive={false} connectNulls={false} className="savedest" dot={(p) => (p.index === estimate?.index && p.cx != null && p.cy != null ? <circle key={`e${p.index}`} cx={p.cx} cy={p.cy} r={4} className="estdot" /> : <g key={`e${p.index}`} />)} activeDot={false} />
@@ -220,8 +223,9 @@ function SavingsPanel({ line, total }: { line: NonNullable<ReturnType<typeof sav
 }
 
 function SavingsTip({ p }: { p: TooltipContentProps<TooltipValueType, string | number> }) {
-  if (!p.active || !p.payload?.length) return null
-  const row = p.payload[0]!.payload as { month: string; solid: number | null; est: number | null }
+  const [hit] = p.payload ?? []
+  if (!p.active || !hit) return null
+  const row = hit.payload as { month: string; solid: number | null; est: number | null }
   const v = row.solid ?? row.est
   if (v === null) return null
   return (
@@ -235,8 +239,9 @@ function SavingsTip({ p }: { p: TooltipContentProps<TooltipValueType, string | n
 }
 
 function TrendTip({ p, bands, names }: { p: TooltipContentProps<TooltipValueType, string | number>; bands: string[]; names: Map<string, string> }) {
-  if (!p.active || !p.payload?.length) return null
-  const row = p.payload[0]!.payload as Record<string, number | string>
+  const [hit] = p.payload ?? []
+  if (!p.active || !hit) return null
+  const row = hit.payload as Record<string, number | string>
   const sum = Number(row.total)
   return (
     <div className="tip">

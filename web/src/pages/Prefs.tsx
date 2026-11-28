@@ -2,7 +2,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { InfoTip } from '../components/InfoTip'
-import { MonthSwitch, Screen, TopBar, useMonthParam } from '../components/Shell'
+import { MonthSwitch, Screen, TopBar } from '../components/Shell'
+import { useMonthParam } from '../components/useMonthParam'
 import { ApiError, BAR_ERROR_TEXT, shownInBar, pathOf } from '../lib/api'
 import { EFFECTIVE_AHEAD, fromMonthText } from '../lib/effectiveFrom'
 import { monthLabel, yen } from '../lib/format'
@@ -12,6 +13,7 @@ import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import { KIND_CODES, KIND_RULES, kindRule } from '../../shared/kinds'
 import { budgetTotal, kindOptions, moveId, parseBudget, type PrefItemCategory, type PrefsResponse } from '../lib/prefs'
 import type { Body } from '../../shared/contracts'
+import { must } from '../../shared/must'
 
 /** 予算・商品カテゴリが変わると古くなる画面(ホーム・推移・総計・一覧・確かめて保存) */
 const refetchAll = () =>
@@ -75,7 +77,7 @@ export function Prefs() {
       const before = qc.getQueryData<PrefsResponse>([path])
       if (before) {
         const byId = new Map(before.itemCategories.map((c) => [c.id, c]))
-        qc.setQueryData<PrefsResponse>([path], { ...before, itemCategories: ids.map((id) => byId.get(id)!) })
+        qc.setQueryData<PrefsResponse>([path], { ...before, itemCategories: ids.map((id) => must(byId.get(id), '並べ替えは今の商品カテゴリの id だけ')) })
       }
       return { before }
     },

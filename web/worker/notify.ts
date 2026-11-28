@@ -7,6 +7,8 @@ import { clearAlerted, markAlerted } from './db/stock_items'
 import { stockOverview, type StockOverviewItem } from './services/stock'
 import { nowIso } from '../shared/dates'
 import type { Bindings } from './types'
+import { must } from '../shared/must'
+import type { StockStatus } from './domain/stock'
 
 /** 通知の口が受け取りを待つ時間(秒)。翌日の判定より前に切れる */
 const TTL_SECONDS = 24 * 60 * 60
@@ -21,8 +23,8 @@ function vapidKeys(env: Bindings): VapidKeys {
 }
 
 /** 通知の本文の 1 行(品物 1 つ) */
-export function alertLine(item: Pick<StockOverviewItem, 'name' | 'status'>) {
-  const f = item.status!.forecast
+export function alertLine(item: { name: string; status: StockStatus }) {
+  const f = item.status.forecast
   if (f === null) return `${item.name}(残り 0)`
   // 画面の文言(src/lib/stock.ts)と同じ: 負は「なくなる日を過ぎた」
   return f.daysLeft < 0 ? `${item.name}(なくなる日を過ぎた)` : `${item.name}(あと${f.daysLeft}日)`
@@ -31,15 +33,15 @@ export function alertLine(item: Pick<StockOverviewItem, 'name' | 'status'>) {
 /** 表 N。書いてから送る(同じ判定が 2 回走っても 2 通にならない) */
 export async function runStockAlerts(env: Bindings, db: D1Database, now: Date): Promise<AlertRun> {
   const vapid = vapidKeys(env)
-  const items = (await stockOverview(db, now)).filter((i) => i.status !== null) // やめた品物は掛けない
-  const n1 = items.filter((i) => i.status!.state === 'soon' && !i.alerted)
-  const n3 = items.filter((i) => i.status!.state === 'ok' && i.alerted)
+  const items = (await stockOverview(db, now)).filter((i): i is StockOverviewItem & { status: StockStatus } => i.status !== null) // やめた品物は掛けない
+  const n1 = items.filter((i) => i.status.state === 'soon' && !i.alerted)
+  const n3 = items.filter((i) => i.status.state === 'ok' && i.alerted)
   const out: AlertRun = { alerted: [], cleared: n3.map((i) => i.id), sent: 0, removed: 0, failed: 0 }
   if (n1.length + n3.length === 0) return out
 
   const at = nowIso(now)
   const results = await run(db, ...n1.map((i) => markAlerted(i.id, at)), ...n3.map((i) => clearAlerted(i.id)))
-  const toSend = n1.filter((_, k) => results[k]!.changes === 1)
+  const toSend = n1.filter((_, k) => must(results[k], 'batch は文の数だけ結果を返す').changes === 1)
   out.alerted = toSend.map((i) => i.id)
   if (toSend.length === 0) return out
 

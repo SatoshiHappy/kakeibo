@@ -11,7 +11,7 @@ export type PaidFromOption = PaidFrom & { label: string }
 const samePair = (a: PaidFrom, b: PaidFrom) => a.paymentMethod === b.paymentMethod && a.fromAssetId === b.fromAssetId
 
 /** 人の財布として選べる資産か(種類が財布・名義あり・やめていない) */
-const usableWallet = (a: PaidFromAsset | null) => a !== null && a.kind === WALLET && a.owner_id !== null && a.retired_at === null
+const usableWallet = (a: PaidFromAsset | null): a is PaidFromAsset => a !== null && a.kind === WALLET && a.owner_id !== null && a.retired_at === null
 
 /**
  * 表 PF。書けるならカードの明細と矛盾しないか(突き合わせの候補の条件)を返し、断るなら null(口は 400 invalid_payment_method)。
@@ -22,7 +22,7 @@ export function judgePaidFrom(input: PaidFrom, method: PaidFromMethod | null, as
   const ok = { cardCompatible: method.card_compatible === 1 }
   if (current !== null && samePair(input, current)) return ok // 5 の今の組(優先)
   if (method.selectable !== 1) return null // 5
-  if (method.code === WALLET) return usableWallet(asset) && asset!.id === input.fromAssetId ? ok : null // 3・4
+  if (method.code === WALLET) return usableWallet(asset) && asset.id === input.fromAssetId ? ok : null // 3・4
   return input.fromAssetId === null ? ok : null // 1・2
 }
 

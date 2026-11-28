@@ -1,7 +1,7 @@
 // ホームの口(1 つの画面は API 1 回。基盤 §2.3)。正本: docs/設計/データと照合.md §4.5
 import { Hono } from 'hono'
 import { matchWindowDays } from '../services/reconcile'
-import { soonOrder } from '../domain/stock'
+import { soonOrder, type StockStatus } from '../domain/stock'
 import { month } from '../../shared/contracts/inputs'
 import { draftCount } from '../db/reads/home'
 import { first } from '../db/run'
@@ -11,6 +11,7 @@ import { itemCategoryAmounts } from '../services/itemCategories'
 import { reviewItems } from '../services/review'
 import { readAccount } from '../services/account'
 import { stockOverview } from '../services/stock'
+import { must } from '../../shared/must'
 
 export const home = new Hono<AppEnv>()
 
@@ -28,13 +29,13 @@ home.get('/', async (c) => {
     // 口座の内訳(表 AB): 今月を見ているときだけ読む
     m.data === thisMonth ? readAccount(db) : null,
   ])
-  const soon = stock.filter((s) => s.status?.state === 'soon').sort((a, b) => soonOrder({ id: a.id, status: a.status! }, { id: b.id, status: b.status! }))
+  const soon = stock.filter((s): s is typeof s & { status: StockStatus } => s.status?.state === 'soon').sort((a, b) => soonOrder(a, b))
   return c.json({
     month: m.data,
     itemCategories,
-    draftCount: drafts!.n,
+    draftCount: must(drafts, 'COUNT は 1 行を返す').n,
     reviewCount: review.length,
     account: acct,
-    stockSoon: soon.map((s) => ({ id: s.id, name: s.name, quantity: s.quantity, forecast: s.status!.forecast })),
+    stockSoon: soon.map((s) => ({ id: s.id, name: s.name, quantity: s.quantity, forecast: s.status.forecast })),
   })
 })

@@ -3,7 +3,8 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { Icon, type IconName } from '../components/Icon'
 import { InfoTip } from '../components/InfoTip'
-import { MonthBar, Screen, useMonthParam } from '../components/Shell'
+import { MonthBar, Screen } from '../components/Shell'
+import { useMonthParam } from '../components/useMonthParam'
 import { byDay, dayLabel, matches, rowMark, type Filter, type ListExpense, type ListResponse } from '../lib/expenseList'
 import { yen } from '../lib/format'
 import { paidFromLabel } from '../lib/paidFrom'
@@ -168,8 +169,8 @@ function Row({ e, data }: { e: ListExpense; data: ListResponse }) {
               {e.registeredBy.slice(0, 1)}
             </span>
           )}
-          {m ? (
-            <span className={`sti ${m.cls}`} role="img" aria-label={mark.label!}>
+          {m && mark.label !== null ? (
+            <span className={`sti ${m.cls}`} role="img" aria-label={mark.label}>
               <Icon name={m.icon} size={13} />
             </span>
           ) : (

@@ -12,6 +12,7 @@ import { fetchedOf, useEditTarget, type EditView } from '../lib/editView'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import { forecastText, stockSections, type StockItem } from '../lib/stock'
 import type { Res } from '../../shared/contracts'
+import { must } from '../../shared/must'
 
 const PATH = pathOf('GET /api/stock')
 type StockResponse = Res<'GET /api/stock'>
@@ -111,7 +112,7 @@ function useStockActions(setError: (m: string | null) => void) {
     ...settle,
   })
   const undo = useMutation({
-    mutationFn: (item: StockItem) => api.request('DELETE /api/stock/:id/moves/:moveId', { id: item.id, moveId: item.undoableMoveId! }),
+    mutationFn: (item: StockItem) => api.request('DELETE /api/stock/:id/moves/:moveId', { id: item.id, moveId: must(item.undoableMoveId, '取り消しは取り消せる動きがあるときだけ出す') }),
     onMutate: (item) => optimistic(item.id, (i) => ({ ...i, quantity: i.quantity + 1, undoableMoveId: null })),
     ...settle,
   })

@@ -3,6 +3,7 @@ import { KIND_CODES, kindRule } from '../../shared/kinds'
 import { addMonths } from '../../shared/dates'
 import type { SavingsMonth } from '../../shared/savings'
 import type { TrendPoint } from './itemCategories'
+import { must } from '../../shared/must'
 
 export type NamedItemCategory = { id: number; name: string; kind: string }
 
@@ -11,15 +12,24 @@ export const periodMonths = (to: string, n: number) => Array.from({ length: n },
 
 /** 月ごとの変動費の計・前の月との差・特別費の計 */
 export function monthRows(months: string[], points: TrendPoint[]) {
-  const variable = months.map((m) => points.filter((p) => p.month === m && kindRule(p.kind).monthly).reduce((a, p) => a + p.amount, 0))
-  const extra = months.map((m) => points.filter((p) => p.month === m && kindRule(p.kind).extraColumn).reduce((a, p) => a + p.amount, 0))
-  return months.map((month, i) => ({ month, variable: variable[i]!, diff: i === 0 ? null : variable[i]! - variable[i - 1]!, extra: extra[i]! }))
+  const sums = months.map((month) => ({
+    month,
+    variable: points.filter((p) => p.month === month && kindRule(p.kind).monthly).reduce((a, p) => a + p.amount, 0),
+    extra: points.filter((p) => p.month === month && kindRule(p.kind).extraColumn).reduce((a, p) => a + p.amount, 0),
+  }))
+  return sums.map((r, i) => {
+    const prev = sums[i - 1]
+    return { month: r.month, variable: r.variable, diff: prev === undefined ? null : r.variable - prev.variable, extra: r.extra }
+  })
 }
 
 /** ある月の変動費の商品カテゴリの内訳(商品カテゴリの並び順。0 の商品カテゴリは出さない) */
 export function monthBreakdown(month: string, points: TrendPoint[], itemCategories: NamedItemCategory[]) {
   const amount = new Map(points.filter((p) => p.month === month && kindRule(p.kind).monthly).map((p) => [p.itemCategoryId, p.amount]))
-  return itemCategories.filter((c) => (amount.get(c.id) ?? 0) !== 0).map((c) => ({ id: c.id, name: c.name, amount: amount.get(c.id)! }))
+  return itemCategories.flatMap((c) => {
+    const a = amount.get(c.id) ?? 0
+    return a === 0 ? [] : [{ id: c.id, name: c.name, amount: a }]
+  })
 }
 
 export type TotalItemCategory = { itemCategoryId: number; name: string; kind: string; amount: number }
@@ -38,7 +48,7 @@ export function totalsByKind(cats: TotalItemCategory[]) {
 /** 縦軸の目盛り: 0 と、最大を超える切りのよい額まで 2〜4 本(1・2・5 の並びの刻み。千円〜百万円) */
 export function axisTicks(max: number): number[] {
   const steps = [1000, 2000, 5000, 10_000, 20_000, 50_000, 100_000, 200_000, 500_000, 1_000_000]
-  const step = steps.find((s) => max / s <= 3) ?? steps.at(-1)!
+  const step = steps.find((s) => max / s <= 3) ?? must(steps.at(-1), '刻みの並びは空でない')
   const n = Math.max(1, Math.ceil(max / step))
   return Array.from({ length: n + 1 }, (_, i) => i * step)
 }
@@ -66,13 +76,15 @@ export function savingsLine(months: string[], savings: SavingsMonth[]) {
   })
   const values = savings.filter((s) => months.includes(s.month)).map((s) => s.cumulative)
   // 今月の見込みの点(凡例の「見込み」と白い点)
-  const estimate = estIndex >= 0 && at.has(months[estIndex]!) ? { index: estIndex, value: at.get(months[estIndex]!)!.cumulative } : null
+  const estMonth = months[estIndex]
+  const est = estMonth === undefined ? undefined : at.get(estMonth)
+  const estimate = est ? { index: estIndex, value: est.cumulative } : null
   return { data, estimate, ticks: signedTicks(Math.min(0, ...values), Math.max(0, ...values)) }
 }
 
 /** 縦軸の目盛り: 0 を含み、最小と最大を覆う(刻みは axisTicks と同じ 1・2・5 の並び) */
 export function signedTicks(min: number, max: number): number[] {
-  const step = axisTicks(Math.max(-min, max))[1]!
+  const step = must(axisTicks(Math.max(-min, max))[1], 'axisTicks は 0 と 1 本以上の目盛りを返す')
   const lo = Math.floor(min / step)
   const hi = Math.max(lo + 1, Math.ceil(max / step))
   return Array.from({ length: hi - lo + 1 }, (_, i) => (lo + i) * step)

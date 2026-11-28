@@ -1,6 +1,6 @@
 // 取り込み(表 C の C10〜C16)と突き合わせ(表 A-1・表 B・§2.2〜§2.4)を口から通す
 import { env } from 'cloudflare:workers'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { assert, beforeEach, describe, expect, it } from 'vitest'
 import { reconcileStatements } from '../worker/services/reconcile'
 import { accessToken, deletePathOf, request, serveTestCerts, statementCsv, type StatementLine, versionOf } from './helpers'
 import { addUser, clearTables, householdDb, deleteUncategorizedRole, expenseRows, integrityCounts, runWrites, statementRowsInDb, withoutUncategorized, statementRawCells } from './db'
@@ -68,7 +68,7 @@ describe('取り込み(表 C)', () => {
     expect(r.status).toBe(201)
     expect(r.body).toMatchObject({ billingMonth: thisMonth, rowsNew: 1 })
     const [ch] = await statementRows()
-    expect(ch.expense_origin).toBe('statement_purchase')
+    expect(ch?.expense_origin).toBe('statement_purchase')
     const detail = await (await request(`/api/expenses/${ch!.expense_id}`, { headers: auth() })).json<{ items: { itemCategoryId: number }[] }>()
     expect(detail.items.map((i) => i.itemCategoryId)).toEqual([await uncategorizedId()])
   })
@@ -113,7 +113,7 @@ describe('取り込み(表 C)', () => {
     await importCsv([{ date: day(10), amount: 1200 }])
     const r = await importCsv([{ date: day(10), amount: 1200, payment: '分割', fee: 30 }])
     expect(r.body).toMatchObject({ rowsNew: 0, rowsChanged: 1 })
-    expect((await statementRows())[0].fee).toBe(0)
+    expect((await statementRows())[0]?.fee).toBe(0)
   })
   it('C12: 利用金額 - ・手数料 0 は行だけ入れる(突き合わせない)', async () => {
     await importCsv([{ date: day(1), amount: '-' }, { date: day(10), amount: 100 }])
@@ -159,13 +159,13 @@ describe('突き合わせ: レシートが先、明細が後', () => {
     await saveExpense(day(10), 1200)
     await importCsv([{ date: day(12), amount: 1200 }])
     const [ch] = await statementRows()
-    expect(ch.expense_id).toBeNull()
+    expect(ch?.expense_id).toBeNull()
     expect(await expenseRows()).toHaveLength(1)
   })
   it('現金の支出は同じ日でも自動では紐づけない(3 行)', async () => {
     await saveExpense(day(10), 1200, 'household_other')
     await importCsv([{ date: day(10), amount: 1200 }])
-    expect((await statementRows())[0].expense_id).toBeNull()
+    expect((await statementRows())[0]?.expense_id).toBeNull()
   })
 })
 
@@ -173,24 +173,24 @@ describe('突き合わせ: 明細が先、レシートが後(表 B)', () => {
   it('B7: 同じ日・同じ額のレシートは未登録の支出と自動でまとまる', async () => {
     await importCsv([{ date: day(10), amount: 1200 }])
     const [before] = await statementRows()
-    expect(before.expense_origin).toBe('statement_purchase')
+    expect(before?.expense_origin).toBe('statement_purchase')
     const p = await saveExpense(day(10), 1200)
     const [after] = await statementRows()
     expect(after).toMatchObject({ expense_id: p, expense_origin: 'person' })
     const rows = await expenseRows()
     expect(rows).toHaveLength(1)
-    expect(rows[0].origin).toBe('person')
+    expect(rows[0]?.origin).toBe('person')
   })
   it('B6: 日付がずれたレシートはまとめない(未登録の支出は残る)', async () => {
     await importCsv([{ date: day(10), amount: 1200 }])
     await saveExpense(day(12), 1200)
-    expect((await statementRows())[0].expense_origin).toBe('statement_purchase')
+    expect((await statementRows())[0]?.expense_origin).toBe('statement_purchase')
     expect(await expenseRows()).toHaveLength(2)
   })
   it('B3: 額が違うレシートは関係しない', async () => {
     await importCsv([{ date: day(10), amount: 1200 }])
     await saveExpense(day(10), 1100)
-    expect((await statementRows())[0].expense_origin).toBe('statement_purchase')
+    expect((await statementRows())[0]?.expense_origin).toBe('statement_purchase')
   })
 })
 
@@ -201,13 +201,13 @@ describe('人の支出を消す・直す(§2.2)', () => {
     const res = await request(await deletePathOf(p, token), { method: 'DELETE', headers: auth() })
     expect(res.status).toBe(204)
     const [ch] = await statementRows()
-    expect(ch.expense_origin).toBe('statement_purchase')
+    expect(ch?.expense_origin).toBe('statement_purchase')
     expect((await expenseRows()).map((e) => e.origin)).toEqual(['statement_purchase'])
   })
   it('候補だった支出の日付を直して候補でなくなると、行は未登録の支出になる', async () => {
     const p = await saveExpense(day(10), 1200)
     await importCsv([{ date: day(12), amount: 1200 }]) // 6 行: 何もしない
-    expect((await statementRows())[0].expense_id).toBeNull()
+    expect((await statementRows())[0]?.expense_id).toBeNull()
     const res = await request(`/api/expenses/${p}`, {
       method: 'PUT',
       headers: { ...auth(), 'content-type': 'application/json' },
@@ -221,11 +221,12 @@ describe('人の支出を消す・直す(§2.2)', () => {
       }),
     })
     expect(res.status).toBe(200)
-    expect((await statementRows())[0].expense_origin).toBe('statement_purchase')
+    expect((await statementRows())[0]?.expense_origin).toBe('statement_purchase')
   })
   it('未登録の支出は消せない', async () => {
     await importCsv([{ date: day(10), amount: 1200 }])
     const [e] = await expenseRows()
+    assert(e)
     expect((await request(await deletePathOf(e.id, token), { method: 'DELETE', headers: auth() })).status).toBe(409)
   })
 })
@@ -262,7 +263,7 @@ describe('手数料の支出の商品カテゴリ(表 F)', () => {
     await saveItems(day(5), [[1, 500]])
     await saveItems(day(5), [[3, 500]])
     await importCsv([{ date: day(5), amount: 500, fee: 30, shop: 'A' }])
-    expect((await statementRows())[0].expense_id).toBeNull()
+    expect((await statementRows())[0]?.expense_id).toBeNull()
     expect(await feeItemCategories()).toEqual({ A: await uncategorized() })
   })
   it('F2: 紐づけた支出の商品カテゴリが 1 種類ならその商品カテゴリ(人の支出・未登録の支出)', async () => {
@@ -344,7 +345,8 @@ describe('手数料の支出の商品カテゴリ(表 F)', () => {
   it('後で元の支出の商品カテゴリを直しても、手数料の支出の商品カテゴリはついていかない(J7)', async () => {
     await saveItems(day(5), [[3, 700]])
     await importCsv([{ date: day(5), amount: 700, fee: 30, shop: 'A' }])
-    const p = (await statementRows())[0].expense_id!
+    const p = (await statementRows())[0]?.expense_id
+    assert(typeof p === 'number')
     expect((await request(`/api/expenses/${p}/items/1`, {
       method: 'PATCH',
       headers: { ...auth(), 'content-type': 'application/json' },

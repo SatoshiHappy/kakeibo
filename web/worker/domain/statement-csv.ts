@@ -1,5 +1,6 @@
 // 楽天カードの明細 CSV を読む。正本: docs/設計/データと照合.md 表 C の C1〜C9 と脚注
 import Papa from 'papaparse'
+import { must } from '../../shared/must'
 
 /** 金融機関の明細(楽天カードの CSV)から作る支出の決済方法 */
 export const STATEMENT_PAYMENT_METHOD = 'rakuten_card'
@@ -25,6 +26,10 @@ export type ParseOutcome =
   | { ok: false; reason: 'bad_format' | 'billing_month_unknown' | 'future_usage'; check: string }
 
 const FIXED_HEADER = ['利用日', '利用店名・商品名', '利用者', '支払方法', '利用金額', '手数料/利息', '支払総額']
+/** 表 C の 11 列の行と見出し(C2・C3 で列の数を確かめた後の形) */
+type Cells = [string, string, string, string, string, string, string, string, string, string, string]
+const hasElevenCells = (r: string[]): r is Cells => r.length === 11
+
 const INTEGER = /^-?\d{1,3}(,\d{3})*$|^-?\d+$/
 
 function toInteger(cell: string): number | null {
@@ -43,7 +48,7 @@ function toDate(cell: string): string | null {
 
 /** C2: 見出しの「{M}月支払金額」の M を返す(形が違えば null) */
 function headerMonth(header: string[]): number | null {
-  if (header.length !== 11) return null
+  if (!hasElevenCells(header)) return null
   if (FIXED_HEADER.some((h, i) => header[i] !== h)) return null
   const pay = header[7].match(/^(\d{1,2})月支払金額$/)
   const carry = header[9].match(/^(\d{1,2})月繰越残高$/)
@@ -79,7 +84,7 @@ export function parseStatementCsv(bytes: ArrayBuffer, todayJst: string): ParseOu
   if (!header) return { ok: false, reason: 'bad_format', check: 'C2' }
   const m = headerMonth(header)
   if (m === null) return { ok: false, reason: 'bad_format', check: 'C2' }
-  if (data.some((r) => r.length !== 11)) return { ok: false, reason: 'bad_format', check: 'C3' }
+  if (!data.every(hasElevenCells)) return { ok: false, reason: 'bad_format', check: 'C3' }
 
   // C4・C5・C6 は表の順に、それぞれ全部の行に掛けてから次へ進む(違う行に違う理由が当たっても、表の上の理由を返す)
   if (data.some((r) => toDate(r[0]) === null)) return { ok: false, reason: 'bad_format', check: 'C4' }
@@ -88,21 +93,25 @@ export function parseStatementCsv(bytes: ArrayBuffer, todayJst: string): ParseOu
   const rows: Omit<ParsedRow, 'ordinal'>[] = data.map((r) => {
     const amount = r[4] === '-' ? null : toInteger(r[4])
     return {
-      occurredOn: toDate(r[0])!,
+      occurredOn: must(toDate(r[0]), 'C4 で日付を確かめた'),
       description: r[1],
       cardUser: r[2],
       paymentType: r[3],
       amountCell: amount === null ? '-' : String(amount),
       amount,
-      fee: toInteger(r[5])!,
+      fee: must(toInteger(r[5]), 'C6 で整数を確かめた'),
       monthPaymentCell: r[7],
       billedCell: r[8],
     }
   })
 
-  const priced = rows.filter((r) => r.amount !== null).map((r) => r.occurredOn).sort()
-  if (priced.length === 0) return { ok: false, reason: 'billing_month_unknown', check: 'C7' }
-  const billingMonth = billingMonthOf(m, priced[priced.length - 1])
+  const latestPriced = rows
+    .filter((r) => r.amount !== null)
+    .map((r) => r.occurredOn)
+    .sort()
+    .at(-1)
+  if (latestPriced === undefined) return { ok: false, reason: 'billing_month_unknown', check: 'C7' }
+  const billingMonth = billingMonthOf(m, latestPriced)
   const thisMonth = monthIndex(todayJst.slice(0, 7))
   if (monthIndex(billingMonth) > thisMonth) return { ok: false, reason: 'future_usage', check: 'C8' }
   if (monthIndex(billingMonth) < thisMonth - 15) return { ok: false, reason: 'billing_month_unknown', check: 'C9' }

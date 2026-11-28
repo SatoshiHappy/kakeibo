@@ -22,9 +22,10 @@ export function parseBudget(s: string): number | null | undefined {
 export function moveId(ids: number[], id: number, dir: -1 | 1): number[] {
   const i = ids.indexOf(id)
   const j = i + dir
-  if (i < 0 || j < 0 || j >= ids.length) return ids
+  const other = ids[j]
+  if (i < 0 || other === undefined) return ids
   const next = [...ids]
-  next[i] = ids[j]!
+  next[i] = other
   next[j] = id
   return next
 }

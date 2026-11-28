@@ -8,7 +8,8 @@ import { Link } from 'react-router'
 import { Icon } from '../components/Icon'
 import { InfoTip } from '../components/InfoTip'
 import { useModal } from '../components/useModal'
-import { MonthBar, Screen, useMonthParam } from '../components/Shell'
+import { MonthBar, Screen } from '../components/Shell'
+import { useMonthParam } from '../components/useMonthParam'
 import { homeRows, pieSlices, type HomeRows, type Slice } from '../lib/itemCategories'
 import { monthLabel, shortDate, yen } from '../lib/format'
 import type { HomeResponse } from '../lib/home'
@@ -16,6 +17,7 @@ import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import { accountAlerts, accountRows, type Account } from '../lib/account'
 import { ApiError, BAR_ERROR_TEXT, pathOf, shownInBar } from '../lib/api'
 import { parseYen } from '../lib/expenseForm'
+import { must } from '../../shared/must'
 
 export function Home() {
   const nav = useMonthParam()
@@ -158,7 +160,7 @@ function Donut({ slices }: { slices: Slice[] }) {
     total > 0 && top ? `変動費の商品カテゴリの割合。${top.name}が ${Math.round((top.value / total) * 100)}%` : '変動費はまだありません'
   // Recharts は shape を関数として呼び、props に key を入れて渡す。key は JSX の広げに混ぜられないので外す
   const Shape = ({ key: _key, ...props }: PieSectorShapeProps & { key?: unknown }) => (
-    <Sector {...props} fill={undefined} stroke={undefined} style={{ fill: `var(${slices[props.index]!.color})`, stroke: 'var(--bg)', strokeWidth: 2 }} />
+    <Sector {...props} fill={undefined} stroke={undefined} style={{ fill: `var(${must(slices[props.index], '扇は slices から描く').color})`, stroke: 'var(--bg)', strokeWidth: 2 }} />
   )
   return (
     <div className="donut" role="img" aria-label={label}>

@@ -13,6 +13,7 @@ import { fetchedOf, useEditTarget, type EditView } from '../lib/editView'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import type { Res } from '../../shared/contracts'
 import { decodePaidFrom, encodePaidFrom, optionsWithCurrent } from '../lib/paidFrom'
+import { must } from '../../shared/must'
 
 /** 足すときの初めの支払元: 楽天カードの支払いは明細から入るので、明細と突き合わせない家計のお金(口座振替など) */
 const NEW_PAID_FROM = encodePaidFrom({ paymentMethod: 'household_other', fromAssetId: null })
@@ -128,7 +129,7 @@ function RecurringDialog({
     mutationFn: async (v: Draft) => {
       if (item === null) return api.request('POST /api/recurring', {}, { clientRequestId: requestId.current, ...v })
       // 直すときの次に作る日は入力に必ずある(作るときだけ省ける)
-      return api.request('PUT /api/recurring/:id', { id: item.id }, { ...v, nextOn: v.nextOn!, baseUpdatedAt: item.updatedAt })
+      return api.request('PUT /api/recurring/:id', { id: item.id }, { ...v, nextOn: must(v.nextOn, '直すときの次に作る日は入力に必ずある'), baseUpdatedAt: item.updatedAt })
     },
     onSuccess: () => onClose(),
     onError: (e) => setError(errorText(e)),

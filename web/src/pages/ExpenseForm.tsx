@@ -35,6 +35,7 @@ import {
 } from '../lib/expenseForm'
 import { shortDate, yen } from '../lib/format'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
+import { must } from '../../shared/must'
 
 const POLL_MS = 5000
 const MAX_ITEMS = 200
@@ -106,8 +107,7 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
   const stored = useStoredDraft(storeKey(mode))
   // 初めの値は、画面を開いた後に取った応答だけで作る(端末に残った古い応答から作ると、保存で前の直しを巻き戻す)。
   // 端末の応答を戻し終えてから画面を描く(main.tsx の AfterRestore)ので、戻した応答は isFetchedAfterMount に数えない
-  const fresh = q.data !== undefined && q.isFetchedAfterMount
-  const start = fresh ? startOf(mode, q.data!, undefined, manual) : null
+  const start = q.data !== undefined && q.isFetchedAfterMount ? startOf(mode, q.data, undefined, manual) : null
   // 読めなかった・手で入力する(V3)で入力を始めた後に読み取りが終わっても、入力を置き換えない。入れ替えるかは人が選ぶ
   const [held, setHeld] = useState(false)
   const [replaced, setReplaced] = useState(false)
@@ -145,7 +145,7 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
   if (start.row === 'V2')
     return shell(
       <>
-        <Photos receiptId={data.receipt!.id} count={data.receipt!.images.length} text="読み取り中…(終わると自動で入ります)" />
+        <Photos receiptId={must(data.receipt, 'V2 はレシートの画面').id} count={must(data.receipt, 'V2 はレシートの画面').images.length} text="読み取り中…(終わると自動で入ります)" />
         <button className="sbtn" type="button" onClick={() => setManual(true)}>
           待たずに手で入力する
         </button>
@@ -292,7 +292,7 @@ function Editor(props: {
   // 押した時点で段から行を消し、失敗したら戻して知らせる(基盤 §2.3)。支出の版は進まないので、直している入力はそのまま保存できる
   const qc = useQueryClient()
   const unlink = useMutation({
-    mutationFn: (statementRowId: number) => api.request('POST /api/review/reject', {}, { statementRowId, expenseId: data.expense!.id }),
+    mutationFn: (statementRowId: number) => api.request('POST /api/review/reject', {}, { statementRowId, expenseId: must(data.expense, '紐づけを外すのは支出の画面').id }),
     onMutate: async (statementRowId) => {
       setErrors([])
       await qc.cancelQueries({ queryKey: [formKey(mode)] })
@@ -427,7 +427,7 @@ function Editor(props: {
                 {it.taxRate === null ? '税率不明' : `${it.taxRate}%`}
                 {it.stockItemId !== null && ` · 在庫 ${stockName.get(it.stockItemId) ?? ''} +${it.stockQuantity || '?'}`}
               </span>
-              <b className="num">{parseYen(it.baseAmount) === null ? '—' : yen(parseYen(it.baseAmount)!)}</b>
+              <b className="num">{yenOrDash(parseYen(it.baseAmount))}</b>
             </button>
           ),
         )}
@@ -504,7 +504,7 @@ function Editor(props: {
 
 /** 表 V の V7: 明細データから作った支出(未登録の支出と手数料の支出)は商品カテゴリだけ。選んだ時点で画面を変えて保存し、失敗したら戻して知らせる(基盤 §2.3) */
 function StatementEditor({ mode, data }: { mode: Mode; data: FormResponse }) {
-  const e = data.expense!
+  const e = must(data.expense, 'V7 は支出の画面')
   // 出すのは口の値に送っている途中の値を重ねたもの(選んだ時点で出す = 基盤 §2.3)。送り終えたら読み直してから途中の値を外す
   const [pending, setPending] = useState<(PendingCategory & { gen: number })[]>([])
   const cats = shownCategories(
@@ -530,7 +530,7 @@ function StatementEditor({ mode, data }: { mode: Mode; data: FormResponse }) {
       if (generation.current !== gen) return 'cancelled' as const
       try {
         const base = version.current ?? qc.getQueryData<FormResponse>([formKey(mode)])?.expense?.updatedAt ?? e.updatedAt
-        const r = await api.request('PATCH /api/expenses/:id/items/:position', { id: e.id, position: e.items[index]!.position }, { itemCategoryId, baseUpdatedAt: base })
+        const r = await api.request('PATCH /api/expenses/:id/items/:position', { id: e.id, position: must(e.items[index], '出している商品の位置').position }, { itemCategoryId, baseUpdatedAt: base })
         version.current = r.updatedAt
         return 'saved' as const
       } catch (err) {
@@ -617,7 +617,8 @@ const RATES: { value: string; label: string; rate: Rate }[] = [
   { value: '0', label: '0%', rate: 0 },
 ]
 const rateValue = (r: Rate) => (r === null ? '' : String(r))
-const rateOf = (v: string) => RATES.find((x) => x.value === v)!.rate
+const rateOf = (v: string) => must(RATES.find((x) => x.value === v), '選べる値は RATES の値だけ').rate
+const yenOrDash = (n: number | null) => (n === null ? '—' : yen(n))
 
 function ItemEditor(props: { no: number; item: ItemDraft; data: FormResponse; onChange: (p: Partial<ItemDraft>) => void; onRemove: () => void; onClose: () => void }) {
   const { item, data, onChange } = props
