@@ -5,7 +5,7 @@ import { insertItem } from './db/items'
 import { dueRecurring, type DueRecurringRow as Row } from './db/reads/recurring'
 import { claimNext, isRefusedNext, recurringVersion, refuseUnclaimedNext } from './db/recurring_entries'
 import { isStaleAutoLink } from './db/statement_rows'
-import { all, run } from './db/run'
+import { all, run, type RowOf } from './db/run'
 import { reconcileStatements } from './services/reconcile'
 import { SERVER_KEY } from '../shared/server-keys'
 import { jstDate, nowIso } from '../shared/dates'
@@ -53,9 +53,9 @@ export async function runRecurring(env: Bindings, db: D1Database, now: Date): Pr
 
 type CreateResult = { kind: 'created' | 'exists'; updatedAt: string } | { kind: 'changed' }
 
-/** batch の最後に読んだ登録の版(登録は消さないので、いつも 1 行ある) */
-function versionOf(rows: unknown): string {
-  const [row] = rows as { updated_at: string }[]
+/** batch で読んだ登録の版(登録は消さないので、いつも 1 行ある) */
+function versionOf(rows: RowOf<typeof recurringVersion>[]): string {
+  const [row] = rows
   if (!row) throw new Error('recurring: 登録の版が読めない')
   return row.updated_at
 }
@@ -76,11 +76,14 @@ export async function createOne(env: Bindings, db: D1Database, r: Row, cur: { on
       ? []
       : await reconcileStatements(db, env, [on], { expense: { id: -1, occurredOn: on, amount: r.amount, cardCompatible: r.card_compatible === 1, key, version: null } })
   try {
-    const written = await run(
+    const [, , version] = await run(
       db,
       claim,
       // claim の直後に置く(changes() = 直前の claim が進めた行の数。同じ batch = 同じ接続の続き)。同じ時刻の判定が 2 回走っても、進めた方だけが作る
       refuseUnclaimedNext(r.id),
+      // 進めた版(同じ秒なら 1 秒進む)を読み、次の月の claim に渡す(判定の時刻を渡すと、追いつく 2 回目以後が版の違いで断られる)。
+      // 後の文は登録の行を書かない(トリガーも無い)ので、ここで読んでも batch の終わりの版と同じ。型の付く位置で受けるため、長さの変わる matching より前に置く
+      recurringVersion(r.id),
       insertExpense(
         {
           origin: 'person',
@@ -107,10 +110,8 @@ export async function createOne(env: Bindings, db: D1Database, r: Row, cur: { on
         stockQuantity: null,
       }),
       ...matching,
-      // 進めた版(同じ秒なら 1 秒進む)を読み、次の月の claim に渡す(判定の時刻を渡すと、追いつく 2 回目以後が版の違いで断られる)
-      recurringVersion(r.id),
     )
-    return { kind: 'created', updatedAt: versionOf(written.at(-1)) }
+    return { kind: 'created', updatedAt: versionOf(version) }
   } catch (e) {
     // 読んだ後に直された・止められた・ほかの判定が進めた、か、自動の紐づけが読んだ後の変化で断られた(表 VR の VR23。毎日の判定はやり直さず次の日に読み直す)
     if (isRefusedNext(e) || isStaleAutoLink(e)) return { kind: 'changed' }

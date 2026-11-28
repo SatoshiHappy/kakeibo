@@ -12,7 +12,10 @@ const e2eDirs = [join(root, 'e2e'), join(root, 'e2e-preview')]
 const E2E_TABLES = new Set(['BF'])
 
 // まだテストを書く段に来ていない表。理由を出して漏れに数えない(書いたらここから消す)
-const PENDING = {}
+const PENDING = {
+  HD: '基盤 §9 の S2.5b(DO に移す入口)で実装する。それまでは §3.1 の表が今の入口',
+  IM: '基盤 §9 の S2.5a(DO の取り込み)で実装する',
+}
 
 /** 設計の文書から { table, token } を集める */
 function tableRows() {

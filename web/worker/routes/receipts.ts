@@ -7,7 +7,7 @@ import { nowIso } from '../../shared/dates'
 import type { AppEnv } from '../types'
 import { activeItemCategoriesExceptKinds } from '../db/item_categories'
 import { imagesOf, insertImage, markImageStored, storedImageKey } from '../db/receipt_images'
-import { deleteUnsavedReceipt, insertReceipt, receiptIdByRequest, restartRead, writeReadFailure, writeReadResult } from '../db/receipts'
+import { deleteUnsavedReceipt, insertReceipt, isDuplicateReceiptRequest, receiptIdByRequest, restartRead, writeReadFailure, writeReadResult } from '../db/receipts'
 import { drafts, receiptRow } from '../db/reads/receipts'
 import { all, first, run } from '../db/run'
 import { activeStockItems } from '../db/stock_items'
@@ -35,16 +35,30 @@ receipts.post('/', async (c) => {
   const now = nowIso()
   const existing = await first(db, receiptIdByRequest(clientRequestId))
 
-  if (!existing) {
-    await run(
-      db,
-      insertReceipt(clientRequestId, user.id, now),
-      ...files.map((f, i) => insertImage(clientRequestId, i + 1, `receipts/${crypto.randomUUID()}.jpg`, f.size, now)),
-    )
+  let receiptId: number
+  let reused = existing !== null
+  if (existing) receiptId = existing.id
+  else {
+    try {
+      const [inserted] = await run(
+        db,
+        insertReceipt(clientRequestId, user.id, now),
+        ...files.map((f, i) => insertImage(clientRequestId, i + 1, `receipts/${crypto.randomUUID()}.jpg`, f.size, now)),
+      )
+      receiptId = inserted.lastRowId
+    } catch (e) {
+      if (!isDuplicateReceiptRequest(e)) throw e
+      // 同時の送り直し(iOS の 1 回目の失敗の後など)が先に入れた。その送信として続け、読み直すまでに消されていれば 404(表 VR の読み直しの規則)
+      const again = await first(db, receiptIdByRequest(clientRequestId))
+      if (!again) return c.json({ error: 'not_found' }, 404)
+      receiptId = again.id
+      reused = true
+    }
   }
 
-  const receipt = await first(db, receiptIdByRequest(clientRequestId))
-  const images = await all(db, imagesOf(receipt!.id))
+  const images = await all(db, imagesOf(receiptId))
+  // レシートは写真を 1 枚以上持つので、無ければ読むまでにほかの端末が消した(表 VR の読み直しの規則)
+  if (images.length === 0) return c.json({ error: 'not_found' }, 404)
   if (images.length !== files.length) return c.json({ error: 'image_count_mismatch' }, 409)
 
   // 送り直しのときは、まだ置けていない画像だけを置く
@@ -52,9 +66,9 @@ receipts.post('/', async (c) => {
     if (img.stored_at !== null) continue
     const file = files[img.position - 1]
     await c.env.RECEIPTS.put(img.r2_key, await file.arrayBuffer(), { httpMetadata: { contentType: 'image/jpeg' } })
-    await run(db, markImageStored(receipt!.id, img.position, nowIso()))
+    await run(db, markImageStored(receiptId, img.position, nowIso()))
   }
-  return c.json({ id: receipt!.id }, existing ? 200 : 201)
+  return c.json({ id: receiptId }, reused ? 200 : 201)
 })
 
 receipts.get('/', async (c) => {

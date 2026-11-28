@@ -276,10 +276,11 @@ function Editor(props: {
     onError: (e) => setErrors(e instanceof FormErrors ? e.errors : [errorText(e)]),
   })
   const remove = useMutation({
-    mutationFn: () =>
-      mode.kind === 'expense'
-        ? api.request('DELETE /api/expenses/:id', { id: mode.expenseId, baseUpdatedAt: draft.baseUpdatedAt ?? '' })
-        : api.request('DELETE /api/receipts/:id', { id: (mode as { receiptId: number }).receiptId }),
+    mutationFn: () => {
+      if (mode.kind === 'expense') return api.request('DELETE /api/expenses/:id', { id: mode.expenseId, baseUpdatedAt: draft.baseUpdatedAt ?? '' })
+      if (mode.kind === 'receipt') return api.request('DELETE /api/receipts/:id', { id: mode.receiptId })
+      throw new Error('remove: 手で入力した新しい支出は、保存の前なので消すものが無い')
+    },
     onSuccess: leave,
     onError: (e) => {
       setConfirm(null)
@@ -309,7 +310,10 @@ function Editor(props: {
     },
   })
   const reread = useMutation({
-    mutationFn: () => api.request('POST /api/receipts/:id/read', { id: (mode as { receiptId: number }).receiptId }),
+    mutationFn: () => {
+      if (mode.kind !== 'receipt') throw new Error('reread: 読み取り直すのはレシートの下書きだけ')
+      return api.request('POST /api/receipts/:id/read', { id: mode.receiptId })
+    },
     onSettled: () => refetchAfterSave({ queryKey: [formKey(mode)] }),
     onError: (e) => setErrors([errorText(e)]),
   })

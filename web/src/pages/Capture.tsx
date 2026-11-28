@@ -10,7 +10,7 @@ import { useApiQuery } from '../lib/query'
 import type { AiErrorKind } from '../../shared/contracts/common'
 import { readFailure } from '../lib/expenseForm'
 import { canContinue, failureLabel, groupPhotos, MAX_PHOTOS_PER_RECEIPT, type SendFailure, type TrayPhoto } from '../lib/tray'
-import { addPhotos, dismissRejected, hasRejected, isStalled, NotSaved, photoUrl, removePhoto, resumeSending, sendTray, setContinued, TooManyPhotos, useTray } from '../lib/trayStore'
+import { addPhotos, dismissRejected, hasRejected, isStalled, photoUrl, removePhoto, resumeSending, sendTray, setContinued, TooManyPhotos, useTray } from '../lib/trayStore'
 
 type Draft = {
   id: number
@@ -45,7 +45,7 @@ export function Capture() {
     }
   }
 
-  // 「送る」の誤り。送り終えて並びが空になったら出さない(書けなかった知らせは送り終わるまでの注意なので)
+  // 「送る」の誤り(写真の上限だけ。端末に読み書きできないときは投げずに知らせる = 表 DW)。送り終えて並びが空になったら出さない(並びの写真への注意なので)
   const [sendError, setSendError] = useState<string | null>(null)
   const onSend = async () => {
     setSendError(null)
@@ -56,9 +56,7 @@ export function Capture() {
       setSendError(
         err instanceof TooManyPhotos
           ? `1 枚のレシートの写真は ${MAX_PHOTOS_PER_RECEIPT} 枚までです。「前の続き」を外して分けてください。`
-          : err instanceof NotSaved
-          ? '写真をこの iPhone に残せませんでした。送り終わるまでアプリを閉じないでください。'
-          : '写真を読み込めませんでした。アプリを開き直してください。',
+          : '保存できませんでした。もう一度押してください。',
       )
     }
   }
@@ -97,6 +95,13 @@ export function Capture() {
             閉じる
           </button>
         </div>
+      )}
+      {/* 端末の読み書きをやり直している間だけ出す(データと照合の表 DW)。store が自動でやり直し、読めた・書けたら消える
+          (利用者から見れば時間がかかっただけ。2026-11-28 ユーザーの決定)。並びが空でも出す */}
+      {tray.retrying && (
+        <p className="note" role="status">
+          処理に時間がかかっています。
+        </p>
       )}
       {sendError && tray.photos.length > 0 && (
         <div className="errline" role="alert">

@@ -68,18 +68,20 @@ recurring.post('/', async (c) => {
   const refused = await refusal(db, { ...b, nextOn }, null)
   if (refused) return c.json({ error: refused }, 400)
   const now = nowIso()
+  let createdId: number
   try {
-    await run(db, insertRecurring(b, nextOn, c.get('user').id, now))
+    const [inserted] = await run(db, insertRecurring(b, nextOn, c.get('user').id, now))
+    createdId = inserted.lastRowId
   } catch (e) {
     if (isDuplicateRecurringRequest(e)) {
-      const again = (await first(db, recurringIdByRequest(b.clientRequestId)))!
-      return c.json({ id: again.id, reused: true }, 200)
+      // 同時の送り直しが先に作った。読み直すまでに消されていれば 404(表 VR の読み直しの規則)
+      const again = await first(db, recurringIdByRequest(b.clientRequestId))
+      return again ? c.json({ id: again.id, reused: true }, 200) : c.json({ error: 'not_found' }, 404)
     }
     if (retiredMeanwhile(e)) return c.json({ error: 'invalid_item_category' }, 400)
     throw e
   }
-  const created = (await first(db, recurringIdByRequest(b.clientRequestId)))!
-  return c.json({ id: created.id }, 201)
+  return c.json({ id: createdId }, 201)
 })
 
 // 直す: 次に作る支出から効く(作った支出は変えない。§1.17)

@@ -429,3 +429,83 @@ describe('予算(表 VR の VR25〜VR28)と、やめる・種類を変えると�
     expect(await budgetOf(id)).toBeNull()
   })
 })
+
+// 読み直しの規則の「書いた後の読みで対象が無いときも 404」と「断られた後に読み直してあれば 409 changed」を、作る口・在庫の口にも当てる
+describe('作った後・断られた後の読み直し(表 VR の読み直しの規則)', () => {
+  const expenseBody = (clientRequestId: string) => ({
+    clientRequestId,
+    receiptId: null,
+    occurredOn: day(8),
+    storeName: '店',
+    paymentMethod: 'rakuten_card',
+    fromAssetId: null,
+    items: [{ name: 'a', itemCategoryId: 1, taxRate: null, baseAmount: 300 }],
+    adjustments: [],
+  })
+  it('支出を作る: 作った支出の id を返し、その id で読める', async () => {
+    const res = await request('/api/expenses', json('POST', expenseBody(`w-${++seq}`)))
+    expect(res.status).toBe(201)
+    const { id } = await res.json<{ id: number }>()
+    expect((await request(`/api/expenses/${id}`, { headers: auth() })).status).toBe(200)
+  })
+  it('支出を作る: 同時の送り直しで重なって断られ、読み直すまでに消されていた → 404 not_found(500 にしない)', async () => {
+    const key = `w-${++seq}`
+    const res = await withInterrupt(
+      `BEFORE INSERT ON entries WHEN NEW.client_request_id = '${key}' BEGIN SELECT RAISE(ABORT, 'UNIQUE constraint failed: entries.client_request_id'); END`,
+      () => request('/api/expenses', json('POST', expenseBody(key))),
+    )
+    expect(await outcome(res)).toEqual({ status: 404, error: 'not_found' })
+  })
+  const recurringBody = (clientRequestId: string) => ({ clientRequestId, name: '家賃', itemCategoryId: 4, amount: 101500, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 27 })
+  it('繰り返し入力を作る: 作った登録の id を返す', async () => {
+    const res = await request('/api/recurring', json('POST', recurringBody(`w-${++seq}`)))
+    expect(res.status).toBe(201)
+    const { id } = await res.json<{ id: number }>()
+    const { items } = await get<{ items: { id: number }[] }>('/api/recurring')
+    expect(items.map((i) => i.id)).toContain(id)
+  })
+  it('繰り返し入力を作る: 重なって断られ、読み直すまでに無い → 404 not_found(500 にしない)', async () => {
+    const key = `w-${++seq}`
+    const res = await withInterrupt(
+      `BEFORE INSERT ON recurring_entries WHEN NEW.client_request_id = '${key}' BEGIN SELECT RAISE(ABORT, 'UNIQUE constraint failed: recurring_entries.client_request_id'); END`,
+      () => request('/api/recurring', json('POST', recurringBody(key))),
+    )
+    expect(await outcome(res)).toEqual({ status: 404, error: 'not_found' })
+  })
+  it('在庫の品物を作る: 作った品物の id を返す', async () => {
+    const name = `品-${++seq}`
+    const res = await request('/api/stock', json('POST', { name, count: 2 }))
+    expect(res.status).toBe(201)
+    const { id } = await res.json<{ id: number }>()
+    const { items } = await get<{ items: { id: number; name: string }[] }>('/api/stock')
+    expect(items.find((i) => i.id === id)?.name).toBe(name)
+  })
+  it('U10 在庫の数を入れ直す: 書く時に断られたが、読み直すと品物はあってやめていない → 409 changed(500 にしない)', async () => {
+    const { id } = await (await request('/api/stock', json('POST', { name: `品-${++seq}`, count: 2 }))).json<{ id: number }>()
+    // 「書く時はやめていて、読み直すまでに戻された」は、口の中で割り込みを起こせないので、書く文を 0 行にして(やめていた時と同じ結果)、
+    // 読み直すと品物があってやめていない状態で代える。口の分かれ目は「書いた行が 0」と「読み直した状態」だけなので同じ道を通る。
+    // 書く時にやめた品物を断ることそのものは U2 のテスト(stock-api.test.ts)が確かめる
+    const res = await withInterrupt('BEFORE INSERT ON stock_moves BEGIN SELECT RAISE(IGNORE); END', () => request(`/api/stock/${id}/count`, json('POST', { count: 5 })))
+    expect(await outcome(res)).toEqual({ status: 409, error: 'changed' })
+  })
+  it('レシートを送る: 同時の送り直しで重なって断られ、読み直すまでに無い → 404 not_found(500 にしない)', async () => {
+    const key = `w-${++seq}`
+    const form = new FormData()
+    form.set('clientRequestId', key)
+    form.append('images', new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'r.jpg', { type: 'image/jpeg' }))
+    const res = await withInterrupt(
+      `BEFORE INSERT ON receipts WHEN NEW.client_request_id = '${key}' BEGIN SELECT RAISE(ABORT, 'UNIQUE constraint failed: receipts.client_request_id'); END`,
+      () => request('/api/receipts', { method: 'POST', headers: auth(), body: form }),
+    )
+    expect(await outcome(res)).toEqual({ status: 404, error: 'not_found' })
+  })
+  it('レシートを送る: 写真を入れた後、読むまでにほかの端末が消した → 404 not_found', async () => {
+    const form = new FormData()
+    form.set('clientRequestId', `w-${++seq}`)
+    form.append('images', new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'r.jpg', { type: 'image/jpeg' }))
+    const res = await withInterrupt('AFTER INSERT ON receipt_images BEGIN DELETE FROM receipts WHERE id = NEW.receipt_id; END', () =>
+      request('/api/receipts', { method: 'POST', headers: auth(), body: form }),
+    )
+    expect(await outcome(res)).toEqual({ status: 404, error: 'not_found' })
+  })
+})

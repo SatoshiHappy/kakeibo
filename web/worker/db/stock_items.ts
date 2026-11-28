@@ -23,8 +23,6 @@ export const insertStockItem = write(
   (name: string, notifyDays: number, createdBy: number, at: string) => [name, notifyDays, createdBy, at],
 )
 
-export const stockItemIdByName = read('SELECT id FROM stock_items WHERE name = ?', z.strictObject({ id: int }), (name: string) => [name])
-
 /**
  * 名前・知らせる日数を直す・やめる/戻す(渡さない値は今のまま)。名前が重なれば UNIQUE で投げる。
  * retired: undefined = 変えない・true = やめる(やめた時刻は前の値を保つ)・false = 戻す

@@ -136,8 +136,9 @@ async function createExpense(c: Context<AppEnv>) {
       : await reconcileStatements(db, c.env, [body.occurredOn], {
           expense: { id: -1, occurredOn: body.occurredOn, amount: total(dist), cardCompatible: compatible, key, version: null },
         })
+  let createdId: number
   try {
-    await run(
+    const [inserted] = await run(
       db,
       insertExpense(
         {
@@ -158,18 +159,19 @@ async function createExpense(c: Context<AppEnv>) {
       ...(body.receiptId !== null ? [markFirstSaved(body.receiptId, now)] : []),
       ...matching,
     )
+    createdId = inserted.lastRowId
   } catch (e) {
     const msg = e instanceof Error ? e.message : ''
     if (isReceiptAlreadySaved(e)) return c.json({ error: 'receipt_already_saved' }, 409)
     if (isDuplicateEntryRequest(e)) {
+      // 同時の送り直しが先に作った。読み直すまでに消されていれば 404(表 VR の読み直しの規則)
       const again = await first(db, expenseCreatedByRequest(body.clientRequestId))
-      return c.json({ id: again!.id, reused: true, updatedAt: again!.created_at }, 200)
+      return again ? c.json({ id: again.id, reused: true, updatedAt: again.created_at }, 200) : c.json({ error: 'not_found' }, 404)
     }
     if (msg.includes('FOREIGN KEY constraint failed')) return c.json({ error: 'invalid_reference' }, 400)
     throw e
   }
-  const created = (await first(db, expenseCreatedByRequest(body.clientRequestId)))!
-  return c.json({ id: created.id }, 201)
+  return c.json({ id: createdId }, 201)
 }
 
 // 人の支出を直す(日付・店・支払元・商品・調整)。紐づけは今のまま(§2.2)

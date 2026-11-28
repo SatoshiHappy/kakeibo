@@ -17,9 +17,18 @@ export type TrayState = {
   sending: boolean
   /** 止まった(表 D の D2・D3)最後の送信の失敗。原因の手がかりとして画面に出す。送れたら消す */
   lastFailure: SendFailure | null
+  /** 端末の読み書きをやり直している(まだ一度も読めていない・書けていない変更がある。データと照合の表 DW)。読めた・書けたら消える */
+  retrying: boolean
 }
-let state: TrayState = { loaded: false, photos: [], sending: false, lastFailure: null }
+let state: TrayState = { loaded: false, photos: [], sending: false, lastFailure: null, retrying: false }
 let lastFailure: SendFailure | null = null
+// 端末の読み書きの失敗(表 DW)。失敗したら間をおいてやり直し、その間は画面に知らせる。記録は続けて失敗した最初の 1 回だけ
+const STORAGE_RETRY_MS = 3000
+let everRead = false // 端末の並びを一度でも読めた(読めるまでは並びを配らない = 空の並びを読めたものとして見せない)
+let readFailed = false
+let persistFailed = false
+let readRetry: ReturnType<typeof setTimeout> | null = null
+let writeRetry: ReturnType<typeof setTimeout> | null = null
 const listeners = new Set<() => void>()
 
 /**
@@ -48,12 +57,27 @@ export function photoUrl(p: TrayPhoto): string {
 }
 
 /** 並びを画面に配る。送っているかは、送る処理が動いていて送信待ちがあることから導く(変わらなければ知らせない) */
-function publish(photos: TrayPhoto[]) {
+function publish(all: TrayPhoto[]) {
+  const photos = everRead ? all : EMPTY
+  const loaded = everRead
   const sending = running !== null && photos.some((p) => p.queued)
-  if (state.loaded && state.photos === photos && state.sending === sending && state.lastFailure === lastFailure) return
-  state = { loaded: true, photos, sending, lastFailure }
+  const retrying = isRetrying()
+  if (state.loaded === loaded && state.photos === photos && state.sending === sending && state.lastFailure === lastFailure && state.retrying === retrying) return
+  state = { loaded, photos, sending, lastFailure, retrying }
   listeners.forEach((l) => l())
 }
+
+const EMPTY: TrayPhoto[] = []
+
+/** 送る処理の初めに端末の並びを読めなかった(記録は readFailedNow が持つ) */
+class TrayReadFailed extends Error {
+  constructor(cause: unknown) {
+    super('tray_read_failed', { cause })
+  }
+}
+
+/** 表 DW の知らせの条件: まだ一度も読めずに読み直している(DW4)か、書けていない変更を書き直している(DW2) */
+export const isRetrying = () => (readFailed && !everRead) || (persistFailed && unsaved.length > 0)
 
 /** 送信待ちが残っているのに送っていない(表 D の D2・D3 か、表に無い失敗で止まった) */
 export const isStalled = (s: TrayState) => !s.sending && s.photos.some((p) => p.queued)
@@ -118,31 +142,80 @@ async function persist() {
     return result
   })
   unsaved = unsaved.slice(included)
+  persistFailed = false
+  // 書けた = 端末の並びを読めた(書く取引の中で今の並びを読んだ = 表 DW の DW1 は DW3 と同じ扱い)
+  everRead = true
+  readFailed = false
   settle(result)
   show()
 }
 
-/** 並びを変える。画面にはすぐ配り、端末への書き込みの終わり(失敗はこの呼び出しに返し、次の書き込みは続ける)を返す */
-function change(ch: Change) {
+/** 書けていない変更を書く(書き込み・読み直しの列の最後に並べる)。失敗しても投げない */
+function persistQueued(): Promise<void> {
+  const next = writing.then(persist).catch(persistFailedNow)
+  writing = next
+  return next
+}
+
+/** 書けなかった(表 DW の DW2): 状態の retrying で画面に知らせ、間をおいて書き直す(書けた時点で知らせが消える = DW1) */
+function persistFailedNow(e: unknown) {
+  if (!persistFailed) console.error('tray_persist_failed', e)
+  persistFailed = true
+  show()
+  writeRetry ??= setTimeout(() => {
+    writeRetry = null
+    if (unsaved.length > 0) void persistQueued()
+  }, STORAGE_RETRY_MS)
+}
+
+/**
+ * 並びを変える(表 DW の「書く」)。画面にはすぐ配り、端末への書き込みの終わりを返す。書けなかったら投げずに状態の retrying で
+ * 画面に知らせ、間をおいて書き直す(次の変更の書き込みでも一緒に書く)。呼び手は失敗を受けなくてよい
+ */
+function change(ch: Change): Promise<void> {
   unsaved.push(ch)
   show()
-  const next = writing.then(persist)
-  writing = next.catch(() => undefined)
-  return next
+  return persistQueued()
 }
 
-/** 端末の並びを読み直す(書き込みと同じ順に並べ、読んだ後の書き込みを古い並びで消さない) */
+/** 端末の並びを読み直す(表 DW の「読む」。書き込みと同じ順に並べ、読んだ後の書き込みを古い並びで消さない)。読めなければ呼び手に投げる */
 function reload() {
   const next = writing.then(async () => {
-    settle((await get<StoredPhoto[]>(KEY)) ?? [])
+    const stored = (await get<StoredPhoto[]>(KEY)) ?? []
+    everRead = true
+    readFailed = false
+    settle(stored)
     show()
   })
-  writing = next.catch(() => undefined)
+  writing = next.catch(readFailedNow)
   return next
 }
 
+/**
+ * 読めなかった。まだ一度も読めていなければ(DW4)知らせて間をおいて読み直し、読めたら送信待ちを送る(DW3)。
+ * 前に読めていれば(DW5)手元の並びのまま続ける
+ */
+function readFailedNow(e: unknown) {
+  if (!readFailed) console.error('tray_load_failed', e)
+  readFailed = true
+  show()
+  if (!everRead)
+    readRetry ??= setTimeout(() => {
+      readRetry = null
+      // 失敗は readFailedNow が受けて記録する。開いた時の送る処理は読めずに終わったので、読めたら送る処理を動かす
+      void load().then(() => {
+        if (everRead) void resumeSending()
+      })
+    }, STORAGE_RETRY_MS)
+}
+
+// 最初の読み込み。読めなければ覚えず、やり直す・開く・足す・送るときに読み直す。投げない(失敗は readFailedNow が受けて記録し、
+// まだ一度も読めていなければ読み直す = DW4。前に読めていれば手元の並びのまま続ける = DW5)
 let loading: Promise<void> | null = null
-const load = () => (loading ??= reload())
+const load = () =>
+  (loading ??= reload().catch(() => {
+    loading = null
+  }))
 
 function subscribe(l: () => void) {
   listeners.add(l)
@@ -162,11 +235,16 @@ const adding = new Set<Promise<void>>()
 api.registerDraftSaver(async () => {
   await Promise.allSettled([...adding])
   await writing
+  // 書けていない変更が残っていれば、読み込み直す前にもう一度だけ書く(表 DW の DW6〜DW8)。書けなければ失う(代償)ので記録する
+  if (unsaved.length === 0) return
+  await persistQueued()
+  if (unsaved.length > 0) console.error('tray_persist_lost', { changes: unsaved.length })
 })
 
 /** 撮った・選んだ写真を縮めて並びの末尾に足す */
 export function addPhotos(files: File[]): Promise<void> {
   const work = (async () => {
+    // 読めなくても写真は手元に持ち(書けていない変更)、読めた・書けた時に並びに重ねる(表 DW の DW4)
     await load()
     // 縮めた中身は、全部を縮め終えるまで手元に持つ(縮めている間に別の変更が画面に配ると、並びにまだ無い写真の中身は放されるため)
     const shrunk: { id: string; blob: Blob; jpeg: ArrayBuffer }[] = []
@@ -226,17 +304,12 @@ export async function sendTray() {
   await load()
   if (groupPhotos(state.photos).some((g) => !g[0]!.queued && g.length > MAX_PHOTOS_PER_RECEIPT)) throw new TooManyPhotos()
   // 先に送る処理を動かしてから印を付ける(印を付けた時から「送っています」になる。送る処理は次の段で並びを読む)。
-  // 端末に書けなくても手元の並びから送り、書けなかったことは呼び手に返す
+  // 端末に書けなくても手元の並びから送る(書けなかったことは状態の retrying で知らせる = 表 DW の DW2)
   void resumeSending()
   // 印を付けるのはこの窓に見えている写真だけ(別の窓が足した、利用者がまだ見ていない写真は送らない)
   const shown = new Set(state.photos.map((p) => p.id))
-  await change((ps) => ps.map((p) => (shown.has(p.id) ? { ...p, queued: true, rejected: false } : p))).catch((e: unknown) => {
-    throw new NotSaved('tray_persist_failed', { cause: e })
-  })
+  await change((ps) => ps.map((p) => (shown.has(p.id) ? { ...p, queued: true, rejected: false } : p)))
 }
-
-/** 送信待ちの印を端末に書けなかった(送るのは手元の並びから続く) */
-export class NotSaved extends Error {}
 
 let running: Promise<void> | null = null
 // 送っている途中に来たきっかけ(通信が戻ったなど)。終わり際に来ても取りこぼさないように、終わった後にもう 1 回回す
@@ -251,8 +324,13 @@ export function resumeSending(): Promise<void> {
   running = (async () => {
     do {
       again = false
-      // 表 D に無い失敗(送る形を作れないなど)。送信待ちは残して止め、次のきっかけでやり直す
-      await drain().catch((e: unknown) => console.error('receipt_send_failed', e))
+      // 表 D に無い失敗(送る形を作れない・端末の並びを読めない = 表 DW の DW5 など)。送信待ちは残して止め、次のきっかけでやり直す。
+      // 前の止まりの理由(通信の失敗など)は今の止まりの理由でないので消す
+      await drain().catch((e: unknown) => {
+        // 端末を読めずに止まったときは tray_load_failed が記録している(同じ失敗を二重に・きっかけのたびに記録しない)
+        if (!(e instanceof TrayReadFailed)) console.error('receipt_send_failed', e)
+        lastFailure = null
+      })
     } while (again)
   })().finally(() => {
     running = null
@@ -268,15 +346,17 @@ export function resumeSending(): Promise<void> {
   return running
 }
 
-/** 端末への書き込みの失敗で送るのを止めない(並びは手元にあり、次に開いた時の送り直しは口が 1 件にまとめる) */
-const save = (ch: Change) => void change(ch).catch((e: unknown) => console.error('tray_persist_failed', e))
+/** 端末への書き込みの失敗で送るのを止めない(並びは手元にあり、次に開いた時の送り直しは口が 1 件にまとめる。書けなかったことは retrying) */
+const save = (ch: Change) => void change(ch)
 
 /** 送っている途中なら、その送信の終わり(送り直しを含む)を待つ。きっかけにはならない */
 export const idle = (): Promise<void> => running ?? Promise.resolve()
 
 async function drain() {
-  // 別の窓が送信待ちにした・送り終えた写真を見るため、送る前に端末の並びを読み直す
-  await reload()
+  // 別の窓が送信待ちにした・送り終えた写真を見るため、送る前に端末の並びを読み直す。読めなければ TrayReadFailed で止める(表 DW の DW5)
+  await reload().catch((e: unknown) => {
+    throw new TrayReadFailed(e)
+  })
   for (;;) {
     const group = groupPhotos(state.photos).find((g) => g[0]!.queued)
     if (!group) return

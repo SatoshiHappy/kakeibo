@@ -13,11 +13,12 @@ vi.mock('./query', () => ({ api: { registerDraftSaver: () => undefined, request 
 
 const store = await import('./trayStore')
 
-it('開いた時に並びを読めなければ、読み込み前のまま(送信待ちが無いと見せない)', async () => {
+it('DW4 開いた時・送る処理の初めに一度も読めなければ、読み込み前のまま(送信待ちが無いと見せない)・知らせを出す', async () => {
   const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
   store.startSender(new EventTarget(), Object.assign(new EventTarget(), { visibilityState: 'visible' as DocumentVisibilityState }))
   await store.idle()
   expect(store.trayState().loaded).toBe(false)
+  expect(store.trayState().retrying).toBe(true)
   expect(request).not.toHaveBeenCalled()
-  expect(errors).toHaveBeenCalledWith('receipt_send_failed', expect.any(Error)) // 握りつぶさず記録する
+  expect(errors).toHaveBeenCalledWith('tray_load_failed', expect.any(Error)) // 握りつぶさず記録する(1 回だけ)
 })

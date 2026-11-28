@@ -7,9 +7,17 @@ type Stored = { id: string; jpeg: ArrayBuffer; cont: boolean; queued?: boolean; 
 let stored: Stored[] | undefined
 /** true の間は端末への書き込みが失敗する(容量切れなど) */
 let failWrites = false
+let writeCount = 0
+const writes = () => writeCount
+/** true の間は端末からの読み込みが失敗する */
+let failReads = false
 vi.mock('idb-keyval', () => ({
-  get: async () => stored,
+  get: async () => {
+    if (failReads) throw new Error('idb_unavailable')
+    return stored
+  },
   update: async (_k: string, fn: (old: Stored[] | undefined) => Stored[]) => {
+    writeCount++
     if (failWrites) throw new Error('quota')
     stored = fn(stored)
   },
@@ -17,8 +25,16 @@ vi.mock('idb-keyval', () => ({
 vi.mock('./photo', () => ({ shrinkToJpeg: async () => new Blob([new Uint8Array([1])], { type: 'image/jpeg' }) }))
 const request = vi.fn()
 const authState = vi.fn(() => 'ok')
+/** 401 の読み込み直しの前に呼ばれる下書きの保存(trayStore が登録する) */
+let draftSaver: () => Promise<void> = async () => undefined
 vi.mock('./query', () => ({
-  api: { registerDraftSaver: () => undefined, request: (...a: unknown[]) => request(...a), authState: () => authState() },
+  api: {
+    registerDraftSaver: (f: () => Promise<void>) => {
+      draftSaver = f
+    },
+    request: (...a: unknown[]) => request(...a),
+    authState: () => authState(),
+  },
   refetchAfterSave: vi.fn(async () => undefined),
 }))
 
@@ -246,19 +262,119 @@ describe('止まった送信の続き', () => {
   })
 })
 
-describe('端末に書けないとき', () => {
-  it('送れたレシートの読み取りを頼み、残りのレシートも送り続ける', async () => {
-    await store.addPhotos([new File([new Uint8Array([1])], 'a.jpg'), new File([new Uint8Array([1])], 'b.jpg')])
+describe('表 DW 端末に読み書きできないとき', () => {
+  const file = (n: number) => new File([new Uint8Array([n])], `${n}.jpg`)
+  it('DW2 送信待ちの印を書けなくても送るのは止めず、知らせを出し、書けるようになると書き直して消える(DW1)', async () => {
+    await store.addPhotos([file(1), file(2)])
     respond({ id: 91 }, { id: 92 })
     failWrites = true
     try {
-      await expect(store.sendTray()).rejects.toBeInstanceOf(store.NotSaved) // 書けなかったことは呼び手に返す
+      await store.sendTray() // 書けなくても投げない
+      expect(store.trayState().retrying).toBe(true)
       await store.idle()
     } finally {
       failWrites = false
     }
     expect(request.mock.calls.filter(([k]) => k === 'POST /api/receipts/:id/read').map(([, p]) => (p as { id: number }).id)).toEqual([91, 92])
     expect(store.trayState().photos).toEqual([])
-    expect(store.isStalled(store.trayState())).toBe(false)
+    expect(stalled()).toBe(false)
+    await vi.waitFor(() => expect(store.trayState().retrying).toBe(false), { timeout: 5000 })
+    expect(left()).toEqual([])
+  }, 15_000)
+  it('DW2 並びを変えて書けない → 知らせ(並びが空でも)。書き直しても書けない間は知らせのまま、書けたら消える(DW1)', async () => {
+    vi.useFakeTimers()
+    try {
+      await store.addPhotos([file(1)])
+      const [only] = store.trayState().photos
+      failWrites = true
+      await store.removePhoto(only!.id) // 投げない
+      expect(store.trayState().photos).toEqual([])
+      expect(store.trayState().retrying).toBe(true)
+      expect(store.trayState().retrying).toBe(store.isRetrying()) // 画面に配った知らせは、いつも知らせの条件と同じ
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(store.trayState().retrying).toBe(true)
+      failWrites = false
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(store.trayState().retrying).toBe(false)
+      expect(store.trayState().retrying).toBe(store.isRetrying())
+      expect(left()).toEqual([])
+    } finally {
+      failWrites = false
+      vi.useRealTimers()
+    }
+  })
+  it('DW1 前に書けなかった変更も、次の変更が書けると一緒に書けて知らせが消える', async () => {
+    await store.addPhotos([file(1), file(2)])
+    const [a, b] = currentIds()
+    failWrites = true
+    await store.removePhoto(a!)
+    failWrites = false
+    expect(store.trayState().retrying).toBe(true)
+    await store.removePhoto(b!)
+    expect(store.trayState().retrying).toBe(false)
+    expect(store.isRetrying()).toBe(false) // 起きない: 読めていて書けていない変更も無いのに知らせが出る
+    expect(left()).toEqual([])
+  })
+  it('DW6 401 で読み込み直す前に、書けていない変更をもう一度書く', async () => {
+    await store.addPhotos([file(1)])
+    const [a] = currentIds()
+    failWrites = true
+    await store.removePhoto(a!)
+    failWrites = false
+    expect(left()).toEqual([a])
+    await draftSaver()
+    expect(left()).toEqual([])
+    expect(store.trayState().retrying).toBe(false)
+  })
+  it('DW7 401 で読み込み直す前の書き込みも書けなければ、書けていない変更を失うことを記録する', async () => {
+    await store.addPhotos([file(1)])
+    const [a] = currentIds()
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    failWrites = true
+    try {
+      await store.removePhoto(a!)
+      await draftSaver()
+      expect(errors).toHaveBeenCalledWith('tray_persist_lost', { changes: 1 })
+    } finally {
+      failWrites = false
+      errors.mockRestore()
+    }
+    await draftSaver() // 後始末: 書けるようになった端末に、消した変更を書く
+    expect(left()).toEqual([])
+  })
+  it('DW8 401 で読み込み直す前に書けていない変更が無ければ、何も書かない', async () => {
+    await store.addPhotos([file(1)])
+    const before = writes()
+    await draftSaver()
+    expect(writes()).toBe(before)
+    await store.removePhoto(currentIds()[0]!) // 後始末
+    expect(left()).toEqual([])
+  })
+  it('DW5 送る処理の初めの読み直しで読めない(前に読めた)→ 送らずに送信待ちのまま止め、前の止まりの理由を消し、次のきっかけで読み直して送る', async () => {
+    await store.addPhotos([file(1)])
+    // 前の止まり(通信の失敗 = 表 D の D2)の理由を残しておく
+    respond(new ApiError(null, 'offline'), new ApiError(null, 'offline'))
+    await store.sendTray()
+    await store.idle()
+    expect(store.trayState().lastFailure).not.toBeNull()
+    const before = posts()
+    respond({ id: 71 })
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    failReads = true
+    try {
+      await store.sendTray()
+      await store.idle()
+      expect(posts()).toBe(before)
+      expect(stalled()).toBe(true)
+      expect(store.trayState().lastFailure).toBeNull()
+      expect(errors).toHaveBeenCalledWith('tray_load_failed', expect.any(Error)) // 握りつぶさず記録する(送る処理の側では二重に記録しない)
+      expect(errors).not.toHaveBeenCalledWith('receipt_send_failed', expect.anything())
+    } finally {
+      failReads = false
+      errors.mockRestore()
+    }
+    await store.resumeSending()
+    expect(posts()).toBe(before + 1)
+    expect(store.trayState().photos).toEqual([])
   })
 })

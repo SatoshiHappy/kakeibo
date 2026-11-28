@@ -24,7 +24,7 @@ export const createRouter = () =>
     {
       errorElement: <ScreenError />,
       children: [
-        // 下のタブ(ホーム・撮る・一覧・在庫・設定)
+        // 下のタブ(ホーム・撮る・一覧・振込・設定)
         { path: '/', element: <Home /> },
         { path: '/capture', element: <Capture /> },
         { path: '/list', element: <List /> },

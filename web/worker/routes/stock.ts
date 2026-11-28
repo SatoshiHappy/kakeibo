@@ -6,7 +6,8 @@ import { nowIso } from '../../shared/dates'
 import type { AppEnv } from '../types'
 import { createStockBody, stockCountBody, updateStockBody } from '../../shared/contracts/inputs'
 import { all, first, run } from '../db/run'
-import { insertStockItem, stockItemIdByName, stockRetiredAt, updateStockItem } from '../db/stock_items'
+import { insertStockItem, stockRetiredAt, updateStockItem } from '../db/stock_items'
+import { changed } from '../http/refused'
 import { deleteUse, insertCount, insertFirstCount, insertUse, latestMoves, useMove } from '../db/stock_moves'
 import { stockOverview } from '../services/stock'
 
@@ -51,14 +52,15 @@ stock.post('/', async (c) => {
   const db = c.var.db
   const user = c.get('user')
   const now = nowIso()
+  let createdId: number
   try {
-    await run(db, insertStockItem(b.name, b.notifyDays, user.id, now), insertFirstCount(b.name, b.count, user.id, now))
+    const [inserted] = await run(db, insertStockItem(b.name, b.notifyDays, user.id, now), insertFirstCount(b.name, b.count, user.id, now))
+    createdId = inserted.lastRowId
   } catch (e) {
     if (e instanceof Error && e.message.includes('UNIQUE constraint failed')) return c.json({ error: 'duplicate_name' }, 409)
     throw e
   }
-  const created = (await first(db, stockItemIdByName(b.name)))!
-  return c.json({ id: created.id }, 201)
+  return c.json({ id: createdId }, 201)
 })
 
 // 名前・知らせる日数を直す・やめる/戻す(§1.14。やめていてもできる。数は変わらない)
@@ -93,7 +95,8 @@ stock.post('/:id{[0-9]+}/count', async (c) => {
   const c_ = parsed.data.count
   const [res] = await run(c.var.db, insertCount(id, c_, c.get('user').id, nowIso()))
   if (res.changes === 1) return c.json({ moveId: res.lastRowId }, 201)
-  return (await itemRefusal(c, id))!
+  // 断られた後に戻された(やめた品物が戻った)なら、読んだ後の変化(表 VR の読み直しの規則)
+  return (await itemRefusal(c, id)) ?? changed(c)
 })
 
 // 「使った」の取り消し(表 U の U1・U2・U6〜U9)。条件を WHERE に入れた 1 つの DELETE で消し、消せなければ読み直して理由を返す

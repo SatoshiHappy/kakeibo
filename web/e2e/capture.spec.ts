@@ -162,3 +162,51 @@ test('通信が切れている間はタブに「!」を出し、通信が戻る�
     expect((await page.request.delete(`/api/receipts/${id}`, { headers: { origin: new URL(page.url()).origin } })).status()).toBe(204)
   }
 })
+
+test('写真を消した変更を端末に書けなかったら「処理に時間がかかっています。」を出し、書けるようになると自動で書き直して消える(表 DW の DW2・DW1)', async ({ page }) => {
+  await page.goto('/capture')
+  await page.locator('input[type=file][multiple]').setInputFiles([
+    { name: 'a.jpg', mimeType: 'image/jpeg', buffer: await jpeg(page, '#3c3') },
+    { name: 'b.jpg', mimeType: 'image/jpeg', buffer: await jpeg(page, '#c3c') },
+  ])
+  const tray = page.getByRole('region', { name: /送る前の写真/ })
+  await expect(tray.getByRole('heading')).toContainText('送る前の写真(2)')
+  // 端末の保存(IndexedDB)が書き込みを断る状態にする(容量の不足など)
+  await page.evaluate(() => {
+    const w = window as unknown as { realPut: typeof IDBObjectStore.prototype.put }
+    w.realPut = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = () => {
+      throw new DOMException('quota', 'QuotaExceededError')
+    }
+  })
+  await tray.getByRole('button', { name: '2 枚目の写真を消す' }).click()
+  const slow = page.getByRole('status').filter({ hasText: '処理に時間がかかっています。' })
+  await expect(slow).toBeVisible()
+  // 書けるようにすると、操作をしなくても書き直して知らせが消え、開き直しても消した写真は戻らない
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.put = (window as unknown as { realPut: typeof IDBObjectStore.prototype.put }).realPut
+  })
+  await expect(slow).toBeHidden({ timeout: 10_000 })
+  await page.reload()
+  await expect(tray.getByRole('heading')).toContainText('送る前の写真(1)')
+})
+
+test('開いた時に送る前の写真の並びを読めなければ「処理に時間がかかっています。」を出し、読めるようになると自動で読み直して消える(表 DW の DW4・DW3)', async ({ page }) => {
+  // 送る前の写真の並び(kakeibo-tray)の読み込みだけを断る。ほかの読み込み(端末に残した応答)は通す
+  await page.addInitScript(() => {
+    const w = window as unknown as { failTrayRead: boolean }
+    w.failTrayRead = true
+    const real = IDBObjectStore.prototype.get
+    IDBObjectStore.prototype.get = function (this: IDBObjectStore, query: IDBValidKey | IDBKeyRange) {
+      if (w.failTrayRead && query === 'kakeibo-tray') throw new DOMException('unavailable', 'UnknownError')
+      return real.call(this, query)
+    }
+  })
+  await page.goto('/capture')
+  const slow = page.getByRole('status').filter({ hasText: '処理に時間がかかっています。' })
+  await expect(slow).toBeVisible()
+  await page.evaluate(() => {
+    ;(window as unknown as { failTrayRead: boolean }).failTrayRead = false
+  })
+  await expect(slow).toBeHidden({ timeout: 10_000 })
+})

@@ -41,6 +41,7 @@
 - 画面は契約を型だけ読む(`import type`。zod を画面の束に入れない。lint が落とす)。
 - 1 つの画面は API 1 回で出す(基盤 §2.3)。足りなければ画面用の口を Worker に足す。
 - 保存は押した時点で画面に出し(`useMutation` の `onMutate` で cache を直す)、失敗したら `onError` で戻して知らせる(基盤 §2.3)。
+- `void` で Promise を捨てるのは、reject しない関数(中で受けている)と片付けの関数だけ。reject しうるもの(端末への書き込み・API)は、受けて知らせる所を 1 つ決める(例: 送る前の写真の並びは `src/lib/trayStore.ts` の `change` が受けて状態の `retrying` にし、自動でやり直し、画面はそれを出すだけ = データと照合の表 DW)。
 - 保存の後の読み直しは `refetchAfterSave`(`src/lib/query.ts`)で行う。`invalidateQueries` だけだと、最初の読み込みの途中に保存したとき保存の前の内容が出たままになる。
 - 口が断る誤り(名前の重なり・配る先の無い外税など)をその場で直させる入力(品物の小窓・確かめて保存)の保存は、応答を待ってから閉じる・移る(誤りは入力の中に出す。データと照合 §4.7)。
 - 入力の画面は `api.registerDraftSaver` で、401 の再読み込みの前に下書きを IndexedDB に残す関数を登録する(基盤 §3.2)。
@@ -86,6 +87,7 @@
 - 文は定数(実行時の値で文を変えない)。有無で変わる条件は束ねる値で分ける(`? IS NULL OR …`)。同じ batch で前の文が入れた行も既にある行も、自然な鍵の副問い合わせ(`worker/db/parts.ts` の `ENTRY_BY_KEY`・`ROW_BY_KEY` など)で引く。
 - 置き場: 書く文(INSERT・UPDATE・DELETE)は書く表のファイル `worker/db/<表>.ts`。読む文は、文の中(副問い合わせを含む)に出る表が 1 つならその表のファイル、2 つ以上なら `worker/db/reads/<使う口・処理のファイル名>.ts`(2 つ以上の口が使う読みは、その 1 つのファイルに置き、ほかの口はそれを読む)。ファイルをまたいで埋める部品は `worker/db/parts.ts`。同じファイルに入る同じ文(空白の違いだけ)は 1 つにする。
 - 写しを作らない: 商品の額を足すのは `parts.ts` の額の部品だけ: 「支出の額」(`AMOUNT_SQL` = 1 件の支出の商品の額の和。商品カテゴリごとの内訳は `AMOUNT_BY_CATEGORY_SQL`、種類ごとの和は `AMOUNT_OF_KINDS_SQL`)と「数える額」(`COUNTED_SQL` = 月の合計・予算残・へそくり・推移・総計が足す商品の行)。効く予算は `BUDGET_SQL`(月を束ねる値で渡す)・`BUDGET_OF_MONTH_SQL`(月を並べる読みの列で渡す)だけ(効く行の月は `BUDGET_FROM_SQL`。どれも `parts.ts` の同じ式。JS に効く予算の規則を写さない)。支出と商品を作る文は出所によらず `insertExpense`・`insertItem` の 1 つずつ(列を足すときはそこだけ。基盤 §8.4 の E3)。突き合わせの定義も 1 つずつ(棚卸し C-1): 自由な人の支出 = `FREE_PERSON_EXPENSE_SQL`・自由な明細データ = `FREE_STATEMENT_ROW_SQL`(未登録の支出の id = `UNREGISTERED_EXPENSE_OF_ROW_SQL`)・明細データとの差 = `DIFF_SQL`(どれも `parts.ts`。API の JS は読んだ列を使い、条件を引き直さない。`test/statements.test.ts` が部品の外の SQL の写しの典型の書き方を落とす。JS での引き直しはレビューで守る)、候補の条件 = `domain/match.ts` の `couldBeSamePurchase`、日の幅 = `matchWindowDays`。
+- 作った行の id は、INSERT の結果の `lastRowId`(batch の中の位置で受ける)から取る。作った後に別の呼び出しで読み直さない(その間にほかの端末が消せる)。断られた後などに読み直すときは、`first(...)` の結果に `!` を付けず、無ければ表 VR の読み直しの規則(無ければ 404・あれば 409 `changed`)で返す。
 - 既にある支出を消す・書き換える文の直前には、同じ条件で前の内容を残す文(`worker/db/entry_history.ts` の `insertHistory`・`insertOrphanHistory`)を置く(データと照合 §1.21・表 EH。2026-11-26 ユーザーの決定。入口とした人は `worker/http/via.ts` の `historyBy`、自動の突き合わせは `system`)。支出を消す・書き換える文を足すときも同じ。
 - 入出金の表(`entries`)は支出・収入・資金移動を持つ。支出として読む文は `kind = 'expense'` で絞る(収入・資金移動を支出の一覧・集計・突き合わせに混ぜない = 基盤 §8.4 の E7。`test/home.test.ts` が確かめる)。制約の誤りの文で表の名前を見る判定は層に置く(`isRefusedEdit`・`isDuplicateEntryRequest` など)。
 - 表を作り直す移行を足したら、本番の写しで前後を比べる: `MIGRATE_BACKUP=<書き出した .sql> npm run check:migrate`(`scripts/migrate.check.mjs`。確かめの一覧は `scripts/migrate.checks.mjs` を移行ごとに書き直す。本番の写しは npm test に入れない)。 本番の写しに無い行の形は、合成の写し `scripts/fixtures/ledger-before-0004.sql`(移行 0004 の前の形。家族の記録を使わない)を同じ `MIGRATE_BACKUP`・`ROWS_BACKUP` に渡して通す(移行の前の形の写しを足すときは同じ所に置く)。

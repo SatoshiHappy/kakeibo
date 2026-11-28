@@ -145,7 +145,7 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   direct.push(itemCategories.itemCategoryRetirements(), itemCategories.itemCategoryIds(), stockItems.stockRetirements(), stockItems.activeStockItems())
   direct.push(itemCategories.activeItemCategoriesExceptKinds(['savings']), pushSubscriptions.listSubscriptions(), expenseRows.firstOccurredOn(), readsReview.freePersonExpenses())
   for (const c of q<{ id: number }>('SELECT id FROM item_categories')) direct.push(itemCategories.itemCategoryState(c.id))
-  for (const s of q<{ id: number; name: string }>('SELECT id, name FROM stock_items')) direct.push(stockItems.stockRetiredAt(s.id), stockItems.stockItemIdByName(s.name))
+  for (const s of q<{ id: number }>('SELECT id FROM stock_items')) direct.push(stockItems.stockRetiredAt(s.id))
   for (const r of q<{ id: number; client_request_id: string }>('SELECT id, client_request_id FROM receipts')) {
     direct.push(receiptsRows.receiptIdByRequest(r.client_request_id), receiptImages.storedImageKey(r.id, 1), readsExpenses.receiptForSave(r.id))
   }
