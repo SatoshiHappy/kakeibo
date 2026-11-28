@@ -1,50 +1,42 @@
 // 移行の比べるスクリプト(データと照合 §1.1 の「確かめ」・基盤 §8.4 の E6)。
-// `npm run backup:d1` が書き出した本番の写し(.sql)を使い捨ての手元の D1 に戻し、移行の前に数える → まだ当てていない移行を当てる →
+// backup が書き出した本番の写しを手元の SQLite に DO と同じ取り込みで戻し(scripts/lib/local-store.ts)、移行の前に数える → まだ当てていない移行を当てる →
 // 移行の後に数える、を行い、表ごとの件数・導く値(支出の額・在庫の数・紐づけの数など)が同じで、PRAGMA foreign_key_check が 0 件かを確かめる。
-// 走らせ方: `MIGRATE_BACKUP=<書き出した .sql> npm run check:migrate`(本番の写しは家族の記録なので、リポジトリと npm test に入れない)
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
-import { CHECKS, EXTRA } from './migrate.checks.mjs'
-
-const root = new URL('..', import.meta.url).pathname
-
-function wrangler(args, persist) {
-  return execFileSync('npx', ['wrangler', ...args, '--local', '--persist-to', persist], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
-}
-
-function openDb(persist) {
-  const dir = join(persist, 'v3/d1/miniflare-D1DatabaseObject')
-  const files = readdirSync(dir).filter((f) => f.endsWith('.sqlite') && f !== 'metadata.sqlite')
-  if (files.length !== 1) throw new Error(`手元の D1 のファイルが 1 つでない: ${files.join(', ')}`)
-  return new DatabaseSync(join(dir, files[0]), { readOnly: true })
-}
+// 走らせ方: `MIGRATE_BACKUP=<写しの .json(D1 の写しの .sql も可)> npm run check:migrate`(本番の写しは家族の記録なので、リポジトリと npm test に入れない)
+import { readFileSync } from 'node:fs'
+import { checks, EXTRA, MIGRATION } from './migrate.checks.mjs'
+import { load } from './lib/load.mjs'
 
 /** 確かめの名前 → 行の並び(JSON の文字にして並べる。順によらず比べる) */
-function measure(db, side) {
+function measure(db, side, list) {
   const out = {}
-  for (const c of CHECKS) out[c.name] = db.prepare(c[side]).all().map((r) => JSON.stringify(Object.values(r))).sort()
+  for (const c of list) out[c.name] = (typeof c[side] === 'function' ? c[side](db) : db.prepare(c[side]).all()).map((r) => JSON.stringify(Object.values(r))).sort()
   return out
 }
 
-function main() {
-  const backup = process.env.MIGRATE_BACKUP
-  if (!backup) throw new Error('MIGRATE_BACKUP に `npm run backup:d1` が書き出した .sql(_raw でない方)を渡す')
-  const persist = mkdtempSync(join(tmpdir(), 'kakeibo-migrate-'))
+async function main() {
+  const backup = process.env.MIGRATE_BACKUP?.replace(/^~/, process.env.HOME ?? '~')
+  if (!backup) throw new Error('MIGRATE_BACKUP に写し(backup の取り込みファイル・書き出しの .json か、D1 の写しの .sql)を渡す')
+  const ls = await load('scripts/lib/local-store.ts')
+  const now = new Date().toISOString()
+  const text = readFileSync(backup, 'utf8')
+  // 写しは DO と同じ取り込みで戻し、残りの移行も DO と同じ関数で 1 ファイル 1 トランザクションで当てる(基盤 §9.5)
+  const snap = backup.endsWith('.json') ? await ls.parseSnapshotFile(text) : await ls.d1CopySnapshot(text, 'check', now)
+  const pending = ls.pendingMigrations(snap.head.migrations)
+  if (!pending.some((m) => m.name === MIGRATION)) {
+    console.error(`確かめの一覧(scripts/migrate.checks.mjs)は移行 ${MIGRATION} のもので、写しは当て済み(残りの移行: ${pending.map((m) => m.name).join(', ') || '無し'})。足す移行に合わせて一覧を書き直す`)
+    process.exitCode = 1
+    return
+  }
+  const CHECKS = checks(ls.INTERNAL_TABLES)
+  const db = await ls.openSnapshot(snap, now)
   try {
-    wrangler(['d1', 'execute', 'kakeibo', '--file', backup, '-y'], persist)
-    let db = openDb(persist)
-    const before = measure(db, 'before')
+    const before = measure(db, 'before', CHECKS)
     const remembered = EXTRA.before(db)
-    db.close()
-    console.log(wrangler(['d1', 'migrations', 'apply', 'kakeibo'], persist).split('\n').filter((l) => /\.sql/.test(l)).join('\n'))
-    db = openDb(persist)
-    const after = measure(db, 'after')
+    ls.applyMigrations(db, pending, now)
+    console.log(`当てた移行: ${pending.map((m) => m.name).join(', ') || '無し'}`)
+    const after = measure(db, 'after', CHECKS)
     const fk = db.prepare('PRAGMA foreign_key_check').all()
     const extra = EXTRA.after(db, remembered)
-    db.close()
 
     const problems = []
     for (const c of CHECKS) {
@@ -64,8 +56,8 @@ function main() {
     }
     console.log(`\n移行の前後が同じことを確かめた: ${CHECKS.length} 個の確かめ`)
   } finally {
-    rmSync(persist, { recursive: true, force: true })
+    ls.closeReporting(db, '移行の確かめの SQLite')
   }
 }
 
-main()
+await main()

@@ -79,7 +79,7 @@ export type SqlValue = string | number | null
 export type SqlRow = Record<string, SqlValue>
 /** tx の callback が受ける DB のハンドル。callback が終わると使えない(R1) */
 export type TxDb = {
-  /** 文を流して結果の行を返す(複数の文は束ねる値を持てない = DO の exec の約束) */
+  /** 文を流して結果の行を返す(複数の文を 1 つの文字にするのは束ねる値の無い文 = 移行のファイル・器の表を作る文だけで、その行は使わない。手元の写しの tx は束ねる値のある複数の文を断る) */
   query(sql: string, ...binds: SqlValue[]): SqlRow[]
   /** 直前の書く文が変えた行の数(D1 の meta.changes に当たる。DO のカーソルに無いので changes() で取る = R5) */
   changes(): number
@@ -87,12 +87,13 @@ export type TxDb = {
   lastRowId(): number
 }
 
-function checkBind(v: unknown): asserts v is SqlValue {
+/** R5: 束ねてよい値(文字・有限の数・null)だけを通す(手元の写しの tx = scripts/lib/local-store.ts も同じ守りを使う) */
+export function checkBind(v: unknown): asserts v is SqlValue {
   if (v === null || typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v))) return
   throw new Error(`tx: 束ねられない値(${typeof v})`)
 }
 
-const isThenable = (v: unknown): v is PromiseLike<unknown> =>
+export const isThenable = (v: unknown): v is PromiseLike<unknown> =>
   typeof v === 'object' && v !== null && 'then' in v && typeof (v as { then: unknown }).then === 'function'
 
 /**

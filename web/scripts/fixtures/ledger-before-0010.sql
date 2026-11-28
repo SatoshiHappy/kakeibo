@@ -1,6 +1,7 @@
 -- 移行 0010 より前の形の合成の写し(家族の記録を使わない)。`MIGRATE_BACKUP=scripts/fixtures/ledger-before-0010.sql npm run check:migrate` で、
 -- 本番の写しに無い行(収入・資金移動・入金の明細データ・手数料の支出・紐づけ・拒否の組・在庫の数えの動き・消した id の隙間)を移行 0010・0011 に通す。
 -- 作り方: ledger-before-0004.sql(0001〜0003 + 行)→ 0004〜0009 の移行をそのまま → d1_migrations に 4〜9 → 下の行(0009 の後の形で足す)
+-- 行を書く移行の文の今の時刻(strftime の 'now')は固定の値に置き換えた(読み込むたびに同じ行になる = 2 回読んで比べるテストが秒の境目で食い違わない)。トリガーの定義の 'now' は表の形なのでそのまま
 PRAGMA defer_foreign_keys = true;
 -- 家計管理アプリの初期スキーマ。正本: docs/設計/データと照合.md §1
 -- 子を持つ表は作り直さない(§1.1 の移行)。値が増えうる一覧は参照の表に置く。
@@ -660,7 +661,7 @@ ALTER TABLE assets ADD COLUMN owner_id INTEGER REFERENCES users(id);
 CREATE UNIQUE INDEX assets_wallet_owner ON assets(owner_id) WHERE kind = 'wallet' AND owner_id IS NOT NULL;
 
 INSERT INTO assets (name, kind, sort_order, created_at, owner_id)
-SELECT display_name || 'の財布', 'wallet', id, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), id FROM users;
+SELECT display_name || 'の財布', 'wallet', id, '2026-11-20T00:00:00Z', id FROM users;
 
 CREATE TRIGGER users_wallet
 AFTER INSERT ON users
@@ -749,7 +750,7 @@ CREATE TABLE contribution_amounts (
 -- 今の負担額(1 つの値)を、その人の最初の振込の記録の月(無ければ移行した月 = 日本時間)から効く行として写す
 INSERT INTO contribution_amounts (user_id, from_month, amount)
 SELECT u.id,
-       COALESCE((SELECT MIN(p.month) FROM contribution_payments p WHERE p.user_id = u.id), strftime('%Y-%m', 'now', '+9 hours')),
+       COALESCE((SELECT MIN(p.month) FROM contribution_payments p WHERE p.user_id = u.id), '2026-11'),
        u.contribution
 FROM users u WHERE u.contribution IS NOT NULL;
 
@@ -765,12 +766,12 @@ ALTER TABLE users DROP COLUMN contribution;
 -- 版(updated_at)を進める(開いたままの古い画面・下書きが前の決済方法で上書きしないよう、直す保存を 409 changed にする)
 UPDATE entries
 SET payment_method = CASE WHEN (SELECT card_compatible FROM payment_methods WHERE code = entries.payment_method) = 1 THEN 'rakuten_card' ELSE 'household_other' END,
-    updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+    updated_at = '2026-11-20T00:00:00Z'
 WHERE kind = 'expense' AND payment_method IN (SELECT code FROM payment_methods WHERE selectable = 0);
 
 UPDATE recurring_entries
 SET payment_method = CASE WHEN (SELECT card_compatible FROM payment_methods WHERE code = recurring_entries.payment_method) = 1 THEN 'rakuten_card' ELSE 'household_other' END,
-    updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+    updated_at = '2026-11-20T00:00:00Z'
 WHERE payment_method IN (SELECT code FROM payment_methods WHERE selectable = 0);
 
 INSERT INTO d1_migrations (id, name, applied_at) VALUES (4, '0004_ledger_create.sql', '2026-11-23 00:00:00'), (5, '0005_ledger_drop_old.sql', '2026-11-23 00:00:00'), (6, '0006_paid_from.sql', '2026-11-24 00:00:00'),

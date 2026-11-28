@@ -15,5 +15,5 @@
     "noUnusedParameters": true,
     "noUncheckedIndexedAccess": true
   },
-  "include": ["scripts/rows.check.ts", "vitest.rows.config.ts"]
+  "include": ["scripts/rows.check.ts", "scripts/lib/*.ts", "vitest.rows.config.ts", "vitest.scripts.config.ts"]
 }

@@ -1,14 +1,14 @@
-// 行の schema を本番の写しで確かめる(基盤 §8.1)。`npm run backup:d1` が書き出した .sql を手元の SQLite(node:sqlite)に戻し、
+// 行の schema を本番の写しで確かめる(基盤 §8.1)。backup が書き出した写しを手元の SQLite(node:sqlite)に DO と同じ取り込みで戻し(scripts/lib/local-store.ts)、
 // 層(worker/db/)の全部の読む文を流して、結果の行を schema に通す。失敗 0 件で通る。
 // 本番の写しは家族の記録なので、リポジトリと npm test に入れず手で走らせる:
-//   ROWS_BACKUP=~/backups/kakeibo/d1_<日時>.sql npm run check:rows
+//   ROWS_BACKUP=~/backups/kakeibo/<名前>/<写し>.json npm run check:rows(D1 の写しの .sql も渡せる)
 // 1. 画面の GET の口を、写しにある全部の月・id で呼ぶ(口の組み立てごと確かめる)
 // 2. 1 で流れなかった読む文(書く口だけが使う確かめ)を、写しの値を渡して直接流す
 // 3. 1・2 のどちらでも流れなかった読む文が残れば落とす(全部の読む文を通したことを確かめる)
-import { readdirSync, readFileSync } from 'node:fs'
-import { DatabaseSync } from 'node:sqlite'
+import { readFileSync } from 'node:fs'
+import type { DatabaseSync } from 'node:sqlite'
 import { Hono } from 'hono'
-import { expect, it } from 'vitest'
+import { expect, it, onTestFinished } from 'vitest'
 import * as statementRows from '../worker/db/statement_rows'
 import * as itemCategories from '../worker/db/item_categories'
 import * as itemCategoryKinds from '../worker/db/item_category_kinds'
@@ -48,6 +48,7 @@ import { review } from '../worker/routes/review'
 import { statements } from '../worker/routes/statements'
 import { stock } from '../worker/routes/stock'
 import type { AppEnv } from '../worker/types'
+import { applyMigrations, closeReporting, d1CopySnapshot, openSnapshot, parseSnapshotFile, pendingMigrations } from './lib/local-store'
 
 const isRead = (sql: string) => /^\s*(SELECT|WITH)\b/i.test(sql)
 
@@ -68,13 +69,14 @@ function d1Over(sqlite: DatabaseSync, seen: Set<string>) {
 
 it('本番の写しで、全部の読む文の結果が行の schema に通る', async () => {
   const path = process.env.ROWS_BACKUP?.replace(/^~/, process.env.HOME ?? '~')
-  if (!path) throw new Error('ROWS_BACKUP に npm run backup:d1 が書き出した .sql(_raw でない方)を渡す')
-  const sqlite = new DatabaseSync(':memory:')
-  sqlite.exec(`BEGIN;\n${readFileSync(path, 'utf8')}\nCOMMIT;`) // 写しの PRAGMA defer_foreign_keys も取引の中だけ効く
-  // 写しの後の移行を当てる(写しは移行の前の形のことがある。当てた移行は写しの d1_migrations にある)
-  const applied = new Set((sqlite.prepare('SELECT name FROM d1_migrations').all() as { name: string }[]).map((r) => r.name))
-  const migrationsDir = new URL('../migrations/', import.meta.url).pathname
-  for (const f of readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort()) if (!applied.has(f)) sqlite.exec(`BEGIN;\n${readFileSync(`${migrationsDir}${f}`, 'utf8')}\nCOMMIT;`) // 移行の PRAGMA defer_foreign_keys は取引の中だけ効く(D1 の移行は取引で流れる)
+  if (!path) throw new Error('ROWS_BACKUP に写し(backup の取り込みファイル・書き出しの .json か、D1 の写しの .sql)を渡す')
+  const now = new Date().toISOString()
+  const text = readFileSync(path, 'utf8')
+  // 写しは DO と同じ取り込みで戻し、残りの移行も DO と同じに当てる(写しは移行の前の形のことがある。当てた移行は写しの頭にある = 基盤 §9.5)
+  const snap = path.endsWith('.json') ? await parseSnapshotFile(text) : await d1CopySnapshot(text, 'check', now)
+  const sqlite = await openSnapshot(snap, now)
+  onTestFinished(() => closeReporting(sqlite, '行の確かめの SQLite')) // 落ちても閉じる
+  applyMigrations(sqlite, pendingMigrations(snap.head.migrations), now)
   const seen = new Set<string>()
   const db = d1Over(sqlite, seen)
   const q = <T>(sql: string) => sqlite.prepare(sql).all() as T[]

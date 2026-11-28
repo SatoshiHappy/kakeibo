@@ -6,7 +6,7 @@ import { nowIso } from '../shared/dates'
 import { must } from '../shared/must'
 import { MIGRATIONS } from './db/migration-files'
 import { tx, type StoreDb } from './db/run'
-import { AFTER_IMPORT, afterImportPending, appliedMigrations, applyMigration, clearAfterImport, ensureInternal, importSnapshot, isBlank, metaValue, opRecord, readSnapshot, recordOp, completeOp, snapshotSchema, type Snapshot } from './db/store'
+import { AFTER_IMPORT, afterImportPending, appliedMigrations, applyMigration, clearAfterImport, ensureInternal, importSnapshot, isBlank, metaValue, opRecord, readSnapshot, recordOp, completeOp, fingerprintOf, snapshotSchema, type Snapshot } from './db/store'
 import { importRefusal, isListedStore, migrationPlan, parseOpFile, parseStoreName, writesRecords, type HouseholdKey, type OpKind } from './domain/store'
 import { writesFrozen, type AppEnv, type Bindings } from './types'
 import type { Hono } from 'hono'
@@ -21,11 +21,6 @@ const HISTORY_KEEP = 30
 const stampOf = (iso: string) => iso.replace(/[:.]/g, '-')
 /** 履歴のキーの時刻(ミリ秒まで。キーの文字の順 = 時刻の順にし、古い順に消す並びと戻しの元の見つけ方を崩さない) */
 const preciseStamp = () => stampOf(new Date().toISOString())
-
-async function sha256(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
-}
 
 export type ExportResult = { key: string; fingerprint: string }
 
@@ -340,7 +335,7 @@ export class HouseholdStore extends DurableObject<Bindings> {
   /** 書き出し(§9.5)。指紋が前の履歴と同じなら履歴に置かず、同じ指紋の前の履歴のキーを返す。latest.json は毎回置き直す */
   async #writeExport(): Promise<ExportResult> {
     const body = tx(this.ctx.storage, (db) => readSnapshot(db))
-    const fingerprint = await sha256(JSON.stringify(body))
+    const fingerprint = await fingerprintOf(body)
     const exportedAt = nowIso()
     const snap: Snapshot = {
       head: {

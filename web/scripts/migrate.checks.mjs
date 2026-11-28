@@ -1,5 +1,9 @@
-// 比べるスクリプト(migrate.check.mjs)の確かめの一覧: 移行の前(before)と後(after)で同じ行の並びになるはずの問い合わせと、移行ごとの確かめ(EXTRA)。
+// 比べるスクリプト(migrate.check.mjs)の確かめの一覧: 移行の前(before)と後(after)で同じ行の並びになるはずの問い合わせ(SQL の文か、手元の SQLite を受けて行を返す関数)と、移行ごとの確かめ(EXTRA)。
+// 写しは DO と同じ取り込みで戻すので、d1_migrations は無く、器の表(_kakeibo_*)がある
 // 移行を足すたびに、その移行の前後の表の名前で書き直す(今は 0012 = 消した・直した支出の前の内容のテーブルを足すだけ。既にあるテーブルは触らない)
+
+/** この一覧が確かめる移行(写しがこの移行を当て済みなら、比べるスクリプトは比べずに止まる = 次の移行のときに一覧を書き直す) */
+export const MIGRATION = '0012_entry_history'
 
 /** 触らない表(全部) */
 const UNTOUCHED = [
@@ -37,14 +41,17 @@ const UNTOUCHED = [
 const ADDED = ['entry_history_actions', 'entry_history_vias', 'entry_history', 'entry_history_entry_id']
 
 const same = (name, sql) => ({ name, before: sql, after: sql })
-const definitions = (exclude) =>
+/** 表・索引・トリガーの定義(器の表 = internal の 3 つの表そのものは除く。ほかの物は家族の記録と同じに比べる) */
+const definitions = (exclude, internal) =>
   `SELECT type, name, tbl_name, sql FROM sqlite_master
-   WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations'${exclude.map((n) => ` AND name <> '${n}'`).join('')}`
+   WHERE sql IS NOT NULL AND substr(name, 1, 7) <> 'sqlite_'
+     AND NOT (type = 'table' AND name IN (${internal.map((n) => `'${n}'`).join(', ')}))${exclude.map((n) => ` AND name <> '${n}'`).join('')}`
 
-export const CHECKS = [
+/** 確かめの一覧(internal = 器の表の名前。scripts/lib/local-store.ts の INTERNAL_TABLES) */
+export const checks = (internal) => [
   ...UNTOUCHED.map((t) => same(t, `SELECT * FROM ${t}`)),
-  // 番号の続き(移行の記録 d1_migrations の行は当てた移行の分だけ進むので外す)
-  same('sqlite_sequence', "SELECT * FROM sqlite_sequence WHERE name <> 'd1_migrations'"),
+  // 番号の続き(AUTOINCREMENT の表がまだ無い写しには sqlite_sequence の表が無い = 0 行)
+  same('sqlite_sequence', (db) => (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'").get() ? db.prepare('SELECT * FROM sqlite_sequence').all() : [])),
   // 導く値(データと照合 §1.0)
   same(
     '支出の額・紐づけの数・差',
@@ -54,7 +61,7 @@ export const CHECKS = [
   same('在庫の数', 'SELECT s.id, COALESCE((SELECT SUM(stock_quantity) FROM items WHERE stock_item_id = s.id), 0) + COALESCE((SELECT SUM(delta) FROM stock_moves WHERE stock_item_id = s.id), 0) FROM stock_items s'),
   same('月ごと・商品カテゴリごとの額', 'SELECT substr(e.occurred_on, 1, 7), i.category_id, SUM(i.amount) FROM items i JOIN entries e ON e.id = i.entry_id GROUP BY 1, 2'),
   // 既にある表・索引・トリガーの定義は同じ(足した表と索引を除いて比べる)
-  { name: '定義', before: definitions([]), after: definitions(ADDED) },
+  { name: '定義', before: definitions([], internal), after: definitions(ADDED, internal) },
 ]
 
 /** 移行ごとの確かめ: 前の写しから覚える値(before)と、後の写しで確かめて誤りの文を返す(after) */

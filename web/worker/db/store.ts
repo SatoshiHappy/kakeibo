@@ -14,7 +14,7 @@ export const SOURCES = ['d1_copy', 'export', 'blank'] as const
 export type Source = (typeof SOURCES)[number]
 
 /** 器の表(ちょうどこの 3 つ。ほかの `_kakeibo_` の名前は家族の記録と同じに書き出す = 隠れた状態を作らない。表 OW) */
-const INTERNAL_TABLES = ['_kakeibo_migrations', '_kakeibo_meta', '_kakeibo_ops'] as const
+export const INTERNAL_TABLES = ['_kakeibo_migrations', '_kakeibo_meta', '_kakeibo_ops'] as const
 /** 書き出しに入れない物(DO の内部・SQLite の内部の名前の頭と、器の 3 つの表そのもの。器の表の上のトリガーなど、ほかの物は書き出す = 表 OW) */
 const isExcluded = (o: { type: string; name: string }) =>
   o.name.startsWith('_cf_') || o.name.startsWith('sqlite_') || (o.type === 'table' && (INTERNAL_TABLES as readonly string[]).includes(o.name))
@@ -100,8 +100,13 @@ export function clearAfterImport(db: TxDb) {
 /** 移行を 1 つ当てて版の行を入れる。外部キーの違反が残れば投げる(R4。tx ごと戻る) */
 export function applyMigration(db: TxDb, m: MigrationFile, now: string) {
   db.query(m.sql)
-  db.query('INSERT INTO _kakeibo_migrations (name, applied_at) VALUES (?, ?)', m.name, now)
+  recordMigration(db, m.name, now)
   checkForeignKeys(db)
+}
+
+/** 版の表に、当てた(か取り込んだ写しが当てていた)移行の名前を入れる */
+export function recordMigration(db: TxDb, name: string, now: string) {
+  db.query('INSERT INTO _kakeibo_migrations (name, applied_at) VALUES (?, ?)', name, now)
 }
 
 /** 外部キーの違反が 1 行でもあれば投げる(R4: 残ったまま確定すると DO が黙って前の状態へ戻されるため) */
@@ -160,6 +165,19 @@ export function readSnapshot(db: TxDb): Omit<Snapshot, 'head'> & { migrations: s
   return { schema, tables, migrations: appliedMigrations(db), sqliteSequence }
 }
 
+/** 指紋の元 = 書き出しの中身(表の定義・行・移行の一覧・sqlite_sequence)。頭の出どころ・時刻・コードの版は入れない(同じ中身なら同じ指紋) */
+export type SnapshotBody = Pick<Snapshot, 'schema' | 'tables'> & Pick<SnapshotHead, 'migrations' | 'sqliteSequence'>
+
+/** 取り込みファイル・書き出しのファイルの中身(頭の指紋と比べる) */
+export const bodyOf = (snap: Snapshot): SnapshotBody => ({ schema: snap.schema, tables: snap.tables, migrations: snap.head.migrations, sqliteSequence: snap.head.sqliteSequence })
+
+/** 指紋(§9.5): 中身の JSON の sha256。DO の書き出しと手元の写し(scripts/lib/local-store.ts)が同じこの関数で作る */
+export async function fingerprintOf(body: SnapshotBody): Promise<string> {
+  const text = JSON.stringify({ schema: body.schema, tables: body.tables, migrations: body.migrations, sqliteSequence: body.sqliteSequence })
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
 /**
  * 表 IM の IM4: まっさらな DO に取り込みファイルを入れ、残りの移行を当てる(1 つの tx の中で呼ぶ)。
  * 順(§9 の表 IM の IM4): defer_foreign_keys → 表 → 行 → sqlite_sequence(行が入れた値以上を確かめて頭の値に置き換える)→ 版の行と出どころ
@@ -188,7 +206,7 @@ export function importSnapshot(db: TxDb, snap: Snapshot, remaining: readonly Mig
     for (const [name, seq] of snap.head.sqliteSequence) db.query('INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)', name, seq)
   }
   // 器の表は、ファイルの索引・トリガーを作る前に書く(器の表の上のトリガーが取り込みで動かない = 書き出しのとおりに戻る)
-  for (const name of snap.head.migrations) db.query('INSERT INTO _kakeibo_migrations (name, applied_at) VALUES (?, ?)', name, now)
+  for (const name of snap.head.migrations) recordMigration(db, name, now)
   setMeta(db, 'source', snap.head.source)
   setMeta(db, AFTER_IMPORT, now)
   for (const o of snap.schema) if (o.type !== 'table') db.query(o.sql)
@@ -214,7 +232,7 @@ export function importSnapshot(db: TxDb, snap: Snapshot, remaining: readonly Mig
   // 残りの移行はふだんの起動と同じに当てる(器の表の上のトリガーも、ふだんの移行と同じに動く)
   for (const m of remaining) {
     db.query(m.sql)
-    db.query('INSERT INTO _kakeibo_migrations (name, applied_at) VALUES (?, ?)', m.name, now)
+    recordMigration(db, m.name, now)
   }
   checkForeignKeys(db)
 }
