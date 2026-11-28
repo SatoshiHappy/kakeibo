@@ -5,7 +5,10 @@ import { defineConfig } from 'vitest/config'
 
 const migrations = await readD1Migrations('./migrations')
 // 毎日の判定の時刻(test/households.test.ts が worker/households.ts の一覧と比べる。wrangler の読み方で読む)
-const crons = unstable_readConfig({ config: './wrangler.jsonc' }).triggers.crons
+const wranglerConfig = unstable_readConfig({ config: './wrangler.jsonc' })
+const crons = wranglerConfig.triggers.crons
+// DO の宣言(test/household-store.test.ts が固める。名前はデータの宛先 = 基盤 §9.3)
+const durableObjects = { durable_objects: wranglerConfig.durable_objects, migrations: wranglerConfig.migrations }
 // lint の no-restricted-properties の設定の一覧(test/households.test.ts が、D1 の束縛の禁止が世帯の一覧と同じかを確かめる)
 const lintRestrictions = (JSON.parse(readFileSync('./.oxlintrc.json', 'utf8')) as { overrides: { files: string[]; rules: Record<string, unknown> }[] }).overrides
   .filter((o) => o.rules['no-restricted-properties'])
@@ -16,7 +19,7 @@ export default defineConfig({
     cloudflareTest({
       wrangler: { configPath: './wrangler.jsonc' },
       miniflare: {
-        bindings: { TEST_MIGRATIONS: migrations, TEST_CRONS: crons, TEST_LINT_RESTRICTIONS: lintRestrictions },
+        bindings: { TEST_MIGRATIONS: migrations, TEST_CRONS: crons, TEST_LINT_RESTRICTIONS: lintRestrictions, TEST_DURABLE_OBJECTS: durableObjects },
       },
     }),
   ],

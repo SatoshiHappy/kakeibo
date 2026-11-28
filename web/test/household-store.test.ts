@@ -1,0 +1,230 @@
+// 世帯の DO の器(基盤 §9.2 の R1・R5・§9.4・表 IM・§9.5 の書き出し)。本番の要求はまだ D1(S2.5b まで)なので、DO を直に呼んで確かめる
+import { env, evictDurableObject, runInDurableObject } from 'cloudflare:test'
+import { assert, describe, expect, it } from 'vitest'
+import { MIGRATIONS } from '../worker/db/migration-files'
+import { tx } from '../worker/db/run'
+import type { TxDb } from '../worker/db/run'
+import type { Snapshot } from '../worker/db/store'
+import { inStore } from './db'
+
+const stub = (name: string) => env.HOUSEHOLD.getByName(name)
+const codeMigrations = MIGRATIONS.map((m) => m.name)
+
+/** 行の無い取り込みファイル(blank。頭だけ。人は取り込んだ後に sql で足す) */
+const blank = (householdKey: string, migrations: string[] = []): Snapshot => ({
+  head: { format: 1, householdKey, migrations, sqliteSequence: [], source: 'blank', codeVersion: 'test', exportedAt: '2026-11-28T00:00:00.000Z', fingerprint: '' },
+  schema: [],
+  tables: [],
+})
+const putImport = (name: string, body: unknown) => env.OPS.put(`imports/${name}.json`, typeof body === 'string' ? body : JSON.stringify(body))
+const latest = async (name: string): Promise<Snapshot> => {
+  const obj = await env.OPS.get(`backups/${name}/latest.json`)
+  assert(obj, `backups/${name}/latest.json が無い`)
+  return obj.json<Snapshot>()
+}
+/** DO の SQLite の表・索引(DO の内部 = _cf_ を除く)。何も作っていなければ空 */
+const storeObjects = async (name: string) =>
+  (await inStore(name, 'SELECT name FROM sqlite_master')).map((r) => String(r.name)).filter((n) => !n.startsWith('_cf_'))
+/** 表 IM で投げた起動は、呼び出しに誤りを返す(次の呼び出しがまたやり直す)。RPC の Promise は await で受ける(expect の rejects に渡すと受けきれない) */
+async function bootFails(name: string, message: string) {
+  let error: unknown = null
+  try {
+    await stub(name).exportNow()
+  } catch (e) {
+    error = e
+  }
+  expect(error).toBeInstanceOf(Error)
+  expect((error as Error).message).toContain(message)
+}
+
+describe('表 IM DO が起きるときの取り込み', () => {
+  it('IM2 まっさらで取り込みファイルが無い → 投げて何も作らない。ファイルを置くと次に起きたときに取り込む', async () => {
+    await bootFails('family-21', 'import_missing')
+    // 何も作らない(器の表も作らない = 起こした名前を使えなくしない)
+    expect(await storeObjects('family-21')).toEqual([])
+    await putImport('family-21', blank('family'))
+    const r = await stub('family-21').exportNow()
+    expect(r.key).toMatch(/^backups\/family-21\/.+\.json$/)
+  })
+
+  it('IM3 世帯のキーが違う・形が違う・移行の一覧が頭からの並びでない → 投げて何も作らない(直したファイルでまっさらから取り込める)', async () => {
+    await putImport('mother-31', blank('family'))
+    await bootFails('mother-31', 'household_key_mismatch')
+    await putImport('mother-31', '{"x":1}')
+    await bootFails('mother-31', 'import_invalid')
+    await putImport('mother-31', blank('mother', ['9999_future']))
+    await bootFails('mother-31', 'migrations_not_prefix')
+    await putImport('mother-31', '{"head":')
+    await bootFails('mother-31', 'import_invalid') // JSON でない(誤りの文に中身を出さない)
+    const withTable = (t: Snapshot['tables'][number], schema: Snapshot['schema']) => ({ ...blank('mother'), schema, tables: [t] })
+    const usersTable = { type: 'table' as const, name: 'users', sql: 'CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT)' }
+    await putImport('mother-31', withTable({ name: 'users', columns: ['id', 'email'], rows: [[1]] }, [usersTable]))
+    await bootFails('mother-31', 'import_invalid') // 列の数と合わない行
+    await putImport('mother-31', withTable({ name: 'other', columns: ['id'], rows: [[1]] }, [usersTable]))
+    await bootFails('mother-31', 'import_invalid') // schema に無い表の行
+    await putImport('mother-31', withTable({ name: '_kakeibo_meta', columns: ['key', 'value'], rows: [['after_import', 'x']] }, [{ type: 'table', name: '_kakeibo_meta', sql: 'CREATE TABLE _kakeibo_meta (key TEXT, value TEXT)' }]))
+    await bootFails('mother-31', 'import_invalid') // 器の表をファイルが書き換えない
+    expect(await storeObjects('mother-31')).toEqual([])
+    await putImport('mother-31', blank('mother'))
+    await stub('mother-31').exportNow()
+    expect((await latest('mother-31')).head.migrations).toEqual(codeMigrations)
+  })
+
+  it('IM4 行の無いファイル → 移行を全部当てて書き出し、取り込みファイルをどける', async () => {
+    await putImport('family-41', blank('family'))
+    await stub('family-41').exportNow()
+    const snap = await latest('family-41')
+    expect(snap.head).toMatchObject({ householdKey: 'family', source: 'export', migrations: codeMigrations })
+    expect(snap.tables.map((t) => t.name)).toContain('entries')
+    expect(await env.OPS.get('imports/family-41.json')).toBeNull()
+    expect((await env.OPS.list({ prefix: 'imports/done/family-41-' })).objects).toHaveLength(1)
+  })
+
+  it('IM4 書き出しを別の名前に取り込むと同じ中身になる(子の表が親より先に並ぶ行 = 外部キーの検査を確定まで遅らせる)', async () => {
+    await putImport('family-42', blank('family'))
+    // entries(名前の順で users より先)の行が users を指す
+    await inStore(
+      'family-42',
+      "INSERT INTO users (id, email, display_name, created_at) VALUES (7, 'a@example.com', 'A', '2026-11-01T00:00:00.000Z')",
+      `INSERT INTO entries (kind, origin, client_request_id, occurred_on, amount, store_name, payment_method, registered_by, created_at, updated_at)
+       VALUES ('expense', 'person', 'r1', '2026-11-01', NULL, '店', 'cash', 7, '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')`,
+    )
+    const a = await stub('family-42').exportNow()
+    const snapA = await latest('family-42')
+    await putImport('family-43', snapA)
+    const b = await stub('family-43').exportNow()
+    expect(b.fingerprint).toBe(a.fingerprint)
+    const snapB = await latest('family-43')
+    expect(snapB.tables).toEqual(snapA.tables)
+    expect(snapB.head.sqliteSequence).toEqual(snapA.head.sqliteSequence)
+  })
+
+  it('IM4 外部キーの違反が残る取り込みファイル → 投げて何も作らない', async () => {
+    await putImport('family-44', blank('family'))
+    await stub('family-44').exportNow()
+    const snap = await latest('family-44')
+    const entries = snap.tables.find((t) => t.name === 'entries')
+    assert(entries)
+    const row = entries.columns.map((c) =>
+      ({ id: 1, kind: 'expense', origin: 'person', client_request_id: 'r', occurred_on: '2026-11-01', store_name: '店', payment_method: 'cash', registered_by: 99, created_at: 'x', updated_at: 'x' })[c] ?? null,
+    )
+    entries.rows.push(row) // users に 99 は無い
+    await putImport('family-45', snap)
+    await bootFails('family-45', 'foreign_key_check')
+  })
+
+  it('IM1 表がある DO にコードの知らない移行の行がある → 投げる(前の版のコードを新しい表で動かさない)', async () => {
+    await putImport('family-11', blank('family'))
+    await inStore('family-11', "INSERT INTO _kakeibo_migrations (name, applied_at) VALUES ('9999_future', 'x')")
+    await evictDurableObject(stub('family-11'))
+    await bootFails('family-11', 'migration_unknown')
+  })
+
+  it('IM1 表がある DO にまだ当てていない移行がある → 書き出してから(戻しの元)、1 ファイルずつ当てる', async () => {
+    const last = codeMigrations.at(-1)
+    expect(last).toBe('0017_emergency_fund') // 下で手で戻す移行(表と列を足すだけ)
+    await putImport('family-12', blank('family'))
+    await stub('family-12').exportNow()
+    // 最後の移行の前の形に戻す(DO が古い版のまま止まっていて、新しい版を出した場面)
+    await inStore('family-12', 'DROP TABLE emergency_fund', 'ALTER TABLE account_snapshots DROP COLUMN emergency', `DELETE FROM _kakeibo_migrations WHERE name = '${last}'`)
+    // 起こし直すと、起動が当てる前に書き出す(戻した形 = 最後の前の一覧を持つ履歴は、この起動の書き出しだけが作る)
+    await evictDurableObject(stub('family-12'))
+    await stub('family-12').exportNow()
+    const history = (await env.OPS.list({ prefix: 'backups/family-12/' })).objects.map((o) => o.key).filter((k) => !k.endsWith('latest.json')).sort()
+    const heads = await Promise.all(history.map(async (k) => (await (await env.OPS.get(k))?.json<Snapshot>())?.head.migrations.at(-1)))
+    // 取り込みの後(全部)→ 移行の前の書き出し(最後の前)→ 当てた後(全部)。移行の前の書き出しは当てた後の書き出しに上書きされない
+    expect(heads).toEqual([last, codeMigrations.at(-2), last])
+    expect((await latest('family-12')).head.migrations).toEqual(codeMigrations)
+  })
+
+  it('取り込みは確定したが、その後の書き出し・どけるが済んでいない → 次の起動がやり直す', async () => {
+    await putImport('family-13', blank('family'))
+    await stub('family-13').exportNow()
+    // 前の起動が書き出しの前に止まった形にする(印を戻し、書き出しを消し、取り込みファイルを置き直す)
+    await inStore('family-13', "INSERT INTO _kakeibo_meta (key, value) VALUES ('after_import', 'x')")
+    const keys = (await env.OPS.list({ prefix: 'backups/family-13/' })).objects.map((o) => o.key)
+    await env.OPS.delete(keys)
+    await putImport('family-13', blank('family'))
+    await evictDurableObject(stub('family-13'))
+    await stub('family-13').exportNow()
+    expect(await env.OPS.get('imports/family-13.json')).toBeNull()
+    expect((await env.OPS.list({ prefix: 'backups/family-13/' })).objects.length).toBeGreaterThan(0)
+    expect(await inStore('family-13', "SELECT value FROM _kakeibo_meta WHERE key = 'after_import'")).toEqual([])
+  })
+})
+
+describe('書き出し(基盤 §9.5)', () => {
+  it('指紋が前と同じなら履歴に置かず、同じ指紋の前の履歴のキーを返す。latest.json は置き直す', async () => {
+    await putImport('family-51', blank('family'))
+    const first = await stub('family-51').exportNow() // 取り込みの後の書き出しと同じ中身
+    const again = await stub('family-51').exportNow()
+    expect(again).toEqual(first)
+    const history = (await env.OPS.list({ prefix: 'backups/family-51/' })).objects.map((o) => o.key).filter((k) => !k.endsWith('latest.json'))
+    expect(history).toEqual([first.key])
+  })
+})
+
+describe('1 つのトランザクション(基盤 §9.2)', () => {
+  it('R1 callback が Promise を返したら中で投げて全部を戻す・ハンドルは callback の外で使えない', async () => {
+    await putImport('family-61', blank('family'))
+    await runInDurableObject(stub('family-61'), (_i, state) => {
+      const insert = (db: { query: (s: string) => unknown }) => db.query("INSERT INTO users (id, email, display_name, created_at) VALUES (8, 'b@example.com', 'B', 'x')")
+      // 型は Promise を返す callback を断る(実行の時にも断ることを確かめるため、型の検査を外して渡す)
+      const asyncFn = (async (db: { query: (s: string) => unknown }) => insert(db)) as unknown as (db: TxDb) => never
+      expect(() => tx(state.storage, asyncFn)).toThrow('Promise を返した')
+      let leaked: { query: (s: string) => unknown } | null = null
+      tx(state.storage, (db) => {
+        leaked = db
+      })
+      expect(() => leaked?.query('SELECT 1')).toThrow('callback の外')
+      expect(tx(state.storage, (db) => db.query('SELECT id FROM users WHERE id = 8'))).toEqual([])
+    })
+  })
+
+  it('R2 callback の中で投げたら書いた分も全部戻る', async () => {
+    await putImport('family-62', blank('family'))
+    await runInDurableObject(stub('family-62'), (_i, state) => {
+      expect(() =>
+        tx(state.storage, (db) => {
+          db.query("INSERT INTO users (id, email, display_name, created_at) VALUES (9, 'c@example.com', 'C', 'x')")
+          throw new Error('断る')
+        }),
+      ).toThrow('断る')
+      expect(tx(state.storage, (db) => db.query('SELECT id FROM users WHERE id = 9'))).toEqual([])
+    })
+  })
+
+  it('R5 boolean・object の束ねる値は断る(黙って文字で入れない)。changes・lastRowId は直前の書く文の値', async () => {
+    await putImport('family-63', blank('family'))
+    await runInDurableObject(stub('family-63'), (_i, state) => {
+      tx(state.storage, (db) => {
+        const query = db.query as (sql: string, ...binds: unknown[]) => unknown
+        expect(() => query("SELECT ? AS v", true)).toThrow('束ねられない値')
+        expect(() => query("SELECT ? AS v", {})).toThrow('束ねられない値')
+        db.query("INSERT INTO users (email, display_name, created_at) VALUES ('d@example.com', 'D', 'x')")
+        expect(db.changes()).toBe(1)
+        expect(db.lastRowId()).toBeGreaterThan(0)
+      })
+    })
+  })
+})
+
+describe('移行のファイルと DO の宣言(基盤 §9.3・§9.4)', () => {
+  it('移行のファイルは 100 KB 未満で BEGIN・COMMIT を書かない(DO の exec の上限・DO が断る)', () => {
+    expect(MIGRATIONS.length).toBeGreaterThan(0)
+    for (const m of MIGRATIONS) {
+      expect(new TextEncoder().encode(m.sql).length, m.name).toBeLessThan(100 * 1024)
+      // トリガーの本体の BEGIN … END は当たらない(文の初めの BEGIN [種類] [TRANSACTION]; と COMMIT・ROLLBACK・SAVEPOINT・RELEASE だけを見る)
+      expect(m.sql, m.name).not.toMatch(/(^|;)\s*(BEGIN(\s+(DEFERRED|IMMEDIATE|EXCLUSIVE))?(\s+TRANSACTION)?\s*;|COMMIT\b|END\s+TRANSACTION\b|ROLLBACK\b|SAVEPOINT\b|RELEASE\b)/im)
+    }
+  })
+
+  it('DO のクラスの名前と宣言・すぐ替える切り替え方は固める(名前はデータの宛先。クラスを消す宣言は記録を全部消す)', () => {
+    // wrangler の読み方で読んだ値(vitest.config.ts が渡す)
+    const declared = (env as unknown as { TEST_DURABLE_OBJECTS: unknown }).TEST_DURABLE_OBJECTS
+    expect(declared).toEqual({
+      durable_objects: { bindings: [{ name: 'HOUSEHOLD', class_name: 'HouseholdStore' }], code_update_strategy: { mode: 'immediate' } },
+      migrations: [{ tag: 'v1', new_sqlite_classes: ['HouseholdStore'] }],
+    })
+  })
+})

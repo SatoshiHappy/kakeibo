@@ -65,13 +65,13 @@
 ## 世帯(基盤 §3.3)
 - 世帯ごとに D1 を 1 つ持つ(`DB` = 家族・`DB_MOTHER` = 母)。一覧は `worker/households.ts` の `HOUSEHOLDS` だけ(wrangler の D1 の束縛と過不足があると型が落ちる。毎日の判定の時刻 = `triggers.crons` と同じ値。ずれは `test/households.test.ts` が落とす)。
 - 口は入口(`worker/auth.ts`)が選んだ `c.var.db` だけを使う。毎日の判定は `households.ts` が渡す D1 を使う。`env.DB` を読むと lint が落とす。D1 を使う層・突き合わせの関数は D1 を引数で受ける(`env` から取らない)。
-- 移行は全部の世帯の D1 に当てる(`npm run dev:setup`・本番の手順。テストは `test/apply-migrations.ts` が一覧の全部に当てる)。世帯を足すときは `npm run dev:setup` と、`.oxlintrc.json` の D1 の束縛の禁止(worker・run.ts・テストの 3 か所。漏れは `test/households.test.ts` が落とす)にも足す。本番の写しの確かめ(`check:migrate`・`check:rows`)も世帯ごとに、`npm run backup:d1` が作る世帯ごとの写しを 1 つずつ渡して走らせる。
+- 移行は全部の世帯の D1 に当てる(`npm run dev:setup`・本番の手順。テストは `test/apply-migrations.ts` が一覧の全部に当てる)。世帯を足すときは `npm run dev:setup` と、`.oxlintrc.json` の D1 の束縛の禁止(worker・run.ts・DO のクラス `worker/household-store.ts`・テストの 4 か所。漏れは `test/households.test.ts` が落とす)と、DO の世帯のキー(`worker/domain/store.ts` の `HOUSEHOLD_KEYS`。同じテストが比べる)にも足す。本番の写しの確かめ(`check:migrate`・`check:rows`)も世帯ごとに、`npm run backup:d1` が作る世帯ごとの写しを 1 つずつ渡して走らせる。
 
 ## Worker の置き場と依存の向き(2026-11-26。基盤 §8.1)
 | 置き場 | 置くもの | 読んでよい先 |
 |---|---|---|
 | `worker/routes/` | Hono のルーターだけ(1 ファイル = `new Hono` 1 つ)。入力の検査・HTTP の応答への写し | `services`・`http`・`domain`・`db`・`ai`・`shared` |
-| `worker/` 直下 | 入口: `index.ts`・`app.ts`(ルーターを束ねる。ルーターを読むのはここだけ)・`auth.ts`・`mcp.ts`・`households.ts`・毎日の判定(`recurring.ts`・`notify.ts`)。型(`types.ts`。どこからも `import type` で読んでよい) | `routes`(`app.ts` だけ)・`services`・`http`・`domain`・`db`・`shared` |
+| `worker/` 直下 | 入口: `index.ts`・`app.ts`(ルーターを束ねる。ルーターを読むのはここだけ)・`auth.ts`・`mcp.ts`・`households.ts`・毎日の判定(`recurring.ts`・`notify.ts`)・世帯の DO のクラス(`household-store.ts`。DO のストレージと運用のバケットに触れてよいのはここと `db/run.ts` の `tx` だけ = 基盤 §9.2・§9.5。lint)。型(`types.ts`。どこからも `import type` で読んでよい) | `routes`(`app.ts` だけ)・`services`・`http`・`domain`・`db`・`shared` |
 | `worker/http/` | ルーターが使う HTTP の部品(Context・FormData を受ける。`refused.ts`・`form.ts`) | `db`・`shared` |
 | `worker/services/` | 2 つ以上の API・入口が使う「DB のレイヤーの読みを束ねて流し、計算に渡す」関数。D1 を引数で受け、データか書く文(`Write[]`)を返す。Context と Hono を受けない | `domain`・`db`・`shared` |
 | `worker/domain/` | 計算だけ(D1・Context・`env` に触れない。ミューテーションテストの対象) | `shared`(DB のレイヤーの行の型は `import type` で可) |
@@ -93,6 +93,7 @@
 - 表を作り直す移行を足したら、本番の写しで前後を比べる: `MIGRATE_BACKUP=<書き出した .sql> npm run check:migrate`(`scripts/migrate.check.mjs`。確かめの一覧は `scripts/migrate.checks.mjs` を移行ごとに書き直す。本番の写しは npm test に入れない)。 本番の写しに無い行の形は、合成の写し `scripts/fixtures/ledger-before-0004.sql`(移行 0004 の前の形。家族の記録を使わない)を同じ `MIGRATE_BACKUP`・`ROWS_BACKUP` に渡して通す(移行の前の形の写しを足すときは同じ所に置く)。
 - 文の検査: `test/statements.test.ts` が層の全部の文に、移行を当てた D1 で `EXPLAIN` を掛ける(表・列の名前と値の数の誤りを落とす)。文の中の文字に `?` を書かない(値の数を `?` で数えるため)。
 - 行の schema を変えたら、本番の写しで確かめる: `npm run backup:d1` → `ROWS_BACKUP=<書き出した .sql> npm run check:rows`(`scripts/rows.check.ts`。本番の写しは家族の記録なので npm test に入れない)。
+- 世帯の DO の器(`worker/db/store.ts`。基盤 §9.4・§9.5)だけは、`read`・`write` の層を通さず `tx` のハンドルで文を直に流す: 書き出し・取り込みは全部の表に同じ仕事をするので表の名前と列から文を作り(表ごとの定数の文にできない)、器の表(`_kakeibo_*`)の文と移行のファイルもここに置く(器は家族の記録の表の外で、API が読む層ではない)。行は層の schema に通さず、書き出しの形の schema = `snapshotSchema` で確かめる。ほかの文はこの例外に入れない。
 - 長さの変わる配列は `json_each(?)` で 1 つの値として渡す(`IN (?,?,…)` を組み立てない。D1 は 1 つの文に束ねる値が 100 まで = https://developers.cloudflare.com/d1/platform/limits/ )。
 
 ## 型で表せない不変条件(2026-11-28。計画 S2)

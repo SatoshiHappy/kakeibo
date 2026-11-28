@@ -54,3 +54,55 @@ export async function all<S extends z.ZodType>(db: D1Database, q: Read<S>): Prom
 export async function first<S extends z.ZodType>(db: D1Database, q: Read<S>): Promise<z.output<S> | null> {
   return (await all(db, q))[0] ?? null
 }
+
+// ---- SQLite の DO(基盤 §9.2)。transactionSync を呼ぶのはここだけ(R1) ----
+
+/** DO の SQLite に束ねてよい値(R5: boolean は文字 'true'、object は "[object Object]" で黙って入るので断る。BLOB の列は無い) */
+export type SqlValue = string | number | null
+export type SqlRow = Record<string, SqlValue>
+/** tx の callback が受ける DB のハンドル。callback が終わると使えない(R1) */
+export type TxDb = {
+  /** 文を流して結果の行を返す(複数の文は束ねる値を持てない = DO の exec の約束) */
+  query(sql: string, ...binds: SqlValue[]): SqlRow[]
+  /** 直前の書く文が変えた行の数(D1 の meta.changes に当たる。DO のカーソルに無いので changes() で取る = R5) */
+  changes(): number
+  /** 直前の INSERT の id(D1 の meta.last_row_id に当たる) */
+  lastRowId(): number
+}
+
+function checkBind(v: unknown): asserts v is SqlValue {
+  if (v === null || typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v))) return
+  throw new Error(`tx: 束ねられない値(${typeof v})`)
+}
+
+const isThenable = (v: unknown): v is PromiseLike<unknown> =>
+  typeof v === 'object' && v !== null && 'then' in v && typeof (v as { then: unknown }).then === 'function'
+
+/**
+ * 1 つのトランザクションで DB の仕事をする(R1)。callback は同期で書く: Promise を返すと中で投げて全部を戻す(外で投げると確定済みで戻らない)。
+ * callback の中で投げても全部が戻る(R2)。ハンドルは callback が終わると使えない
+ */
+export function tx<T>(storage: DurableObjectStorage, fn: (db: TxDb) => T extends PromiseLike<unknown> ? never : T): T {
+  return storage.transactionSync(() => {
+    let open = true
+    const guard = () => {
+      if (!open) throw new Error('tx: callback の外で DB に触れた(R1)')
+    }
+    const db: TxDb = {
+      query(sql, ...binds) {
+        guard()
+        binds.forEach(checkBind)
+        return storage.sql.exec(sql, ...binds).toArray() as SqlRow[]
+      },
+      changes: () => (guard(), Number(storage.sql.exec('SELECT changes() AS n').one().n)),
+      lastRowId: () => (guard(), Number(storage.sql.exec('SELECT last_insert_rowid() AS n').one().n)),
+    }
+    try {
+      const result = fn(db)
+      if (isThenable(result)) throw new Error('tx: callback が Promise を返した(同期で書く。R1)')
+      return result as T
+    } finally {
+      open = false
+    }
+  })
+}

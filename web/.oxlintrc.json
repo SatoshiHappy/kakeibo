@@ -17,15 +17,26 @@
   },
   "overrides": [
     {
-      "files": ["test/**", "e2e/**", "e2e-preview/**", "e2e-speed/**", "e2e-shared/**", "**/*.test.ts", "**/*.test.tsx"],
-      "rules": { "typescript/no-non-null-assertion": "off" }
+      "files": [
+        "test/**",
+        "e2e/**",
+        "e2e-preview/**",
+        "e2e-speed/**",
+        "e2e-shared/**",
+        "**/*.test.ts",
+        "**/*.test.tsx"
+      ],
+      "rules": {
+        "typescript/no-non-null-assertion": "off"
+      }
     },
     {
       "files": [
         "worker/**/*.ts"
       ],
       "excludeFiles": [
-        "worker/db/run.ts"
+        "worker/db/run.ts",
+        "worker/household-store.ts"
       ],
       "rules": {
         "no-restricted-properties": [
@@ -49,6 +60,18 @@
           {
             "property": "DB_MOTHER",
             "message": "世帯の D1 は入口が選んだ c.var.db か、worker/households.ts の households が渡すものだけを使う(基盤 §3.3)"
+          },
+          {
+            "property": "OPS",
+            "message": "運用のバケットを読めるのは worker/household-store.ts(と Cron が操作のファイルを一覧する 1 つのファイル)だけ(基盤 §9.5)"
+          },
+          {
+            "property": "storage",
+            "message": "DO のストレージに触れるのは worker/household-store.ts と worker/db/run.ts の tx だけ(基盤 §9.2 の R1)"
+          },
+          {
+            "property": "transactionSync",
+            "message": "transactionSync を呼ぶのは worker/db/run.ts の tx だけ(基盤 §9.2 の R1)"
           }
         ]
       }
@@ -67,6 +90,48 @@
           {
             "property": "DB_MOTHER",
             "message": "世帯の D1 は入口が選んだ c.var.db か、worker/households.ts の households が渡すものだけを使う(基盤 §3.3)"
+          },
+          {
+            "property": "OPS",
+            "message": "運用のバケットを読めるのは worker/household-store.ts(と Cron が操作のファイルを一覧する 1 つのファイル)だけ(基盤 §9.5)"
+          },
+          {
+            "property": "storage",
+            "message": "DO のストレージに触れるのは worker/household-store.ts と worker/db/run.ts の tx だけ(基盤 §9.2 の R1)"
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "worker/household-store.ts"
+      ],
+      "rules": {
+        "no-restricted-properties": [
+          "error",
+          {
+            "property": "prepare",
+            "message": "D1 に文を流すのは worker/db/run.ts の run だけ(基盤 §8.1)。文は worker/db/ の層に read・write で置く"
+          },
+          {
+            "property": "batch",
+            "message": "D1 に文を流すのは worker/db/run.ts の run だけ(基盤 §8.1)。文は worker/db/ の層に read・write で置く"
+          },
+          {
+            "property": "exec",
+            "message": "D1 に文を流すのは worker/db/run.ts の run だけ(基盤 §8.1)。文は worker/db/ の層に read・write で置く。正規表現は String.prototype.match を使う"
+          },
+          {
+            "property": "DB",
+            "message": "世帯の D1 は入口が選んだ c.var.db か、worker/households.ts の households が渡すものだけを使う(基盤 §3.3。env.DB を読むと、ほかの世帯の要求が家族の D1 を読む)"
+          },
+          {
+            "property": "DB_MOTHER",
+            "message": "世帯の D1 は入口が選んだ c.var.db か、worker/households.ts の households が渡すものだけを使う(基盤 §3.3)"
+          },
+          {
+            "property": "transactionSync",
+            "message": "transactionSync を呼ぶのは worker/db/run.ts の tx だけ(基盤 §9.2 の R1)"
           }
         ]
       }

@@ -4,6 +4,9 @@ import { runRecurring } from './recurring'
 import { householdForCron, type Household } from './households'
 import { writesFrozen, type Bindings } from './types'
 
+// 世帯ごとの SQLite の DO(基盤 §9。S2.5b まで本番の要求は D1 のまま = ここからは誰も呼ばない)
+export { HouseholdStore } from './household-store'
+
 export default {
   fetch: app.fetch,
   // 毎日の判定(Cron Trigger。世帯ごと)。毎月決まった支出を作る(データと照合の表 Q)のと在庫の通知の判定(基盤 §7)を、互いに独立に並べて走らせる。

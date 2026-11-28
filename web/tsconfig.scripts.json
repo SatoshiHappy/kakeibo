@@ -5,7 +5,7 @@
     "lib": ["ES2023"],
     "module": "esnext",
     "moduleResolution": "bundler",
-    "types": ["node", "./worker-configuration.d.ts"],
+    "types": ["node", "./worker-configuration.d.ts", "vite/client"],
     "skipLibCheck": true,
     "strict": true,
     "verbatimModuleSyntax": true,

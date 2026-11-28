@@ -29,7 +29,18 @@
       "migrations_dir": "migrations"
     }
   ],
-  "r2_buckets": [{ "binding": "RECEIPTS", "bucket_name": "kakeibo-receipts" }],
+  "r2_buckets": [
+    { "binding": "RECEIPTS", "bucket_name": "kakeibo-receipts" },
+    // 運用のバケット(基盤 §9.5。取り込み・書き出し・運用の操作と結果)。画像の束縛と分ける。読めるのは DO のクラスのファイルと Cron の一覧だけ(lint)
+    { "binding": "OPS", "bucket_name": "kakeibo-ops" }
+  ],
+  // 世帯ごとの SQLite の DO(基盤 §9)。クラスの名前と宣言はデータの宛先なので変えない(test/household-store.test.ts が固める)。
+  // DO のコードは出した時にすぐ替える(2026-11-28 ユーザーの決定。rollback・versions deploy はフラグを付ける = 基盤 §9.1)
+  "durable_objects": {
+    "bindings": [{ "name": "HOUSEHOLD", "class_name": "HouseholdStore" }],
+    "code_update_strategy": { "mode": "immediate" }
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["HouseholdStore"] }],
   "vars": {
     // Access のチームのドメインと、Worker に掛けた Access のアプリの AUD タグ(秘密ではない。2026-11-16 に本番の値を入れた)
     "ACCESS_TEAM_DOMAIN": "https://late-grass-b8f3.cloudflareaccess.com",

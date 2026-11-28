@@ -393,3 +393,21 @@ export async function extraSettlementIds() {
   const { results } = await env.DB.prepare('SELECT entry_id FROM extra_settlements ORDER BY entry_id').all<{ entry_id: number }>()
   return results.map((r) => r.entry_id)
 }
+
+/**
+ * 世帯の DO の表に直に文を流す(基盤 §9。DO の中のアプリが無い S2.5a の間の準備と、器の表の確かめ)。1 つの tx で流し、最後の文の行を返す。
+ * DO の起動(取り込み・移行)の後に流れる(起動が失敗しても流れる = 何も作らないことの確かめに使う)
+ */
+export async function inStore(name: string, ...statements: string[]): Promise<Record<string, unknown>[]> {
+  const { runInDurableObject } = await import('cloudflare:test')
+  const { tx } = await import('../worker/db/run')
+  const { checkForeignKeys } = await import('../worker/db/store')
+  // API の外で SQL を流すので、出る前に外部キーを確かめる(基盤 §9.2 の R4。違反が残ると DO は黙って前の状態へ戻す)
+  return runInDurableObject(env.HOUSEHOLD.getByName(name), (_i, state) =>
+    tx(state.storage, (db) => {
+      const rows = statements.reduce<Record<string, unknown>[]>((_prev, s) => db.query(s), [])
+      checkForeignKeys(db)
+      return rows
+    }),
+  )
+}
