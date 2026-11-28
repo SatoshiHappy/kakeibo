@@ -2,7 +2,7 @@
 import { adjustmentsOfExpense } from '../db/entry_adjustments'
 import { itemsOfExpense } from '../db/items'
 import { expenseRow, type ExpenseRow } from '../db/reads/expenses'
-import { first, run } from '../db/run'
+import { first, run, type Db } from '../db/run'
 import { statementRowsOfExpense } from '../db/statement_rows'
 
 export function presentRow(r: ExpenseRow) {
@@ -28,7 +28,7 @@ export function presentRow(r: ExpenseRow) {
 }
 
 /** 支出 1 件の詳しい形(`GET /api/expenses/:id` と確かめて保存の画面の口 §4.7)。無ければ null */
-export async function expenseDetail(db: D1Database, id: number) {
+export async function expenseDetail(db: Db, id: number) {
   const row = await first(db, expenseRow(id))
   if (!row) return null
   const [items, adjustments, statementRows] = await run(db, itemsOfExpense(id), adjustmentsOfExpense(id), statementRowsOfExpense(id))

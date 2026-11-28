@@ -1,11 +1,11 @@
 // 予算残の積み上げを読む(推移 §4.1・§4.13 の口が使う。ホームのへそくりは口座の内訳 = services/account.ts)。計算は domain/savings.ts
 import { kindsWith } from '../../shared/kinds'
 import { monthlyBudgetTotals, monthlySumsOfKinds } from '../db/reads/savings'
-import { run } from '../db/run'
+import { run, type Db } from '../db/run'
 import { savingsMonths } from '../domain/savings'
 
 /** 変動費の商品カテゴリの予算の行と、今月の終わりまでの月ごとの変動費・へそくりから引く支出を並べて読む */
-export async function readSavingsMonths(db: D1Database, thisMonth: string) {
+export async function readSavingsMonths(db: Db, thisMonth: string) {
   // 変動費の種類・へそくりから引く種類(表 M)
   const monthly = kindsWith('monthly')
   const withdraw = kindsWith('withdraw')

@@ -41,3 +41,6 @@ export const deleteLatestContributionPayment = write(
    AND month = (SELECT MAX(month) FROM contribution_payments WHERE user_id = ?)`,
   (userId: number, month: string, createdAt: string) => [userId, month, createdAt, userId],
 )
+
+/** 同じ月の振込の記録が先に入った */
+export const isDuplicateContributionPayment = (e: unknown) => e instanceof Error && e.message.includes('UNIQUE constraint failed: contribution_payments')

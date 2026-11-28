@@ -48,8 +48,8 @@ export function isCallableStore(name: string, current: Readonly<Record<Household
 /** 世帯の一覧の名前か(凍結が止める DO = 規則 F) */
 export const isListedStore = (name: string, current: Readonly<Record<HouseholdKey, string>> = CURRENT_STORES) => Object.values(current).includes(name)
 
-/** 運用の操作の種類(基盤 §9.5 の規則 W。生の SQL を流す種類は持たない。api は S2.5a-3 で足す) */
-export const OP_KINDS = ['export'] as const
+/** 運用の操作の種類(基盤 §9.5 の規則 W。生の SQL を流す種類は持たない) */
+export const OP_KINDS = ['export', 'api'] as const
 export type OpKind = (typeof OP_KINDS)[number]
 
 /**
@@ -64,5 +64,5 @@ export function parseOpFile(file: string): { kind: OpKind | null; suffix: string
   return { kind, suffix }
 }
 
-/** 凍結が止める種類(規則 F。家族の記録を書きうる操作。api は S2.5a-3 で作る) */
+/** 凍結が止める種類(規則 F。家族の記録を書きうる操作) */
 export const writesRecords = (suffix: string) => suffix === 'api'

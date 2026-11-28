@@ -4,7 +4,7 @@ import { originHas } from '../../shared/origins'
 import { couldBeSamePurchase, Matcher, type FreeExpense, type FreeRow } from '../domain/match'
 import { allRejections } from '../db/match_rejections'
 import { personExpensesForReview } from '../db/reads/review'
-import { run, type RowOf } from '../db/run'
+import { run, type RowOf, type Db } from '../db/run'
 import { billingMonths } from '../db/statement_imports'
 import { pricedStatementRows } from '../db/statement_rows'
 import { must } from '../../shared/must'
@@ -21,7 +21,7 @@ function coveredMonths(billingMonths: string[]) {
 }
 
 /** 確かめる一覧の項目(表 L)。一覧の口と、ホームの件数(ホームの口)が使う */
-export async function reviewItems(db: D1Database, w: number) {
+export async function reviewItems(db: Db, w: number) {
   const [statementRows, expenses, rejectionRows, months] = await run(db, pricedStatementRows(), personExpensesForReview(), allRejections(), billingMonths())
   const rejections = rejectionRows.map((r) => ({ rowId: r.statement_row_id, expenseId: r.entry_id }))
   const covered = coveredMonths(months.map((m) => m.billing_month))

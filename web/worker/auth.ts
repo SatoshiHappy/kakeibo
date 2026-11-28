@@ -3,6 +3,9 @@
 import type { MiddlewareHandler } from 'hono'
 import { csrf } from 'hono/csrf'
 import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from 'jose'
+import { first, type StoreDb } from './db/run'
+import { userByEmail } from './db/users'
+import { STORE_USER_HEADER } from './http/via'
 import { lookupHousehold } from './households'
 import type { AppEnv } from './types'
 
@@ -65,4 +68,30 @@ export const authenticate: MiddlewareHandler<AppEnv> = async (c, next) => {
   c.set('user', found.user)
   c.set('db', found.household.db)
   return csrfCheck(c, next)
+}
+
+
+/**
+ * DO の入口(表 HD の HD7〜HD9 の DO の側): 見出しのメールで DO の users を引き、無ければ 403。あれば CSRF の検査へ
+ * (JWT の検証・世帯の選び・凍結は Worker が先に済ませる)
+ */
+export const storeEntry =
+  (db: StoreDb): MiddlewareHandler<AppEnv> =>
+  async (c, next) => {
+    const email = c.req.header(STORE_USER_HEADER)?.toLowerCase()
+    const user = email ? await first(db, userByEmail(email)) : null
+    if (!user) return c.json({ error: 'forbidden' }, 403)
+    c.set('user', user)
+    c.set('db', db)
+    return csrfCheck(c, next)
+  }
+
+/** 運用のアプリの入口(表 OW の OW9): 運用だけの API(/api/ops/*)は利用者を要らない(DO のストレージだけを入れる)。ほかは DO の入口と同じ */
+export const opsEntry = (db: StoreDb): MiddlewareHandler<AppEnv> => {
+  const store = storeEntry(db)
+  return async (c, next) => {
+    if (!c.req.path.startsWith('/api/ops/')) return store(c, next)
+    c.set('db', db)
+    return csrfCheck(c, next)
+  }
 }

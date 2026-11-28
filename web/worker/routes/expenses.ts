@@ -21,13 +21,13 @@ import { markFirstSaved } from '../db/receipts'
 import { insertHistory } from '../db/entry_history'
 import { historyBy } from '../http/via'
 import { itemCategoriesWithRole, expensesInMonth, itemCategoriesInMonth, receiptForSave } from '../db/reads/expenses'
-import { all, first, run } from '../db/run'
+import { all, first, run, type Db } from '../db/run'
 import { stockRetirements } from '../db/stock_items'
 import { expenseDetail, presentRow } from '../services/expenses'
 import { must } from '../../shared/must'
 
 // 新しく付ける品物はやめていないものだけ。直すときは、直す前に付いていた品物ならやめていても付けられる(商品カテゴリと同じ。§1.6)
-async function validStockItemIds(db: D1Database, ids: (number | null)[], allowRetired: Set<number>) {
+async function validStockItemIds(db: Db, ids: (number | null)[], allowRetired: Set<number>) {
   const wanted = ids.filter((id): id is number => id !== null)
   if (wanted.length === 0) return true
   const results = await all(db, stockRetirements())
@@ -35,7 +35,7 @@ async function validStockItemIds(db: D1Database, ids: (number | null)[], allowRe
   return wanted.every((id) => usable.has(id))
 }
 
-async function validItemCategoryIds(db: D1Database, ids: number[], allowRetired: Set<number>) {
+async function validItemCategoryIds(db: Db, ids: number[], allowRetired: Set<number>) {
   const results = await all(db, itemCategoryRetirements())
   const usable = new Set(results.filter((r) => r.retired_at === null || allowRetired.has(r.id)).map((r) => r.id))
   return ids.every((id) => usable.has(id))

@@ -11,7 +11,7 @@ import { methodLabels } from '../db/payment_methods'
 import { checkPaidFrom, paidFromCheckReads, paidFromChoices, paidFromReads } from '../services/paidFrom'
 import type { PaidFrom } from '../domain/paidFrom'
 import { activeRecurring, endRecurring, insertRecurring, isDuplicateRecurringRequest, recurringIdByRequest, recurringState, activeRecurringState, updateRecurring } from '../db/recurring_entries'
-import { first, run } from '../db/run'
+import { first, run, type Db } from '../db/run'
 
 async function body<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
   const json = await c.req.json().catch(() => undefined)
@@ -19,7 +19,7 @@ async function body<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
 }
 
 /** 結果の優先順(§4.12)の 3 つ目以降: やめた商品カテゴリ → 支払元(表 PF) → 今日より前の日(直すときは次に作る日を変えたときだけ) */
-async function refusal(db: D1Database, b: PaidFrom & { itemCategoryId: number; nextOn: string }, current: (PaidFrom & { nextOn: string }) | null) {
+async function refusal(db: Db, b: PaidFrom & { itemCategoryId: number; nextOn: string }, current: (PaidFrom & { nextOn: string }) | null) {
   const [cat, ...paidRows] = await run(db, itemCategoryState(b.itemCategoryId), ...paidFromCheckReads(b))
   const itemCategory = cat[0]
   if (!itemCategory || itemCategory.retired_at !== null) return 'invalid_item_category'

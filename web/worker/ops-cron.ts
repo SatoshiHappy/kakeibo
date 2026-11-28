@@ -48,7 +48,11 @@ async function runName(env: Bindings, frozen: boolean, name: string, prefix: str
     const key = `${prefix}${file}`
     if (frozen && isListedStore(name) && writesRecords(parseOpFile(file).suffix)) continue // OW2(凍結が解けた後に流れる)
     try {
-      await storeStub(env, name).runOp(key)
+      // DO が運用の操作を流している最中(回が重なった)なら、この名前の残りは次の回に回す(名前の順を崩さない)
+      if ((await storeStub(env, name).runOp(key)) === 'busy') {
+        console.error('ops_busy', name, file) // 止まったままなら毎回出る(要求が返らない = 気づく道)
+        return
+      }
     } catch (e) {
       await markFailed(env, name, prefix, file, e) // OW6
     }

@@ -3,7 +3,7 @@ import { Hono, type Context } from 'hono'
 import type { z } from 'zod'
 import { contributionBody, contributionPaymentBody, contributionPaymentDeleteQuery, emergencyFundBody, month as monthSchema, weddingFundBody } from '../../shared/contracts/inputs'
 import { upsertContributionAmount } from '../db/contribution_amounts'
-import { contributionPayments, deleteLatestContributionPayment, insertContributionPayment } from '../db/contribution_payments'
+import { contributionPayments, deleteLatestContributionPayment, insertContributionPayment, isDuplicateContributionPayment } from '../db/contribution_payments'
 import { contributionsView as view } from '../services/contributions'
 import { upsertWeddingFundAmount, weddingFundAmounts } from '../db/wedding_fund_amounts'
 import { emergencyFund, upsertEmergencyFund } from '../db/emergency_fund'
@@ -69,7 +69,7 @@ contributions.post('/:userId{[0-9]+}/payments', async (c) => {
     changes = res.changes
   } catch (e) {
     // 同じ月が先に入った
-    if (e instanceof Error && e.message.includes('UNIQUE constraint failed: contribution_payments')) return c.json({ error: 'month_mismatch' }, 409)
+    if (isDuplicateContributionPayment(e)) return c.json({ error: 'month_mismatch' }, 409)
     throw e
   }
   // 読んだ後にほかの端末が記録・取り消しをした

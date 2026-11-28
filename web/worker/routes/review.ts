@@ -25,7 +25,7 @@ import {
   searchStatementRowsForExpense,
   searchExpensesForStatementRow,
 } from '../db/reads/review'
-import { all, first, run } from '../db/run'
+import { all, first, run, type Db } from '../db/run'
 import { presentStatementRow, reviewItems } from '../services/review'
 
 export const review = new Hono<AppEnv>()
@@ -58,7 +58,7 @@ review.get('/search', async (c) => {
   return c.json({ statementRows: results.map(presentStatementRow) })
 })
 
-async function load(db: D1Database, statementRowId: number, expenseId?: number) {
+async function load(db: Db, statementRowId: number, expenseId?: number) {
   const statementRow = await first(db, statementRowForAction(statementRowId))
   const expense = expenseId === undefined ? null : await first(db, personExpense(expenseId))
   return { statementRow, expense }

@@ -5,10 +5,15 @@ import { CONTRACT_VERSION } from '../shared/contract-version'
 import { nowIso } from '../shared/dates'
 import { must } from '../shared/must'
 import { MIGRATIONS } from './db/migration-files'
-import { tx } from './db/run'
-import { AFTER_IMPORT, afterImportPending, appliedMigrations, applyMigration, clearAfterImport, ensureInternal, importSnapshot, isBlank, metaValue, opRecord, readSnapshot, recordOp, snapshotSchema, type Snapshot } from './db/store'
-import { importRefusal, isListedStore, migrationPlan, parseOpFile, parseStoreName, writesRecords, type HouseholdKey } from './domain/store'
-import { writesFrozen, type Bindings } from './types'
+import { tx, type StoreDb } from './db/run'
+import { AFTER_IMPORT, afterImportPending, appliedMigrations, applyMigration, clearAfterImport, ensureInternal, importSnapshot, isBlank, metaValue, opRecord, readSnapshot, recordOp, completeOp, snapshotSchema, type Snapshot } from './db/store'
+import { importRefusal, isListedStore, migrationPlan, parseOpFile, parseStoreName, writesRecords, type HouseholdKey, type OpKind } from './domain/store'
+import { writesFrozen, type AppEnv, type Bindings } from './types'
+import type { Hono } from 'hono'
+import { z } from 'zod'
+import { buildApi } from './app'
+import { opsEntry, storeEntry } from './auth'
+import { STORE_USER_HEADER } from './http/via'
 
 /** 名前ごとに残す書き出しの履歴の数(§9.5。最後の 1 つは消さない) */
 const HISTORY_KEEP = 30
@@ -24,44 +29,139 @@ async function sha256(text: string): Promise<string> {
 
 export type ExportResult = { key: string; fingerprint: string }
 
+/** api の操作のファイルの形(表 OW の OW8。要求は 1〜50 件・パスは /api/ の下・体は JSON の API だけ) */
+const apiOpSchema = z.strictObject({
+  as: z.email().optional(),
+  requests: z
+    .array(
+      z.strictObject({
+        method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
+        // パスの部分に .. と符号にした / \ を書かない(運用だけの API の頭 /api/ops/ の外へ出る書き方を断る)
+        path: z
+          .string()
+          .max(2000)
+          .regex(/^\/api\/[A-Za-z0-9_\-/?=&%.:]*$/)
+          .refine((p) => !/(\.\.|%2f|%5c)/i.test(p.split('?')[0] ?? '')),
+        body: z.unknown().optional(),
+      }),
+    )
+    .min(1)
+    .max(50),
+})
+/** api の結果に残す 1 つの応答の体の大きさ(超えたら大きさだけ) */
+const RESPONSE_KEEP_BYTES = 20_000
+/** 誤りの名前(結果とログに残す。中身 = 家族の記録は誤りの文に入らない) */
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+/** 運用のアプリへの要求の宛先(DO の中だけで使う。外へは出ない) */
+const OPS_ORIGIN = 'https://kakeibo-ops.invalid'
+
+/** api のファイルの中身を、流す要求の並びに直す(形が違う・要求を作れない = GET・HEAD に体があるなどは null。流す前に全部作って確かめる) */
+function apiRequests(body: string) {
+  let json: unknown
+  try {
+    json = JSON.parse(body)
+  } catch {
+    return null
+  }
+  const parsed = apiOpSchema.safeParse(json)
+  if (!parsed.success) return null
+  const { as, requests } = parsed.data
+  try {
+    return requests.map((r) => {
+      // accept は MCP の Streamable HTTP が求める値(ほかの API は JSON を返すので同じでよい)
+      const headers: Record<string, string> = { origin: OPS_ORIGIN, accept: 'application/json, text/event-stream' }
+      if (as !== undefined) headers[STORE_USER_HEADER] = as
+      if (r.body !== undefined) headers['content-type'] = 'application/json'
+      const init = { method: r.method, headers, body: r.body === undefined ? undefined : JSON.stringify(r.body) }
+      // 流す前に全部作る(作れなければ形が違う = GET の体など)。1 つの要求は 1 回だけ流す
+      return { method: r.method, path: r.path, request: new Request(`${OPS_ORIGIN}${r.path}`, init) }
+    })
+  } catch {
+    return null
+  }
+}
+
 /** 世帯の DO の stub を取る 1 つの関数(置き場所の希望を渡す。DO はできた後に動かない = 基盤 §9.3) */
 export const storeStub = (env: Bindings, name: string) => env.HOUSEHOLD.getByName(name, { locationHint: 'apac' })
 
+// 公開するのは fetch・runOp・exportNow だけ(ほかは # = RPC で呼べない。TS の private は実行の時に効かない)
 export class HouseholdStore extends DurableObject<Bindings> {
-  private readonly name: string
-  private readonly key: HouseholdKey
-  private booting: Promise<void> | null = null
+  readonly #name: string
+  readonly #key: HouseholdKey
+  #booting: Promise<void> | null = null
+  /** 運用の操作を流している最中か(表 OW の OW10。この DO は運用の操作を 1 つずつ流す) */
+  #opInProgress = false
+  #apiApp: Hono<AppEnv> | undefined
+  #opsApiApp: Hono<AppEnv> | undefined
+  readonly #db: StoreDb
 
   constructor(ctx: DurableObjectState, env: Bindings) {
     super(ctx, env)
-    this.name = must(ctx.id.name, 'DO は名前で取る(getByName)')
-    this.key = must(parseStoreName(this.name), `DO の名前は <世帯のキー>-<番号>: ${this.name}`).key
+    this.#name = must(ctx.id.name, 'DO は名前で取る(getByName)')
+    this.#key = must(parseStoreName(this.#name), `DO の名前は <世帯のキー>-<番号>: ${this.#name}`).key
+    this.#db = { kind: 'store', store: ctx.storage }
     // 起きたらすぐ取り込みと移行を当てる(終わるまでほかの要求を待たせる)。失敗は ready() を待つ呼び出しが受ける
-    this.ready().catch(() => undefined)
+    this.#ready().catch(() => undefined)
   }
 
-  /** 書き出しを取って運用のバケットに置く(規則 W の export。テストと手順からも呼ぶ) */
+  /** DO の中のアプリ(使う時に 1 回だけ作る。凍結は一覧の名前の DO だけ = 規則 F: 予行・戻し先は凍結の間も走る。一覧の名前でも Worker と runOp が先に止める) */
+  get #api() {
+    return (this.#apiApp ??= buildApi(storeEntry(this.#db), { frozen: this.#frozen }))
+  }
+  get #opsApi() {
+    return (this.#opsApiApp ??= buildApi(opsEntry(this.#db), { frozen: this.#frozen, ops: true }))
+  }
+  readonly #frozen = (env: Bindings) => writesFrozen(env) && isListedStore(this.#name)
+
+  /** 運用の操作を 1 つずつ流す(表 OW の OW10)。流している最中なら busy() の値を返す。印は最初の await の前に立て、どの道で抜けても外す */
+  async #exclusive<T, B>(busy: () => B, fn: () => Promise<T>): Promise<T | B> {
+    if (this.#opInProgress) return busy()
+    this.#opInProgress = true
+    try {
+      await this.#ready()
+      return await fn()
+    } finally {
+      this.#opInProgress = false
+    }
+  }
+
+  /** 書き出しを取って運用のバケットに置く(規則 W の export。テストと手順からも呼ぶ)。運用の操作と同じに 1 つずつ(並ぶと latest.json が古い中身で上書きされうる) */
   async exportNow(): Promise<ExportResult> {
-    await this.ready()
-    return this.writeExport()
+    return this.#exclusive(
+      () => {
+        throw new Error('busy')
+      },
+      () => this.#writeExport(),
+    )
   }
 
   /**
-   * 運用の操作のファイルを 1 つ流す(表 OW の OW2〜OW5)。呼ぶのは Cron のファイルだけ(呼べる名前は呼ぶ側が見る = OW1)。
-   * 1 つの操作の正本は記録の表で、結果のファイルはその写し(何度置き直しても同じ中身)。投げたら呼ぶ側が do_failed を置く(OW6)
+   * 運用の操作のファイルを 1 つ流す(表 OW。呼ぶのは Cron のファイルだけ = 呼べる名前は呼ぶ側が見る OW1。投げたら呼ぶ側が do_failed を置く = OW6)。この DO は運用の操作を 1 つずつ流す: 流している間に来た呼び出し(Cron の回の重なり)は
+   * 何もせず busy を返す(OW10。印は最初の await の前に立て、どの道で抜けても外す)。Cron は busy を受けたら、その名前の残りを次の回に回す
    */
-  async runOp(fileKey: string): Promise<void> {
-    await this.ready()
-    const dir = `ops/${this.name}/`
+  async runOp(fileKey: string): Promise<'busy' | 'ok'> {
+    const dir = `ops/${this.#name}/`
     const file = fileKey.slice(dir.length)
     if (!fileKey.startsWith(dir) || file === '' || file.includes('/')) throw new Error('op_not_mine')
+    // OW2 は OW10 より先(優先順。ファイルの名前だけで決まる)。凍結で飛ばすファイルは置いたまま ok を返し、Cron は後ろへ進む
     const { kind, suffix } = parseOpFile(file)
-    // OW2(Cron も飛ばすが、凍結を出す前に始まった回の呼び出しもここで止める)
-    if (writesFrozen(this.env) && isListedStore(this.name) && writesRecords(suffix)) return
+    if (writesFrozen(this.env) && isListedStore(this.#name) && writesRecords(suffix)) return 'ok'
+    return this.#exclusive(
+      () => 'busy' as const,
+      async () => {
+        await this.#runOp(dir, file, kind)
+        return 'ok' as const
+      },
+    )
+  }
+
+  async #runOp(dir: string, file: string, kind: OpKind | null): Promise<void> {
+    const fileKey = `${dir}${file}`
     const obj = await this.env.OPS.get(fileKey)
     if (!obj) return // 前の呼び出しが流してどけた
     const body = await obj.text()
-    const resultKey = `results/${this.name}/${file}`
+    const resultKey = `results/${this.#name}/${file}`
     const finish = async (content: Record<string, unknown>) => {
       await this.env.OPS.put(`${resultKey}.result.json`, JSON.stringify({ file, ...content }))
       await this.env.OPS.delete(`${resultKey}.do_failed.json`) // 結果は 1 つだけ残す(Cron は結果が無いときだけ do_failed を置く)
@@ -71,9 +171,10 @@ export class HouseholdStore extends DurableObject<Bindings> {
     }
     if (kind === null) return finish({ ok: false, error: 'invalid_op' }) // OW3(記録しない。中身はファイルの名前だけで決まる)
     if (tx(this.ctx.storage, (db) => opRecord(db, file)) === null) {
-      const exported = await this.writeExport() // OW5
-      // 回が重なって先に記録があれば、先の記録を残す(結果は記録を読み直して作る)
-      tx(this.ctx.storage, (db) => recordOp(db, file, { kind, ok: true, error: null, result: { export: exported } }, nowIso()))
+      const record = (ok: boolean, error: string | null, result: Record<string, unknown>) =>
+        tx(this.ctx.storage, (db) => recordOp(db, file, { kind, ok, error, result }, nowIso()))
+      if (kind === 'export') record(true, null, { export: await this.#writeExport() }) // OW5
+      else await this.#runApi(file, body, record)
     }
     // OW4 と、流した後: 記録から結果を作る
     const rec = must(
@@ -84,48 +185,107 @@ export class HouseholdStore extends DurableObject<Bindings> {
   }
 
   /**
+   * 表 OW の OW7〜OW9(api)。要求ごとに tx が分かれるので、流す前に running の記録を残し、要求を 1 つ流すたびに応答を記録に足す
+   * (途中で止まっても、どこまで確定したかが記録に残る。流し直さない)
+   */
+  async #runApi(file: string, body: string, record: (ok: boolean, error: string | null, result: Record<string, unknown>) => void) {
+    const source = tx(this.ctx.storage, (db) => metaValue(db, 'source'))
+    if (!isListedStore(this.#name) && source !== 'blank') return record(false, 'api_refused', {}) // OW7
+    const requests = apiRequests(body)
+    if (requests === null) return record(false, 'invalid_api_body', {}) // OW8(要求を作れない形 = GET の体なども、流す前にここで断る)
+    const before = await this.#writeExport()
+    record(false, null, { status: 'running', before, responses: [] }) // OW9
+    const responses: { method: string; path: string; status: number; body: unknown }[] = []
+    let sendError: string | null = null
+    let stoppedAt: number | null = null
+    // 要求の途中で投げた・途中経過を記録できない(アプリの外の誤り。アプリの中の誤りは 500 の応答)は、そこで止めて status: stopped
+    for (const [i, r] of requests.entries()) {
+      let res: Response
+      try {
+        res = await this.#opsApi.fetch(r.request, this.env, this.ctx as unknown as ExecutionContext)
+        const json: unknown = await res.json().catch(() => null)
+        // 記録の 1 つの値は 2 MB までなので、大きい体は大きさだけを残す(50 件 × 20 KB = 1 MB に収める)
+        const size = new TextEncoder().encode(JSON.stringify(json)).length
+        responses.push({ method: r.method, path: r.path, status: res.status, body: size > RESPONSE_KEEP_BYTES ? { omittedBytes: size } : json })
+      } catch (e) {
+        ;[sendError, stoppedAt] = [messageOf(e), i]
+        break
+      }
+      try {
+        const progress = { status: 'running', before, responses }
+        tx(this.ctx.storage, (db) => completeOp(db, file, false, progress))
+      } catch (e) {
+        ;[sendError, stoppedAt] = [messageOf(e), i + 1] // 応答を受けた後 = その要求は確定した(止まった位置はその次)
+        break
+      }
+      if (!res.ok) {
+        stoppedAt = i // 後の要求は前の要求の結果に依りうるので流さない
+        break
+      }
+    }
+    // 後の書き出しが失敗しても、流した結果は記録に残す(誤りの名前も残す)
+    let after: ExportResult | null = null
+    let afterError: string | null = null
+    try {
+      after = await this.#writeExport()
+    } catch (e) {
+      afterError = messageOf(e)
+      console.error('ops_api_after_export_failed', this.#name, afterError)
+    }
+    // stoppedAt = 確定したと言えない最初の要求の位置(2xx でない応答の要求・投げた要求。応答の後に記録できなかったときはその次。その後の要求は流していない)
+    const result = { status: sendError === null ? 'done' : 'stopped', before, after, afterError, sendError, responses, stoppedAt }
+    tx(this.ctx.storage, (db) => completeOp(db, file, stoppedAt === null, result))
+  }
+
+  /** Worker から渡される要求(表 HD の DO の側。S2.5b から本番が通る)。運用だけの API は入れない */
+  async fetch(request: Request): Promise<Response> {
+    await this.#ready()
+    return this.#api.fetch(request, this.env, this.ctx as unknown as ExecutionContext)
+  }
+
+  /**
    * 取り込みと移行を 1 回だけ当てる(表 IM・§9.4)。失敗したら覚えず、次の呼び出しでやり直す。失敗は blockConcurrencyWhile の中で受ける
    * (中で投げると DO ごと作り直され、その失敗を誰も受けない)。呼び出しには同じ誤りを投げ返す
    */
-  private ready(): Promise<void> {
-    this.booting ??= this.bootOnce().catch((e: unknown) => {
-      this.booting = null
+  #ready(): Promise<void> {
+    this.#booting ??= this.#bootOnce().catch((e: unknown) => {
+      this.#booting = null
       throw e
     })
-    return this.booting
+    return this.#booting
   }
 
-  private async bootOnce() {
+  async #bootOnce() {
     const outcome: { error?: unknown } = {}
     await this.ctx.blockConcurrencyWhile(async () => {
       try {
-        await this.boot()
+        await this.#boot()
       } catch (e) {
         outcome.error = e
       }
     })
     if ('error' in outcome) {
-      console.error('store_boot_failed', this.name, outcome.error)
+      console.error('store_boot_failed', this.#name, outcome.error)
       throw outcome.error
     }
   }
 
-  private async boot() {
+  async #boot() {
     const state = tx(this.ctx.storage, (db) => ({ blank: isBlank(db), applied: appliedMigrations(db), afterImport: afterImportPending(db) }))
     const code = MIGRATIONS.map((m) => m.name)
-    if (state.blank) return this.importFromFile(code)
+    if (state.blank) return this.#importFromFile(code)
     tx(this.ctx.storage, (db) => ensureInternal(db))
     // 表 IM の IM1
     const plan = migrationPlan(state.applied, code)
     if (plan.kind === 'unknown') {
-      console.error('migration_unknown', this.name)
+      console.error('migration_unknown', this.#name)
       throw new Error('migration_unknown')
     }
     // 取り込みは確定したが、その後の書き出し・どけるが済んでいない(前の起動が途中で失敗した)
-    if (state.afterImport) await this.finishImport()
+    if (state.afterImport) await this.#finishImport()
     if (plan.pending.length === 0) return
     // 当てていない移行の一続きの前に 1 回書き出す(戻しの元 = §8.3)。1 ファイル = 1 tx。途中で失敗すると先に当たった分は残る(§9.4)
-    await this.writeExport()
+    await this.#writeExport()
     for (const name of plan.pending) {
       const m = must(
         MIGRATIONS.find((x) => x.name === name),
@@ -136,8 +296,8 @@ export class HouseholdStore extends DurableObject<Bindings> {
   }
 
   /** 表 IM の IM2〜IM4(まっさらな DO) */
-  private async importFromFile(code: string[]) {
-    const fileKey = `imports/${this.name}.json`
+  async #importFromFile(code: string[]) {
+    const fileKey = `imports/${this.#name}.json`
     const obj = await this.env.OPS.get(fileKey)
     if (!obj) throw new Error('import_missing') // IM2(無い。読めないときは get が投げる)
     const text = await obj.text()
@@ -150,42 +310,42 @@ export class HouseholdStore extends DurableObject<Bindings> {
     }
     const parsed = snapshotSchema.safeParse(json)
     if (!parsed.success) throw new Error('import_invalid')
-    const refusal = importRefusal(parsed.data.head, this.key, code)
+    const refusal = importRefusal(parsed.data.head, this.#key, code)
     if (refusal) throw new Error(refusal) // IM3
     const snap = parsed.data
     tx(this.ctx.storage, (db) => importSnapshot(db, snap, MIGRATIONS.slice(snap.head.migrations.length), nowIso()))
-    await this.finishImport()
+    await this.#finishImport()
   }
 
   /**
    * 取り込みの後の書き出しと、取り込みファイルをどける(確定の後。残ると、同じ名前がまっさらに戻ったときに古い記録が黙って戻る。
    * 書き出すと名前が backups/ に残る = 次の名前の決め方 §9.3)。途中で失敗しても印が残り、次の起動がやり直す
    */
-  private async finishImport() {
-    await this.writeExport()
+  async #finishImport() {
+    await this.#writeExport()
     // どけ先は取り込んだ時刻(印の値)で決める(やり直しでも同じキー = 写しを増やさない)
     const importedAt = must(
       tx(this.ctx.storage, (db) => metaValue(db, AFTER_IMPORT)),
       '取り込みの tx が印を付けた',
     )
-    const fileKey = `imports/${this.name}.json`
+    const fileKey = `imports/${this.#name}.json`
     const obj = await this.env.OPS.get(fileKey)
     if (obj) {
-      await this.env.OPS.put(`imports/done/${this.name}-${stampOf(importedAt)}.json`, await obj.text())
+      await this.env.OPS.put(`imports/done/${this.#name}-${stampOf(importedAt)}.json`, await obj.text())
       await this.env.OPS.delete(fileKey)
     }
     tx(this.ctx.storage, (db) => clearAfterImport(db))
   }
 
   /** 書き出し(§9.5)。指紋が前の履歴と同じなら履歴に置かず、同じ指紋の前の履歴のキーを返す。latest.json は毎回置き直す */
-  private async writeExport(): Promise<ExportResult> {
+  async #writeExport(): Promise<ExportResult> {
     const body = tx(this.ctx.storage, (db) => readSnapshot(db))
     const fingerprint = await sha256(JSON.stringify(body))
     const exportedAt = nowIso()
     const snap: Snapshot = {
       head: {
         format: 1,
-        householdKey: this.key,
+        householdKey: this.#key,
         migrations: body.migrations,
         sqliteSequence: body.sqliteSequence,
         source: 'export',
@@ -196,7 +356,7 @@ export class HouseholdStore extends DurableObject<Bindings> {
       schema: body.schema,
       tables: body.tables,
     }
-    const dir = `backups/${this.name}/`
+    const dir = `backups/${this.#name}/`
     const latestKey = `${dir}latest.json`
     const prev = await this.env.OPS.head(latestKey)
     const prevHistory = prev?.customMetadata?.history
@@ -208,12 +368,12 @@ export class HouseholdStore extends DurableObject<Bindings> {
     const content = JSON.stringify(snap)
     if (!same) await this.env.OPS.put(historyKey, content)
     await this.env.OPS.put(latestKey, content, { customMetadata: { fingerprint, history: historyKey } })
-    if (!same) await this.prune(dir, latestKey)
+    if (!same) await this.#prune(dir, latestKey)
     return { key: historyKey, fingerprint }
   }
 
   /** 履歴を新しい HISTORY_KEEP 個だけ残す(キーは時刻の順に並ぶ) */
-  private async prune(dir: string, latestKey: string) {
+  async #prune(dir: string, latestKey: string) {
     const listed = await this.env.OPS.list({ prefix: dir })
     const history = listed.objects
       .map((o) => o.key)

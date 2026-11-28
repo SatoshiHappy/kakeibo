@@ -64,16 +64,16 @@
 
 ## 世帯(基盤 §3.3)
 - 世帯ごとに D1 を 1 つ持つ(`DB` = 家族・`DB_MOTHER` = 母)。一覧は `worker/households.ts` の `HOUSEHOLDS` だけ(wrangler の D1 の束縛と過不足があると型が落ちる。毎日の判定の時刻 = `triggers.crons` と同じ値。ずれは `test/households.test.ts` が落とす)。
-- 口は入口(`worker/auth.ts`)が選んだ `c.var.db` だけを使う。毎日の判定は `households.ts` が渡す D1 を使う。`env.DB` を読むと lint が落とす。D1 を使う層・突き合わせの関数は D1 を引数で受ける(`env` から取らない)。
+- 口は入口(`worker/auth.ts`)が選んだ `c.var.db` だけを使う。毎日の判定は `households.ts` が渡す D1 を使う。`env.DB` を読むと lint が落とす。D1 を使う層・突き合わせの関数は `Db`(D1 か世帯の DO のストレージ)を引数で受ける(`env` から取らない)。
 - 移行は全部の世帯の D1 に当てる(`npm run dev:setup`・本番の手順。テストは `test/apply-migrations.ts` が一覧の全部に当てる)。世帯を足すときは `npm run dev:setup` と、`.oxlintrc.json` の D1 の束縛の禁止(worker・run.ts・DO のクラス `worker/household-store.ts`・運用の操作の Cron `worker/ops-cron.ts`・テストの 5 か所。漏れは `test/households.test.ts` が落とす)と、DO の世帯のキー(`worker/domain/store.ts` の `HOUSEHOLD_KEYS`。同じテストが比べる)と今の DO の名前(同じファイルの `CURRENT_STORES`。型が漏れを落とし、`test/store.unit.test.ts` が値を固める)にも足す。本番の写しの確かめ(`check:migrate`・`check:rows`)も世帯ごとに、`npm run backup:d1` が作る世帯ごとの写しを 1 つずつ渡して走らせる。
 
 ## Worker の置き場と依存の向き(2026-11-26。基盤 §8.1)
 | 置き場 | 置くもの | 読んでよい先 |
 |---|---|---|
-| `worker/routes/` | Hono のルーターだけ(1 ファイル = `new Hono` 1 つ)。入力の検査・HTTP の応答への写し | `services`・`http`・`domain`・`db`・`ai`・`shared` |
-| `worker/` 直下 | 入口: `index.ts`・`app.ts`(ルーターを束ねる。ルーターを読むのはここだけ)・`auth.ts`・`mcp.ts`・`households.ts`・毎日の判定(`recurring.ts`・`notify.ts`)・世帯の DO のクラス(`household-store.ts`。DO のストレージに触れてよいのはここと `db/run.ts` の `tx` だけ・運用のバケットはここと `ops-cron.ts` だけ = 基盤 §9.2・§9.5。lint)・運用の操作の Cron(`ops-cron.ts`。運用のバケットの操作のファイルを一覧し、結果の有無を見て `do_failed` を置き、ファイルをどけてよい = 表 OW。DO の stub は `household-store.ts` の `storeStub` だけで取る = lint)。型(`types.ts`。どこからも `import type` で読んでよい) | `routes`(`app.ts` だけ)・`services`・`http`・`domain`・`db`・`shared` |
+| `worker/routes/` | Hono のルーターだけ(1 ファイル = `new Hono` 1 つ)。入力の検査・HTTP の応答への写し。`ops.ts` は運用だけの API(運用のアプリにだけ束ねる。画面の契約に入れない = 基盤 §9.5) | `services`・`http`・`domain`・`db`・`ai`・`shared` |
+| `worker/` 直下 | 入口: `index.ts`・`app.ts`(ルーターを束ねる。ルーターを読むのはここだけ。`buildApi(入口)` で Worker・DO・運用のアプリを同じ束ねから作る = 基盤 §9.1)・`auth.ts`(Worker の入口 `authenticate`・DO の入口 `storeEntry`・運用のアプリの入口 `opsEntry` = `/api/ops/*` だけ利用者を要らない唯一の入口。運用のアプリ = DO の `runOp` の api だけに使う)・`mcp.ts`・`households.ts`・毎日の判定(`recurring.ts`・`notify.ts`)・世帯の DO のクラス(`household-store.ts`。DO のストレージに触れてよいのはここと `db/run.ts` の `tx` だけ・運用のバケットはここと `ops-cron.ts` だけ = 基盤 §9.2・§9.5。lint)・運用の操作の Cron(`ops-cron.ts`。運用のバケットの操作のファイルを一覧し、結果の有無を見て `do_failed` を置き、ファイルをどけてよい = 表 OW。DO の stub は `household-store.ts` の `storeStub` だけで取る = lint)。型(`types.ts`。どこからも `import type` で読んでよい) | `routes`(`app.ts` だけ)・`services`・`http`・`domain`・`db`・`shared` |
 | `worker/http/` | ルーターが使う HTTP の部品(Context・FormData を受ける。`refused.ts`・`form.ts`) | `db`・`shared` |
-| `worker/services/` | 2 つ以上の API・入口が使う「DB のレイヤーの読みを束ねて流し、計算に渡す」関数。D1 を引数で受け、データか書く文(`Write[]`)を返す。Context と Hono を受けない | `domain`・`db`・`shared` |
+| `worker/services/` | 2 つ以上の API・入口が使う「DB のレイヤーの読みを束ねて流し、計算に渡す」関数。`Db`(D1 か世帯の DO のストレージ。`worker/db/run.ts`)を引数で受け、データか書く文(`Write[]`)を返す。Context と Hono を受けない | `domain`・`db`・`shared` |
 | `worker/domain/` | 計算だけ(D1・Context・`env` に触れない。ミューテーションテストの対象) | `shared`(DB のレイヤーの行の型は `import type` で可) |
 | `shared/dates.ts` | 日付の基礎(今の時刻・日本時間の日付・月と日の足し算)。画面と Worker の両方がここだけを使う(写さない。請求月の推定・月末への丸めのような規則は使う所に置く) | — |
 | `worker/db/` | SQL(下の「Worker の SQL」) | `shared` |
@@ -82,7 +82,7 @@
 - 1 つの API だけが使う読みと計算は、そのルーターのファイルに置いてよい。2 つ目の API・入口が使うようになったら `services/`(計算だけなら `domain/`)へ移す(ルーターのファイルから export して読ませない)。
 
 ## Worker の SQL
-- SQL を書くのは `worker/db/` だけ。D1 に流すのは `worker/db/run.ts` の `run`(と、それを使う `all`・`first`)だけで、何文でも 1 つの batch で流し、読む文の結果の行を schema に通す(lint の `no-restricted-properties` が `run.ts` の外の `.prepare`・`.batch`・`.exec` を落とす。基盤 §8.1)。
+- SQL を書くのは `worker/db/` だけ。D1・世帯の DO に流すのは `worker/db/run.ts` の `run`(と、それを使う `all`・`first`)だけで、何文でも 1 つの batch(DO なら 1 つの `transactionSync`。流す先は `Db` = D1 か DO のストレージで、口は区別しない)で流し、読む文の結果の行を schema に通す(lint の `no-restricted-properties` が `run.ts` の外の `.prepare`・`.batch`・`.exec` を落とす。基盤 §8.1)。
 - 層の関数は `read(文, 行の schema, 束ねる値を作る関数)`・`write(文, 束ねる値を作る関数)` で定義し、文・束ねる値・schema のただのデータを返す。口・突き合わせ・Cron はそれを集めて `run(db, ...)` に渡す。行の型は手で書かず、schema(`z.strictObject`。列の型は `worker/db/columns.ts`)から取る(`RowOf<typeof 読む文>`)。
 - 文は定数(実行時の値で文を変えない)。有無で変わる条件は束ねる値で分ける(`? IS NULL OR …`)。同じ batch で前の文が入れた行も既にある行も、自然な鍵の副問い合わせ(`worker/db/parts.ts` の `ENTRY_BY_KEY`・`ROW_BY_KEY` など)で引く。
 - 置き場: 書く文(INSERT・UPDATE・DELETE)は書く表のファイル `worker/db/<表>.ts`。読む文は、文の中(副問い合わせを含む)に出る表が 1 つならその表のファイル、2 つ以上なら `worker/db/reads/<使う口・処理のファイル名>.ts`(2 つ以上の口が使う読みは、その 1 つのファイルに置き、ほかの口はそれを読む)。ファイルをまたいで埋める部品は `worker/db/parts.ts`。同じファイルに入る同じ文(空白の違いだけ)は 1 つにする。

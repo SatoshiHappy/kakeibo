@@ -6,4 +6,7 @@ import type { AppEnv } from '../types'
 
 export const VIA_HEADER = 'X-Kakeibo-Via'
 
+/** DO の入口で、ログインした人を渡す見出し(S2.5b から Worker が必ず上書きして付ける = 画面が付けた値は効かない。基盤 §9.1) */
+export const STORE_USER_HEADER = 'x-kakeibo-user'
+
 export const historyBy = (c: Context<AppEnv>): HistoryBy => ({ via: c.req.header(VIA_HEADER) === 'mcp' ? 'mcp' : 'screen', doneBy: c.get('user').id })

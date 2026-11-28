@@ -55,10 +55,11 @@ describe('運用が呼べる DO の名前(基盤 §9.3)', () => {
 })
 
 describe('操作のファイルの名前(表 OW の OW3)', () => {
-  it('<id>.<種類>(id = 英数字・_・-、種類を知っている = export)なら種類を返し、ほかは null(生の SQL の種類は無い)。suffix は最初の . の後', () => {
+  it('<id>.<種類>(id = 英数字・_・-、種類を知っている = export・api)なら種類を返し、ほかは null(生の SQL の種類は無い)。suffix は最初の . の後', () => {
     expect(parseOpFile('a1.export')).toEqual({ kind: 'export', suffix: 'export' })
+    expect(parseOpFile('c.api')).toEqual({ kind: 'api', suffix: 'api' })
     expect(parseOpFile('b_2-x.export')).toEqual({ kind: 'export', suffix: 'export' })
-    for (const bad of ['c.api', 'd.sql', 'x.y.export', 'nokind', '.export', 'x.EXPORT', 'x.export.', 'x..export', 'あ.export']) expect(parseOpFile(bad).kind, bad).toBeNull()
+    for (const bad of ['d.sql', 'x.y.export', 'nokind', '.export', 'x.EXPORT', 'x.export.', 'x..export', 'あ.export']) expect(parseOpFile(bad).kind, bad).toBeNull()
     expect(parseOpFile('x.y.export').suffix).toBe('y.export')
     expect(parseOpFile('nokind').suffix).toBe('')
   })

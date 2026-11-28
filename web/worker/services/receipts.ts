@@ -2,7 +2,7 @@
 import { aiResultOf, readDisplay } from '../domain/receipts'
 import { imagesOf } from '../db/receipt_images'
 import { receiptRow, type ReceiptRow } from '../db/reads/receipts'
-import { all, first } from '../db/run'
+import { all, first, type Db } from '../db/run'
 
 export function presentReceipt(row: ReceiptRow, images: { position: number; stored_at: string | null }[], now: Date) {
   return {
@@ -18,7 +18,7 @@ export function presentReceipt(row: ReceiptRow, images: { position: number; stor
 }
 
 /** レシート 1 枚の詳しい形(`GET /api/receipts/:id` と確かめて保存の画面の口 §4.7)。無ければ null */
-export async function receiptDetail(db: D1Database, id: number) {
+export async function receiptDetail(db: Db, id: number) {
   const row = await first(db, receiptRow(id))
   return row ? presentReceipt(row, await all(db, imagesOf(id)), new Date()) : null
 }

@@ -49,6 +49,9 @@ export const snapshotSchema = z
       if (!tables.has(t.name)) ctx.addIssue({ code: 'custom', message: `schema に無い表: ${t.name}` })
       if (t.rows.some((r) => r.length !== t.columns.length)) ctx.addIssue({ code: 'custom', message: `列の数と合わない行: ${t.name}` })
     }
+    // 出どころ blank は頭だけ(表 IM。api が流せるのは一覧の名前か blank の DO だけ = 表 OW の OW7 なので、写しを blank と名乗らせない)
+    if (snap.head.source === 'blank' && (snap.head.migrations.length > 0 || snap.head.sqliteSequence.length > 0 || snap.schema.length > 0 || snap.tables.length > 0))
+      ctx.addIssue({ code: 'custom', message: 'blank は頭だけ' })
     // sqlite_sequence は書き出しが出しうる形だけ: 名前は重ならず、schema の AUTOINCREMENT の表だけを指す(SQLite がほかの表に行を作らない)
     const autoincrement = new Set(snap.schema.filter((o) => o.type === 'table' && /\bAUTOINCREMENT\b/i.test(withoutLiterals(o.sql))).map((o) => o.name))
     const seen = new Set<string>()
@@ -225,9 +228,14 @@ export function opRecord(db: TxDb, file: string): OpRecord | null {
   return { kind: String(row.kind), ok: row.ok === 1, error: row.error === null ? null : String(row.error), result: JSON.parse(String(row.result)) as Record<string, unknown>, ranAt: String(row.ran_at) }
 }
 
+/** 記録の結果を置き換える(api の要求ごとの途中経過と流し終わり = 表 OW の OW9) */
+export function completeOp(db: TxDb, file: string, ok: boolean, result: Record<string, unknown>) {
+  db.query('UPDATE _kakeibo_ops SET ok = ?, result = ? WHERE file = ?', ok ? 1 : 0, JSON.stringify(result), file)
+}
+
 /**
  * 運用の操作を流したことを残す(同じファイルは 2 回流さない = 主キー。既にあれば何もしない = 回が重なったら先の記録を残す)。
- * ok・error は api(S2.5a-3)の失敗した要求のため(export はいつも ok)
+ * ok・error は api の失敗のため(export はいつも ok)
  */
 export function recordOp(db: TxDb, file: string, op: Omit<OpRecord, 'ranAt'>, now: string) {
   db.query(

@@ -39,9 +39,9 @@ describe('表 OW 運用の操作のファイル', () => {
     await runOpsCron(bindings, true)
     expect(await exists('ops/family-1/w1.api')).toBe(true)
     expect(await result('results/family-1/e1.export.result.json')).toMatchObject({ ok: true, kind: 'export' })
-    // 凍結が解けたら流れる(api は S2.5a-3 までは知らない種類 = OW3)
+    // 凍結が解けたら流れる(中身の形が違うので OW8)
     await runOpsCron(bindings, false)
-    expect(await result('results/family-1/w1.api.result.json')).toMatchObject({ ok: false, error: 'invalid_op' })
+    expect(await result('results/family-1/w1.api.result.json')).toMatchObject({ kind: 'api', ok: false, error: 'invalid_api_body' })
   })
 
   it('OW3 ファイルの名前が <id>.<種類> でない(種類が無い・知らない種類 = sql も・id に . がある)→ ファイルの名前ごとの結果に invalid_op を置いてどける。ほかの結果と重ならない', async () => {
@@ -148,9 +148,9 @@ describe('運用の操作の Cron の振り分け(worker/index.ts)', () => {
     await prepare('family-1')
     await put('ops/family-1/late.api', '[]')
     await runInDurableObject(env.HOUSEHOLD.getByName('family-1'), async (instance) => {
-      const store = instance as unknown as { env: Bindings; runOp(key: string): Promise<void> }
+      const store = instance as unknown as { env: Bindings; runOp(key: string): Promise<'busy' | 'ok'> }
       store.env = { ...store.env, WRITES_FROZEN: '1' }
-      await store.runOp('ops/family-1/late.api')
+      expect(await store.runOp('ops/family-1/late.api')).toBe('ok') // DO の側の OW2 は ok(Cron は後ろへ進む)
     })
     expect(await exists('ops/family-1/late.api')).toBe(true)
     expect(await exists('results/family-1/late.api.result.json')).toBe(false)

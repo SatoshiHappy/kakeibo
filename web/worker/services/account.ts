@@ -6,7 +6,7 @@ import { insertHouseholdBalance } from '../db/asset_balances'
 import { cardExpensesByBilling, carriedReserve, fixedAheadThisMonth, latestAccount, monthRestNotCarried, } from '../db/reads/account'
 import { weddingFundAmounts } from '../db/wedding_fund_amounts'
 import { emergencyFund } from '../db/emergency_fund'
-import { run, type Write } from '../db/run'
+import { run, type Write, type Db } from '../db/run'
 import { account, snapshotOf } from '../domain/account'
 import { must } from '../../shared/must'
 
@@ -16,7 +16,7 @@ import { must } from '../../shared/must'
  * 振込の画面と同じ表 TR・表 TX の値(services どうしで読まないよう入口が渡す)
  */
 export async function recordBalance(
-  db: D1Database,
+  db: Db,
   today: string,
   amount: number,
   transfers: { receivable: number; pendingExtras: Map<number, number> },
@@ -49,7 +49,7 @@ export async function recordBalance(
 }
 
 /** 表 AB: 内訳を固めた最も新しい残高の行。無ければ null(AB1) */
-export async function readAccount(db: D1Database) {
+export async function readAccount(db: Db) {
   const [[r]] = await run(db, latestAccount())
   if (!r) return null
   return account(

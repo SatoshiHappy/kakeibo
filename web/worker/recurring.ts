@@ -5,7 +5,7 @@ import { insertItem } from './db/items'
 import { dueRecurring, type DueRecurringRow as Row } from './db/reads/recurring'
 import { claimNext, isRefusedNext, recurringVersion, refuseUnclaimedNext } from './db/recurring_entries'
 import { isStaleAutoLink } from './db/statement_rows'
-import { all, run, type RowOf } from './db/run'
+import { all, run, type RowOf, type Db } from './db/run'
 import { reconcileStatements } from './services/reconcile'
 import { SERVER_KEY } from '../shared/server-keys'
 import { jstDate, nowIso } from '../shared/dates'
@@ -19,7 +19,7 @@ export type RecurringRun = { created: number; skipped: number; failed: number }
 
 /** 表 Q: 止めていない登録の next_on が今日(日本時間)以前なら作る(Q1)。今日より後(Q2)・止めた(Q3)は作らない。
  * 作り切れなかった分(上限)は次の日の判定で続ける */
-export async function runRecurring(env: Bindings, db: D1Database, now: Date): Promise<RecurringRun> {
+export async function runRecurring(env: Bindings, db: Db, now: Date): Promise<RecurringRun> {
   const today = jstDate(now)
   const results = await all(db, dueRecurring(today))
   const out: RecurringRun = { created: 0, skipped: 0, failed: 0 }
@@ -63,7 +63,7 @@ function versionOf(rows: RowOf<typeof recurringVersion>[]): string {
 /** 1 つ作る。1 つの batch で、先に next_on を進め(読んだ時の next_on・updated_at・止めていないときだけ)、
  * この batch が進めたときだけ支出を作る(進めていなければ refuseUnclaimedNext が updated_at を NULL にして batch ごと失敗させる = 何も書かない)。
  * その日の支出がもうある(UNIQUE)ときは作り直さず、next_on だけを進める */
-export async function createOne(env: Bindings, db: D1Database, r: Row, cur: { on: string; updatedAt: string }, now: Date): Promise<CreateResult> {
+export async function createOne(env: Bindings, db: Db, r: Row, cur: { on: string; updatedAt: string }, now: Date): Promise<CreateResult> {
   const { on } = cur
   const next = nextAfter(on, r.day_of_month)
   const key = `${SERVER_KEY.recurring}${r.id}-${on}`

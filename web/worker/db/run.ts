@@ -32,11 +32,28 @@ export function write<A extends unknown[] = []>(sql: string, binds?: (...args: A
   return (...args: A): Write => ({ kind: 'write', sql, binds: binds ? binds(...args) : [] })
 }
 
-/** 文を 1 つの batch で流す。結果は渡した順(読む文 = 行の配列、書く文 = WriteMeta)。途中の文が失敗すると全部が戻る */
-export async function run<const Q extends readonly Query[]>(db: D1Database, ...queries: Q): Promise<{ -readonly [K in keyof Q]: Result<Q[K]> }> {
+/** 世帯の DO のストレージ(DO の中のアプリが c.var.db に入れる。基盤 §9.1) */
+export type StoreDb = { readonly kind: 'store'; readonly store: DurableObjectStorage }
+/** 層の文を流す先: D1(S2.5b で外す)か世帯の DO のストレージ。口・突き合わせ・Cron はどちらかを知らずに渡す */
+export type Db = D1Database | StoreDb
+const isStore = (db: Db): db is StoreDb => 'kind' in db && db.kind === 'store'
+
+/**
+ * 文を流す。1 回の呼び出し = D1 の batch 1 つ / DO の transactionSync 1 つ(R5: 中の文が 1 つでも投げたら全部を戻し、同じ誤りの文で投げ返す)。
+ * 読む文の結果の行を schema に通し、書く文は変えた行の数と INSERT の id を返す
+ */
+export async function run<const Q extends readonly Query[]>(db: Db, ...queries: Q): Promise<{ -readonly [K in keyof Q]: Result<Q[K]> }> {
   if (queries.length === 0) return [] as unknown as { -readonly [K in keyof Q]: Result<Q[K]> }
   // read・write で定義した文だけを流す(Query の型が公開なので、{ kind, sql } を手で作った文を実行の時にも断る。read・write を worker/db/ の外で呼ばないのは規約と lint の範囲)
   for (const q of queries) if (!registered.has(q.sql)) throw new Error(`run: 層で定義していない文: ${q.sql.slice(0, 60)}`)
+  if (isStore(db)) {
+    return tx(db.store, (t) =>
+      queries.map((q) => {
+        const rows = t.query(q.sql, ...(q.binds as SqlValue[]))
+        return q.kind === 'read' ? rows.map((row) => q.schema.parse(row)) : { changes: t.changes(), lastRowId: t.lastRowId() }
+      }),
+    ) as { -readonly [K in keyof Q]: Result<Q[K]> }
+  }
   const results = await db.batch<Record<string, unknown>>(queries.map((q) => db.prepare(q.sql).bind(...q.binds)))
   return queries.map((q, i) => {
     const r = must(results[i], 'batch は文の数だけ結果を返す')
@@ -45,13 +62,13 @@ export async function run<const Q extends readonly Query[]>(db: D1Database, ...q
 }
 
 /** 読む文を 1 つ流して全部の行を返す */
-export async function all<S extends z.ZodType>(db: D1Database, q: Read<S>): Promise<z.output<S>[]> {
+export async function all<S extends z.ZodType>(db: Db, q: Read<S>): Promise<z.output<S>[]> {
   const [rows] = await run(db, q)
   return rows
 }
 
 /** 読む文を 1 つ流して最初の行を返す(無ければ null) */
-export async function first<S extends z.ZodType>(db: D1Database, q: Read<S>): Promise<z.output<S> | null> {
+export async function first<S extends z.ZodType>(db: Db, q: Read<S>): Promise<z.output<S> | null> {
   return (await all(db, q))[0] ?? null
 }
 
