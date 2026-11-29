@@ -42,7 +42,7 @@ export const recurringState = read(
   (id: number) => [id],
 )
 
-/** 止めていない登録の今の版(毎日の判定が、作った batch の中で進めた版を読む) */
+/** 止めていない登録の今の版(毎日の判定が、作った tx の中で進めた版を読む) */
 export const recurringVersion = read('SELECT updated_at FROM recurring_entries WHERE id = ?', z.strictObject({ updated_at: text }), (id: number) => [id])
 
 /** 登録を直して版を進める(止めていないこと・読んだ版 = 表 VR の VR13・VR14 は、同じ tx の中で口が読んで確かめる) */

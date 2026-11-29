@@ -114,7 +114,7 @@ describe('画像を送る', () => {
     expect(res.status).toBe(200)
     expect(res.headers.get('etag')).not.toBe(etag)
   })
-  it('R3 写真を置くのを待つ間に下書きが捨てられた → 置いた後の tx は 0 行で、ほかの行に印を入れない(応答は今のまま 201 = 決定のレビューの I10)', async () => {
+  it('R3 写真を置くのを待つ間に下書きが捨てられた → 置いた後の tx は捨てた下書きを戻さない(応答は今のまま 201 = 決定のレビューの I10)', async () => {
     let release = () => {}
     const gate = new Promise<void>((r) => (release = r))
     let putting = () => {}

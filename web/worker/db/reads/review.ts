@@ -65,8 +65,7 @@ export const searchStatementRowsForExpense = read(
 )
 
 /**
- * 支出 1 件の自然な鍵・日付・カードと合うか・額と、紐づいた明細データ 1 つを外すと自由になるか(free_after_release = FREE_AFTER_ONE_RELEASE_SQL)。
- * 前は紐づいた明細データの数だけを見ていたが、立て替えの支出は明細データに紐づかず(表 PF の PF7 のトリガー)、別の買い物は人の支出だけを読むので、結果は同じ
+ * 支出 1 件の自然な鍵・日付・カードと合うか・額と、紐づいた明細データ 1 つを外すと自由になるか(free_after_release = FREE_AFTER_ONE_RELEASE_SQL)
  */
 export const expenseForRelease = read(
   `SELECT e.id, e.client_request_id, e.occurred_on, pm.card_compatible, ${AMOUNT_SQL} AS amount,

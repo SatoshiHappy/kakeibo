@@ -1,6 +1,5 @@
 // 突き合わせを掛ける(読む → 評価する → 書く)。正本: docs/設計/データと照合.md §3.0・§2.3・§2.4
 // 読むのは呼び手の tx の中で、書く文は元の操作(支出の保存・直し・削除、金融機関の明細の取り込み)の文と同じ tx の t.run に入れる。
-// 毎日の判定(recurring.ts の createOne)だけは、まだ読みの tx と書く batch が別(書く時の照らし refuseStaleAutoLink が当たりうる = 表 VR の VR22・VR23)。
 // 評価は「読んだデータに、今回の操作が書くものを重ねた写し」で行う(overlay。読みは書く文より前に流れるため)。
 // 書く文は明細データ・支出を自然な鍵で指す(同じ tx で入るものも既にあるものも同じ文。基盤 §8.1)
 import { insertOrphanHistory } from '../db/entry_history'
@@ -29,7 +28,7 @@ export type Overlay = {
   newRows?: (FreeRow & { key: RowKey; description: string })[]
   /**
    * 同じ tx で入る・直される・自由になる人の支出(自由なときだけ渡す。id は新しいなら負の仮の番号。key は client_request_id)。
-   * version = 書く時に照らす版(表 VR の VR22)。重ねる支出は同じ tx で作る・直す・読むので null(照らさない)。読んだ候補の支出は読んだ版で照らし、外れうるのは読みと書きが別の tx の毎日の判定だけ
+   * version = 書く時に照らす版(表 VR の VR22)。重ねる支出は同じ tx で作る・直す・読むので null(照らさない)。読んだ候補の支出は読んだ版で照らす(呼び手は全部、読みと書きが 1 回の tx なので外れない = 最後の守り)
    */
   expense?: FreeExpense & { key: string; version: string | null }
   /** 同じ tx で消える人の支出(紐づいていた明細データは自由になる) */

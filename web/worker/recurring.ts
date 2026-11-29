@@ -67,7 +67,6 @@ export function createOne(env: Bindings, db: Db, r: Row, cur: { on: string; upda
   const next = nextAfter(on, r.day_of_month)
   const key = `${SERVER_KEY.recurring}${r.id}-${on}`
   const at = nowIso(now)
-  const w = matchWindowDays(env)
   return transactOk(db, (t): CreateResult => {
     const live = t.first(recurringState(r.id))
     // 読んだ後に直された・止められた・ほかの判定が進めた(次の日に読み直す)
@@ -82,7 +81,7 @@ export function createOne(env: Bindings, db: Db, r: Row, cur: { on: string; upda
     const matching =
       r.payment_method === WALLET
         ? []
-        : reconcileStatements(t, w, [on], { expense: { id: -1, occurredOn: on, amount: r.amount, cardCompatible: r.card_compatible === 1, key, version: null } })
+        : reconcileStatements(t, matchWindowDays(env), [on], { expense: { id: -1, occurredOn: on, amount: r.amount, cardCompatible: r.card_compatible === 1, key, version: null } })
     const [, version] = t.run(
       claimNext(r.id, next, at),
       // 後の文は登録の行を書かない(トリガーも無い)ので、ここで読んでも tx の終わりの版と同じ。型の付く位置で受けるため、長さの変わる matching より前に置く

@@ -1,11 +1,11 @@
 // 毎月決まった支出(データと照合 §1.17・表 Q・§4.12)。表 Q の各行と、月末・日 31・止まっていた日の分の境
 import { env } from 'cloudflare:workers'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { firstOn } from '../worker/domain/recurring'
 import { createOne, MAX_TOTAL_PER_RUN, runRecurring } from '../worker/recurring'
 import type { Bindings } from '../worker/types'
 import { accessToken, deletePathOf, request, serveTestCerts, statementCsv } from './helpers'
-import { addUser, clearTables, withHouseholdDb, deleteStatementPurchases, endRecurring, FAILING_ITEM_NAME, recurringExpenseCount, recurringMade, recurringNextOn, renameRecurring, seedRecurring, setRecurringItemCategory, setRecurringNextOn, unretireItemCategories, withFailingItems } from './db'
+import { addUser, clearTables, withHouseholdDb, deleteStatementPurchases, endRecurring, FAILING_ITEM_NAME, recurringExpenseCount, recurringMade, recurringNextOn, renameRecurring, seedRecurring, setRecurringItemCategory, setRecurringNextOn, unretireItemCategories, withFailingItems, withInterrupt } from './db'
 
 let token: string
 let seq = 0
@@ -26,6 +26,7 @@ async function deleteMade(month: string) {
 /** 日本時間のその日の 9 時(Cron の 0 時 UTC) */
 const at = (date: string) => new Date(`${date}T00:00:00Z`)
 
+afterEach(() => vi.restoreAllMocks())
 beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com')
@@ -69,11 +70,11 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     expect(await nextOn(id)).toBe('2024-11-01')
   })
 
-  it('途中の書き込みが失敗したら batch ごと戻る(支出も next_on の進みも残らない)。ほかの登録は続ける', async () => {
+  it('途中の書き込みが失敗したら tx ごと戻る(支出も next_on の進みも残らない)。ほかの登録は続ける', async () => {
     const bad = await seed({ day: 27, nextOn: '2026-10-27' })
     const good = await seed({ day: 27, nextOn: '2026-10-27' })
     const row = { id: bad, name: '家賃', category_id: 99999, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-10-27', updated_at: '2026-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
-    // 商品の商品カテゴリが無い(外部キー)= batch の 3 つ目で落ちる
+    // 商品の商品カテゴリが無い(外部キー)= tx の書く文の 3 つ目で落ちる
     await expect(withHouseholdDb((db) => createOne(env as unknown as Bindings, db, row, { on: '2026-10-27', updatedAt: '2026-01-01T00:00:00Z' }, at('2026-10-27')))).rejects.toThrow()
     expect(await recurringExpenseCount(bad)).toBe(0)
     expect(await nextOn(bad)).toBe('2026-10-27')
@@ -104,6 +105,8 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     expect(await withHouseholdDb((db) => createOne(env as unknown as Bindings, db, row, { on: '2026-10-27', updatedAt: '2026-01-01T00:00:00Z' }, at('2026-10-27')))).toEqual({ kind: 'changed' })
     expect(await made(id)).toEqual([])
     expect(await nextOn(id)).toBe('2026-10-27')
+    // 版は同じで次に作る日だけが違う(読んだ後にほかの判定が進めて戻した・読んだ日が古い)
+    expect(await withHouseholdDb((db) => createOne(env as unknown as Bindings, db, row, { on: '2026-09-27', updatedAt: '2026-01-01T00:00:00Z' }, at('2026-10-27')))).toEqual({ kind: 'changed' })
   })
 
   it('Q2: next_on が明日なら作らない(境: 今日の前日まで作り、今日の翌日は作らない)', async () => {
@@ -162,6 +165,24 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     expect(detail.statementRows.map((c) => c.amount)).toEqual([3980])
   })
 
+  it('突き合わせの最後の守り(書く時の照らし)に当たったら、その登録は failed で何も作らず次に作る日も進めない(重ねた評価の誤りを黙って書かない)', async () => {
+    const jst = new Date(Date.now() + 9 * 3600_000)
+    const thisMonth = jst.toISOString().slice(0, 7)
+    const prev = new Date(Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth() - 1, 6)).toISOString().slice(0, 10)
+    await clearTables('match_rejections', 'statement_rows', 'statement_imports')
+    const form = new FormData()
+    form.set('file', new File([statementCsv([{ date: prev, shop: 'NET', amount: 4180 }], thisMonth)], 'a.csv'))
+    expect((await request('/api/statements', { method: 'POST', headers: { 'cf-access-jwt-assertion': token }, body: form })).status).toBe(201)
+    await deleteStatementPurchases()
+    const id = await seed({ day: 6, nextOn: prev, payment: 'rakuten_card', amount: 4180 })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    // 自動の紐づけの書き込みだけを飛ばす(断る文は source を書くので飛ばさない)= 評価と書く時の状態が食い違ったのと同じ結果
+    const skip = "BEFORE UPDATE OF entry_id ON statement_rows WHEN NEW.entry_origin = 'person' BEGIN SELECT RAISE(IGNORE); END"
+    const result = await withInterrupt(skip, () => withHouseholdDb((db) => runRecurring(env as unknown as Bindings, db, at(prev))))
+    expect(result).toEqual({ created: 0, skipped: 0, failed: 1 })
+    expect(await made(id)).toEqual([])
+    expect(await nextOn(id)).toBe(prev)
+  })
   it('PF7: 支払元が人の財布(立て替え)の登録から作った支出は、同じ日・同じ額の自由な明細データにも紐づけない', async () => {
     const jst = new Date(Date.now() + 9 * 3600_000)
     const thisMonth = jst.toISOString().slice(0, 7)

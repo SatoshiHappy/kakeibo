@@ -319,7 +319,7 @@ export async function explainError(sql: string): Promise<string | null> {
   }
 }
 
-/** 層の書く文を 1 つの batch で流す(口では書く前の割り込みを起こせないとき。読んだ後・書く前に別の口を呼んでから流す) */
+/** 層の書く文を 1 つの tx で流す(層の文の守り・最後の守りを口を通さずに確かめるとき) */
 export async function runWrites(...writes: Write[]) {
   await withHouseholdDb((db) => transactOk(db, (t) => t.run(...writes)))
 }

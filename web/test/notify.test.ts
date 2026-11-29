@@ -126,6 +126,33 @@ describe('表 N', () => {
     await withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))
     expect(calls).toHaveLength(1)
   })
+  it('R3 送るのを待つ間に 2 回目の判定と購読の取り消しが入っても 2 通にならず、後の tx(消えた宛先を消す)はもう無い宛先で 0 行', async () => {
+    await item('soon')
+    await subscribe('https://push.example/slow')
+    let release = () => {}
+    const gate = new Promise<void>((r) => (release = r))
+    let sending = () => {}
+    const started = new Promise<void>((r) => (sending = r))
+    const pushes: string[] = []
+    const original = globalThis.fetch
+    // 宛先への送信だけを gate まで止める(ログインの証明の鍵の読みなど、ほかの通信は通す)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input)
+      if (!url.startsWith('https://push.example/')) return original(input, init)
+      pushes.push(url)
+      sending()
+      await gate
+      return new Response(null, { status: 410 })
+    })
+    const first = withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))
+    await started
+    expect(await withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))).toMatchObject({ alerted: [], sent: 0 })
+    expect((await request('/api/push/subscriptions', json('DELETE', { endpoint: 'https://push.example/slow' }))).status).toBe(204)
+    release()
+    expect(await first).toMatchObject({ removed: 1 })
+    expect(pushes).toHaveLength(1)
+    expect(await pushSubscriptions()).toEqual([])
+  })
   it('購読が 0 でも N1 は書く', async () => {
     const a = await item('soon')
     pushService({})
