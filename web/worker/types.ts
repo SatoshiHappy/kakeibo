@@ -7,8 +7,9 @@ export type User = {
 }
 
 // wrangler.jsonc の vars・束縛は worker-configuration.d.ts の Env。秘密(API キー)は `wrangler secret` で入る
-// VAPID_PUBLIC_KEY は環境ごとに値が変わるので、wrangler types が出す文字の型(開発の値)でなく string にする
-export type Bindings = Omit<Env, 'VAPID_PUBLIC_KEY'> & {
+// VAPID_PUBLIC_KEY は環境ごとに値が変わるので、wrangler types が出す文字の型(開発の値)でなく string にする。
+// HOUSEHOLD_MAP は秘密の値(wrangler types は手元の .dev.vars にあると省略できない string で出す)で、無いこと(表 HD3)を扱うので下で省略できる形にする
+export type Bindings = Omit<Env, 'VAPID_PUBLIC_KEY' | 'HOUSEHOLD_MAP'> & {
   VAPID_PUBLIC_KEY: string
   ANTHROPIC_API_KEY?: string
   GOOGLE_GENERATIVE_AI_API_KEY?: string

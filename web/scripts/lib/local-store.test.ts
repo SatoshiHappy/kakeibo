@@ -6,11 +6,9 @@ import { assert, describe, expect, it } from 'vitest'
 import { MIGRATIONS } from '../../worker/db/migration-files'
 import { bodyOf, fingerprintOf, isBlank, readSnapshot, type Snapshot } from '../../worker/db/store'
 import type { TxDb } from '../../worker/db/run'
-import { FUTURE_SKEW_MS, applyMigrations, imagesOf, checkSnapshotSql, d1CopySnapshot, inTx, INTERNAL_TABLES, isStale, openAsStore, openSnapshot, parseSnapshotFile, pendingMigrations, snapshotSql, STALE_AFTER_MS } from './local-store'
+import { FUTURE_SKEW_MS, applyMigrations, imagesOf, checkSnapshotSql, d1CopySnapshot, quote, inTx, INTERNAL_TABLES, isStale, openAsStore, openSnapshot, parseSnapshotFile, pendingMigrations, snapshotSql, STALE_AFTER_MS } from './local-store'
 
 // D1 の写しを直した取り込みファイル(d1CopySnapshot = check:migrate・check:rows が合成の写しと切り替えの前の写しに使う)が、元の D1 と同じ中身かを比べる部品
-
-const quote = (name: string) => `"${name.replace(/"/g, '""')}"`
 
 /** D1 だけが持つ物(移行の記録・D1 と miniflare の内部の表)。D1 の写しを取り込みファイルと比べるときに除く */
 const isD1Only = (name: string) => name === 'd1_migrations' || name.startsWith('_cf_')
@@ -212,7 +210,7 @@ ${exported.head.migrations.map((m, i) => `INSERT INTO d1_migrations (id, name) V
     raw.close()
   })
 
-  it('D1 の写しとの比べ: 移行 0010 の前の D1(番号の行は d1_migrations だけ)は、行の無い sqlite_sequence を表ごと比べない', async () => {
+  it('D1 の写しとの比べ: 移行 0010 の前の D1(番号の行は d1_migrations だけ)も d1_copy に直せ、中身は元と同じ(行の無い sqlite_sequence は表ごと比べない)', async () => {
     const sql = fixture('ledger-before-0010.sql')
     const raw = rawDb(sql)
     const back = await openSnapshot(await d1CopySnapshot(sql, 'family', NOW), NOW)

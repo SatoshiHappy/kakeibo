@@ -168,7 +168,7 @@ export function applyMigrations(sqlite: DatabaseSync, pending: readonly Migratio
 }
 
 const literal = (v: SqlValue) => (v === null ? 'NULL' : typeof v === 'number' ? String(v) : `'${v.replace(/'/g, "''")}'`)
-const quote = (name: string) => `"${name.replace(/"/g, '""')}"`
+export const quote = (name: string) => `"${name.replace(/"/g, '""')}"`
 
 /**
  * 書き出しを戻せる順の .sql にする(表 → 行 → sqlite_sequence → 索引・トリガー・VIEW。今の backup の .sql と同じ並び)。
