@@ -164,7 +164,7 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   for (const b of [...q<{ billing_month: string }>('SELECT DISTINCT billing_month FROM statement_imports'), { billing_month: '' }]) direct.push(statementRows.rowsOfBillingMonth('rakuten_card', b.billing_month))
   for (const s of [...q<{ client_request_id: string }>('SELECT client_request_id FROM statement_imports'), { client_request_id: '' }]) direct.push(readsStatements.importDestinations(s.client_request_id))
   for (const r of q<{ id: number; client_request_id: string }>('SELECT id, client_request_id FROM recurring_entries')) {
-    direct.push(recurringRows.recurringIdByRequest(r.client_request_id), recurringRows.recurringState(r.id), recurringRows.activeRecurringState(r.id), recurringRows.recurringVersion(r.id))
+    direct.push(recurringRows.recurringIdByRequest(r.client_request_id), recurringRows.recurringState(r.id), recurringRows.recurringVersion(r.id))
   }
   for (const m of q<{ id: number; stock_item_id: number }>('SELECT id, stock_item_id FROM stock_moves')) direct.push(stockMoves.useMove(m.stock_item_id, m.id))
   direct.push(readsReconcile.reconcileRows(from, to, -1, []), readsReconcile.freeExpensesInRange(from, to), readsReconcile.rejectionsInRange(from, to))

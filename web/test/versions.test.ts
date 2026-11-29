@@ -7,9 +7,8 @@ import { kindsWith } from '../shared/kinds'
 import { clearBudgetOnChange, upsertBudget } from '../worker/db/budgets'
 import { claimVersionOf, deleteExpense, personExpense } from '../worker/db/entries'
 import { insertRejection } from '../worker/db/match_rejections'
-import { all, run } from '../worker/db/run'
+import { all } from '../worker/db/run'
 import { setItemCategory } from '../worker/db/items'
-import { updateRecurring } from '../worker/db/recurring_entries'
 import { linkKeyToPerson, linkToPerson, refuseStaleAutoLink, refuseUnlinked } from '../worker/db/statement_rows'
 import { accessToken, deletePathOf, request, serveTestCerts, statementCsv, versionOf } from './helpers'
 import { addUser, budgetRowCount, clearTables, withHouseholdDb, runWrites, statementRowKey, statementRowsInDb, withInterrupt } from './db'
@@ -151,7 +150,7 @@ describe('商品カテゴリだけ直す(表 VR の VR7〜VR12)', () => {
   })
 })
 
-describe('繰り返し入力を直す(表 VR の VR13〜VR16)', () => {
+describe('繰り返し入力を直す(表 VR の VR13・VR14・VR16。VR15 は起きない = test/tx-count.test.ts)', () => {
   const body = { name: '家賃', itemCategoryId: 4, amount: 90000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 27 }
   async function newRecurring() {
     const res = await request('/api/recurring', json('POST', { clientRequestId: `vr-${++seq}`, ...body, nextOn: '2030-01-27' }))
@@ -172,14 +171,6 @@ describe('繰り返し入力を直す(表 VR の VR13〜VR16)', () => {
     const id = await newRecurring()
     expect(await outcome(await put(id, { amount: 1, baseUpdatedAt: STALE }))).toEqual({ status: 409, error: 'changed' })
     expect((await put(id, { amount: 1 })).status).toBe(400)
-  })
-  it('VR15 書く時に読んだ版でなくなっていた → 書かない(0 行)。口は読み直して 409 changed', async () => {
-    const id = await newRecurring()
-    const opened = await versionOfRecurring(id)
-    const [res] = await withHouseholdDb((db) => run(db, updateRecurring(id, { ...body, amount: 1, nextOn: '2030-01-27', baseUpdatedAt: STALE }, '2030-01-01T00:00:00Z')))
-    expect(res.changes).toBe(0)
-    const api = await withInterrupt('BEFORE UPDATE ON recurring_entries BEGIN SELECT RAISE(IGNORE); END', () => put(id, { amount: 1, baseUpdatedAt: opened }))
-    expect(await outcome(api)).toEqual({ status: 409, error: 'changed' })
   })
   it('VR16 版が同じ → 直して版を進める(同じ秒の 2 回目も進む)', async () => {
     const id = await newRecurring()
@@ -463,14 +454,6 @@ describe('作った後・断られた後の読み直し(表 VR の読み直し�
     const { id } = await res.json<{ id: number }>()
     const { items } = await get<{ items: { id: number }[] }>('/api/recurring')
     expect(items.map((i) => i.id)).toContain(id)
-  })
-  it('繰り返し入力を作る: 重なって断られ、読み直すまでに無い → 404 not_found(500 にしない)', async () => {
-    const key = `w-${++seq}`
-    const res = await withInterrupt(
-      `BEFORE INSERT ON recurring_entries WHEN NEW.client_request_id = '${key}' BEGIN SELECT RAISE(ABORT, 'UNIQUE constraint failed: recurring_entries.client_request_id'); END`,
-      () => request('/api/recurring', json('POST', recurringBody(key))),
-    )
-    expect(await outcome(res)).toEqual({ status: 404, error: 'not_found' })
   })
   it('在庫の品物を作る: 作った品物の id を返す', async () => {
     const name = `品-${++seq}`

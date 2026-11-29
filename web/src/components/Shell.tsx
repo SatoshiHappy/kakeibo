@@ -178,7 +178,7 @@ export const MAINTENANCE_CHECK_MS = 30_000
 function MaintenanceDialog({ open }: { open: boolean }) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
-  /** 開いた回(文を差し込み直す鍵)。0 = まだ開いていない */
+  /** 開いた回(文を差し込み直す鍵。開くたびに進むので、次に開いた時も開いた後に差し込み直す)。0 = まだ開いていない */
   const [shown, setShown] = useState(0)
   const reopen = () => {
     ref.current?.showModal()
@@ -188,10 +188,7 @@ function MaintenanceDialog({ open }: { open: boolean }) {
     const d = ref.current
     if (!d) return
     if (open && !d.open) reopen()
-    if (!open) {
-      if (d.open) d.close()
-      setShown(0) // 次に開いた時も、開いた後に文を差し込む
-    }
+    if (!open && d.open) d.close()
   }, [open])
   useEffect(() => {
     if (!open) return

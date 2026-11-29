@@ -15,9 +15,6 @@ export const recurringIdByRequest = read('SELECT id FROM recurring_entries WHERE
   clientRequestId,
 ])
 
-/** 登録の batch が、同じ要求の ID の登録がもうあって断られた誤りか(送り直し) */
-export const isDuplicateRecurringRequest = (e: unknown) => e instanceof Error && e.message.includes('UNIQUE constraint failed: recurring_entries.client_request_id')
-
 type RecurringContent = { name: string; itemCategoryId: number; amount: number; paymentMethod: string; fromAssetId: number | null; dayOfMonth: number }
 
 /** 支出の繰り返し入力を登録する */
@@ -45,17 +42,14 @@ export const recurringState = read(
   (id: number) => [id],
 )
 
-/** 止めていない登録 1 つ(直す口の読み直しの規則 = 止められていたら無いのと同じ) */
-export const activeRecurringState = read('SELECT id FROM recurring_entries WHERE id = ? AND ended_at IS NULL', z.strictObject({ id: int }), (id: number) => [id])
-
 /** 止めていない登録の今の版(毎日の判定が、作った batch の中で進めた版を読む) */
 export const recurringVersion = read('SELECT updated_at FROM recurring_entries WHERE id = ?', z.strictObject({ updated_at: text }), (id: number) => [id])
 
-/** 止めていない登録を、読んだ版(baseUpdatedAt)のときだけ直して版を進める(全体を置き換える直し = データと照合の表 VR の VR14〜VR16) */
+/** 登録を直して版を進める(止めていないこと・読んだ版 = 表 VR の VR13・VR14 は、同じ tx の中で口が読んで確かめる) */
 export const updateRecurring = write(
   `UPDATE recurring_entries SET name = ?, category_id = ?, amount = ?, payment_method = ?, from_asset_id = ?, day_of_month = ?, next_on = ?, updated_at = ${BUMP_VERSION_SQL}
-   WHERE id = ? AND ended_at IS NULL AND updated_at = ?`,
-  (id: number, b: RecurringContent & { nextOn: string; baseUpdatedAt: string }, now: string) => [
+   WHERE id = ?`,
+  (id: number, b: RecurringContent & { nextOn: string }, now: string) => [
     b.name,
     b.itemCategoryId,
     b.amount,
@@ -66,7 +60,6 @@ export const updateRecurring = write(
     now,
     now,
     id,
-    b.baseUpdatedAt,
   ],
 )
 

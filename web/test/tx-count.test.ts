@@ -10,7 +10,28 @@ import { addUser } from './db'
 /** 入口が users を引く tx の数(画面の API は users を書かない = 基盤 §9.2) */
 const ENTRY_TX = 1
 let token: string
-const get = (path: string) => request(path, { headers: { 'cf-access-jwt-assertion': token } })
+const auth = () => ({ 'cf-access-jwt-assertion': token })
+const json = (method: string, body: unknown) => ({ method, headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify(body) })
+/** 数える要求の本体の tx の数(準備の要求は request で送り、数えない) */
+let measured: number[] = []
+async function counted(path: string, init: RequestInit) {
+  const before = txStartedForTest()
+  const res = await request(path, init)
+  measured.push(txStartedForTest() - before - ENTRY_TX)
+  return res
+}
+const get = (path: string) => counted(path, { headers: auth() })
+const send = (method: string, path: string, body?: unknown) => counted(path, body === undefined ? { method, headers: auth() } : json(method, body))
+let seq = 0
+/** 繰り返し入力を 1 つ登録して id と版を返す(準備) */
+async function newRecurring() {
+  const res = await request('/api/recurring', json('POST', { ...RECURRING, clientRequestId: `tx-count-${++seq}` }))
+  const { id } = await res.json<{ id: number }>()
+  const list = await (await request('/api/recurring', { headers: auth() })).json<{ items: { id: number; updatedAt: string }[] }>()
+  return { id, updatedAt: list.items.find((i) => i.id === id)?.updatedAt }
+}
+const RECURRING = { name: '家賃', itemCategoryId: 4, amount: 50000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 20, nextOn: '2030-01-20' }
+const SUBSCRIPTION = { endpoint: 'https://push.example.com/tx-count', keys: { p256dh: 'p', auth: 'a' } }
 
 type Expected = { body: 0 | 1; call: () => Promise<Response> } | 'R3' | 'まだ'
 const EXPECTED: Record<ContractKey, Expected> = {
@@ -42,12 +63,18 @@ const EXPECTED: Record<ContractKey, Expected> = {
   'POST /api/stock/:id/count': 'まだ',
   'DELETE /api/stock/:id/moves/:moveId': 'まだ',
   'GET /api/push/key': { body: 0, call: () => get('/api/push/key') },
-  'PUT /api/push/subscriptions': 'まだ',
-  'DELETE /api/push/subscriptions': 'まだ',
+  'PUT /api/push/subscriptions': { body: 1, call: () => send('PUT', '/api/push/subscriptions', SUBSCRIPTION) },
+  'DELETE /api/push/subscriptions': { body: 1, call: () => send('DELETE', '/api/push/subscriptions', { endpoint: SUBSCRIPTION.endpoint }) },
   'GET /api/recurring': { body: 1, call: () => get('/api/recurring') },
-  'POST /api/recurring': 'まだ',
-  'PUT /api/recurring/:id': 'まだ',
-  'DELETE /api/recurring/:id': 'まだ',
+  'POST /api/recurring': { body: 1, call: () => send('POST', '/api/recurring', { ...RECURRING, clientRequestId: `tx-count-${++seq}` }) },
+  'PUT /api/recurring/:id': {
+    body: 1,
+    call: async () => {
+      const { id, updatedAt } = await newRecurring()
+      return send('PUT', `/api/recurring/${id}`, { ...RECURRING, amount: 1, baseUpdatedAt: updatedAt })
+    },
+  },
+  'DELETE /api/recurring/:id': { body: 1, call: async () => send('DELETE', `/api/recurring/${(await newRecurring()).id}`) },
   'GET /api/contributions': 'まだ',
   'PUT /api/contributions/:userId': 'まだ',
   'PUT /api/contributions/wedding-fund': 'まだ',
@@ -81,13 +108,19 @@ describe('要求ごとの本体の tx の回数(基盤 §9.2 の確かめ方 1)'
   for (const [key, expected] of Object.entries(EXPECTED) as [ContractKey, Expected][]) {
     if (typeof expected === 'string') continue
     it(`${key} は本体の tx が ${expected.body} 回`, async () => {
-      const before = txStartedForTest()
+      measured = []
       const res = await expected.call()
       expect(res.status).toBeLessThan(300)
-      expect(txStartedForTest() - before - ENTRY_TX).toBe(expected.body)
+      expect(measured).toEqual([expected.body])
     })
   }
   it('まだ 1 回の形に移していない API の数(移すたびに減らす。0 で S2.5c の完了)', () => {
-    expect(Object.values(EXPECTED).filter((e) => e === 'まだ').length).toBe(41)
+    expect(Object.values(EXPECTED).filter((e) => e === 'まだ').length).toBe(36)
   })
+})
+
+// 表 VR のうち、本体の tx が 1 回になって「起きない」にした行(基盤 §9.2 の表 VR の守りの切り分け)。止めるもの = 上の回数の検査と R1 の型
+describe('起きない表 VR の行(本体の tx が 1 回)', () => {
+  const once = (key: ContractKey) => expect(EXPECTED[key]).toMatchObject({ body: 1 })
+  it('VR15 繰り返し入力を直す口が読んでから書くまでに、ほかの要求が直す・止めることは起きない', () => once('PUT /api/recurring/:id'))
 })
