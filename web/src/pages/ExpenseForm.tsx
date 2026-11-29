@@ -116,46 +116,25 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
   if (start?.row !== seenRow) {
     setSeenRow(start?.row)
     if (start?.row === 'V3') setHeld(true)
-    // 読み取り中(V2)は入力を出していないので、守る入力も無い(開いた時に読み取り中。「読み直す」の後は読み直しの onSuccess が決め直す)
+    // 読み取り中(V2)は入力を出していないので、守る入力も無い(開いた時に読み取り中など。「読み直す」の後は onRereadDone が決め直す)
     if (start?.row === 'V2') setHeld(false)
   }
 
-  // 「読み直す」(表 V の V1・V3・表 RR の RR5・RR7)。口は読み終えてから応答するので:
-  // - 読み直す間は「読み取り中…」だけを出す(cache は書き換えない = 5 秒ごとの読み込みや前の応答と混ざらない)。押した時の入力は端末に残す(401 の再読み込みで失わない)
-  // - 通ったら応答のレシートで入力を作り直し(読めた → 読めたでも)、端末に残した入力を消す(開き直しても前の入力を戻さない)
-  // - 断られた・届かなかったら、押した時の入力に戻して知らせる(読み直しが通らなければ何も捨てない)
+  // 「読み直す」が通った(表 V の V1・V3・表 RR の RR5・RR7): 応答のレシートで入力を作り直す(読めた → 読めたでも)。
+  // 5 秒ごとの読み込みの古い応答に上書きさせない。端末に残した入力も消す(開き直しても前の入力を戻さない)。
+  // 入力の守り(held)と「待たずに手で入力する」は、読み直した後の行から決め直す(読めなかった = V3 ならまた守る)
   const queryClient = useQueryClient()
-  type Kept = { row: string; draft: ExpenseDraft; error: string }
-  const [kept, setKept] = useState<Kept | null>(null)
-  // 読み直しが通った回数(読めた → 読めたでも入力を作り直す)
+  // 読み直しが通った回数(入力の key に入れる)
   const [generation, setGeneration] = useState(0)
-  // 続けて押したときに 2 回頼まない(isPending が描画に出る前の 2 回目の押しを止める)
-  const rereading = useRef(false)
-  const reread = useMutation({
-    mutationFn: (v: { receiptId: number; row: string; draft: ExpenseDraft }) => api.request('POST /api/receipts/:id/read', { id: v.receiptId }, { reread: true }),
-    onSuccess: async (receipt) => {
-      await queryClient.cancelQueries({ queryKey: [formKey(mode)] })
-      queryClient.setQueryData<FormResponse>([formKey(mode)], (d) => (d ? { ...d, receipt } : d))
-      await del(storeKey(mode)).catch((e: unknown) => console.warn('draft delete failed', e))
-      setKept(null)
-      setReplaced(true)
-      // 入力の守り(held)は読み直した後の行から決め直す(読めなかった = V3 ならまた守る)
-      setHeld(false)
-      setSeenRow(undefined)
-      setGeneration((g) => g + 1)
-    },
-    onError: (e, v) => setKept({ row: v.row, draft: v.draft, error: errorText(e) }),
-    onSettled: () => {
-      rereading.current = false
-      return refetchAfterSave({ queryKey: [formKey(mode)] })
-    },
-  })
-  const startReread = (receiptId: number, row: string, draft: ExpenseDraft) => {
-    if (rereading.current) return
-    rereading.current = true
-    setKept(null)
-    void set(storeKey(mode), draft).catch((e: unknown) => console.warn('draft save failed', e))
-    reread.mutate({ receiptId, row, draft })
+  const onRereadDone = async (receipt: NonNullable<FormResponse['receipt']>) => {
+    await queryClient.cancelQueries({ queryKey: [formKey(mode)] })
+    queryClient.setQueryData<FormResponse>([formKey(mode)], (d) => (d ? { ...d, receipt } : d))
+    await del(storeKey(mode)).catch((e: unknown) => console.warn('draft delete failed', e))
+    setReplaced(true)
+    setManual(false)
+    setHeld(false)
+    setSeenRow(undefined)
+    setGeneration((g) => g + 1)
   }
 
   const redirect = start?.row === 'V4' ? start.to : null
@@ -172,17 +151,14 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
     </Screen>
   )
 
-  // 応答を持っていれば、読み込み直しが落ちても今の画面のまま(入力を消さない)。無い・もう無い(404)ときだけ誤りの画面
-  const notFound = q.isError && q.error instanceof ApiError && q.error.status === 404
-  if (q.isError && (!q.data || notFound)) {
+  if (q.isError) {
+    const notFound = q.error instanceof ApiError && q.error.status === 404
     return shell(<p className="note">{notFound ? '見つかりません。もう保存したか、捨てた下書きです。' : '読み込めませんでした。通信のある所で開き直してください。'}</p>)
   }
   if (!q.data || !start || stored === undefined) return shell(<p className="note">読み込み中…</p>)
   const data = q.data
   if (start.row === 'V4') return shell(<p className="note">保存済みの支出を開いています…</p>)
   if (start.row === 'V7') return shell(<StatementEditor mode={mode} data={data} />)
-  if (reread.isPending && data.receipt)
-    return shell(<Photos receiptId={data.receipt.id} count={data.receipt.images.length} text="読み取り中…(終わると自動で入ります)" />)
   if (start.row === 'V2')
     return shell(
       <>
@@ -195,17 +171,15 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
   const keepV3 = held && start.row === 'V1'
   const row = keepV3 ? 'V3' : start.row
   const usable = replaced ? null : usableStored(start.row, stored, data.expense, data.paidFrom)
-  const keptHere = kept?.row === row ? kept : null
   return (
     <Editor
       key={`${storeKey(mode)}:${row}:${generation}`}
       mode={mode}
       data={data}
       row={row}
-      initial={keptHere?.draft ?? usable ?? start.draft}
-      restored={keptHere === null && usable !== null}
-      initialErrors={keptHere ? [keptHere.error] : undefined}
-      onReread={mode.kind === 'receipt' ? (draft) => startReread(mode.receiptId, row, draft) : undefined}
+      initial={usable ?? start.draft}
+      restored={usable !== null}
+      onRereadDone={onRereadDone}
       onUseAi={
         keepV3
           ? () => {
@@ -264,10 +238,8 @@ function Editor(props: {
   restored: boolean
   /** V3 で入力中に読み取りが終わった。押すと AI の結果で入れ直す */
   onUseAi?: () => void
-  /** 「読み直す」(レシートの下書きの V1・V3)。押した時の入力を渡す(通らなければ戻す) */
-  onReread?: (draft: ExpenseDraft) => void
-  /** 初めに出す誤り(読み直しが断られた・届かなかった) */
-  initialErrors?: string[]
+  /** 「読み直す」が通った(応答のレシートで入力を作り直す) */
+  onRereadDone: (receipt: NonNullable<FormResponse['receipt']>) => Promise<void>
   title: string
   back: Back
 }) {
@@ -276,7 +248,7 @@ function Editor(props: {
   const [draft, setDraft] = useState(props.initial)
   const [open, setOpen] = useState<string | null>(row === 'V3' || row === 'V5' ? (props.initial.items[0]?.key ?? null) : null)
   const [adjOpen, setAdjOpen] = useState(false)
-  const [errors, setErrors] = useState<string[]>(props.initialErrors ?? [])
+  const [errors, setErrors] = useState<string[]>([])
   const [confirm, setConfirm] = useState<'discard' | 'delete' | null>(null)
   const key = storeKey(mode)
 
@@ -356,6 +328,25 @@ function Editor(props: {
     },
   })
 
+  // 「読み直す」: 口は読み終えてから応答する。読み直す間は入力を止め(inert)、通ったら画面の側が応答で入力を作り直す。
+  // 断られた・届かなかったら入力はそのまま(何も捨てない)で知らせる。続けて押しても 1 回だけ頼む(isPending が描画に出る前の 2 回目を止める)
+  const rereading = useRef(false)
+  const reread = useMutation({
+    mutationFn: (receiptId: number) => api.request('POST /api/receipts/:id/read', { id: receiptId }, { reread: true }),
+    onMutate: () => setErrors([]),
+    onSuccess: (receipt) => props.onRereadDone(receipt),
+    onError: (e) => setErrors([errorText(e)]),
+    onSettled: () => {
+      rereading.current = false
+      void refetchAfterSave({ queryKey: [formKey(mode)] })
+    },
+  })
+  const startReread = () => {
+    if (mode.kind !== 'receipt' || rereading.current) return
+    rereading.current = true
+    reread.mutate(mode.receiptId)
+  }
+
   const setItem = (k: string, patch: Partial<ItemDraft>) => setDraft((d) => ({ ...d, items: d.items.map((i) => (i.key === k ? { ...i, ...patch } : i)) }))
   const setAdj = (k: string, patch: Partial<AdjustmentDraft>) =>
     setDraft((d) => ({ ...d, adjustments: d.adjustments.map((a) => (a.key === k ? { ...a, ...patch } : a)) }))
@@ -370,7 +361,7 @@ function Editor(props: {
   const line = totalLine(t.total, printed)
   const catName = new Map(data.itemCategories.map((c) => [c.id, c.name]))
   const stockName = new Map(data.stockItems.map((s) => [s.id, s.name]))
-  const busy = save.isPending || remove.isPending || unlink.isPending
+  const busy = save.isPending || remove.isPending || reread.isPending || unlink.isPending
 
   const right =
     mode.kind === 'receipt' ? (
@@ -397,8 +388,8 @@ function Editor(props: {
         >
           {(row === 'V1' || row === 'V3') && data.receipt.read !== 'reading' && (
             // 読み取り中(「待たずに手で入力する」の V3)は出さない: 押すと今の回をもう一度読み、外の AI を 2 回呼ぶ(表 RR の RR4)
-            <button className="sbtn" type="button" disabled={busy} onClick={() => props.onReread?.(draft)}>
-              読み直す
+            <button className="sbtn" type="button" disabled={busy} onClick={startReread}>
+              {reread.isPending ? '読み直しています…' : '読み直す'}
             </button>
           )}
         </Photos>
@@ -413,7 +404,7 @@ function Editor(props: {
         </p>
       )}
 
-      <div className="panel">
+      <div className="panel" inert={reread.isPending}>
         <label className="frow">
           <span>店</span>
           <input value={draft.storeName} maxLength={200} onChange={(e) => setDraft({ ...draft, storeName: e.currentTarget.value })} />
@@ -437,7 +428,7 @@ function Editor(props: {
         </div>
       </div>
 
-      <section className="panel" aria-labelledby="items-title">
+      <section className="panel" aria-labelledby="items-title" inert={reread.isPending}>
         <h2 id="items-title">
           <span>商品({draft.items.length})</span>
           <button className="textbtn" type="button" disabled={draft.items.length >= MAX_ITEMS} onClick={addItem} aria-label="商品を足す">

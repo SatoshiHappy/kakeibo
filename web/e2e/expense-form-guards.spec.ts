@@ -113,7 +113,7 @@ test('手で入力している途中に読み取りが終わっても入力は�
   await expect(page.getByLabel('店')).toHaveValue('AI の店')
 })
 
-test('RR7 読めたレシートの「読み直す」: 直していた入力を捨てて、読み直した結果から始め直す(表 V の V1)', async ({ page }) => {
+test('RR7 読めたレシートの「読み直す」: 読み直す間は入力を止め、通ったら直していた入力を捨てて読み直した結果から始め直す(表 V の V1)', async ({ page }) => {
   await page.goto('/capture')
   let store = 'AI の店'
   const receipt = () => ({
@@ -152,9 +152,9 @@ test('RR7 読めたレシートの「読み直す」: 直していた入力を�
   await page.getByLabel('店').fill('直した店')
   // 続けて押しても 1 回だけ頼む
   await page.getByRole('button', { name: '読み直す' }).click({ clickCount: 2 })
-  // 押した時点で読み取り中になり、直していた入力は出ない
-  await expect(page.getByText('読み取り中…')).toBeVisible()
-  await expect(page.getByLabel('店')).toHaveCount(0)
+  // 読み直す間は入力を止める(押せない・入れられない)
+  await expect(page.getByRole('button', { name: '読み直しています…' })).toBeDisabled()
+  await expect(page.locator('section[aria-labelledby="items-title"]')).toHaveAttribute('inert', '')
   release()
   await expect(page.getByLabel('店')).toHaveValue('読み直した店')
   expect(asked).toEqual([{ reread: true }])
@@ -193,7 +193,7 @@ async function fakeReceipt(page: Page, id: number, state: { read: 'read' | 'fail
   return receipt
 }
 
-test('読み直しが断られた・届かなかったら、押した時の入力に戻して知らせる(何も捨てない)', async ({ page }) => {
+test('読み直しが断られた・届かなかったら、入力はそのままで知らせる(何も捨てない)', async ({ page }) => {
   await page.goto('/capture')
   await fakeReceipt(page, 999003, { read: 'read', store: 'AI の店' })
   await page.route('**/api/receipts/999003/read', (route) => route.fulfill({ status: 409, json: { error: 'conflict' } }))
