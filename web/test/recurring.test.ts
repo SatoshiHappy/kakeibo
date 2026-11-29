@@ -105,8 +105,13 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     expect(await withHouseholdDb((db) => createOne(env as unknown as Bindings, db, row, { on: '2026-10-27', updatedAt: '2026-01-01T00:00:00Z' }, at('2026-10-27')))).toEqual({ kind: 'changed' })
     expect(await made(id)).toEqual([])
     expect(await nextOn(id)).toBe('2026-10-27')
-    // 版は同じで次に作る日だけが違う(読んだ後にほかの判定が進めて戻した・読んだ日が古い)
+  })
+  it('Q1: 版は同じで次に作る日だけが読んだ時と違う(読んだ日が古い)登録からは作らない', async () => {
+    const id = await seed({ day: 27, nextOn: '2026-10-27' })
+    const row = { id, name: '家賃', category_id: 4, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-09-27', updated_at: '2026-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
     expect(await withHouseholdDb((db) => createOne(env as unknown as Bindings, db, row, { on: '2026-09-27', updatedAt: '2026-01-01T00:00:00Z' }, at('2026-10-27')))).toEqual({ kind: 'changed' })
+    expect(await made(id)).toEqual([])
+    expect(await nextOn(id)).toBe('2026-10-27')
   })
 
   it('Q2: next_on が明日なら作らない(境: 今日の前日まで作り、今日の翌日は作らない)', async () => {
@@ -175,11 +180,13 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     expect((await request('/api/statements', { method: 'POST', headers: { 'cf-access-jwt-assertion': token }, body: form })).status).toBe(201)
     await deleteStatementPurchases()
     const id = await seed({ day: 6, nextOn: prev, payment: 'rakuten_card', amount: 4180 })
-    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     // 自動の紐づけの書き込みだけを飛ばす(断る文は source を書くので飛ばさない)= 評価と書く時の状態が食い違ったのと同じ結果
     const skip = "BEFORE UPDATE OF entry_id ON statement_rows WHEN NEW.entry_origin = 'person' BEGIN SELECT RAISE(IGNORE); END"
     const result = await withInterrupt(skip, () => withHouseholdDb((db) => runRecurring(env as unknown as Bindings, db, at(prev))))
     expect(result).toEqual({ created: 0, skipped: 0, failed: 1 })
+    // 当たったのは最後の守り(refuseStaleAutoLink の NOT NULL)
+    expect(log).toHaveBeenCalledWith('recurring create failed', id, prev, expect.objectContaining({ message: expect.stringContaining('statement_rows.source') }))
     expect(await made(id)).toEqual([])
     expect(await nextOn(id)).toBe(prev)
   })

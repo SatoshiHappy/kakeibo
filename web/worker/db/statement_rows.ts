@@ -84,7 +84,7 @@ export type NewStatementRow = {
   billedCell: string | null
 }
 
-/** 同じ batch で入る取り込み(client_request_id で引く)の明細データを入れる。取り込み先は鍵の取り込み先(取り込みと食い違えば外部キーが断る) */
+/** 同じ tx で入る取り込み(client_request_id で引く)の明細データを入れる。取り込み先は鍵の取り込み先(取り込みと食い違えば外部キーが断る) */
 export const insertStatementRow = write(
   `INSERT INTO statement_rows (import_id, source, row_key, occurred_on, description, direction, amount, fee, billing_month, card_user, payment_type, month_payment_cell, billed_cell)
    VALUES (${IMPORT_BY_KEY}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -137,8 +137,8 @@ export const refuseStaleAutoLink = write(`UPDATE statement_rows SET source = NUL
 ])
 
 /**
- * 明細データ r を、同じ batch で作った未登録の支出(鍵 expenseKey)に紐づける(r が紐づいていないときだけ)。
- * 読んだ後にほかの端末が r を紐づけていたら何もせず、作った支出は同じ batch の deleteUnlinkedCreated が消す
+ * 明細データ r を、同じ tx で作った未登録の支出(鍵 expenseKey)に紐づける(r が紐づいていないときだけ)。
+ * 読んだ後にほかの端末が r を紐づけていたら何もせず、作った支出は同じ tx の deleteUnlinkedCreated が消す
  */
 export const linkToUnregisteredExpense = write(
   `UPDATE statement_rows SET entry_id = ${ENTRY_BY_KEY}, entry_origin = 'statement_purchase'

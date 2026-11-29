@@ -73,7 +73,7 @@ describe('取り込み(表 C)', () => {
     const detail = await (await request(`/api/expenses/${ch!.expense_id}`, { headers: auth() })).json<{ items: { itemCategoryId: number }[] }>()
     expect(detail.items.map((i) => i.itemCategoryId)).toEqual([await uncategorizedId()])
   })
-  it('「未分類」の行(system_categories)が無ければ、商品の商品カテゴリが NOT NULL で断られ batch ごと何も書かない(§1.3)', async () => {
+  it('「未分類」の行(system_categories)が無ければ、商品の商品カテゴリが NOT NULL で断られ tx ごと何も書かない(§1.3)', async () => {
     await withoutUncategorized(async () => {
       const r = await importCsv([{ date: day(10), amount: 1200 }])
       expect(r.status).toBe(500)
@@ -83,7 +83,7 @@ describe('取り込み(表 C)', () => {
     await expect(deleteUncategorizedRole()).rejects.toThrow('system_categories is fixed')
   })
   it('C14: 未登録の支出を 101 件作る取り込みも通る(1 つの文で束ねる値は D1 の上限 100 まで)', async () => {
-    // 人の支出が無い(beforeEach で消す)ので、101 件の明細データの全部が未登録の支出になり、1 つの batch で作る鍵が 101 個になる
+    // 人の支出が無い(beforeEach で消す)ので、101 件の明細データの全部が未登録の支出になり、1 つの tx で作る鍵が 101 個になる
     const lines = Array.from({ length: 101 }, (_, i) => ({ date: day((i % 28) + 1), shop: `店${i}`, amount: 1000 + i }))
     const r = await importCsv(lines)
     expect(r.status).toBe(201)
@@ -428,7 +428,7 @@ describe('突き合わせを掛け直しても変わらない(M-6)', () => {
 })
 
 describe('読んでから書くまでの割り込み', () => {
-  it('突き合わせが未登録の支出を作ると決めた明細データが、書く前にほかの端末で人の支出に紐づいたら、作った支出は同じ batch で消える', async () => {
+  it('突き合わせが未登録の支出を作ると決めた明細データが、書く前にほかの端末で人の支出に紐づいたら、作った支出は同じ tx で消える', async () => {
     await importCsv([{ date: day(12), amount: 1200 }])
     const personId = await saveExpense(day(12), 1200) // 未登録の支出をまとめて人の支出に紐づく
     const [row] = await statementRows()
@@ -443,7 +443,7 @@ describe('読んでから書くまでの割り込み', () => {
     const [after] = await statementRows()
     expect(after).toMatchObject({ expense_id: personId, expense_origin: 'person' })
   })
-  it('突き合わせが紐づけると決めた人の支出が、書く前にほかの端末で消されたら、batch ごと断る(何も書かない。表 VR の VR22)', async () => {
+  it('突き合わせが紐づけると決めた人の支出が、書く前にほかの端末で消されたら、tx ごと断る(何も書かない。表 VR の VR22)', async () => {
     await importCsv([{ date: day(10), amount: 1000 }])
     const [row] = await statementRows()
     expect(row!.expense_origin).toBe('statement_purchase')

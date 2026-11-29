@@ -145,7 +145,7 @@ export function reconcileStatements(t: Tx, w: number, dates: string[], overlay: 
       )
     }
   }
-  // この batch で作った未登録の支出のうち、どの明細データからも指されないものを消す(他の人が先に同じ明細データを紐づけたとき)
+  // この tx で作った未登録の支出のうち、どの明細データからも指されないものを消す(他の人が先に同じ明細データを紐づけたとき)
   if (createdKeys.length > 0) statements.push(deleteUnlinkedCreated(createdKeys))
   return statements
 }

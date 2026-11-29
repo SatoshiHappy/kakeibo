@@ -1,6 +1,6 @@
 // 在庫の通知。設計書 表 N の各行・書いてから送る・送った応答の扱い(§1.16)と、購読の口(基盤 §7)
 import { env } from 'cloudflare:workers'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { alertLine, runStockAlerts } from '../worker/notify'
 import type { Bindings } from '../worker/types'
 import { accessToken, atTime, request, serveTestCerts } from './helpers'
@@ -64,6 +64,7 @@ function pushService(statuses: Record<string, number | (() => never)>) {
   return calls
 }
 
+afterEach(() => vi.restoreAllMocks())
 beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com')
@@ -126,7 +127,7 @@ describe('表 N', () => {
     await withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))
     expect(calls).toHaveLength(1)
   })
-  it('R3 送るのを待つ間に 2 回目の判定と購読の取り消しが入っても 2 通にならず、後の tx(消えた宛先を消す)はもう無い宛先で 0 行', async () => {
+  it('R3 送るのを待つ間に 2 回目の判定と購読の取り消しが入っても 2 通にならず、購読をやめた宛先を消す後の tx は失敗しない', async () => {
     await item('soon')
     await subscribe('https://push.example/slow')
     let release = () => {}
@@ -134,11 +135,12 @@ describe('表 N', () => {
     let sending = () => {}
     const started = new Promise<void>((r) => (sending = r))
     const pushes: string[] = []
-    const original = globalThis.fetch
-    // 宛先への送信だけを gate まで止める(ログインの証明の鍵の読みなど、ほかの通信は通す)
+    // 宛先への送信だけを gate まで止める(ログインの証明の鍵の読みなど、ほかの通信は前の差し替え = serveTestCerts に渡す。
+    // spyOn は同じ spy を返すので、globalThis.fetch を取っておくと自分を呼ぶ)
+    const previous = vi.mocked(globalThis.fetch).getMockImplementation() ?? fetch
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = input instanceof Request ? input.url : String(input)
-      if (!url.startsWith('https://push.example/')) return original(input, init)
+      if (!url.startsWith('https://push.example/')) return previous(input, init)
       pushes.push(url)
       sending()
       await gate

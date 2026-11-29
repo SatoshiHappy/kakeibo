@@ -1,6 +1,6 @@
 // 表 VR: 読んだ後に変わった記録への書き込み(消す・商品カテゴリだけ直す・繰り返し入力の直し・紐づける・別の買い物・自動の紐づけ・予算)。
 // 正本: docs/設計/データと照合.md の表 VR。口の断りは口で確かめる。読みと書きが 1 回の tx になって起きなくなった行は test/tx-count.test.ts が題に持つ。
-// 突き合わせの守り(VR21・VR22・VR24。まだ tx 1 回に移していない毎日の判定が使う)は、層の文に古い読みの値を渡して流して確かめる(runWrites)
+// 突き合わせの書く時の照らし(VR21・VR22・VR24。呼び手は全部 tx 1 回なので割り込みでは当たらない = 最後の守り)は、層の文に古い読みの値を渡して流して確かめる(runWrites)
 import { addMonths } from '../shared/dates'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { clearBudgetOnChange } from '../worker/db/budgets'
@@ -166,7 +166,7 @@ describe('紐づける(表 VR の VR19。VR17・VR18・VR20 は起きない = te
   })
 })
 
-describe('自動の紐づけ(表 VR の VR21・VR22・VR24。VR23 は毎日の判定 = test/recurring.test.ts)', () => {
+describe('自動の紐づけの書く時の照らし(表 VR の VR21・VR22・VR24 = 最後の守り。VR21〜VR23 が起きないことは test/tx-count.test.ts)', () => {
   async function rowAndExpense() {
     expect((await importCsv([{ date: day(9), amount: 900 }])).status).toBe(201)
     const [row] = await statementRowsInDb()
@@ -185,12 +185,12 @@ describe('自動の紐づけ(表 VR の VR21・VR22・VR24。VR23 は毎日の�
     await runWrites(...autoLink({ key: p.key, version }, rowKey, null))
     expect((await statementRowsInDb())[0]).toMatchObject({ expense_id: row.expense_id, expense_origin: 'statement_purchase' })
   })
-  it('VR22 支出の版が読んだときと違う(読んだ後に直された)→ batch ごと断る', async () => {
+  it('VR22 支出の版が読んだときと違う(読んだ後に直された)→ tx ごと断る', async () => {
     const { row, rowKey, p } = await rowAndExpense()
     await expect(runWrites(...autoLink({ key: p.key, version: STALE }, rowKey, row.expense_id))).rejects.toThrow(stale)
     expect((await statementRowsInDb())[0]).toMatchObject({ expense_id: row.expense_id })
   })
-  it('VR22 支出がもう自由でない(読んだ後にほかの明細データが紐づいた)→ batch ごと断る', async () => {
+  it('VR22 支出がもう自由でない(読んだ後にほかの明細データが紐づいた)→ tx ごと断る', async () => {
     expect((await importCsv([{ date: day(9), amount: 900 }, { date: day(10), amount: 950 }])).status).toBe(201)
     const [r1, r2] = await statementRowsInDb()
     const p = await saveExpense(day(9), 901)
@@ -198,12 +198,12 @@ describe('自動の紐づけ(表 VR の VR21・VR22・VR24。VR23 は毎日の�
     expect((await request('/api/review/link', json('POST', { statementRowId: r2!.id, expenseId: p.id }))).status).toBe(200)
     await expect(runWrites(...autoLink({ key: p.key, version }, await statementRowKey(r1!.id), r1!.expense_id))).rejects.toThrow(stale)
   })
-  it('VR22 その組が読んだ後に「別の買い物」になった → batch ごと断る', async () => {
+  it('VR22 その組が読んだ後に「別の買い物」になった → tx ごと断る', async () => {
     const { row, rowKey, p, version } = await rowAndExpense()
     expect((await request('/api/review/reject', json('POST', { statementRowId: row.id, expenseId: p.id }))).status).toBe(200)
     await expect(runWrites(...autoLink({ key: p.key, version }, rowKey, row.expense_id))).rejects.toThrow(stale)
   })
-  it('VR22 支出が読んだ後に消された → batch ごと断る', async () => {
+  it('VR22 支出が読んだ後に消された → tx ごと断る', async () => {
     const { row, rowKey, p, version } = await rowAndExpense()
     expect((await request(await deletePathOf(p.id, token), json('DELETE'))).status).toBe(204)
     await expect(runWrites(...autoLink({ key: p.key, version }, rowKey, row.expense_id))).rejects.toThrow(stale)
@@ -218,7 +218,7 @@ describe('自動の紐づけ(表 VR の VR21・VR22・VR24。VR23 は毎日の�
     expect((await request('/api/review/reject', json('POST', { statementRowId: r!.id, expenseId: p.id }))).status).toBe(200)
     expect((await statementRowsInDb()).find((x) => x.id === s2!.id)).toMatchObject({ expense_id: p.id, expense_origin: 'person' })
   })
-  it('VR24 明細データも支出も読んだときのまま → 紐づける(同じ batch で作る・直す支出は版 null で照らさない)', async () => {
+  it('VR24 明細データも支出も読んだときのまま → 紐づける(同じ tx で作る・直す支出は版 null で照らさない)', async () => {
     const { row, rowKey, p, version } = await rowAndExpense()
     await runWrites(...autoLink({ key: p.key, version }, rowKey, row.expense_id))
     expect((await statementRowsInDb())[0]).toMatchObject({ expense_id: p.id, expense_origin: 'person' })
