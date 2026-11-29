@@ -113,7 +113,7 @@ test('手で入力している途中に読み取りが終わっても入力は�
   await expect(page.getByLabel('店')).toHaveValue('AI の店')
 })
 
-test('RR7 読めたレシートの「読み直す」: 読み直す間は入力を止め、通ったら直していた入力を捨てて読み直した結果から始め直す(表 V の V1)', async ({ page }) => {
+test('RR7 RV3 RV4 読めたレシートの「読み直す」: 読み直す間は入力を止め、通ったら直していた入力を捨てて読み直した結果から始め直す(表 V の V1)', async ({ page }) => {
   await page.goto('/capture')
   let store = 'AI の店'
   // 口は読み直す間(回を進めてから読み終えるまで)読み取り中を返す
@@ -122,6 +122,7 @@ test('RR7 読めたレシートの「読み直す」: 読み直す間は入力�
     id: 999002,
     uploadedAt: '2026-11-16T00:00:00Z',
     read: serverRead,
+    attempt: store === 'AI の店' ? 1 : 2,
     errorKind: null,
     model: 'anthropic/claude-sonnet-5-5',
     result: {
@@ -182,11 +183,12 @@ test('RR7 読めたレシートの「読み直す」: 読み直す間は入力�
 })
 
 /** 確かめて保存の画面のレシートを差し替える(id ごと。read は表 R の表示、store は AI が読んだ店) */
-async function fakeReceipt(page: Page, id: number, state: { read: 'read' | 'failed' | 'reading'; store: string }) {
+async function fakeReceipt(page: Page, id: number, state: { read: 'read' | 'failed' | 'reading'; store: string; attempt?: number }) {
   const receipt = () => ({
     id,
     uploadedAt: '2026-11-16T00:00:00Z',
     read: state.read,
+    attempt: state.attempt ?? 1,
     errorKind: state.read === 'failed' ? 'invalid_output' : null,
     model: 'anthropic/claude-sonnet-5-5',
     result:
@@ -211,7 +213,7 @@ async function fakeReceipt(page: Page, id: number, state: { read: 'read' | 'fail
   return receipt
 }
 
-test('読み直しが断られた・届かなかったら、入力はそのままで知らせる(何も捨てない。読み直す間の読み込みが読み取り中を返していても)', async ({ page }) => {
+test('RV7 RV8 読み直しが断られた・届かなかったら、入力はそのままで知らせる(何も捨てない。読み直す間の読み込みが読み取り中を返していても)', async ({ page }) => {
   await page.goto('/capture')
   const state: { read: 'read' | 'failed' | 'reading'; store: string } = { read: 'read', store: 'AI の店' }
   await fakeReceipt(page, 999003, state)
@@ -251,7 +253,45 @@ test('読み直しが断られた・届かなかったら、入力はそのま�
   release()
   await expect(page.getByRole('alert')).toContainText('通信できませんでした')
   await expect(page.getByLabel('店')).toHaveValue('直した店')
-  await expect(page.getByRole('button', { name: '読み直す' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '読み直す' })).toBeEnabled()
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
+test('RV5 読み直しの応答だけが届かず、口では読み直せていた → 取れた応答の回が進んでいれば、その結果で入力を作り直す(AI をもう一度呼ばない)', async ({ page }) => {
+  await page.goto('/capture')
+  const state: { read: 'read' | 'failed' | 'reading'; store: string; attempt: number } = { read: 'read', store: 'AI の店', attempt: 1 }
+  await fakeReceipt(page, 999005, state)
+  let asked = 0
+  await page.route('**/api/receipts/999005/read', async (route) => {
+    asked++
+    // 口では読み直して書いたが、応答は網の途中で落ちた
+    Object.assign(state, { read: 'read', store: '口で読み直した店', attempt: 2 })
+    await route.abort('internetdisconnected')
+  })
+  await page.goto('/receipts/999005')
+  await page.getByLabel('店').fill('直した店')
+  await page.getByRole('button', { name: '読み直す' }).click()
+  await expect(page.getByLabel('店')).toHaveValue('口で読み直した店')
+  expect(asked).toBe(1)
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
+test('RV1 読み直す間にほかの端末で保存された → 読み直しを終え、保存済みの支出へ移る', async ({ page }) => {
+  await page.goto('/capture')
+  const state: { read: 'read' | 'failed' | 'reading'; store: string; attempt: number } = { read: 'read', store: 'AI の店', attempt: 1 }
+  const receipt = await fakeReceipt(page, 999006, state)
+  let saved = false
+  await page.route('**/api/expense-form?receipt=999006', async (route) => {
+    const real = (await (await route.fetch({ url: route.request().url().replace(/\?.*$/, '') })).json()) as Record<string, unknown>
+    await route.fulfill({ json: { ...real, receipt: { ...receipt(), expenseId: saved ? 888888 : null } } })
+  })
+  await page.route('**/api/receipts/999006/read', async (route) => {
+    saved = true
+    await route.fulfill({ status: 409, json: { error: 'saved_receipt' } })
+  })
+  await page.goto('/receipts/999006')
+  await page.getByRole('button', { name: '読み直す' }).click()
+  await expect(page).toHaveURL(/\/expenses\/888888/)
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 

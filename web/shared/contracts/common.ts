@@ -129,6 +129,8 @@ export const receiptDetail = z.strictObject({
   id: int,
   uploadedAt: isoTime,
   read: readDisplay,
+  /** 何回目の読みか(読み直すたびに 1 増える。画面の読み直しが通ったかを見る = データと照合の表 RV) */
+  attempt: int,
   errorKind: aiErrorKind.nullable(),
   result: aiRead.nullable(),
   model: z.string().nullable(),

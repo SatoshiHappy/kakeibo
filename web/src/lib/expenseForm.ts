@@ -38,10 +38,28 @@ export type ReceiptDetail = {
   id: number
   uploadedAt: string
   read: 'reading' | 'timed_out' | 'read' | 'failed'
+  /** 何回目の読みか(表 RV) */
+  attempt: number
   errorKind: AiErrorKind | null
   result: AiRead | null
   expenseId: number | null
   images: { position: number; stored: boolean }[]
+}
+
+/** 読み直しの間の口の応答(表 RV。通ったときは呼び手が応答で作り直すので、ここには来ない) */
+export type RereadPost = 'pending' | 'refused' | 'offline'
+/**
+ * 確かめて保存の画面の読み直しの間に、押した後に取れた最新の応答で次を決める(データと照合の表 RV)。
+ * round = 押した時の回。latest = 押した後に取れた応答のレシート(まだ取れていなければ null、無い = 404 は 'not_found')。
+ * wait = 読み直しの間のまま / rebuild = 応答で入力を作り直す / keep = 終えて入力はそのまま / leave = 終えて行の画面へ(V4・V8)
+ */
+export function rereadStep(round: number, post: RereadPost, latest: Pick<ReceiptDetail, 'read' | 'attempt' | 'expenseId'> | 'not_found' | null): 'wait' | 'rebuild' | 'keep' | 'leave' {
+  if (latest === 'not_found') return 'leave' // RV2
+  if (latest !== null && latest.expenseId !== null) return 'leave' // RV1
+  if (latest === null) return 'wait' // RV6・RV9
+  if (latest.read === 'reading') return 'wait' // RV4
+  if (latest.attempt > round) return 'rebuild' // RV5
+  return post === 'pending' ? 'wait' : 'keep' // RV6・RV7・RV8
 }
 export type ExpenseDetail = {
   id: number

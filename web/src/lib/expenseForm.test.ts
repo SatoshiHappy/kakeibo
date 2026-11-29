@@ -15,8 +15,7 @@ import {
   type ExpenseDraft,
   type FormResponse,
   type ReceiptDetail,
-  usableStored,
-} from './expenseForm'
+  usableStored, rereadStep } from './expenseForm'
 
 const NOW = new Date('2026-11-16T10:00:00Z')
 const base: FormResponse = {
@@ -56,6 +55,7 @@ const receipt = (over: Partial<ReceiptDetail>): ReceiptDetail => ({
   id: 5,
   uploadedAt: '2026-11-15T15:30:00Z',
   read: 'read',
+  attempt: 1,
   errorKind: null,
   result: ai,
   expenseId: null,
@@ -315,5 +315,43 @@ describe('端末に残した入力を読む', () => {
     await expect(loadStoredDraft(async () => undefined)).resolves.toBeNull()
     await expect(loadStoredDraft(async () => ({ clientRequestId: 'k', storeName: '', spentOn: '2026-11-01', paymentMethod: '', items: [], adjustments: [] }))).resolves.toMatchObject({ occurredOn: '2026-11-01' })
     await expect(loadStoredDraft(async () => ({ clientRequestId: 'k' }))).rejects.toThrow()
+  })
+})
+
+describe('表 RV 確かめて保存の画面の読み直しの間(押した時の回 = 2)', () => {
+  const at = (read: ReceiptDetail['read'], attempt: number, expenseId: number | null = null) => ({ read, attempt, expenseId })
+  it('RV1 保存済み → leave(口の応答・回によらない)', () => {
+    for (const post of ['pending', 'refused', 'offline'] as const) expect(rereadStep(2, post, at('read', 3, 77))).toBe('leave')
+    expect(rereadStep(2, 'pending', at('reading', 2, 77))).toBe('leave')
+  })
+  it('RV2 無い(404)→ leave', () => {
+    for (const post of ['pending', 'refused', 'offline'] as const) expect(rereadStep(2, post, 'not_found')).toBe('leave')
+  })
+  it('RV4 読み取り中 → wait(回が進んだ・押した回のまま、口の応答によらない)', () => {
+    for (const post of ['pending', 'refused', 'offline'] as const) {
+      expect(rereadStep(2, post, at('reading', 3))).toBe('wait')
+      expect(rereadStep(2, post, at('reading', 2))).toBe('wait')
+    }
+  })
+  it('RV5 回が進み読み取り中でない → rebuild(口の応答だけが落ちた。境界: 回 = n + 1)', () => {
+    for (const post of ['pending', 'refused', 'offline'] as const)
+      for (const read of ['read', 'failed', 'timed_out'] as const) expect(rereadStep(2, post, at(read, 3))).toBe('rebuild')
+  })
+  it('RV6 待ち・回が n のまま(境界: 回 = n)か、まだ取れていない → wait', () => {
+    expect(rereadStep(2, 'pending', at('read', 2))).toBe('wait')
+    expect(rereadStep(2, 'pending', at('failed', 2))).toBe('wait')
+    expect(rereadStep(2, 'pending', null)).toBe('wait')
+  })
+  it('RV7 断られた・回が n のまま → keep', () => {
+    expect(rereadStep(2, 'refused', at('read', 2))).toBe('keep')
+    expect(rereadStep(2, 'refused', at('timed_out', 2))).toBe('keep')
+  })
+  it('RV8 届かない・回が n のまま → keep', () => {
+    expect(rereadStep(2, 'offline', at('read', 2))).toBe('keep')
+    expect(rereadStep(2, 'offline', at('failed', 2))).toBe('keep')
+  })
+  it('RV9 断られた・届かない・まだ取れていない → wait', () => {
+    expect(rereadStep(2, 'refused', null)).toBe('wait')
+    expect(rereadStep(2, 'offline', null)).toBe('wait')
   })
 })
