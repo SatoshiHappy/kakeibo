@@ -182,6 +182,8 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
     onSuccess: async (receipt, v) => {
       if (currentReread.current !== v.id) return
       await queryClient.cancelQueries({ queryKey: [formKey(mode)] })
+      // 待つ間に取れた応答で作り直した・次の読み直しを押したなら、もう今の読み直しではない
+      if (currentReread.current !== v.id) return
       // 手元に回の進んだ応答があれば(ほかの端末の次の読み直し)、古い応答で戻さない(undefined = 書かない)
       queryClient.setQueryData<FormResponse>([formKey(mode)], (d) => (d && !(d.receipt && d.receipt.attempt > receipt.attempt) ? { ...d, receipt } : undefined))
       update(v.id, { post: 'done' })

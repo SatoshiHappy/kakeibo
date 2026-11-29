@@ -337,3 +337,37 @@ test('RV5 取れた応答で作り直した後は、前の口の応答が届く�
   await expect.poll(() => asked).toEqual([{ reread: true }, { reread: true }])
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
+
+test('RV9 前の読み直しの応答が遅れて届いても、今の読み直し(届かず、その後も読み込めていない)を終えない', async ({ page }) => {
+  await page.goto('/capture')
+  const state: ReceiptState = { read: 'read', store: 'AI の店', attempt: 1 }
+  const receipt = await fakeReceipt(page, 999010, state)
+  let releaseFirst = () => {}
+  let calls = 0
+  await page.route('**/api/receipts/999010/read', async (route) => {
+    calls++
+    if (calls === 1) {
+      // 1 回目: 口は読み直して書いたが、応答は遅れて届く
+      Object.assign(state, { read: 'read', store: '1 回目に読んだ店', attempt: 2 })
+      await new Promise<void>((r) => (releaseFirst = r))
+      await route.fulfill({ json: receipt() })
+    } else {
+      // 2 回目: 届かない。この後は確かめて保存の読み込みも届かない(圏外)
+      await page.route('**/api/expense-form?receipt=999010', (r) => r.abort('internetdisconnected'))
+      await route.abort('internetdisconnected')
+    }
+  })
+  await page.goto('/receipts/999010')
+  await page.getByRole('button', { name: '読み直す' }).click()
+  // 5 秒ごとの読み込みが 1 回目の結果を取り、作り直す(RV5)
+  await expect(page.getByLabel('店')).toHaveValue('1 回目に読んだ店', { timeout: 15_000 })
+  await page.getByRole('button', { name: '読み直す' }).click()
+  await expect(page.getByRole('alert')).toContainText('つながったら、読み直しの結果を確かめます')
+  const late = page.waitForResponse('**/api/receipts/999010/read')
+  releaseFirst()
+  await late
+  // 「終えない」ことを見るので、遅れた応答を画面が受けるだけの間(数 ms)より長く待ってから確かめる
+  await page.waitForTimeout(500)
+  await expect(page.getByRole('button', { name: '読み直しています…' })).toBeDisabled()
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
