@@ -77,6 +77,10 @@
           {
             "property": "HOUSEHOLD",
             "message": "世帯の DO の stub は worker/household-store.ts の storeStub だけで取る(置き場所の希望を渡す・呼ぶ所を絞る = 基盤 §9.3)"
+          },
+          {
+            "property": "store",
+            "message": "世帯の DO のストレージ(Db の store)に触れるのは worker/db/run.ts の包み(transact・run)だけ。API・services が tx を直に始めると、断りの戻し・入れ子の禁止・数える仕掛けを通らない(基盤 §9.2 の R2)"
           }
         ]
       }

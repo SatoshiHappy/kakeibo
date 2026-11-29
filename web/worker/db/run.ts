@@ -44,7 +44,7 @@ export type Db = StoreDb
  */
 export function run<const Q extends readonly Query[]>(db: Db, ...queries: Q): Promise<{ -readonly [K in keyof Q]: Result<Q[K]> }> {
   // 入れ子の禁止は呼んだ時に同期で投げる(Promise の中で断ると、外の tx の callback が気づかずに確定する)
-  if (inTxDepth > 0) throw new Error('run: tx の中で run を呼んだ(tx のハンドルの run を使う。R2)')
+  if (inTxDepth > 0) nested('run: tx の中で run を呼んだ(tx のハンドルの run を使う。R2)')
   return runAsync(db, queries)
 }
 
@@ -59,10 +59,14 @@ async function runAsync<const Q extends readonly Query[]>(db: Db, queries: Q): P
 /** tx の callback の結果。確定するのは ok: true を返したときだけ(断りの値・例外・Promise は全部戻る) */
 export type TxResult<T, E extends string> = { ok: true; value: T } | { ok: false; error: E }
 export const ok = <T>(value: T): { ok: true; value: T } => ({ ok: true, value })
-export const refuse = <E extends string>(error: E): { ok: false; error: E } => ({ ok: false, error })
 
 /** callback が受ける、層の文を流すハンドル(同期。callback が終わると使えない = R1) */
 export type Tx = {
+  /**
+   * 断りの値を作る(断るときはいつもこれで作る)。作った断りを callback が返さずに ok を返すと、包みが投げて全部を戻す
+   * (判定の助け手が返した断りの返し忘れで、書いた分が確定するのを防ぐ)
+   */
+  refuse<E extends string>(error: E): { ok: false; error: E }
   run<const Q extends readonly Query[]>(...queries: Q): { -readonly [K in keyof Q]: Result<Q[K]> }
   all<S extends z.ZodType>(q: Read<S>): z.output<S>[]
   first<S extends z.ZodType>(q: Read<S>): z.output<S> | null
@@ -93,14 +97,28 @@ function runIn<const Q extends readonly Query[]>(t: TxDb, queries: Q): { -readon
 export function transact<T, E extends string>(db: Db, fn: (t: Tx) => TxResult<T, E> extends PromiseLike<unknown> ? never : TxResult<T, E>): TxResult<T, E> {
   try {
     return tx(db.store, (t) => {
+      let refused = false
+      let failed = false
+      const exec = <const Q extends readonly Query[]>(queries: Q) => {
+        try {
+          return runIn(t, queries)
+        } catch (e) {
+          failed = true // 文の誤りを callback が受けて ok を返すと、前の文だけが確定する。受けてよいのは断りを返すときだけ
+          throw e
+        }
+      }
       const handle: Tx = {
-        run: (...queries) => runIn(t, queries),
-        all: (q) => runIn(t, [q])[0],
-        first: (q) => runIn(t, [q])[0][0] ?? null,
+        refuse: (error) => ((refused = true), { ok: false, error }),
+        run: (...queries) => exec(queries),
+        all: (q) => exec([q])[0],
+        first: (q) => exec([q])[0][0] ?? null,
       }
       const result = fn(handle)
       if (isThenable(result)) throw new Error('transact: callback が Promise を返した(同期で書く。R1)')
       if (!result.ok) throw new Refused(result)
+      if (isThenable(result.value)) throw new Error('transact: ok の値が Promise(同期で書く。R1)')
+      if (refused) throw new Error('transact: 断りを作ったのに ok を返した(断りの返し忘れ。R2)')
+      if (failed) throw new Error('transact: 文の誤りを受けた後に ok を返した(前の文だけが確定する。R2)')
       return result
     })
   } catch (e) {
@@ -149,14 +167,22 @@ export const isThenable = (v: unknown): v is PromiseLike<unknown> =>
  */
 export function tx<T>(storage: DurableObjectStorage, fn: (db: TxDb) => T extends PromiseLike<unknown> ? never : T): T {
   // 入れ子の禁止(R2): 入れ子の transactionSync の振る舞いに頼らない。callback は同期なので、この数は 1 つの tx の間だけ 1 になる
-  if (inTxDepth > 0) throw new Error('tx: tx の中で tx を始めた(R2)')
+  if (inTxDepth > 0) nested('tx: tx の中で tx を始めた(R2)')
   inTxDepth++
+  nestedInThisTx = false
   try {
     return txOnce(storage, fn)
   } finally {
     inTxDepth--
   }
 }
+
+/** 入れ子を見つけた: 外の tx に印を残してから投げる(投げた誤りが async の関数の Promise に閉じ込められても、外の tx は callback の後に印を見て戻る) */
+function nested(message: string): never {
+  nestedInThisTx = true
+  throw new Error(message)
+}
+let nestedInThisTx = false
 
 
 function txOnce<T>(storage: DurableObjectStorage, fn: (db: TxDb) => T): T {
@@ -177,6 +203,7 @@ function txOnce<T>(storage: DurableObjectStorage, fn: (db: TxDb) => T): T {
     try {
       const result = fn(db)
       if (isThenable(result)) throw new Error('tx: callback が Promise を返した(同期で書く。R1)')
+      if (nestedInThisTx) throw new Error('tx: callback の中で入れ子の tx・run を呼んだ(R2)')
       return result as T
     } finally {
       open = false

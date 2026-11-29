@@ -1,6 +1,6 @@
 // 1 つの API の tx の包み(基盤 §9.2 の R2 = 案 B): 確定するのは ok: true を返したときだけ。断りの値・例外・Promise は全部戻る。入れ子は投げる
 import { describe, expect, it } from 'vitest'
-import { all, first, ok, refuse, run, transact, tx, type Db } from '../worker/db/run'
+import { all, first, ok, run, transact, tx, type Db } from '../worker/db/run'
 import { insertUser, userByEmail } from '../worker/db/users'
 import { withHouseholdDb } from './store-db'
 
@@ -27,7 +27,7 @@ describe('tx の包み transact(R2)', () => {
     await withHouseholdDb((db) => {
       const r = transact(db, (t) => {
         t.run(insertUser(e, e, NOW))
-        return refuse('changed')
+        return t.refuse('changed')
       })
       expect(r).toEqual({ ok: false, error: 'changed' })
       expect(has(db, e)).toEqual({ ok: true, value: false })
@@ -74,8 +74,75 @@ describe('tx の包み transact(R2)', () => {
         ).toThrow(/tx の中で/)
       }
       expect(has(db, e)).toEqual({ ok: true, value: false })
+      // async の関数の中で呼んで Promise に閉じ込められても、外の tx は戻る
+      expect(() =>
+        transact(db, (t) => {
+          t.run(insertUser(e, e, NOW))
+          void (async () => run(db, userByEmail(e)))().catch(() => {})
+          return ok(1)
+        }),
+      ).toThrow(/入れ子/)
+      expect(has(db, e)).toEqual({ ok: true, value: false })
       // 入れ子で投げた後も、次の tx は始められる
       expect(transact(db, () => ok(2))).toEqual({ ok: true, value: 2 })
+    })
+  })
+
+  it('断りを作ったのに ok を返すと(判定の助け手の断りの返し忘れ)、投げて戻す', async () => {
+    const e = email()
+    await withHouseholdDb((db) => {
+      expect(() =>
+        transact(db, (t) => {
+          t.run(insertUser(e, e, NOW))
+          void t.refuse('changed') // 返し忘れ
+          return ok(1)
+        }),
+      ).toThrow('返し忘れ')
+      expect(has(db, e)).toEqual({ ok: true, value: false })
+    })
+  })
+
+  it('文の誤りを受けた後に ok を返すと、投げて戻す(受けて断りを返すのは戻る)', async () => {
+    const e = email()
+    await withHouseholdDb((db) => {
+      transact(db, (t) => ok(t.run(insertUser(e, e, NOW))))
+      const other = email()
+      expect(() =>
+        transact(db, (t) => {
+          t.run(insertUser(other, other, NOW))
+          try {
+            t.run(insertUser(e, `${e}-2`, NOW)) // 同じメール = UNIQUE
+          } catch {
+            // 受けて成功へ進む(誤り)
+          }
+          return ok(1)
+        }),
+      ).toThrow('文の誤りを受けた後')
+      expect(has(db, other)).toEqual({ ok: true, value: false })
+      const r = transact(db, (t) => {
+        t.run(insertUser(other, other, NOW))
+        try {
+          t.run(insertUser(e, `${e}-3`, NOW))
+          return ok(1)
+        } catch {
+          return t.refuse('email_taken')
+        }
+      })
+      expect(r).toEqual({ ok: false, error: 'email_taken' })
+      expect(has(db, other)).toEqual({ ok: true, value: false })
+    })
+  })
+
+  it('ok の値が Promise なら、投げて戻す', async () => {
+    const e = email()
+    await withHouseholdDb((db) => {
+      expect(() =>
+        transact(db, (t) => {
+          t.run(insertUser(e, e, NOW))
+          return ok(Promise.resolve(1))
+        }),
+      ).toThrow('Promise')
+      expect(has(db, e)).toEqual({ ok: true, value: false })
     })
   })
 })
