@@ -134,7 +134,7 @@ export const refuseStaleAutoLink = write(`UPDATE statement_rows SET source = NUL
   unregisteredExpenseId,
 ])
 
-/** 突き合わせの batch が refuseStaleAutoLink で断られた誤りか(利用者の口は口の本体を 1 回やり直す = VR22) */
+/** 突き合わせの batch が refuseStaleAutoLink で断られた誤りか(まだ tx 1 回に移していない毎日の判定が受けて changed にする = VR23。tx 1 回の口では起きない) */
 export const isStaleAutoLink = (e: unknown) => e instanceof Error && e.message.includes('NOT NULL constraint failed: statement_rows.source')
 
 /**

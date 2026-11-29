@@ -1,7 +1,7 @@
 // 突き合わせを掛ける(読む → 評価する → 書く)。正本: docs/設計/データと照合.md §3.0・§2.3・§2.4
-// 書く文は、元の操作(支出の保存・直し・削除、金融機関の明細の取り込み)の文と同じ 1 つの batch に入れる。
-// そのため評価は「読んだデータに、今回の操作が書くものを重ねた写し」で行う(overlay)。
-// 書く文は明細データ・支出を自然な鍵で指す(同じ batch で入るものも既にあるものも同じ文。基盤 §8.1)
+// 読むのは呼び手の tx の中で、書く文は元の操作(支出の保存・直し・削除、金融機関の明細の取り込み)の文と同じ tx の t.run に入れる。
+// 評価は「読んだデータに、今回の操作が書くものを重ねた写し」で行う(overlay。読みは書く文より前に流れるため)。
+// 書く文は明細データ・支出を自然な鍵で指す(同じ tx で入るものも既にあるものも同じ文。基盤 §8.1)
 import { insertOrphanHistory } from '../db/entry_history'
 import { carrySettlement } from '../db/extra_settlements'
 import { SERVER_KEY } from '../../shared/server-keys'
@@ -24,21 +24,21 @@ export function matchWindowDays(env: Env): number {
 }
 
 export type Overlay = {
-  /** 同じ batch で入る新しい明細データ(id は負の仮の番号。key は自然な鍵、description は相手の名前) */
+  /** 同じ tx で入る新しい明細データ(id は負の仮の番号。key は自然な鍵、description は相手の名前) */
   newRows?: (FreeRow & { key: RowKey; description: string })[]
   /**
-   * 同じ batch で入る・直される・自由になる人の支出(自由なときだけ渡す。id は新しいなら負の仮の番号。key は client_request_id)。
-   * version = 書く時に照らす版(表 VR の VR22): 同じ batch で作る・版を進める支出は null、読んだだけの支出(紐づけを外して自由になる)は読んだ版
+   * 同じ tx で入る・直される・自由になる人の支出(自由なときだけ渡す。id は新しいなら負の仮の番号。key は client_request_id)。
+   * version = 書く時に照らす版(表 VR の VR22)。重ねる支出は同じ tx で作る・直す・読むので null(照らさない)。読んだ候補の支出は読んだ版で照らし、外れうるのは読みと書きが別の tx の毎日の判定だけ
    */
   expense?: FreeExpense & { key: string; version: string | null }
-  /** 同じ batch で消える人の支出(紐づいていた明細データは自由になる) */
+  /** 同じ tx で消える人の支出(紐づいていた明細データは自由になる) */
   removedExpenseId?: number
-  /** 同じ batch で人の支出から外れる明細データ(自由になる) */
+  /** 同じ tx で人の支出から外れる明細データ(自由になる) */
   freedRowIds?: number[]
-  /** 同じ batch で人の支出に紐づく明細データ・紐づく支出(自由でなくなる) */
+  /** 同じ tx で人の支出に紐づく明細データ・紐づく支出(自由でなくなる) */
   excludeRowIds?: number[]
   excludeExpenseIds?: number[]
-  /** 同じ batch で入る拒否の組 */
+  /** 同じ tx で入る拒否の組 */
   extraRejections?: { rowId: number; expenseId: number }[]
 }
 
@@ -73,7 +73,7 @@ export function reconcileStatements(t: Tx, w: number, dates: string[], overlay: 
     statementRowKeys.set(nr.id, { key: nr.key, occurredOn: nr.occurredOn, description: nr.description, amount: nr.amount })
   }
   const excludedExpenses = new Set(overlay.excludeExpenseIds ?? [])
-  // 支出の自然な鍵と、読んだ版(同じ batch で作る・直す支出は null = 版を照らさない)
+  // 支出の自然な鍵と、読んだ版(同じ tx で作る・直す支出は null = 版を照らさない)
   const expenseKeys = new Map<number, { key: string; version: string | null }>()
   const expenses: FreeExpense[] = []
   for (const e of expensesRes) {
@@ -108,8 +108,8 @@ export function reconcileStatements(t: Tx, w: number, dates: string[], overlay: 
     const statementRow = keyOf(statementRowKeys, d.rowId, '明細データ')
     const r = statementRow.key
     if (d.kind === 'link') {
-      // 読んだときの値を WHERE に入れる(書き込みの守り)。消える支出に紐づいていた明細データは、同じ batch の前の文で NULL になっている。
-      // 支出の側が読んだときのままでなく書けなかったら、次の文が batch ごと断る(表 VR の VR22)
+      // 読んだときの値を WHERE に入れる(書き込みの守り)。消える支出に紐づいていた明細データは、同じ tx の前の文で NULL になっている。
+      // 支出の側が読んだときのままでなく書けなかったら、次の文が tx ごと断る(表 VR の VR22)
       statements.push(linkKeyToPerson(keyOf(expenseKeys, d.expenseId, '支出'), r, d.unregisteredExpenseId), refuseStaleAutoLink(r, d.unregisteredExpenseId))
       // まとめる(§2.4): 明細データが人の支出に移ったら未登録の支出を消す
       // 消す前の内容を残す(表 EH の EH10。自動の突き合わせは人を持たない)

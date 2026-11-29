@@ -27,7 +27,6 @@ export function importErrorText(code: string, check: string | undefined): string
     return check === 'C9' ? '15 か月より前の明細なので取り込めません。' : '請求月を決められません(利用金額のある行がありません)。'
   if (code === 'future_usage') return '請求月より後の利用日の行があります。ファイルを確かめてください。'
   if (code === 'invalid_file') return 'ファイルが空か、1MB を超えています。'
-  if (code === 'conflict') return '同じ月をほかの人が同時に取り込みました。もう一度選んでください(二重にはなりません)。'
   return '取り込めませんでした。もう一度選んでください。'
 }
 

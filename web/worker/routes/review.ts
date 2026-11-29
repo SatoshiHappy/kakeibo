@@ -130,8 +130,8 @@ review.post('/reject', async (c) => {
               amount: freedExpense.amount,
               cardCompatible: freedExpense.card_compatible === 1,
               key: freedExpense.client_request_id,
-              // 読んだだけの支出なので、書く時に読んだ版かを照らす(表 VR の VR22。突き合わせの守りは呼び手が全部移るまで残す)
-              version: freedExpense.updated_at,
+              // 読みと書きが同じ tx なので版を照らさない(null = 同じ tx で作る・直す支出と同じ)
+              version: null,
             },
           }
         : {}),

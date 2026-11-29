@@ -5,7 +5,7 @@ import { nowIso } from '../../shared/dates'
 import type { AppEnv } from '../types'
 import { subscriptionBody, unsubscribeBody } from '../../shared/contracts/inputs'
 import { deleteSubscriptionByEndpoint, upsertSubscription } from '../db/push_subscriptions'
-import { ok, transact } from '../db/run'
+import { transactOk } from '../db/run'
 
 export const push = new Hono<AppEnv>()
 
@@ -19,7 +19,7 @@ push.put('/subscriptions', async (c) => {
   const s = parsed.data
   const user = c.get('user').id
   const now = nowIso()
-  transact(c.var.db, (t) => ok(t.run(upsertSubscription(user, { endpoint: s.endpoint, p256dh: s.keys.p256dh, auth: s.keys.auth }, now))))
+  transactOk(c.var.db, (t) => t.run(upsertSubscription(user, { endpoint: s.endpoint, p256dh: s.keys.p256dh, auth: s.keys.auth }, now)))
   return c.json({ ok: true })
 })
 
@@ -27,6 +27,6 @@ push.put('/subscriptions', async (c) => {
 push.delete('/subscriptions', async (c) => {
   const parsed = unsubscribeBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
-  transact(c.var.db, (t) => ok(t.run(deleteSubscriptionByEndpoint(parsed.data.endpoint))))
+  transactOk(c.var.db, (t) => t.run(deleteSubscriptionByEndpoint(parsed.data.endpoint)))
   return c.body(null, 204)
 })

@@ -254,11 +254,6 @@ describe('起きない表 VR・表 U・表 EH の行(本体の tx が 1 回)', (
   it('VR4 VR5 支出を消す口が読んでから書くまでに、ほかの要求が直す・消すことは起きない(表 EH の EH2・EH3 も)', () => once('DELETE /api/expenses/:id'))
   it('VR10 VR11 商品カテゴリだけ直す口が読んでから書くまでに、ほかの要求が直す・消すことは起きない(表 EH の EH8・EH9 も)', () => once('PATCH /api/expenses/:id/items/:position'))
   it('EH5 EH6 支出を直す口が読んでから書くまでに、ほかの要求が直す・消すことは起きない', () => once('PUT /api/expenses/:id'))
-  it('EH10 支出を消す・直す・商品カテゴリだけ直す口の後の文が、割り込みで断られることは起きない(文の誤りは tx ごと戻して 500)', () => {
-    once('DELETE /api/expenses/:id')
-    once('PUT /api/expenses/:id')
-    once('PATCH /api/expenses/:id/items/:position')
-  })
   it('VR15 繰り返し入力を直す口が読んでから書くまでに、ほかの要求が直す・止めることは起きない', () => once('PUT /api/recurring/:id'))
   it('VR27 予算の口が商品カテゴリを読んでから書くまでに、やめる・種類を変えることは起きない', () => once('PUT /api/budgets'))
   it('VR17 紐づける口が明細データを読んでから書くまでに、紐づけ先が変わることは起きない', () => once('POST /api/review/link'))

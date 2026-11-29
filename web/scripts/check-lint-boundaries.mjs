@@ -45,6 +45,9 @@ const PROBES = [
   ['worker/domain', "import { x } from '../households'", true],
   ['worker/routes', "import { x } from '../ai/reader'", false],
   ['worker/services', "import { x } from '../domain/recurring'", false],
+  // API・services は DO のストレージに触れない(tx を始めるのは run.ts の包みだけ = 基盤 §9.2 の R2。決定のレビューの I6)
+  ['worker/routes', 'declare const db: { store: unknown }\nexport const s = db.store', true, 'no-restricted-properties'],
+  ['worker/services', 'declare const db: { store: unknown }\nexport const s = db.store', true, 'no-restricted-properties'],
 ]
 
 const files = PROBES.map(([dir], i) => join(dir, `${NAME}${i}.ts`))
@@ -57,8 +60,8 @@ try {
     out = `${e.stdout ?? ''}${e.stderr ?? ''}`
   }
   const problems = []
-  PROBES.forEach(([dir, line, shouldFail], i) => {
-    const hit = out.split('\n').some((l) => l.startsWith(files[i]) && l.includes('no-restricted-imports'))
+  PROBES.forEach(([dir, line, shouldFail, rule = 'no-restricted-imports'], i) => {
+    const hit = out.split('\n').some((l) => l.startsWith(files[i]) && l.includes(rule))
     if (hit !== shouldFail) problems.push(`${dir}: ${line} → ${shouldFail ? '落ちるはずが通った' : '通るはずが落ちた'}`)
   })
   if (problems.length > 0) {

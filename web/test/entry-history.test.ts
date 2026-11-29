@@ -1,9 +1,9 @@
 // 表 EH: 消した・直した支出の前の内容を残す(データと照合 §1.21)。読む API は無い(戻すのは手順)ので、残った行は test/db.ts で読む。
-// 書く時の割り込み(EH2・EH3・EH5・EH6・EH8〜EH10)は、読みと書きが 1 回の tx なので起きない(test/tx-count.test.ts)。
-import { beforeEach, describe, expect, it } from 'vitest'
+// 書く時の割り込み(EH2・EH3・EH5・EH6・EH8・EH9)は、読みと書きが 1 回の tx なので起きない(test/tx-count.test.ts)。後の文が制約で断られる(EH10)はテストの間だけ置くトリガーで起こす(withInterrupt)。
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { VIA_HEADER } from '../worker/http/via'
 import { accessToken, deletePathOf, request, serveTestCerts, statementCsv, versionOf } from './helpers'
-import { addUser, clearTables, entryHistoryRows, extraSettlementIds, seedExtraSettlement, statementRowsInDb } from './db'
+import { addUser, clearTables, entryHistoryRows, extraSettlementIds, seedExtraSettlement, statementRowsInDb, withInterrupt } from './db'
 
 let token: string
 let alice: number
@@ -14,6 +14,7 @@ const thisMonth = now.toISOString().slice(0, 7)
 const prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))
 const day = (d: number) => `${prev.toISOString().slice(0, 7)}-${String(d).padStart(2, '0')}`
 
+afterEach(() => vi.restoreAllMocks())
 beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com', 'アリス')
@@ -146,6 +147,20 @@ describe('表 EH: 商品カテゴリだけ直す', () => {
     const sr = await importRow(900)
     expect((await patch(sr.expense_id!, 2)).status).toBe(200)
     expect((await entryHistoryRows())[0]).toMatchObject({ entry_id: sr.expense_id, action: 'set_item_category', snapshot: { origin: 'statement_purchase' } })
+  })
+})
+
+describe('表 EH: tx のほかの文が断られる', () => {
+  it('EH10 支出は読んだバージョンのままでも、同じ tx の後の文が制約で断られた → tx ごと戻り 500。直さず残さない', async () => {
+    const id = await save('前の店')
+    const body = { ...content('後の店'), baseUpdatedAt: await versionOf(id, token) }
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const res = await withInterrupt("BEFORE INSERT ON items BEGIN SELECT RAISE(ABORT, 'NOT NULL constraint failed: items.entry_id'); END", () =>
+      request(`/api/expenses/${id}`, json('PUT', body)),
+    )
+    expect(res.status).toBe(500)
+    expect(await entryHistoryRows()).toEqual([])
+    expect((await (await request(`/api/expenses/${id}`, { headers: auth() })).json<{ storeName: string }>()).storeName).toBe('前の店')
   })
 })
 
