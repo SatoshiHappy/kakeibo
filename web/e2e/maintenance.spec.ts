@@ -19,10 +19,15 @@ test('K9 → K1: 止めている間は「メンテナンス中」の小窓だけ
   await page.goto('/settings')
   const dialog = page.getByRole('dialog', { name: 'メンテナンス中' })
   await expect(dialog).toBeVisible()
-  await page.keyboard.press('Escape') // 利用者は閉じられない
+  // 利用者は閉じられない(Escape を続けて押しても = cancel を止められない閉じ方でも開き直す)。後ろの中身は操作できない
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
   await expect(dialog).toBeVisible()
+  // 後ろの中身は操作できない(showModal の外は inert = フォーカスも当たらない)
+  const tab = page.getByRole('navigation').getByRole('link').first()
+  expect(await tab.evaluate((el: HTMLElement) => (el.focus(), document.activeElement === el))).toBe(false)
   frozen = false
-  await expect(dialog).toHaveCount(0, { timeout: 40_000 })
+  await expect(dialog).toBeHidden({ timeout: 40_000 })
   await expect(page.getByRole('navigation')).toBeVisible()
   // 終わった後に届く読みを差し替えの処理に流さない(ページを閉じた後の route.fetch で落ちる)
   await page.unrouteAll({ behavior: 'ignoreErrors' })
@@ -40,7 +45,8 @@ test('K10 → K1: 入力の途中で保存が 503 writes_frozen なら小窓を�
   const dialog = page.getByRole('dialog', { name: 'メンテナンス中' })
   await expect(dialog).toBeVisible()
   frozen = false
-  await expect(dialog).toHaveCount(0, { timeout: 40_000 })
+  await expect(dialog).toBeHidden({ timeout: 40_000 })
+  // 入力の値は残る(フォーカスは、押した保存が保存中に押せなくなって外れるので、戻す先が無い)
   await expect(page.getByLabel('店')).toHaveValue('メンテの店')
   await expect(item.getByLabel('額(値引のあと)')).toHaveValue('300')
   await page.unrouteAll({ behavior: 'ignoreErrors' })

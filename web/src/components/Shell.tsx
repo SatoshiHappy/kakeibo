@@ -1,5 +1,5 @@
 // 画面の外枠: 上の帯・中身・下のタブ(基盤 §2.1・§2.2)
-import { useEffect, useId, useRef, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { addMonths } from '../../shared/dates'
 import { Link, NavLink } from 'react-router'
 import { monthLabel } from '../lib/format'
@@ -8,6 +8,7 @@ import { ApiError } from '../lib/api'
 import { api } from '../lib/query'
 import { hasRejected, isStalled, useTray } from '../lib/trayStore'
 import { Icon, type IconName } from './Icon'
+import { useModal } from './useModal'
 import type { MonthNav } from './useMonthParam'
 
 // 5 つ目の「設定」に、たまに使う機能と設定をしまう(基盤 §2.2。2026-11-17 ユーザーがモックの案 10 を採用。在庫は 2026-11-25 に設定へ移し、振込を置いた)
@@ -172,26 +173,35 @@ export const MAINTENANCE_CHECK_MS = 30_000
 
 /**
  * 表 K のメンテナンス: 全画面の小窓(showModal)で中身を覆う。開いている小窓(品物の小窓など)より前に出て、その外を操作できなくする(中身は外さない)。
- * 利用者は閉じられない(Safari は closedby を持たないので cancel を止める)。間をおいて口を呼び、K1 が来たら(api が状態を ok にして)閉じる。閉じるとブラウザが元の入力欄にフォーカスを戻す
+ * 小窓は置いたまま open で開け閉めする(useModal。閉じるとブラウザが元の入力欄にフォーカスを戻す)。利用者は閉じられない: cancel を止め
+ * (Safari は closedby を持たない)、それでも閉じたらメンテナンスの間は開き直す。開いている間は間をおいて口を呼び、K1 が来たら(api が状態を ok にして)閉じる
  */
-function Maintenance() {
-  const ref = useRef<HTMLDialogElement>(null)
+function MaintenanceDialog({ open }: { open: boolean }) {
+  const ref = useModal(open)
   const titleId = useId()
   useEffect(() => {
-    const dialog = ref.current
-    dialog?.showModal()
+    if (!open) return
     // 状態は表 K の行が写す(K1 で抜ける・K9 のまま・K2 で再読み込み)。状態の変わらない誤り(K5・K6)は記録だけして次の回を待つ
     const check = () =>
       api.get('GET /api/me', {}).catch((e: unknown) => console.warn('maintenance_check_failed', e instanceof ApiError ? e.code : 'unknown'))
     const timer = setInterval(() => void check(), MAINTENANCE_CHECK_MS)
-    return () => {
-      clearInterval(timer)
-      dialog?.close()
-    }
-  }, [])
+    return () => clearInterval(timer)
+  }, [open])
   return (
-    <dialog ref={ref} className="maintenance" aria-labelledby={titleId} {...({ closedby: 'none' } as object)} onCancel={(e) => e.preventDefault()}>
-      <p id={titleId}>メンテナンス中</p>
+    <dialog
+      ref={ref}
+      className="maintenance"
+      aria-labelledby={titleId}
+      tabIndex={-1}
+      {...({ closedby: 'none' } as object)}
+      onCancel={(e) => e.preventDefault()}
+      onClose={() => {
+        if (api.authState() === 'maintenance') ref.current?.showModal()
+      }}
+    >
+      <p id={titleId} role="alert">
+        メンテナンス中
+      </p>
     </dialog>
   )
 }
@@ -206,7 +216,7 @@ export function Screen({ label, top, tabs, children }: { label: string; top: Rea
   const maintenance = useSyncExternalStore(subscribeAuth, api.authState) === 'maintenance'
   return (
     <>
-      {maintenance && <Maintenance />}
+      <MaintenanceDialog open={maintenance} />
       <section className="screen" aria-label={label}>
         {top}
         <AuthBar />
