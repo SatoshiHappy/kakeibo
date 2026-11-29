@@ -5,7 +5,7 @@ import { write } from './run'
 export type SnapshotValues = { emergency: number; wedding: number; fixed: number; cardUnbilled: number; receivable: number; reserved: number; budgetRest: number }
 
 /**
- * 同じ batch で前に入れた家計の口座の残高の行(口座・日・入れた人・時刻が同じ行。同じなら後の行)に、内訳を書く。
+ * 同じ tx で前に入れた家計の口座の残高の行(口座・日・入れた人・時刻が同じ行。同じなら後の行)に、内訳を書く。
  * その行が無ければ(家計の口座が無い)0 行
  */
 export const insertAccountSnapshot = write(

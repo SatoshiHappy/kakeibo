@@ -26,7 +26,7 @@ export const rejectionsInRange = read(
 
 /**
  * 突き合わせに掛ける明細データ: 利用日が [from, to] の額のある明細データのうち、自由なもの(紐づいていない・未登録の支出)と、
- * 同じ batch で自由になるもの。書く文が自然な鍵(取り込み先と行の鍵)で指すので鍵の列も、未登録の支出を作るので相手の名前も読む
+ * 同じ tx で自由になるもの。書く文が自然な鍵(取り込み先と行の鍵)で指すので鍵の列も、未登録の支出を作るので相手の名前も読む
  */
 export const reconcileRows = read(
   `SELECT sr.id, sr.source, sr.row_key, sr.occurred_on, sr.description, sr.amount, ${UNREGISTERED_EXPENSE_OF_ROW_SQL} AS unregistered_expense_id

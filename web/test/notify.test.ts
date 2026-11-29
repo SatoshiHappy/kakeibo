@@ -2,6 +2,7 @@
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { alertLine, runStockAlerts } from '../worker/notify'
+import { must } from '../shared/must'
 import type { Bindings } from '../worker/types'
 import { accessToken, atTime, request, serveTestCerts } from './helpers'
 import { addUser, alertedAt, clearTables, withHouseholdDb, markAlerted, pushSubscriptions } from './db'
@@ -137,7 +138,7 @@ describe('表 N', () => {
     const pushes: string[] = []
     // 宛先への送信だけを gate まで止める(ログインの証明の鍵の読みなど、ほかの通信は前の差し替え = serveTestCerts に渡す。
     // spyOn は同じ spy を返すので、globalThis.fetch を取っておくと自分を呼ぶ)
-    const previous = vi.mocked(globalThis.fetch).getMockImplementation() ?? fetch
+    const previous = must(vi.mocked(globalThis.fetch).getMockImplementation(), 'beforeEach の serveTestCerts が差し替えている')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = input instanceof Request ? input.url : String(input)
       if (!url.startsWith('https://push.example/')) return previous(input, init)

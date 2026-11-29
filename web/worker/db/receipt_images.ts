@@ -10,7 +10,7 @@ export const imagesOf = read(
   (receiptId: number) => [receiptId],
 )
 
-/** 同じ batch で入るレシート(client_request_id で引く)の写真を入れる */
+/** 同じ tx で入るレシート(client_request_id で引く)の写真を入れる */
 export const insertImage = write(
   `INSERT INTO receipt_images (receipt_id, position, r2_key, byte_size, created_at)
    VALUES (${RECEIPT_BY_KEY}, ?, ?, ?, ?)`,

@@ -87,7 +87,7 @@ export const BUDGET_FROM_SQL = budgetAt('from_month', '?')
 /** 月の列 months.m に効く予算(月を並べる読みが使う) */
 export const BUDGET_OF_MONTH_SQL = budgetAt('amount', 'months.m')
 
-// 自然な鍵で行を指す副問い合わせ。同じ batch で前の文が入れた行も既にある行も、いつもこれで引く(基盤 §8.1)
+// 自然な鍵で行を指す副問い合わせ。同じ tx で前の文が入れた行も既にある行も、いつもこれで引く(基盤 §8.1)
 
 /** 入出金を client_request_id で指す(? が 1 つ) */
 export const ENTRY_BY_KEY = '(SELECT id FROM entries WHERE client_request_id = ?)'

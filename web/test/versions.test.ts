@@ -1,6 +1,6 @@
 // 表 VR: 読んだ後に変わった記録への書き込み(消す・商品カテゴリだけ直す・繰り返し入力の直し・紐づける・別の買い物・自動の紐づけ・予算)。
 // 正本: docs/設計/データと照合.md の表 VR。口の断りは口で確かめる。読みと書きが 1 回の tx になって起きなくなった行は test/tx-count.test.ts が題に持つ。
-// 突き合わせの書く時の照らし(VR21・VR22・VR24。呼び手は全部 tx 1 回なので割り込みでは当たらない = 最後の守り)は、層の文に古い読みの値を渡して流して確かめる(runWrites)
+// 突き合わせの書く時の照らし(VR21・VR22 = 最後の守り。呼び手は全部 tx 1 回なので割り込みでは当たらない)と、読んだときのままの紐づけ(VR24)は、層の文に古い読みの値を渡して流して確かめる(runWrites)
 import { addMonths } from '../shared/dates'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { clearBudgetOnChange } from '../worker/db/budgets'
@@ -166,7 +166,7 @@ describe('紐づける(表 VR の VR19。VR17・VR18・VR20 は起きない = te
   })
 })
 
-describe('自動の紐づけの書く時の照らし(表 VR の VR21・VR22・VR24 = 最後の守り。VR21〜VR23 が起きないことは test/tx-count.test.ts)', () => {
+describe('自動の紐づけの書く時の照らし(表 VR の VR21・VR22 = 最後の守り、VR24 = 読んだときのまま。割り込みで起きないことは test/tx-count.test.ts)', () => {
   async function rowAndExpense() {
     expect((await importCsv([{ date: day(9), amount: 900 }])).status).toBe(201)
     const [row] = await statementRowsInDb()

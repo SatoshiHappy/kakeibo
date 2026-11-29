@@ -137,7 +137,7 @@ statements.post('/', async (c) => {
           },
           now,
         ),
-        // 商品カテゴリは渡さず、表 F で推定させる(元の明細データの支出は同じ batch の突き合わせが紐づけた後に決まる)
+        // 商品カテゴリは渡さず、表 F で推定させる(元の明細データの支出は同じ tx の突き合わせが紐づけた後に決まる)
         insertItem(feeKey, { position: 1, name: null, itemCategoryId: null, taxRate: null, baseAmount: r.fee, amount: r.fee, stockItemId: null, stockQuantity: null }),
       )
     }

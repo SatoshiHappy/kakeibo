@@ -39,8 +39,8 @@ const ESTIMATED_CATEGORY = `COALESCE(
   (SELECT category_id FROM system_categories WHERE role = 'uncategorized'))`
 
 /**
- * 支出(鍵 expenseKey。同じ batch で前の文が入れたものも既にあるものも)に商品を入れる。4 つの出所が使う 1 つの文。
- * 支出が無ければ entry_id の NOT NULL で batch ごと断る(直す間にほかの端末が支出を消したとき。口は changed で返す)
+ * 支出(鍵 expenseKey。同じ tx で前の文が入れたものも既にあるものも)に商品を入れる。4 つの出所が使う 1 つの文。
+ * 支出が無ければ entry_id の NOT NULL で tx ごと断る(直す間にほかの端末が支出を消したとき。口は changed で返す)
  */
 export const insertItem = write(
   `INSERT INTO items (entry_id, position, name, category_id, tax_rate, base_amount, amount, stock_item_id, stock_quantity)

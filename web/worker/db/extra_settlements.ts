@@ -3,7 +3,7 @@ import { ENTRY_BY_KEY } from './parts'
 import { write } from './run'
 
 /**
- * まとめる(§2.4)で未登録の支出 fromEntryId が人の支出(client_request_id = toKey。同じ batch で作る支出も引けるよう自然な鍵で指す)に置き換わるとき、
+ * まとめる(§2.4)で未登録の支出 fromEntryId が人の支出(client_request_id = toKey。同じ tx で作る支出も引けるよう自然な鍵で指す)に置き換わるとき、
  * 精算済みの印を移す(消す文の前に置く)。印が無ければ 0 行。置き換え先に既に印があれば、そちらを残す
  */
 export const carrySettlement = write(

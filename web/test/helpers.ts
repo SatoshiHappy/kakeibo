@@ -14,9 +14,11 @@ const keys = await generateKeyPair('RS256')
 const otherKeys = await generateKeyPair('RS256')
 const publicJwk = { ...(await exportJWK(keys.publicKey)), kid: KID, alg: 'RS256', use: 'sig' }
 
+/** 差し替える前の fetch(読み込んだ時に取る。spyOn は同じ spy を返すので、前のテストの差し替えが残っていても自分を呼ばない) */
+const realFetch = globalThis.fetch
+
 export function serveTestCerts() {
   const certsUrl = `${env.ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs`
-  const realFetch = globalThis.fetch
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = input instanceof Request ? input.url : String(input)
     if (url === certsUrl) return Response.json({ keys: [publicJwk] })

@@ -21,7 +21,7 @@ export const latestMoves = read(
   z.strictObject({ stock_item_id: int, id: int, kind: text, moved_at: text }),
 )
 
-/** 登録した品物(名前で引く)の最初の数を入れ直しとして入れる。batch で品物を入れる文の後に置く */
+/** 登録した品物(名前で引く)の最初の数を入れ直しとして入れる。tx で品物を入れる文の後に置く */
 export const insertFirstCount = write(
   `INSERT INTO stock_moves (stock_item_id, kind, delta, counted, moved_by, moved_at)
    SELECT id, 'count', ?, ?, ?, ? FROM stock_items WHERE name = ?`,
