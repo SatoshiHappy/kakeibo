@@ -110,13 +110,16 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
   const [rr, setRr] = useState<Rereading | null>(null)
   const seq = useRef(0)
   const queryClient = useQueryClient()
+  // 押した・断られた時の cache の dataUpdatedAt(描いた時の値でなく今の値。描く前に届いた読み込みを「後に取れた」に数えない)
+  const cacheUpdatedAt = () => queryClient.getQueryState([formKey(mode)])?.dataUpdatedAt ?? 0
   const q = useApiQuery('GET /api/expense-form', formParams(mode), {
     refetchInterval: (query) => (rr !== null || (query.state.data?.receipt?.read === 'reading' && !manual) ? POLL_MS : false),
   })
   const stored = useStoredDraft(storeKey(mode))
   // 初めの値は、画面を開いた後に取った応答だけで作る(端末に残った古い応答から作ると、保存で前の直しを巻き戻す)。
   // 端末の応答を戻し終えてから画面を描く(main.tsx の AfterRestore)。開いた後に取れたかは、応答の dataUpdatedAt が開いた時から
-  // 変わったかで見る(isFetchedAfterMount は落ちた回でも true。時刻として比べないので時計に頼らない。読み込みが通るたびに変わり、描き直しも起きる)。
+  // 変わったかで見る(isFetchedAfterMount は落ちた回でも true。時刻として比べないので時計に頼らない。読み込みが通るたびに変わり、描き直しも起きる。
+  // この画面の setQueryData でも変わる: 読み直しの done と、支出を直す画面の明細データを外す。どちらも口の応答・押した後の入力の止め方で、取れた応答と同じに扱ってよい)。
   // 開いた後に取れた応答があれば、その後の読み込みが落ちても誤りの画面にしない(入力を消さない)
   const [openedSeen] = useState(q.dataUpdatedAt)
   const fresh = q.dataUpdatedAt !== openedSeen
@@ -161,18 +164,20 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
       const receipt = data?.receipt
       if (!data || !receipt || !start || !('draft' in start)) return null
       const id = ++seq.current
-      setRr({ id, round: receipt.attempt, row, data, initial: start.draft, post: 'pending', seenAt: q.dataUpdatedAt })
+      setRr({ id, round: receipt.attempt, row, data, initial: start.draft, post: 'pending', seenAt: cacheUpdatedAt() })
       return id
     },
     // 口の応答が通った(RV3): 応答で作り直す。5 秒ごとの読み込みの古い応答に上書きさせない
-    done: async (receipt: NonNullable<FormResponse['receipt']>) => {
+    done: async (receipt: NonNullable<FormResponse['receipt']>, alive: () => boolean) => {
       await queryClient.cancelQueries({ queryKey: [formKey(mode)] })
+      // 待つ間に取れた応答で先に作り直した(RV5)なら、もう一度作り直さない
+      if (!alive()) return
       queryClient.setQueryData<FormResponse>([formKey(mode)], (d) => (d ? { ...d, receipt } : d))
       rebuild()
     },
     // 断られた・届かなかった: その後に取れた応答で決める(RV4〜RV9。失敗の前に取れた応答では決めない)。呼び手が読み込み直す
     failed: (id: number, post: 'refused' | 'offline') => {
-      const at = q.dataUpdatedAt
+      const at = cacheUpdatedAt()
       setRr((r) => (r && r.id === id ? { ...r, post, seenAt: at } : r))
     },
   }
@@ -282,7 +287,7 @@ function Editor(props: {
   /** V3 で入力中に読み取りが終わった。押すと AI の結果で入れ直す */
   onUseAi?: () => void
   /** 「読み直す」の始まり・断られた・通った(画面の側が描く応答を決める) */
-  reread: { start: (row: 'V1' | 'V3') => number | null; failed: (id: number, post: 'refused' | 'offline') => void; done: (receipt: NonNullable<FormResponse['receipt']>) => Promise<void> }
+  reread: { start: (row: 'V1' | 'V3') => number | null; failed: (id: number, post: 'refused' | 'offline') => void; done: (receipt: NonNullable<FormResponse['receipt']>, alive: () => boolean) => Promise<void> }
   /** 読み直しの間(表 RV。入力を止め、押した時の応答で描く) */
   rereading: boolean
   title: string
@@ -388,13 +393,13 @@ function Editor(props: {
     mutationFn: (v: { receiptId: number; id: number }) => api.request('POST /api/receipts/:id/read', { id: v.receiptId }, { reread: true }),
     onMutate: () => setErrors([]),
     onSuccess: async (receipt) => {
-      // 取れた応答で先に作り直した(表 RV の RV5)・画面を離れた後に届いた応答は捨てる(作り直した後の入力を消さない)
-      if (!alive.current) return
-      await props.reread.done(receipt)
+      // 取れた応答で先に作り直した(表 RV の RV5)・画面を離れた後に届いた応答では作り直さない(作り直した後の入力を消さない)。
+      // 読み込みはする(この応答のほうが新しい読みのこともある)
+      if (alive.current) await props.reread.done(receipt, () => alive.current)
       void refetchAfterSave({ queryKey: [formKey(mode)] })
     },
     onError: (e, v) => {
-      if (!alive.current) return
+      if (!alive.current) return void refetchAfterSave({ queryKey: [formKey(mode)] })
       const offline = !(e instanceof ApiError) || e.status === null
       // 届かなかったときは、口で読み直しが進んだかを読み込めるまで決めない(表 RV の RV9)
       setErrors([offline && !shownInBar(e) ? '通信できませんでした。つながったら、読み直しの結果を確かめます。' : errorText(e)])
