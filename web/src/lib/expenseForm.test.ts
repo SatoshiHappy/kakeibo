@@ -328,6 +328,8 @@ describe('表 RV 確かめて保存の画面の読み直しの間(押した時�
     expect(rereadStep(2, 'done', at('read', 3))).toBe('rebuild')
     expect(rereadStep(2, 'done', at('failed', 3))).toBe('rebuild')
     expect(rereadStep(2, 'done', at('read', 2))).toBe('rebuild')
+    // 通った後に無くなった(ほかの端末で捨てた)なら RV2 が先
+    expect(rereadStep(2, 'done', 'not_found')).toBe('leave')
   })
   it('RV2 無い(404)→ leave', () => {
     for (const post of ['pending', 'refused', 'offline'] as const) expect(rereadStep(2, post, 'not_found')).toBe('leave')

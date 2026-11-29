@@ -317,3 +317,23 @@ test('RV5 取れた応答で先に作り直した後に、口の応答が遅れ�
   await expect(page.getByLabel('店')).toHaveValue('作り直した後に直した店')
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
+
+test('RV5 取れた応答で作り直した後は、前の口の応答が届く前でも「読み直す」を押せる', async ({ page }) => {
+  await page.goto('/capture')
+  const state: ReceiptState = { read: 'read', store: 'AI の店', attempt: 1 }
+  await fakeReceipt(page, 999009, state)
+  const asked: number[] = []
+  await page.route('**/api/receipts/999009/read', async () => {
+    asked.push(asked.length + 1)
+    // 口は読み直して書いたが、応答は返らない(届かないまま)
+    Object.assign(state, { read: 'read', store: `読み直した店 ${asked.length}`, attempt: (state.attempt ?? 1) + 1 })
+    await new Promise<void>(() => {})
+  })
+  await page.goto('/receipts/999009')
+  await page.getByRole('button', { name: '読み直す' }).click()
+  await expect(page.getByLabel('店')).toHaveValue('読み直した店 1', { timeout: 15_000 })
+  await page.getByRole('button', { name: '読み直す' }).click()
+  await expect(page.getByRole('button', { name: '読み直しています…' })).toBeDisabled()
+  await expect.poll(() => asked.length).toBe(2)
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})

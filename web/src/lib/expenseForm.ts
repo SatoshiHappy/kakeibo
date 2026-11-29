@@ -50,14 +50,15 @@ export type ReceiptDetail = {
 export type RereadPost = 'pending' | 'done' | 'refused' | 'offline'
 /**
  * 確かめて保存の画面の読み直しの間に、押した後に取れた最新の応答で次を決める(データと照合の表 RV)。
- * round = 押した時の回。latest = 押した後(断られた・届かなかったなら、その後)に取れた応答のレシート(まだ取れていなければ null、無い = 404 は 'not_found')。
+ * round = 押した時の回。latest = 取れた最新の応答のレシート(押した時は押す前の応答も渡してよい = 回 n・読み取り中でない・保存していないので待ちにしかならない。
+ * 断られた・届かなかった後は、その後に取れたものだけ。まだ取れていなければ null、無い = 404 は 'not_found')。
  * wait = 読み直しの間のまま / rebuild = 応答で入力を作り直す / keep = 終えて入力はそのまま / leave = 終えて行の画面へ(V4・V8)。
  * 口の応答が通ったら(done)、呼び手が応答を cache に入れてから呼ぶ
  */
 export function rereadStep(round: number, post: RereadPost, latest: Pick<ReceiptDetail, 'read' | 'attempt' | 'expenseId'> | 'not_found' | null): 'wait' | 'rebuild' | 'keep' | 'leave' {
-  if (post === 'done') return 'rebuild' // RV3
   if (latest !== null && latest !== 'not_found' && latest.expenseId !== null) return 'leave' // RV1
   if (latest === 'not_found') return 'leave' // RV2
+  if (post === 'done') return 'rebuild' // RV3
   if (latest === null) return 'wait' // RV6・RV9
   if (latest.read === 'reading') return 'wait' // RV4
   if (latest.attempt > round) return 'rebuild' // RV5
