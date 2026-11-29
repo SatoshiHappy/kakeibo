@@ -102,9 +102,11 @@ async function importStatement(c: Context<AppEnv>) {
 
   // 額が '-' の行は表 A-1 に掛けない(C12・C13)
   const priced = newRows.filter((r): r is typeof r & { amount: number } => r.amount !== null)
-  const matching = await reconcileStatements(
-    db,
-    c.env,
+  const w = matchWindowDays(c.env)
+  const matching = transactOk(db, (t) =>
+    reconcileStatements(
+    t,
+    w,
     priced.map((r) => r.occurredOn),
     {
       newRows: priced.map((r, i) => ({
@@ -116,6 +118,7 @@ async function importStatement(c: Context<AppEnv>) {
         description: r.description,
       })),
     },
+  ),
   )
   // 手数料の支出(C13・C15): 日付 = 請求月の 1 日、商品カテゴリ = 表 F。突き合わせ(表 A-1)が明細データを紐づけた後に決めるので、突き合わせの後に積む
   const fees: Write[] = []
@@ -150,7 +153,6 @@ async function importStatement(c: Context<AppEnv>) {
     throw e
   }
   // 画面の結果(データと照合 §4.10): 今回入れた行の行き先と、取り込んだ後の確かめることの数
-  const w = matchWindowDays(c.env)
   const [dest, items] = transactOk(db, (t) => [t.first(importDestinations(importKey)), reviewItems(t, w)] as const)
   return c.json(
     {

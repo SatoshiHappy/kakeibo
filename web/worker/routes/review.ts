@@ -1,18 +1,17 @@
 // 確かめる一覧と、一覧での人の操作。正本: docs/設計/データと照合.md 表 A-2・表 A-3・表 L・§2.2〜§2.4
 import { WALLET } from '../domain/paidFrom'
-import { Hono, type Context } from 'hono'
+import { Hono } from 'hono'
 import { originHas } from '../../shared/origins'
 import { Matcher } from '../domain/match'
-import { reconcileStatements, retryOnStaleAutoLink, matchWindowDays } from '../services/reconcile'
-import { changed, refusedResponse } from '../http/refused'
+import { reconcileStatements, matchWindowDays } from '../services/reconcile'
 import { nowIso } from '../../shared/dates'
 import type { AppEnv } from '../types'
 import { reviewAckDiffBody, reviewAckNoStatementBody, reviewNoneBody, reviewPairBody, reviewSearchQuery } from '../../shared/contracts/inputs'
-import { statementRowForAction, linkToPerson, pricedStatementRow, refuseUnlinked, unlink } from '../db/statement_rows'
+import { statementRowForAction, linkToPerson, pricedStatementRow, unlink } from '../db/statement_rows'
 import { upsertDiffAck } from '../db/diff_acks'
-import { deleteOrphanUnregisteredExpense, isChangedAfterRead, personExpense } from '../db/entries'
+import { deleteOrphanUnregisteredExpense, personExpense } from '../db/entries'
 import { insertRejection, rejectedExpensesOf } from '../db/match_rejections'
-import { insertNoStatementAck } from '../db/no_statement_acks'
+import { insertNoStatementAck, isAckWithoutPersonExpense } from '../db/no_statement_acks'
 import { insertOrphanHistory } from '../db/entry_history'
 import { carrySettlement } from '../db/extra_settlements'
 import { historyBy } from '../http/via'
@@ -25,7 +24,7 @@ import {
   searchStatementRowsForExpense,
   searchExpensesForStatementRow,
 } from '../db/reads/review'
-import { all, first, run, transactOk, type Db } from '../db/run'
+import { ok, transact, transactOk, type Tx } from '../db/run'
 import { presentStatementRow, reviewItems } from '../services/review'
 
 export const review = new Hono<AppEnv>()
@@ -40,151 +39,156 @@ review.get('/', async (c) => {
 review.get('/search', async (c) => {
   const q = reviewSearchQuery.safeParse({ statementRow: c.req.query('statementRow'), expense: c.req.query('expense') })
   if (!q.success) return c.json({ error: 'invalid_query' }, 400)
-  const db = c.var.db
-  if (q.data.statementRow !== undefined) {
-    const ch = await first(db, pricedStatementRow(q.data.statementRow))
-    if (!ch) return c.json({ error: 'not_found' }, 404)
-    const results = await all(db, searchExpensesForStatementRow(q.data.statementRow, ch.occurred_on, ch.amount))
-    return c.json({
-      expenses: results.map((e) => ({ id: e.id, occurredOn: e.occurred_on, storeName: e.store_name, paymentMethod: e.payment_method, amount: e.amount })),
+  const { statementRow, expense } = q.data
+  if (statementRow !== undefined) {
+    const r = transact(c.var.db, (t) => {
+      const ch = t.first(pricedStatementRow(statementRow))
+      if (!ch) return t.refuse('not_found')
+      return ok(t.all(searchExpensesForStatementRow(statementRow, ch.occurred_on, ch.amount)))
     })
+    if (!r.ok) return c.json({ error: r.error }, 404)
+    return c.json({ expenses: r.value.map((e) => ({ id: e.id, occurredOn: e.occurred_on, storeName: e.store_name, paymentMethod: e.payment_method, amount: e.amount })) })
   }
-  const e = await first(db, personExpenseAmount(q.data.expense))
-  if (!e) return c.json({ error: 'not_found' }, 404)
-  const results = await all(db, searchStatementRowsForExpense(q.data.expense, e.occurred_on, e.amount))
-  return c.json({ statementRows: results.map(presentStatementRow) })
+  const r = transact(c.var.db, (t) => {
+    const e = t.first(personExpenseAmount(expense))
+    if (!e) return t.refuse('not_found')
+    return ok(t.all(searchStatementRowsForExpense(expense, e.occurred_on, e.amount)))
+  })
+  if (!r.ok) return c.json({ error: r.error }, 404)
+  return c.json({ statementRows: r.value.map(presentStatementRow) })
 })
 
-async function load(db: Db, statementRowId: number, expenseId?: number) {
-  const statementRow = await first(db, statementRowForAction(statementRowId))
-  const expense = expenseId === undefined ? null : await first(db, personExpense(expenseId))
+/** 操作の相手の明細データと人の支出を読む(どちらも同じ tx の中) */
+function load(t: Tx, statementRowId: number, expenseId?: number) {
+  const statementRow = t.first(statementRowForAction(statementRowId))
+  const expense = expenseId === undefined ? null : t.first(personExpense(expenseId))
   return { statementRow, expense }
 }
 
+/** 断りの状態の番号(表 PF の PF7・§2.2・§2.3) */
+const STATUS = { not_found: 404, statement_row_without_amount: 409, statement_row_already_linked: 409, wallet_with_statement: 409, not_free: 409, no_diff: 409, changed: 409 } as const
+
 // 明細データを人の支出に紐づける(候補を選ぶ・支出を探して足す・まとめる候補を選ぶ)。額が違ってもよい(差は表 A-3)。
-// 自動の紐づけが読んだ後の変化で断られたら 1 回やり直す(表 VR の VR22・VR23)
-review.post('/link', (c) => retryOnStaleAutoLink(() => link(c), () => changed(c)))
-async function link(c: Context<AppEnv>) {
+// 読みから書きまでが 1 回の tx なので、読んだ後の紐づけ先の変化・支出の削除(表 VR の VR17・VR18)と自動の紐づけの断り(VR22)は起きない
+review.post('/link', async (c) => {
   const parsed = reviewPairBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
-  const db = c.var.db
-  const { statementRow, expense } = await load(db, parsed.data.statementRowId, parsed.data.expenseId)
-  if (!statementRow || !expense) return c.json({ error: 'not_found' }, 404)
-  if (statementRow.amount === null) return c.json({ error: 'statement_row_without_amount' }, 409)
-  if (originHas(statementRow.entry_origin, 'byPerson')) return c.json({ error: 'statement_row_already_linked' }, 409) // 付け替えは先に外す
-  // 立て替え(支払元が人の財布)は明細データを持たない(表 PF の PF7。紐づけると家計が払った額をその人に返すため。先に支払元を直させる)
-  if (expense.payment_method === WALLET) return c.json({ error: 'wallet_with_statement' }, 409)
-  const writes = [
-    linkToPerson(statementRow.id, expense.id, statementRow.unregistered_expense_id),
-    // 読んだ後に明細データの紐づけ先が変わっていた(0 行)なら batch ごと断る(表 VR の VR17。後の掛け直しを読んだときの紐づけで書かない)
-    refuseUnlinked(statementRow.id, expense.id),
-    // まとめる(§2.4): 未登録の支出を消す前の内容を残す(表 EH の EH9)
-    ...(statementRow.unregistered_expense_id !== null
-      ? [
-          // 精算済みの印を人の支出に移す(§1.25)
-          carrySettlement(expense.client_request_id, statementRow.unregistered_expense_id),
-          insertOrphanHistory(statementRow.unregistered_expense_id, historyBy(c), nowIso()),
-          deleteOrphanUnregisteredExpense(statementRow.unregistered_expense_id),
-        ]
-      : []),
-  ]
-  const matching = await reconcileStatements(db, c.env, [statementRow.occurred_on, expense.occurred_on], {
-    excludeRowIds: [statementRow.id],
-    excludeExpenseIds: [expense.id],
+  const w = matchWindowDays(c.env)
+  const by = historyBy(c)
+  const now = nowIso()
+  const r = transact(c.var.db, (t) => {
+    const { statementRow, expense } = load(t, parsed.data.statementRowId, parsed.data.expenseId)
+    if (!statementRow || !expense) return t.refuse('not_found')
+    if (statementRow.amount === null) return t.refuse('statement_row_without_amount')
+    if (originHas(statementRow.entry_origin, 'byPerson')) return t.refuse('statement_row_already_linked') // 付け替えは先に外す
+    // 立て替え(支払元が人の財布)は明細データを持たない(表 PF の PF7。紐づけると家計が払った額をその人に返すため。先に支払元を直させる)
+    if (expense.payment_method === WALLET) return t.refuse('wallet_with_statement')
+    const matching = reconcileStatements(t, w, [statementRow.occurred_on, expense.occurred_on], {
+      excludeRowIds: [statementRow.id],
+      excludeExpenseIds: [expense.id],
+    })
+    t.run(
+      linkToPerson(statementRow.id, expense.id),
+      // まとめる(§2.4): 未登録の支出を消す前の内容を残す(表 EH の EH9)
+      ...(statementRow.unregistered_expense_id !== null
+        ? [
+            // 精算済みの印を人の支出に移す(§1.25)
+            carrySettlement(expense.client_request_id, statementRow.unregistered_expense_id),
+            insertOrphanHistory(statementRow.unregistered_expense_id, by, now),
+            deleteOrphanUnregisteredExpense(statementRow.unregistered_expense_id),
+          ]
+        : []),
+      ...matching,
+    )
+    return ok(null)
   })
-  try {
-    await run(db, ...writes, ...matching)
-  } catch (e) {
-    // 読んだ後に、明細データの紐づけ先が変わった・支出が消された・この支出かほかの支出の支払元と紐づけが変わった(表 PF の PF7)= VR17・VR18
-    if (isChangedAfterRead(e)) return refusedResponse(c, personExpense(expense.id))
-    throw e
-  }
+  if (!r.ok) return c.json({ error: r.error }, STATUS[r.error])
   return c.json({ ok: true })
-}
+})
 
-// 「別の買い物」: 組を拒否に入れ、紐づけられていれば外す(§2.2)
-review.post('/reject', (c) => retryOnStaleAutoLink(() => reject(c), () => changed(c)))
-async function reject(c: Context<AppEnv>) {
+// 「別の買い物」: 組を拒否に入れ、紐づけられていれば外す(§2.2)。読んだ後の支出の削除(表 VR の VR20)は起きない
+review.post('/reject', async (c) => {
   const parsed = reviewPairBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
-  const db = c.var.db
-  const user = c.get('user')
-  const { statementRow, expense } = await load(db, parsed.data.statementRowId, parsed.data.expenseId)
-  if (!statementRow || !expense) return c.json({ error: 'not_found' }, 404)
-  const linked = originHas(statementRow.entry_origin, 'byPerson') && statementRow.entry_id === expense.id
-  const writes = [insertRejection(statementRow.id, expense.id, user.id, nowIso()), ...(linked ? [unlink(statementRow.id, expense.id)] : [])]
-  // 外したことで支出に行が 1 つも残らなければ、その支出も自由になる(評価に重ねる)
-  const freedExpense = linked ? await first(db, expenseForRelease(expense.id)) : null
-  const matching = await reconcileStatements(db, c.env, [statementRow.occurred_on, expense.occurred_on], {
-    freedRowIds: linked ? [statementRow.id] : [],
-    extraRejections: [{ rowId: statementRow.id, expenseId: expense.id }],
-    ...(freedExpense && freedExpense.n === 1
-      ? {
-          expense: {
-            id: freedExpense.id,
-            occurredOn: freedExpense.occurred_on,
-            amount: freedExpense.amount,
-            cardCompatible: freedExpense.card_compatible === 1,
-            key: freedExpense.client_request_id,
-            // 読んだだけの支出なので、書く時に読んだ版かを照らす(表 VR の VR22)
-            version: freedExpense.updated_at,
-          },
-        }
-      : {}),
+  const w = matchWindowDays(c.env)
+  const user = c.get('user').id
+  const now = nowIso()
+  const r = transact(c.var.db, (t) => {
+    const { statementRow, expense } = load(t, parsed.data.statementRowId, parsed.data.expenseId)
+    if (!statementRow || !expense) return t.refuse('not_found')
+    const linked = originHas(statementRow.entry_origin, 'byPerson') && statementRow.entry_id === expense.id
+    // 外したことで支出に行が 1 つも残らなければ、その支出も自由になる(評価に重ねる)
+    const freedExpense = linked ? t.first(expenseForRelease(expense.id)) : null
+    const matching = reconcileStatements(t, w, [statementRow.occurred_on, expense.occurred_on], {
+      freedRowIds: linked ? [statementRow.id] : [],
+      extraRejections: [{ rowId: statementRow.id, expenseId: expense.id }],
+      ...(freedExpense && freedExpense.n === 1
+        ? {
+            expense: {
+              id: freedExpense.id,
+              occurredOn: freedExpense.occurred_on,
+              amount: freedExpense.amount,
+              cardCompatible: freedExpense.card_compatible === 1,
+              key: freedExpense.client_request_id,
+              // 読んだだけの支出なので、書く時に読んだ版かを照らす(表 VR の VR22。突き合わせの守りは呼び手が全部移るまで残す)
+              version: freedExpense.updated_at,
+            },
+          }
+        : {}),
+    })
+    t.run(insertRejection(statementRow.id, expense.id, user, now), ...(linked ? [unlink(statementRow.id, expense.id)] : []), ...matching)
+    return ok(null)
   })
-  try {
-    await run(db, ...writes, ...matching)
-  } catch (e) {
-    if (isChangedAfterRead(e)) return refusedResponse(c, personExpense(expense.id)) // VR20
-    throw e
-  }
+  if (!r.ok) return c.json({ error: r.error }, STATUS[r.error])
   return c.json({ ok: true })
-}
+})
 
-// 「どれでもない」: 今の候補を全部拒否に入れ、表 A-1(7 行 → 未登録の支出)を掛ける(§2.3)
-review.post('/none', (c) => retryOnStaleAutoLink(() => none(c), () => changed(c)))
-async function none(c: Context<AppEnv>) {
+// 「どれでもない」: 今の候補を全部拒否に入れ、表 A-1(7 行 → 未登録の支出)を掛ける(§2.3)。読んだ後の候補の支出の削除(VR20)は起きない
+review.post('/none', async (c) => {
   const parsed = reviewNoneBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
-  const db = c.var.db
-  const user = c.get('user')
-  const { statementRow } = await load(db, parsed.data.statementRowId)
-  if (!statementRow) return c.json({ error: 'not_found' }, 404)
-  if (statementRow.entry_id !== null || statementRow.amount === null) return c.json({ error: 'not_free' }, 409)
   const w = matchWindowDays(c.env)
-  const [results, rej] = await run(db, freePersonExpenses(), rejectedExpensesOf(statementRow.id))
-  const matcher = new Matcher(
-    [{ id: statementRow.id, occurredOn: statementRow.occurred_on, amount: statementRow.amount, unregisteredExpenseId: null }],
-    results.map((e) => ({ id: e.id, occurredOn: e.occurred_on, amount: e.amount, cardCompatible: e.card_compatible === 1 })),
-    rej.map((r) => ({ rowId: statementRow.id, expenseId: r.entry_id })),
-    w,
-  )
-  const cands = matcher.candidates({ id: statementRow.id, occurredOn: statementRow.occurred_on, amount: statementRow.amount, unregisteredExpenseId: null })
+  const user = c.get('user').id
   const now = nowIso()
-  const writes = cands.map((p) => insertRejection(statementRow.id, p.id, user.id, now))
-  const matching = await reconcileStatements(db, c.env, [statementRow.occurred_on], {
-    extraRejections: cands.map((p) => ({ rowId: statementRow.id, expenseId: p.id })),
+  const r = transact(c.var.db, (t) => {
+    const { statementRow } = load(t, parsed.data.statementRowId)
+    if (!statementRow) return t.refuse('not_found')
+    if (statementRow.entry_id !== null || statementRow.amount === null) return t.refuse('not_free')
+    const [results, rej] = t.run(freePersonExpenses(), rejectedExpensesOf(statementRow.id))
+    const row = { id: statementRow.id, occurredOn: statementRow.occurred_on, amount: statementRow.amount, unregisteredExpenseId: null }
+    const matcher = new Matcher(
+      [row],
+      results.map((e) => ({ id: e.id, occurredOn: e.occurred_on, amount: e.amount, cardCompatible: e.card_compatible === 1 })),
+      rej.map((x) => ({ rowId: statementRow.id, expenseId: x.entry_id })),
+      w,
+    )
+    const cands = matcher.candidates(row)
+    const matching = reconcileStatements(t, w, [statementRow.occurred_on], {
+      extraRejections: cands.map((p) => ({ rowId: statementRow.id, expenseId: p.id })),
+    })
+    t.run(...cands.map((p) => insertRejection(statementRow.id, p.id, user, now)), ...matching)
+    return ok(null)
   })
-  try {
-    await run(db, ...writes, ...matching)
-  } catch (e) {
-    // 読んだ後に候補の支出が消された(拒否の行の外部キー)など。明細データは消さないので、読み直しの規則では 409 changed(VR20)
-    if (isChangedAfterRead(e)) return changed(c)
-    throw e
-  }
+  if (!r.ok) return c.json({ error: r.error }, STATUS[r.error])
   return c.json({ ok: true })
-}
+})
 
-// 「明細に無い」を確認済みにする(表 A-2 の 5 行)
+// 「明細に無い」を確認済みにする(表 A-2 の 5 行)。支出が無い・人の支出でないの正本は外部キー(受けてすぐ断る = R2 の読みに替えるまでの形)
 review.post('/ack-no-statement', async (c) => {
   const parsed = reviewAckNoStatementBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
-  try {
-    await run(c.var.db, insertNoStatementAck(parsed.data.expenseId, c.get('user').id, nowIso()))
-  } catch (e) {
-    if (e instanceof Error && e.message.includes('FOREIGN KEY constraint failed')) return c.json({ error: 'not_found' }, 404)
-    throw e
-  }
+  const user = c.get('user').id
+  const now = nowIso()
+  const r = transact(c.var.db, (t) => {
+    try {
+      t.run(insertNoStatementAck(parsed.data.expenseId, user, now))
+      return ok(null)
+    } catch (e) {
+      if (isAckWithoutPersonExpense(e)) return t.refuse('not_found')
+      throw e
+    }
+  })
+  if (!r.ok) return c.json({ error: r.error }, 404)
   return c.json({ ok: true })
 })
 
@@ -192,14 +196,17 @@ review.post('/ack-no-statement', async (c) => {
 review.post('/ack-diff', async (c) => {
   const parsed = reviewAckDiffBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
-  const db = c.var.db
-  const row = await first(db, personExpenseDiff(parsed.data.expenseId))
-  if (!row) return c.json({ error: 'not_found' }, 404)
-  if (row.diff === null || row.diff === 0) return c.json({ error: 'no_diff' }, 409)
-  const seen = parsed.data.diff ?? row.diff
-  if (seen !== row.diff) return c.json({ error: 'changed' }, 409)
-  // 読んだ後に差が変わっていたら書かない(書くときに差をもう一度確かめる)
-  const [res] = await run(db, upsertDiffAck(parsed.data.expenseId, seen, c.get('user').id, nowIso()))
-  if (res.changes === 0) return c.json({ error: 'changed' }, 409)
+  const user = c.get('user').id
+  const now = nowIso()
+  const r = transact(c.var.db, (t) => {
+    const row = t.first(personExpenseDiff(parsed.data.expenseId))
+    if (!row) return t.refuse('not_found')
+    if (row.diff === null || row.diff === 0) return t.refuse('no_diff')
+    const seen = parsed.data.diff ?? row.diff
+    if (seen !== row.diff) return t.refuse('changed')
+    t.run(upsertDiffAck(parsed.data.expenseId, seen, user, now))
+    return ok(null)
+  })
+  if (!r.ok) return c.json({ error: r.error }, STATUS[r.error])
   return c.json({ ok: true })
 })

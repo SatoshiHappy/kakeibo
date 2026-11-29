@@ -1,11 +1,9 @@
 // 金額不一致を「このまま」にした記録(diff_acks)。正本: docs/設計/データと照合.md 表 A-3
-import { DIFF_SQL } from './parts'
 import { write } from './run'
 
-/** 今の差が seen のときだけ、その差を覚える(書いた行が 0 = 読んだ後に差が変わった) */
+/** その差 seen を覚える(今の差が seen か = 表 A-3 は、同じ tx の中で口が読んで確かめる) */
 export const upsertDiffAck = write(
-  `INSERT INTO diff_acks (entry_id, accepted_diff, acked_by, acked_at)
-   SELECT e.id, ${DIFF_SQL}, ?, ? FROM entries e WHERE e.id = ? AND ${DIFF_SQL} = ?
+  `INSERT INTO diff_acks (entry_id, accepted_diff, acked_by, acked_at) VALUES (?, ?, ?, ?)
    ON CONFLICT (entry_id) DO UPDATE SET accepted_diff = excluded.accepted_diff, acked_by = excluded.acked_by, acked_at = excluded.acked_at`,
-  (expenseId: number, seen: number, ackedBy: number, at: string) => [ackedBy, at, expenseId, seen],
+  (expenseId: number, seen: number, ackedBy: number, at: string) => [expenseId, seen, ackedBy, at],
 )

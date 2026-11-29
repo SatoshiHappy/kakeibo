@@ -11,7 +11,7 @@ import { insertItem } from '../db/items'
 import type { RowKey } from '../db/parts'
 import { freeExpensesInRange, reconcileRows, rejectionsInRange } from '../db/reads/reconcile'
 import { STATEMENT_PAYMENT_METHOD } from '../domain/statement-csv'
-import { run, type Write, type Db } from '../db/run'
+import type { Tx, Write } from '../db/run'
 import { dayDiff, Matcher, type FreeExpense, type FreeRow } from '../domain/match'
 import { addDays, nowIso } from '../../shared/dates'
 
@@ -43,22 +43,21 @@ export type Overlay = {
 }
 
 /**
- * dates の各日の前後(突き合わせの日の幅)に入る自由な行に表 A-1 を掛ける文を返す。
+ * dates の各日の前後(突き合わせの日の幅 w = matchWindowDays)に入る自由な行に表 A-1 を掛ける文を返す(読むのは呼び手の tx の中)。
  * 呼ぶ側は、操作の前と後の支出の日付と、操作で人の支出から外れた行の利用日を dates に入れる(§3.0 の掛け直す範囲)。
  */
-export async function reconcileStatements(db: Db, env: Env, dates: string[], overlay: Overlay = {}): Promise<Write[]> {
+export function reconcileStatements(t: Tx, w: number, dates: string[], overlay: Overlay = {}): Write[] {
   const sorted = [...dates].sort()
   const first = sorted[0]
   const last = sorted.at(-1)
   if (first === undefined || last === undefined) return []
-  const w = matchWindowDays(env)
   // 対象の行は ±w、その候補の支出と D(P) の行は ±2w の中にある
   const from = addDays(first, -2 * w)
   const to = addDays(last, 2 * w)
   const removed = overlay.removedExpenseId ?? -1
   const freed = overlay.freedRowIds ?? []
 
-  const [rowsRes, expensesRes, rejectionsRes] = await run(db, reconcileRows(from, to, removed, freed), freeExpensesInRange(from, to), rejectionsInRange(from, to))
+  const [rowsRes, expensesRes, rejectionsRes] = t.run(reconcileRows(from, to, removed, freed), freeExpensesInRange(from, to), rejectionsInRange(from, to))
 
   /** 明細データの自然な鍵と、未登録の支出を作るときの日・相手の名前・額 */
   const statementRowKeys = new Map<number, { key: RowKey; occurredOn: string; description: string; amount: number }>()

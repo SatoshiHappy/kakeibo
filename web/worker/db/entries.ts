@@ -1,5 +1,4 @@
 // 入出金(entries)。今の口が作るのは支出だけ。正本: docs/設計/データと照合.md §1.6・§2.2〜§2.4
-import { isRefusedLink } from './statement_rows'
 import { z } from 'zod'
 import type { OriginCode } from '../../shared/origins'
 import { int, intOrNull, origin, text, textOrNull } from './columns'
@@ -93,10 +92,10 @@ export const isWalletWithStatement = (e: unknown) => e instanceof Error && e.mes
 
 /**
  * 支出を書き換える・紐づける batch が、口が読んだ後の変化で断られた誤りか(表 VR の読み直しの規則。口は対象を読み直し、無ければ 404、あれば 409 changed)。
- * 読んだ版でない・書く時に支出が無い(isRefusedEdit)・明細データの紐づけ先が変わった(isRefusedLink)・立て替えにされた(PF7)・消された支出を指した(外部キー)
+ * 読んだ版でない・書く時に支出が無い(isRefusedEdit)・立て替えにされた(PF7)・消された支出を指した(外部キー)
  */
 export const isChangedAfterRead = (e: unknown) =>
-  isRefusedEdit(e) || isRefusedLink(e) || isWalletWithStatement(e) || (e instanceof Error && e.message.includes('FOREIGN KEY constraint failed'))
+  isRefusedEdit(e) || isWalletWithStatement(e) || (e instanceof Error && e.message.includes('FOREIGN KEY constraint failed'))
 
 /** 作る batch が、同じ要求の ID(client_request_id)の入出金がもうあって断られた誤りか(送り直し・同じ日の繰り返し入力) */
 export const isDuplicateEntryRequest = (e: unknown) => e instanceof Error && e.message.includes('UNIQUE constraint failed: entries.client_request_id')

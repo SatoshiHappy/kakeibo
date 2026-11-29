@@ -3,7 +3,7 @@ import { Hono, type Context } from 'hono'
 import { ORIGIN_RULES } from '../../shared/origins'
 import { z } from 'zod'
 import { distribute, NoDistributionTarget } from '../domain/distribute'
-import { reconcileStatements, retryOnStaleAutoLink } from '../services/reconcile'
+import { matchWindowDays, reconcileStatements, retryOnStaleAutoLink } from '../services/reconcile'
 import { changed, refusedResponse } from '../http/refused'
 import { jstDate, nowIso } from '../../shared/dates'
 import { createBody, deleteExpenseQuery, expenseBody, itemCategoryBody, month, type ExpenseContent } from '../../shared/contracts/inputs'
@@ -135,9 +135,11 @@ async function createExpense(c: Context<AppEnv>) {
   const matching =
     body.paymentMethod === WALLET
       ? []
-      : await reconcileStatements(db, c.env, [body.occurredOn], {
-          expense: { id: -1, occurredOn: body.occurredOn, amount: total(dist), cardCompatible: compatible, key, version: null },
-        })
+      : transactOk(db, (t) =>
+          reconcileStatements(t, matchWindowDays(c.env), [body.occurredOn], {
+            expense: { id: -1, occurredOn: body.occurredOn, amount: total(dist), cardCompatible: compatible, key, version: null },
+          }),
+        )
   let createdId: number
   try {
     const [inserted] = await run(
@@ -212,16 +214,17 @@ async function updateExpense(c: Context<AppEnv>) {
   if (body.paymentMethod === WALLET && linked.n > 0) return c.json({ error: 'wallet_with_statement' }, 409)
   const key = row.client_request_id
   // 直す前と後の日付の周りを掛け直す(§3.0 の掛け直す範囲)。自由な支出なら直した後の値で評価に重ねる。立て替えにしたなら候補から外す(表 PF の PF7)
-  const matching = await reconcileStatements(
-    db,
-    c.env,
+  const w = matchWindowDays(c.env)
+  const matching = transactOk(db, (t) => reconcileStatements(
+    t,
+    w,
     [row.occurred_on, body.occurredOn],
     body.paymentMethod === WALLET
       ? { excludeExpenseIds: [id] }
       : linked.n === 0
         ? { expense: { id, occurredOn: body.occurredOn, amount: total(dist), cardCompatible: compatible, key, version: null } }
         : {},
-  )
+  ))
   try {
     const now = nowIso()
     // 表 EH の EH4・EH8: 直す前の内容を残す(読んだバージョンのままのときだけ。直す文が断られれば batch ごと戻る)
@@ -284,7 +287,8 @@ async function deleteOne(c: Context<AppEnv>, attempt: number) {
   if (row.updated_at !== q.data.baseUpdatedAt) return c.json({ error: 'changed' }, 409)
   const freed = await all(db, occurredOnOfExpenseStatementRows(id))
   // 消した支出の日付と、外れた行の利用日の周りを掛け直す。同じ batch で、消した後のデータとして評価する
-  const matching = await reconcileStatements(db, c.env, [row.occurred_on, ...freed.map((f) => f.occurred_on)], { removedExpenseId: id })
+  const w = matchWindowDays(c.env)
+  const matching = transactOk(db, (t) => reconcileStatements(t, w, [row.occurred_on, ...freed.map((f) => f.occurred_on)], { removedExpenseId: id }))
   try {
     // 書く時にもう無ければ消す文は 0 行で通り、204(VR5)。表 EH の EH1・EH8: 消す前の内容を残す(書く時にもう無い・バージョンが違えば 0 行 = EH2・EH3)
     await run(db, insertHistory(id, q.data.baseUpdatedAt, 'delete', historyBy(c), nowIso()), ...deleteExpense(id, q.data.baseUpdatedAt), ...matching)

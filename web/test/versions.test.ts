@@ -4,13 +4,11 @@
 import { addMonths } from '../shared/dates'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { clearBudgetOnChange } from '../worker/db/budgets'
-import { claimVersionOf, deleteExpense, personExpense } from '../worker/db/entries'
-import { insertRejection } from '../worker/db/match_rejections'
-import { all } from '../worker/db/run'
+import { claimVersionOf, deleteExpense } from '../worker/db/entries'
 import { setItemCategory } from '../worker/db/items'
-import { linkKeyToPerson, linkToPerson, refuseStaleAutoLink, refuseUnlinked } from '../worker/db/statement_rows'
+import { linkKeyToPerson, refuseStaleAutoLink } from '../worker/db/statement_rows'
 import { accessToken, deletePathOf, request, serveTestCerts, statementCsv, versionOf } from './helpers'
-import { addUser, budgetRowCount, clearTables, withHouseholdDb, runWrites, statementRowKey, statementRowsInDb, withInterrupt } from './db'
+import { addUser, budgetRowCount, clearTables, runWrites, statementRowKey, statementRowsInDb, withInterrupt } from './db'
 
 let token: string
 let seq = 0
@@ -182,7 +180,7 @@ describe('繰り返し入力を直す(表 VR の VR13・VR14・VR16。VR15 は�
   })
 })
 
-describe('紐づける・別の買い物・どれでもない(表 VR の VR17〜VR20)', () => {
+describe('紐づける(表 VR の VR19。VR17・VR18・VR20 は起きない = test/tx-count.test.ts)', () => {
   /** 未登録の支出に紐づいた明細データ 1 つと、額の違う(自動では紐づかない)人の支出 */
   async function rowAndExpense() {
     expect((await importCsv([{ date: day(8), amount: 800 }])).status).toBe(201)
@@ -192,34 +190,11 @@ describe('紐づける・別の買い物・どれでもない(表 VR の VR17〜
   }
   const link = (statementRowId: number, expenseId: number) => request('/api/review/link', json('POST', { statementRowId, expenseId }))
 
-  it('VR17 書く時に明細データの紐づけ先が読んだときと違う → batch ごと断る。口は読み直して 409 changed', async () => {
-    const { row, p } = await rowAndExpense()
-    // 口は「紐づいていない(NULL)」と読んだが、書く時には未登録の支出に紐づいている
-    await expect(runWrites(linkToPerson(row.id, p.id, null), refuseUnlinked(row.id, p.id))).rejects.toThrow(/NOT NULL constraint failed: statement_rows\.row_key/)
-    const res = await withInterrupt("BEFORE UPDATE OF entry_id ON statement_rows WHEN NEW.entry_origin = 'person' BEGIN SELECT RAISE(IGNORE); END", () => link(row.id, p.id))
-    expect(await outcome(res)).toEqual({ status: 409, error: 'changed' })
-    expect((await statementRowsInDb())[0]).toMatchObject({ expense_id: row.expense_id, expense_origin: 'statement_purchase' })
-  })
-  it('VR18 書く時に支出が無い → 外部キーで batch ごと断る。口の読み直しでは無い(404)', async () => {
-    const { row, p } = await rowAndExpense()
-    expect((await request(await deletePathOf(p.id, token), json('DELETE'))).status).toBe(204)
-    await expect(runWrites(linkToPerson(row.id, p.id, row.expense_id), refuseUnlinked(row.id, p.id))).rejects.toThrow(/FOREIGN KEY constraint failed/)
-    expect(await withHouseholdDb((db) => all(db, personExpense(p.id)))).toEqual([]) // 口の読み直しでは無い = 404
-    expect((await statementRowsInDb())[0]).toMatchObject({ expense_id: row.expense_id })
-  })
-  it('VR19 読んだときのまま → 紐づける(200)。断る文は明細データの行を変えない', async () => {
+  it('VR19 読んだときのまま → 紐づける(200)。明細データの行の鍵は変えない', async () => {
     const { row, p } = await rowAndExpense()
     expect((await link(row.id, p.id)).status).toBe(200)
     expect((await statementRowsInDb())[0]).toMatchObject({ expense_id: p.id, expense_origin: 'person' })
     expect(await statementRowKey(row.id)).toMatchObject({ source: 'rakuten_card' })
-  })
-  it('VR20 別の買い物・どれでもない: 書く時に支出が無い → 拒否の行の外部キーで batch ごと断る。口の読み直しでは無い(別の買い物は 404)・ある(409 changed)', async () => {
-    const { row, p } = await rowAndExpense()
-    const other = await saveExpense(day(8), 802)
-    expect((await request(await deletePathOf(p.id, token), json('DELETE'))).status).toBe(204)
-    await expect(runWrites(insertRejection(row.id, p.id, 1, '2030-01-01T00:00:00Z'))).rejects.toThrow(/FOREIGN KEY constraint failed/)
-    expect(await withHouseholdDb((db) => all(db, personExpense(p.id)))).toEqual([]) // 別の買い物の読み直しでは無い = 404
-    expect(await withHouseholdDb((db) => all(db, personExpense(other.id)))).toHaveLength(1) // どれでもないが読み直す明細データ・ほかの支出はある = 409
   })
 })
 
@@ -265,17 +240,13 @@ describe('自動の紐づけ(表 VR の VR21〜VR24)', () => {
     expect((await request(await deletePathOf(p.id, token), json('DELETE'))).status).toBe(204)
     await expect(runWrites(...autoLink({ key: p.key, version }, rowKey, row.expense_id))).rejects.toThrow(stale)
   })
-  it('VR22 別の買い物で紐づけを外して自由になる支出は、読んだ版で照らす(書く時に版が進んでいれば断る)', async () => {
+  it('別の買い物で紐づけを外して自由になった支出は、同じ tx の掛け直しでほかの明細データに紐づく', async () => {
     // 同じ日・同じ額の明細データ 2 つ(R・S)と人の支出 P。P の候補が 2 つなので自動では紐づかない
     expect((await importCsv([{ date: day(14), amount: 1400 }, { date: day(14), amount: 1400 }])).status).toBe(201)
     const [r, s2] = await statementRowsInDb()
     const p = await saveExpense(day(14), 1400)
     expect((await request('/api/review/link', json('POST', { statementRowId: r!.id, expenseId: p.id }))).status).toBe(200)
-    // R を「別の買い物」にすると P が自由になり、S と P が自動で紐づく。外す時に P の版が進んだ(ほかの人が直した)とする
-    const bump = "BEFORE UPDATE OF entry_id ON statement_rows WHEN NEW.entry_id IS NULL AND OLD.entry_origin = 'person' BEGIN UPDATE entries SET updated_at = '2099-01-01T00:00:00Z' WHERE id = OLD.entry_id; END"
-    const refused = await withInterrupt(bump, () => request('/api/review/reject', json('POST', { statementRowId: r!.id, expenseId: p.id })))
-    expect(await outcome(refused)).toEqual({ status: 409, error: 'changed' })
-    // 割り込みが無ければ通って、S が P に紐づく
+    // R を「別の買い物」にすると P が自由になり、S と P が自動で紐づく
     expect((await request('/api/review/reject', json('POST', { statementRowId: r!.id, expenseId: p.id }))).status).toBe(200)
     expect((await statementRowsInDb()).find((x) => x.id === s2!.id)).toMatchObject({ expense_id: p.id, expense_origin: 'person' })
   })

@@ -4,8 +4,8 @@
 import { assert, beforeAll, describe, expect, it } from 'vitest'
 import type { ContractKey } from '../shared/contracts'
 import { txStartedForTest } from '../worker/db/run'
-import { accessToken, request, serveTestCerts } from './helpers'
-import { addUser } from './db'
+import { accessToken, request, serveTestCerts, statementCsv } from './helpers'
+import { addUser, statementRowsInDb } from './db'
 
 /** 入口が users を引く tx の数(画面の API は users を書かない = 基盤 §9.2) */
 const ENTRY_TX = 1
@@ -51,6 +51,21 @@ async function newStock(count = 2) {
 /** 商品カテゴリを 1 つ作って id を返す(準備。変動費) */
 async function newItemCategory() {
   return (await (await request('/api/item-categories', json('POST', { name: `tx-count-c-${++seq}`, kind: 'variable' }))).json<{ id: number }>()).id
+}
+/** 明細データ 1 つ(未登録の支出に紐づく)と、額の違う人の支出を作る(準備。日付は先月) */
+async function rowAndExpense() {
+  const now = new Date(Date.now() + 9 * 3600_000)
+  const month = now.toISOString().slice(0, 7)
+  const prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 7)
+  const amount = 700 + (++seq % 200)
+  const form = new FormData()
+  form.set('file', new File([statementCsv([{ date: `${prev}-08`, shop: `S${seq}`, amount }], month)], 'tx.csv'))
+  await request('/api/statements', { method: 'POST', headers: auth(), body: form })
+  const [row] = (await statementRowsInDb()).filter((r) => r.amount === amount)
+  assert(row)
+  const body = { clientRequestId: `tx-count-e-${++seq}`, receiptId: null, occurredOn: `${prev}-08`, storeName: '店', paymentMethod: 'rakuten_card', fromAssetId: null, items: [{ name: 'a', itemCategoryId: 1, taxRate: null, baseAmount: amount + 1 }], adjustments: [] }
+  const expense = (await (await request('/api/expenses', json('POST', body))).json<{ id: number }>()).id
+  return { row, expense }
 }
 const RECURRING = { name: '家賃', itemCategoryId: 4, amount: 50000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 20, nextOn: '2030-01-20' }
 const SUBSCRIPTION = { endpoint: 'https://push.example.com/tx-count', keys: { p256dh: 'p', auth: 'a' } }
@@ -135,12 +150,33 @@ const EXPECTED: Record<ContractKey, Expected> = {
     },
   },
   'GET /api/review': { body: 1, call: () => get('/api/review') },
-  'GET /api/review/search': 'まだ',
-  'POST /api/review/link': 'まだ',
-  'POST /api/review/reject': 'まだ',
-  'POST /api/review/none': 'まだ',
-  'POST /api/review/ack-no-statement': 'まだ',
-  'POST /api/review/ack-diff': 'まだ',
+  'GET /api/review/search': { body: 1, call: async () => get(`/api/review/search?expense=${await newExpense()}`) },
+  'POST /api/review/link': {
+    body: 1,
+    call: async () => {
+      const { row, expense } = await rowAndExpense()
+      return send('POST', '/api/review/link', { statementRowId: row.id, expenseId: expense })
+    },
+  },
+  'POST /api/review/reject': {
+    body: 1,
+    call: async () => {
+      const { row, expense } = await rowAndExpense()
+      return send('POST', '/api/review/reject', { statementRowId: row.id, expenseId: expense })
+    },
+  },
+  'POST /api/review/none': {
+    body: 1,
+    call: async () => {
+      const { row } = await rowAndExpense()
+      // 未登録の支出に紐づいた行は自由でない(409 not_free)。断りの道も本体の tx は 1 回
+      return send('POST', '/api/review/none', { statementRowId: row.id })
+    },
+    status: 409,
+  },
+  'POST /api/review/ack-no-statement': { body: 1, call: async () => send('POST', '/api/review/ack-no-statement', { expenseId: await newExpense() }) },
+  // 明細データの無い支出は差が無い(409 no_diff)。断りの道も本体の tx は 1 回
+  'POST /api/review/ack-diff': { body: 1, call: async () => send('POST', '/api/review/ack-diff', { expenseId: await newExpense() }), status: 409 },
   'POST /api/receipts': 'R3',
   'GET /api/receipts': { body: 1, call: () => get('/api/receipts') },
   'GET /api/receipts/:id': { body: 1, call: () => get('/api/receipts/999999'), status: 404 },
@@ -169,7 +205,7 @@ describe('要求ごとの本体の tx の回数(基盤 §9.2 の確かめ方 1)'
     })
   }
   it('まだ 1 回の形に移していない API の数(移すたびに減らす。0 で S2.5c の完了)', () => {
-    expect(Object.values(EXPECTED).filter((e) => e === 'まだ').length).toBe(13)
+    expect(Object.values(EXPECTED).filter((e) => e === 'まだ').length).toBe(7)
   })
 })
 
@@ -178,5 +214,11 @@ describe('起きない表 VR・表 U の行(本体の tx が 1 回)', () => {
   const once = (key: ContractKey) => expect(EXPECTED[key]).toMatchObject({ body: 1 })
   it('VR15 繰り返し入力を直す口が読んでから書くまでに、ほかの要求が直す・止めることは起きない', () => once('PUT /api/recurring/:id'))
   it('VR27 予算の口が商品カテゴリを読んでから書くまでに、やめる・種類を変えることは起きない', () => once('PUT /api/budgets'))
+  it('VR17 紐づける口が明細データを読んでから書くまでに、紐づけ先が変わることは起きない', () => once('POST /api/review/link'))
+  it('VR18 紐づける口が支出を読んでから書くまでに、支出が消されることは起きない', () => once('POST /api/review/link'))
+  it('VR20 別の買い物・どれでもないの口が読んでから書くまでに、支出が消されることは起きない', () => {
+    once('POST /api/review/reject')
+    once('POST /api/review/none')
+  })
   it('U10 入れ直しの書く文が 0 行になった後、読み直すまでに品物が戻されることは起きない(表 U)', () => once('POST /api/stock/:id/count'))
 })

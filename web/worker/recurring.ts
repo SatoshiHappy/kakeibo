@@ -5,8 +5,8 @@ import { insertItem } from './db/items'
 import { dueRecurring, type DueRecurringRow as Row } from './db/reads/recurring'
 import { claimNext, isRefusedNext, recurringVersion, refuseUnclaimedNext } from './db/recurring_entries'
 import { isStaleAutoLink } from './db/statement_rows'
-import { all, run, type RowOf, type Db } from './db/run'
-import { reconcileStatements } from './services/reconcile'
+import { all, run, transactOk, type RowOf, type Db } from './db/run'
+import { matchWindowDays, reconcileStatements } from './services/reconcile'
 import { SERVER_KEY } from '../shared/server-keys'
 import { jstDate, nowIso } from '../shared/dates'
 import { nextAfter } from './domain/recurring'
@@ -74,7 +74,7 @@ export async function createOne(env: Bindings, db: Db, r: Row, cur: { on: string
   const matching =
     r.payment_method === WALLET
       ? []
-      : await reconcileStatements(db, env, [on], { expense: { id: -1, occurredOn: on, amount: r.amount, cardCompatible: r.card_compatible === 1, key, version: null } })
+      : transactOk(db, (t) => reconcileStatements(t, matchWindowDays(env), [on], { expense: { id: -1, occurredOn: on, amount: r.amount, cardCompatible: r.card_compatible === 1, key, version: null } }))
   try {
     const [, , version] = await run(
       db,

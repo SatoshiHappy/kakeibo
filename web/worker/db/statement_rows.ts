@@ -49,23 +49,11 @@ export const statementRowForAction = read(
   (id: number) => [id],
 )
 
-/** 明細データを人の支出に紐づける(読んだ時の紐づけ先 unregisteredExpenseId のときだけ。支出が消されていたら外部キーで断る) */
-export const linkToPerson = write(
-  "UPDATE statement_rows SET entry_id = ?, entry_origin = 'person' WHERE id = ? AND entry_id IS ?",
-  (statementRowId: number, expenseId: number, unregisteredExpenseId: number | null) => [expenseId, statementRowId, unregisteredExpenseId],
-)
-
-/**
- * linkToPerson の直後に置き、明細データがその支出に紐づいていなければ(読んだ後に紐づけ先が変わった)row_key を NULL にして
- * NOT NULL で batch ごと断る(表 VR の VR17。明細データは消さないので、断る相手の行がいつもある)
- */
-export const refuseUnlinked = write('UPDATE statement_rows SET row_key = NULL WHERE id = ? AND entry_id IS NOT ?', (statementRowId: number, expenseId: number) => [
-  statementRowId,
+/** 明細データを人の支出に紐づける(紐づけ先が読んだときのままか = 表 VR の VR17 は、同じ tx の中で口が読んで確かめる) */
+export const linkToPerson = write("UPDATE statement_rows SET entry_id = ?, entry_origin = 'person' WHERE id = ?", (statementRowId: number, expenseId: number) => [
   expenseId,
+  statementRowId,
 ])
-
-/** 手で紐づける batch が refuseUnlinked で断られた誤りか */
-export const isRefusedLink = (e: unknown) => e instanceof Error && e.message.includes('NOT NULL constraint failed: statement_rows.row_key')
 
 /** 明細データを人の支出 expenseId から外す(紐づいているときだけ) */
 export const unlink = write('UPDATE statement_rows SET entry_id = NULL, entry_origin = NULL WHERE id = ? AND entry_id = ?', (statementRowId: number, expenseId: number) => [
