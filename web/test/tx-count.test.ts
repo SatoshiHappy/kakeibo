@@ -74,7 +74,16 @@ const SUBSCRIPTION = { endpoint: 'https://push.example.com/tx-count', keys: { p2
 type Expected = { body: 0 | 1; call: () => Promise<Response>; status?: number } | 'R3' | 'まだ'
 const EXPECTED: Record<ContractKey, Expected> = {
   'GET /api/me': { body: 0, call: () => get('/api/me') },
-  'POST /api/mcp': 'まだ', // MCP の外の口は本体が DB に触れない(0)。中のツールは呼ぶ API と同じに数える
+  // MCP の外の口は本体が DB に触れない(0。道具の一覧)。中の道具は呼ぶ API を中から呼ぶので、その API のキーで数える
+  'POST /api/mcp': {
+    body: 0,
+    call: () =>
+      counted('/api/mcp', {
+        method: 'POST',
+        headers: { ...auth(), 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+      }),
+  },
   'GET /api/home': { body: 1, call: () => get('/api/home?month=2026-11') },
   'POST /api/account/balance': { body: 1, call: () => send('POST', '/api/account/balance', { amount: 100000 }) },
   'GET /api/expense-form': { body: 1, call: () => get('/api/expense-form') },
@@ -203,10 +212,17 @@ const EXPECTED: Record<ContractKey, Expected> = {
   'POST /api/receipts': 'R3',
   'GET /api/receipts': { body: 1, call: () => get('/api/receipts') },
   'GET /api/receipts/:id': { body: 1, call: () => get('/api/receipts/999999'), status: 404 },
-  'GET /api/receipts/:id/images/:position': 'まだ',
+  'GET /api/receipts/:id/images/:position': { body: 1, call: () => get('/api/receipts/999999/images/1'), status: 404 },
   'POST /api/receipts/:id/read': 'R3',
   'DELETE /api/receipts/:id': 'R3',
-  'POST /api/statements': 'まだ',
+  'POST /api/statements': {
+    body: 1,
+    call: () => {
+      const form = new FormData()
+      form.set('file', new File([statementCsv([{ date: '2026-10-08', shop: `T${++seq}`, amount: 1000 + seq }], '2026-11')], 'tx.csv'))
+      return counted('/api/statements', { method: 'POST', headers: auth(), body: form })
+    },
+  },
   'GET /api/statements': { body: 1, call: () => get('/api/statements') },
 }
 
@@ -227,8 +243,8 @@ describe('要求ごとの本体の tx の回数(基盤 §9.2 の確かめ方 1)'
       expect(measured).toEqual([expected.body])
     })
   }
-  it('まだ 1 回の形に移していない API の数(移すたびに減らす。0 で S2.5c の完了)', () => {
-    expect(Object.values(EXPECTED).filter((e) => e === 'まだ').length).toBe(3)
+  it('まだ 1 回の形に移していない API は無い(S2.5c の API の分の完了。R3 の 3 つと毎日の判定は別に移す)', () => {
+    expect(Object.values(EXPECTED).filter((e) => e === 'まだ')).toEqual([])
   })
 })
 

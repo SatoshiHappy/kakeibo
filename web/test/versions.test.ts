@@ -166,7 +166,7 @@ describe('紐づける(表 VR の VR19。VR17・VR18・VR20 は起きない = te
   })
 })
 
-describe('自動の紐づけ(表 VR の VR21〜VR24)', () => {
+describe('自動の紐づけ(表 VR の VR21・VR22・VR24。VR23 は毎日の判定 = test/recurring.test.ts)', () => {
   async function rowAndExpense() {
     expect((await importCsv([{ date: day(9), amount: 900 }])).status).toBe(201)
     const [row] = await statementRowsInDb()
@@ -217,19 +217,6 @@ describe('自動の紐づけ(表 VR の VR21〜VR24)', () => {
     // R を「別の買い物」にすると P が自由になり、S と P が自動で紐づく
     expect((await request('/api/review/reject', json('POST', { statementRowId: r!.id, expenseId: p.id }))).status).toBe(200)
     expect((await statementRowsInDb()).find((x) => x.id === s2!.id)).toMatchObject({ expense_id: p.id, expense_origin: 'person' })
-  })
-  it('VR23 やり直しでも断られた → 口は 409 changed(取り込み)で、何も書かない', async () => {
-    expect((await importCsv([{ date: day(11), amount: 1100 }])).status).toBe(201)
-    const before = await statementRowsInDb()
-    // 自動の紐づけの書き込みだけを、何度でも飛ばす(断る文は source を書くので飛ばさない)。支出の保存は tx 1 回なので起きない(test/tx-count.test.ts)
-    const skip = "BEFORE UPDATE OF entry_id ON statement_rows WHEN NEW.entry_origin = 'person' BEGIN SELECT RAISE(IGNORE); END"
-    await saveExpense(day(11), 1100)
-    await saveExpense(day(12), 1200)
-    const after = await statementRowsInDb()
-    const imported = await withInterrupt(skip, () => importCsv([{ date: day(11), amount: 1100 }, { date: day(12), amount: 1200 }]))
-    expect(await outcome(imported)).toEqual({ status: 409, error: 'changed' })
-    expect(await statementRowsInDb()).toEqual(after)
-    expect(after.length).toBe(before.length)
   })
   it('VR24 明細データも支出も読んだときのまま → 紐づける(同じ batch で作る・直す支出は版 null で照らさない)', async () => {
     const { row, rowKey, p, version } = await rowAndExpense()

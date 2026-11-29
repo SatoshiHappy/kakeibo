@@ -22,7 +22,7 @@ const PROBES = [
   ['worker/routes', "import { x } from '../recurring'", true],
   ['worker/routes', "import { x } from '../services/review'", false],
   ['worker/services', "import { x } from '../routes/home'", true],
-  ['worker/services', "import { x } from '../http/refused'", true],
+  ['worker/services', "import { x } from '../http/form'", true],
   ['worker/services', "import { x } from '../notify'", true],
   ['worker/services', "import { x } from '../db/reads/recurring'", false],
   ['worker/http', "import { x } from '../services/review'", true],

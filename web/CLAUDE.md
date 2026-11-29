@@ -64,7 +64,7 @@
 
 ## 世帯(基盤 §3.3)
 - 世帯ごとに SQLite の DO(`HouseholdStore`)を 1 つ持つ。今の DO の名前は `worker/domain/store.ts` の `CURRENT_STORES`、世帯の一覧(キー → 毎日の判定の時刻 = `triggers.crons` と同じ値。ずれは `test/households.test.ts` が落とす)は `worker/households.ts` の `HOUSEHOLDS` だけ。ログインした人の世帯は秘密の値 `HOUSEHOLD_MAP`(Worker の入口 `worker/front.ts` = 基盤の表 HD。作り直すのは `npm run household-map`。入れるのは `-- --put` = 秘密を入れるので先に聞く)。
-- 口は DO の中の入口(`worker/auth.ts` の `storeEntry`)が渡す `c.var.db` だけを使う。毎日の判定は DO の `runDaily`(表 DJ)。D1 の束縛(`DB`・`DB_MOTHER`)は切り替えの後に D1 を消すまで残る(`backup:d1` が読む)。`env.DB` を読むと lint が落とす。層・突き合わせの関数は `Db`(D1 か世帯の DO のストレージ)を引数で受ける(`env` から取らない)。
+- 口は DO の中の入口(`worker/auth.ts` の `storeEntry`)が渡す `c.var.db` だけを使う。毎日の判定は DO の `runDaily`(表 DJ)。D1 の束縛(`DB`・`DB_MOTHER`)は切り替えの後に D1 を消すまで残る(`backup:d1` が読む)。`env.DB` を読むと lint が落とす。services・突き合わせの関数は呼び手の tx のハンドル `Tx` を引数で受ける(`env` から DB を取らない)。
 - 移行は DO が起きるときに当てる(表 IM。テストは `test/apply-migrations.ts` が一覧の全部の今の DO に空の取り込みファイルを置く)。世帯を足すときは `npm run dev:setup` を走らせ、落ちる検査(`test/households.test.ts`・`test/store.unit.test.ts`・型)に従って足す。本番の写しの確かめ(`check:migrate`・`check:rows`)も世帯ごとに、世帯ごとの写し(下の「Worker の SQL」の check:migrate の行と同じ写し)を 1 つずつ渡して走らせる。
 
 ## Worker の置き場と依存の向き(2026-11-26。基盤 §8.1)
@@ -72,8 +72,8 @@
 |---|---|---|
 | `worker/routes/` | Hono のルーターだけ(1 ファイル = `new Hono` 1 つ)。入力の検査・HTTP の応答への写し。`ops.ts` は運用だけの API(運用のアプリにだけ束ねる。画面の契約に入れない = 基盤 §9.5) | `services`・`http`・`domain`・`db`・`ai`・`shared` |
 | `worker/` 直下 | 入口(`index.ts`・`app.ts` = ルーターを束ねる唯一の所・`auth.ts` = Worker・DO・運用のアプリの入口。`/api/ops/*` だけ利用者を要らない)・`mcp.ts`・`households.ts`・毎日の判定(`recurring.ts`・`notify.ts`)・世帯の DO のクラス(`household-store.ts`)・運用の操作の Cron(`ops-cron.ts`)・型(`types.ts`。どこからも `import type` で読んでよい)。DO のストレージ・運用のバケット・DO の stub に触れてよい所は lint が落とす(基盤 §9) | `routes`(`app.ts` だけ)・`services`・`http`・`domain`・`db`・`shared` |
-| `worker/http/` | ルーターが使う HTTP の部品(Context・FormData を受ける。`refused.ts`・`form.ts`) | `db`・`shared` |
-| `worker/services/` | 2 つ以上の API・入口が使う「DB のレイヤーの読みを束ねて流し、計算に渡す」関数。`Db`(D1 か世帯の DO のストレージ。`worker/db/run.ts`)を引数で受け、データか書く文(`Write[]`)を返す。Context と Hono を受けない | `domain`・`db`・`shared` |
+| `worker/http/` | ルーターが使う HTTP の部品(Context・FormData を受ける。`form.ts`・`via.ts`) | `db`・`shared` |
+| `worker/services/` | 2 つ以上の API・入口が使う「DB のレイヤーの読みを束ねて流し、計算に渡す」関数。呼び手の tx のハンドル(`Tx`。`worker/db/run.ts`)を受ける同期の関数で、データか書く文(`Write[]`)を返す(自分で tx を始めない)。Context と Hono を受けない | `domain`・`db`・`shared` |
 | `worker/domain/` | 計算だけ(D1・Context・`env` に触れない。ミューテーションテストの対象) | `shared`(DB のレイヤーの行の型は `import type` で可) |
 | `shared/dates.ts` | 日付の基礎(今の時刻・日本時間の日付・月と日の足し算)。画面と Worker の両方がここだけを使う(写さない。請求月の推定・月末への丸めのような規則は使う所に置く) | — |
 | `worker/db/` | SQL(下の「Worker の SQL」) | `shared` |
@@ -82,12 +82,17 @@
 - 1 つの API だけが使う読みと計算は、そのルーターのファイルに置いてよい。2 つ目の API・入口が使うようになったら `services/`(計算だけなら `domain/`)へ移す(ルーターのファイルから export して読ませない)。
 
 ## Worker の SQL
-- SQL を書くのは `worker/db/` だけ。D1・世帯の DO に流すのは `worker/db/run.ts` の `run`(と、それを使う `all`・`first`)だけで、何文でも 1 つの batch(DO なら 1 つの `transactionSync`。流す先は `Db` = D1 か DO のストレージで、口は区別しない)で流し、読む文の結果の行を schema に通す(lint の `no-restricted-properties` が `run.ts` の外の `.prepare`・`.batch`・`.exec` を落とす。基盤 §8.1)。
-- 層の関数は `read(文, 行の schema, 束ねる値を作る関数)`・`write(文, 束ねる値を作る関数)` で定義し、文・束ねる値・schema のただのデータを返す。口・突き合わせ・Cron はそれを集めて `run(db, ...)` に渡す。行の型は手で書かず、schema(`z.strictObject`。列の型は `worker/db/columns.ts`)から取る(`RowOf<typeof 読む文>`)。
+- SQL を書くのは `worker/db/` だけ。世帯の DO に流すのは `worker/db/run.ts` だけで、読む文の結果の行を schema に通す(lint の `no-restricted-properties` が `run.ts` の外の `.prepare`・`.batch`・`.exec`・`.store` を落とす。基盤 §8.1・§9.2)。
+- 1 つの API の DB の仕事は tx 1 回(基盤 §9.2 の R1・R2。2026-11-29 S2.5c): 入力を読む(`await`)→ `transact(c.var.db, (t) => …)` か `transactOk(c.var.db, (t) => …)` を 1 回 → 応答。callback は同期で、中は「読む(`t.first`・`t.all`・`t.run`)→ 判定 → 書く(`t.run`)」。HTTP の応答・Context・外を待つ仕事(R2 の画像・外の AI・Web Push)は tx の外(外を待つ API = R3 は「tx → 待つ → tx」で、後の tx は頭で相手を読み直して照らす)。tx の中で tx・`run`・`all`・`first` を呼ぶと投げる。
+  - 断る API は `transact`: 断りは `return t.refuse('コード')`(誤りのコードだけ。状態の番号への写しはルーターの `STATUS` の表)、成功は `return ok(値)`。確定するのは `ok` だけで、書いた後に断っても全部戻る(包みが戻す。API ごとの「戻る」のテストは書かない)。断らない API は `transactOk`(値をそのまま返す)。
+  - 断りは読みで判定する(読んだ値で確かめてから書く)。書く文に版・読んだ値の照らし(`WHERE updated_at = ?`・断るための NULL の文)を入れない・`catch` して応答に写さない・読み直し・やり直しをしない(読みから書きまでに割り込みは無い)。断りの正本が制約・トリガーにあるもの(名前の重なり・決まった商品カテゴリ・外部キー)は、callback の中で層の述語(`isDuplicateStockName` など)で受けてすぐ `t.refuse` を返す。それ以外の文の誤りは受けない(投げて tx ごと戻し 500。受けて `ok` を返すと包みが投げる)。
+  - 判定の助け手は `t` を受けて、断るなら `t.refuse(…)`、通るなら `null` か後の書き込みが使う値を返す(呼び手は `if (refused) return refused`)。書くだけの関数は断らない。
+  - 確かめ: `test/tx-count.test.ts` が契約の全部のキーの本体の tx の回数(0 か 1。R3 は数えない)を確かめる。API を足したら、そこに期待の値と呼び方を足す。読みと書きが 1 回の tx になって起きなくなった表の行は「起きない」と書き、同じファイルの題に行の番号を書く。
+- 層の関数は `read(文, 行の schema, 束ねる値を作る関数)`・`write(文, 束ねる値を作る関数)` で定義し、文・束ねる値・schema のただのデータを返す。口・突き合わせはそれを集めて `t.run(...)` に渡す(tx の外の `run(db, ...)` を使うのは、まだ移していない R3 の API と毎日の判定・在庫の通知だけ)。行の型は手で書かず、schema(`z.strictObject`。列の型は `worker/db/columns.ts`)から取る(`RowOf<typeof 読む文>`)。
 - 文は定数(実行時の値で文を変えない)。有無で変わる条件は束ねる値で分ける(`? IS NULL OR …`)。同じ batch で前の文が入れた行も既にある行も、自然な鍵の副問い合わせ(`worker/db/parts.ts` の `ENTRY_BY_KEY`・`ROW_BY_KEY` など)で引く。
 - 置き場: 書く文(INSERT・UPDATE・DELETE)は書く表のファイル `worker/db/<表>.ts`。読む文は、文の中(副問い合わせを含む)に出る表が 1 つならその表のファイル、2 つ以上なら `worker/db/reads/<使う口・処理のファイル名>.ts`(2 つ以上の口が使う読みは、その 1 つのファイルに置き、ほかの口はそれを読む)。ファイルをまたいで埋める部品は `worker/db/parts.ts`。同じファイルに入る同じ文(空白の違いだけ)は 1 つにする。
 - 写しを作らない: 商品の額を足すのは `parts.ts` の額の部品だけ: 「支出の額」(`AMOUNT_SQL` = 1 件の支出の商品の額の和。商品カテゴリごとの内訳は `AMOUNT_BY_CATEGORY_SQL`、種類ごとの和は `AMOUNT_OF_KINDS_SQL`)と「数える額」(`COUNTED_SQL` = 月の合計・予算残・へそくり・推移・総計が足す商品の行)。効く予算は `BUDGET_SQL`(月を束ねる値で渡す)・`BUDGET_OF_MONTH_SQL`(月を並べる読みの列で渡す)だけ(効く行の月は `BUDGET_FROM_SQL`。どれも `parts.ts` の同じ式。JS に効く予算の規則を写さない)。支出と商品を作る文は出所によらず `insertExpense`・`insertItem` の 1 つずつ(列を足すときはそこだけ。基盤 §8.4 の E3)。突き合わせの定義も 1 つずつ(棚卸し C-1): 自由な人の支出 = `FREE_PERSON_EXPENSE_SQL`・自由な明細データ = `FREE_STATEMENT_ROW_SQL`(未登録の支出の id = `UNREGISTERED_EXPENSE_OF_ROW_SQL`)・明細データとの差 = `DIFF_SQL`(どれも `parts.ts`。API の JS は読んだ列を使い、条件を引き直さない。`test/statements.test.ts` が部品の外の SQL の写しの典型の書き方を落とす。JS での引き直しはレビューで守る)、候補の条件 = `domain/match.ts` の `couldBeSamePurchase`、日の幅 = `matchWindowDays`。
-- 作った行の id は、INSERT の結果の `lastRowId`(batch の中の位置で受ける)から取る。作った後に別の呼び出しで読み直さない(その間にほかの端末が消せる)。断られた後などに読み直すときは、`first(...)` の結果に `!` を付けず、無ければ表 VR の読み直しの規則(無ければ 404・あれば 409 `changed`)で返す。
+- 作った行の id は、INSERT の結果の `lastRowId`(`t.run` の中の位置で受ける)から取る。書いた後の値が要るなら同じ tx の中で読む(`t.run` の最後に読む文を置く)。
 - 既にある支出を消す・書き換える文の直前には、同じ条件で前の内容を残す文(`worker/db/entry_history.ts` の `insertHistory`・`insertOrphanHistory`)を置く(データと照合 §1.21・表 EH。2026-11-26 ユーザーの決定。入口とした人は `worker/http/via.ts` の `historyBy`、自動の突き合わせは `system`)。支出を消す・書き換える文を足すときも同じ。
 - 入出金の表(`entries`)は支出・収入・資金移動を持つ。支出として読む文は `kind = 'expense'` で絞る(収入・資金移動を支出の一覧・集計・突き合わせに混ぜない = 基盤 §8.4 の E7。`test/home.test.ts` が確かめる)。制約の誤りの文で表の名前を見る判定は層に置く(`isRefusedEdit`・`isDuplicateEntryRequest` など)。
 - 表を作り直す移行を足したら、本番の写しで前後を比べる: `MIGRATE_BACKUP=<写しの .json> npm run check:migrate`(写し = 凍結の後に `export` を置き、その結果が指す書き出しを落としたもの = 基盤 §9.5・手順は `../docs/運用/本番の手順.md` の「表を作り直す移行を出すとき」。毎日のミラーの `do_*.json` は使わない(凍結の前の中身でありうる)。切り替え(基盤 §9.7)の前は `npm run backup:d1` の `d1copy_*.json`)(`scripts/migrate.check.mjs`。写しは DO と同じ取り込みで戻し、残りの移行も DO と同じ関数で当てる = `scripts/lib/local-store.ts`。確かめの一覧は `scripts/migrate.checks.mjs` を移行ごとに書き直す = 対象の移行 `MIGRATION` を当て済みの写しには比べずに止まる。本番の写しは npm test に入れない)。 本番の写しに無い行の形は、合成の写し `scripts/fixtures/ledger-before-0004.sql`・`ledger-before-0010.sql`(移行の前の形の D1 の写し。家族の記録を使わない。`.sql` は `d1_copy` に直して通す = `scripts/lib/local-store.test.ts` が npm test で確かめる)を同じ `MIGRATE_BACKUP`・`ROWS_BACKUP` に渡して通す(移行の前の形の写しを足すときは同じ所に置く)。

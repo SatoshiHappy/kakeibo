@@ -98,7 +98,10 @@ receipts.get('/:id{[0-9]+}', async (c) => {
 })
 
 receipts.get('/:id{[0-9]+}/images/:position{[0-9]+}', async (c) => {
-  const img = await first(c.var.db, storedImageKey(Number(c.req.param('id')), Number(c.req.param('position'))))
+  const id = Number(c.req.param('id'))
+  const position = Number(c.req.param('position'))
+  // 鍵を tx 1 回で読み、画像は tx の外で R2 から読む(外を待つのは tx の後)
+  const img = transactOk(c.var.db, (t) => t.first(storedImageKey(id, position)))
   if (!img) return c.json({ error: 'not_found' }, 404)
   // URL だけで端末に控えさせず、毎回 R2 の ETag で聞き直させる(同じ写真なら 304 で中身を送らない)。id は使い回さない(移行 0010)が、
   // 写しから戻して番号の続きを失ったときにも前のレシートの写真を出さない(データと照合 §1.7)

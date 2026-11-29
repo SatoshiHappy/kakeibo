@@ -5,7 +5,7 @@
 import { insertOrphanHistory } from '../db/entry_history'
 import { carrySettlement } from '../db/extra_settlements'
 import { SERVER_KEY } from '../../shared/server-keys'
-import { isStaleAutoLink, linkKeyToPerson, linkToUnregisteredExpense, refuseStaleAutoLink } from '../db/statement_rows'
+import { linkKeyToPerson, linkToUnregisteredExpense, refuseStaleAutoLink } from '../db/statement_rows'
 import { deleteOrphanUnregisteredExpense, deleteUnlinkedCreated, insertExpense } from '../db/entries'
 import { insertItem } from '../db/items'
 import type { RowKey } from '../db/parts'
@@ -148,19 +148,4 @@ export function reconcileStatements(t: Tx, w: number, dates: string[], overlay: 
   // この batch で作った未登録の支出のうち、どの明細データからも指されないものを消す(他の人が先に同じ明細データを紐づけたとき)
   if (createdKeys.length > 0) statements.push(deleteUnlinkedCreated(createdKeys))
   return statements
-}
-
-/**
- * 突き合わせを掛ける口の本体 body を走らせ、自動の紐づけが読んだ後の変化で断られたら(表 VR の VR22。利用者の入力が古いのではない)
- * body を 1 回だけ呼び直す(対象を読む・確かめる・突き合わせを読んで評価する・batch の全部)。2 回目も断られたら onStale(VR23)
- */
-export async function retryOnStaleAutoLink<T>(body: (attempt: number) => Promise<T>, onStale: () => T): Promise<T> {
-  for (let i = 0; i < 2; i++) {
-    try {
-      return await body(i)
-    } catch (e) {
-      if (!isStaleAutoLink(e)) throw e
-    }
-  }
-  return onStale()
 }

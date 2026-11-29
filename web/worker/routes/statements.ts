@@ -1,9 +1,8 @@
 // 明細の取り込みの口。正本: docs/設計/データと照合.md 表 C・§1.8・§1.9・§2.3
 import { SERVER_KEY } from '../../shared/server-keys'
-import { Hono, type Context } from 'hono'
+import { Hono } from 'hono'
 import { z } from 'zod'
-import { reconcileStatements, retryOnStaleAutoLink, matchWindowDays } from '../services/reconcile'
-import { changed } from '../http/refused'
+import { reconcileStatements, matchWindowDays } from '../services/reconcile'
 import { parseStatementCsv, rowKeyOf, STATEMENT_PAYMENT_METHOD, STATEMENT_SOURCE } from '../domain/statement-csv'
 import { reviewItems } from '../services/review'
 import { jstDate, nowIso } from '../../shared/dates'
@@ -13,7 +12,7 @@ import { insertStatementRow, rowsOfBillingMonth } from '../db/statement_rows'
 import { insertExpense } from '../db/entries'
 import { insertItem } from '../db/items'
 import { importDestinations, importedMonths } from '../db/reads/statements'
-import { all, run, transactOk, type Write } from '../db/run'
+import { all, transactOk, type Write } from '../db/run'
 import { readForm } from '../http/form'
 import { insertImport } from '../db/statement_imports'
 
@@ -30,9 +29,8 @@ function expectedOf(rows: string | File | null, total: string | File | null): z.
 
 export const statements = new Hono<AppEnv>()
 
-// 取り込み。自動の紐づけが読んだ後の変化で断られたら 1 回やり直す(表 VR の VR22・VR23)
-statements.post('/', (c) => retryOnStaleAutoLink(() => importStatement(c), () => changed(c)))
-async function importStatement(c: Context<AppEnv>) {
+// 取り込み。断りは体だけで決まり(tx の前)、読みから書きと結果の読みまで(突き合わせを含む)が 1 回の tx(表 VR の VR22・VR23・同時の取り込みの重なりは起きない)
+statements.post('/', async (c) => {
   const { file, expectedRows, expectedTotal } = readForm('POST /api/statements', await c.req.formData())
   if (!(file instanceof File) || file.size === 0 || file.size > MAX_FILE_BYTES) return c.json({ error: 'invalid_file' }, 400)
   const expected = expectedOf(expectedRows, expectedTotal)
@@ -51,124 +49,118 @@ async function importStatement(c: Context<AppEnv>) {
     return c.json({ error: 'mismatch', check: 'C17', rowsInFile: rows.length, totalAmount }, 422)
   }
 
-  const db = c.var.db
-  const user = c.get('user')
-  const existing = await all(db, rowsOfBillingMonth(STATEMENT_SOURCE, billingMonth))
-  const existingByKey = new Map(existing.map((e) => [e.row_key, e]))
-
-  const fileKeys = new Set(rows.map((r) => r.key.rowKey))
-  const newRows: Row[] = []
-  let changed = 0
-  for (const r of rows) {
-    const e = existingByKey.get(r.key.rowKey)
-    if (!e) newRows.push(r) // C12〜C15
-    else if (e.payment_type !== r.paymentType || e.fee !== r.fee) changed += 1 // C11
-    // C10: 同じなら飛ばす
-  }
-  const missing = [...existingByKey.keys()].filter((k) => !fileKeys.has(k)).length // C16
-
-  const now = nowIso()
-  const importKey = `${SERVER_KEY.import}${crypto.randomUUID()}`
-  const writes: Write[] = [
-    insertImport({
-      key: importKey,
-      source: STATEMENT_SOURCE,
-      billingMonth,
-      importedBy: user.id,
-      at: now,
-      rowsInFile: rows.length,
-      rowsNew: newRows.length,
-      rowsChanged: changed,
-      rowsMissing: missing,
-    }),
-  ]
-  for (const r of newRows) {
-    writes.push(
-      insertStatementRow(importKey, {
-        key: r.key,
-        occurredOn: r.occurredOn,
-        description: r.description,
-        direction: 'out',
-        amount: r.amount,
-        fee: r.fee,
-        billingMonth,
-        cardUser: r.cardUser,
-        paymentType: r.paymentType,
-        monthPaymentCell: r.monthPaymentCell,
-        billedCell: r.billedCell,
-      }),
-    )
-  }
-
-  // 額が '-' の行は表 A-1 に掛けない(C12・C13)
-  const priced = newRows.filter((r): r is typeof r & { amount: number } => r.amount !== null)
+  const user = c.get('user').id
   const w = matchWindowDays(c.env)
-  const matching = transactOk(db, (t) =>
-    reconcileStatements(
-    t,
-    w,
-    priced.map((r) => r.occurredOn),
-    {
-      newRows: priced.map((r, i) => ({
-        id: -(i + 1),
-        occurredOn: r.occurredOn,
-        amount: r.amount,
-        unregisteredExpenseId: null,
-        key: r.key,
-        description: r.description,
-      })),
-    },
-  ),
-  )
-  // 手数料の支出(C13・C15): 日付 = 請求月の 1 日、商品カテゴリ = 表 F。突き合わせ(表 A-1)が明細データを紐づけた後に決めるので、突き合わせの後に積む
-  const fees: Write[] = []
-  for (const r of newRows.filter((x) => x.fee !== 0)) {
-    const feeKey = `${SERVER_KEY.statementFee}${crypto.randomUUID()}`
-    fees.push(
-      insertExpense(
-        {
-          origin: 'statement_fee',
-          key: feeKey,
-          receiptId: null,
-          feeRow: r.key,
-          recurringId: null,
-          occurredOn: `${billingMonth}-01`,
-          storeName: r.description,
-          paymentMethod: STATEMENT_PAYMENT_METHOD,
-          fromAssetId: null,
-          // 手数料の支出は登録者を持たない(未登録の支出と同じく明細データから作る)
-          registeredBy: null,
-        },
-        now,
-      ),
-      // 商品カテゴリは渡さず、表 F で推定させる(元の明細データの支出は同じ batch の突き合わせが紐づけた後に決まる)
-      insertItem(feeKey, { position: 1, name: null, itemCategoryId: null, taxRate: null, baseAmount: r.fee, amount: r.fee, stockItemId: null, stockQuantity: null }),
+  const now = nowIso()
+  const result = transactOk(c.var.db, (t) => {
+    const existing = t.all(rowsOfBillingMonth(STATEMENT_SOURCE, billingMonth))
+    const existingByKey = new Map(existing.map((e) => [e.row_key, e]))
+
+    const fileKeys = new Set(rows.map((r) => r.key.rowKey))
+    const newRows: Row[] = []
+    let changed = 0
+    for (const r of rows) {
+      const e = existingByKey.get(r.key.rowKey)
+      if (!e) newRows.push(r) // C12〜C15
+      else if (e.payment_type !== r.paymentType || e.fee !== r.fee) changed += 1 // C11
+      // C10: 同じなら飛ばす
+    }
+    const missing = [...existingByKey.keys()].filter((k) => !fileKeys.has(k)).length // C16
+
+    const importKey = `${SERVER_KEY.import}${crypto.randomUUID()}`
+    const writes: Write[] = [
+      insertImport({
+        key: importKey,
+        source: STATEMENT_SOURCE,
+        billingMonth,
+        importedBy: user,
+        at: now,
+        rowsInFile: rows.length,
+        rowsNew: newRows.length,
+        rowsChanged: changed,
+        rowsMissing: missing,
+      }),
+    ]
+    for (const r of newRows) {
+      writes.push(
+        insertStatementRow(importKey, {
+          key: r.key,
+          occurredOn: r.occurredOn,
+          description: r.description,
+          direction: 'out',
+          amount: r.amount,
+          fee: r.fee,
+          billingMonth,
+          cardUser: r.cardUser,
+          paymentType: r.paymentType,
+          monthPaymentCell: r.monthPaymentCell,
+          billedCell: r.billedCell,
+        }),
+      )
+    }
+
+    // 額が '-' の行は表 A-1 に掛けない(C12・C13)
+    const priced = newRows.filter((r): r is typeof r & { amount: number } => r.amount !== null)
+    const matching = reconcileStatements(
+      t,
+      w,
+      priced.map((r) => r.occurredOn),
+      {
+        newRows: priced.map((r, i) => ({
+          id: -(i + 1),
+          occurredOn: r.occurredOn,
+          amount: r.amount,
+          unregisteredExpenseId: null,
+          key: r.key,
+          description: r.description,
+        })),
+      },
     )
-  }
-  try {
-    await run(db, ...writes, ...matching, ...fees)
-  } catch (e) {
-    // 同じ請求月を 2 人が同時に取り込んだ(行の鍵がぶつかった)。何も書かれていないので、やり直せば取り込み済みとして扱われる
-    if (e instanceof Error && e.message.includes('UNIQUE constraint failed')) return c.json({ error: 'conflict' }, 409)
-    throw e
-  }
-  // 画面の結果(データと照合 §4.10): 今回入れた行の行き先と、取り込んだ後の確かめることの数
-  const [dest, items] = transactOk(db, (t) => [t.first(importDestinations(importKey)), reviewItems(t, w)] as const)
+    // 手数料の支出(C13・C15): 日付 = 請求月の 1 日、商品カテゴリ = 表 F。突き合わせ(表 A-1)が明細データを紐づけた後に決めるので、突き合わせの後に積む
+    const fees: Write[] = []
+    for (const r of newRows.filter((x) => x.fee !== 0)) {
+      const feeKey = `${SERVER_KEY.statementFee}${crypto.randomUUID()}`
+      fees.push(
+        insertExpense(
+          {
+            origin: 'statement_fee',
+            key: feeKey,
+            receiptId: null,
+            feeRow: r.key,
+            recurringId: null,
+            occurredOn: `${billingMonth}-01`,
+            storeName: r.description,
+            paymentMethod: STATEMENT_PAYMENT_METHOD,
+            fromAssetId: null,
+            // 手数料の支出は登録者を持たない(未登録の支出と同じく明細データから作る)
+            registeredBy: null,
+          },
+          now,
+        ),
+        // 商品カテゴリは渡さず、表 F で推定させる(元の明細データの支出は同じ batch の突き合わせが紐づけた後に決まる)
+        insertItem(feeKey, { position: 1, name: null, itemCategoryId: null, taxRate: null, baseAmount: r.fee, amount: r.fee, stockItemId: null, stockQuantity: null }),
+      )
+    }
+    t.run(...writes, ...matching, ...fees)
+    // 画面の結果(データと照合 §4.10): 今回入れた行の行き先と、取り込んだ後の確かめることの数
+    return { newRows: newRows.length, changed, missing, dest: t.first(importDestinations(importKey)), reviewCount: reviewItems(t, w).length }
+  })
+  const { dest } = result
   return c.json(
     {
       billingMonth,
       rowsInFile: rows.length,
       totalAmount,
-      rowsNew: newRows.length,
-      rowsChanged: changed,
-      rowsMissing: missing,
+      rowsNew: result.newRows,
+      rowsChanged: result.changed,
+      rowsMissing: result.missing,
       linkedToPerson: dest?.person ?? 0,
       unregisteredExpenses: dest?.statement ?? 0,
-      reviewCount: items.length,
+      reviewCount: result.reviewCount,
     },
     201,
   )
-}
+})
 
 // 取り込み済みの請求月(データと照合 §4.10)
 statements.get('/', async (c) => {

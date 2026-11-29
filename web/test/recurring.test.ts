@@ -5,7 +5,7 @@ import { firstOn } from '../worker/domain/recurring'
 import { createOne, MAX_TOTAL_PER_RUN, runRecurring } from '../worker/recurring'
 import type { Bindings } from '../worker/types'
 import { accessToken, deletePathOf, request, serveTestCerts, statementCsv } from './helpers'
-import { addUser, clearTables, withHouseholdDb, deleteStatementPurchases, endRecurring, FAILING_ITEM_NAME, recurringExpenseCount, recurringMade, recurringNextOn, renameRecurring, seedRecurring, setRecurringItemCategory, setRecurringNextOn, unretireItemCategories, withFailingItems } from './db'
+import { addUser, clearTables, withHouseholdDb, deleteStatementPurchases, endRecurring, FAILING_ITEM_NAME, recurringExpenseCount, recurringMade, recurringNextOn, renameRecurring, seedRecurring, setRecurringItemCategory, setRecurringNextOn, unretireItemCategories, withFailingItems, withInterrupt } from './db'
 
 let token: string
 let seq = 0
@@ -162,6 +162,23 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     expect(detail.statementRows.map((c) => c.amount)).toEqual([3980])
   })
 
+  it('VR23 毎日の判定: 自動の紐づけが読んだ後の変化で断られた → やり直さず changed(何も作らず、次に作る日も進めない。次の日に読み直す)', async () => {
+    const jst = new Date(Date.now() + 9 * 3600_000)
+    const thisMonth = jst.toISOString().slice(0, 7)
+    const prev = new Date(Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth() - 1, 6)).toISOString().slice(0, 10)
+    await clearTables('match_rejections', 'statement_rows', 'statement_imports')
+    const form = new FormData()
+    form.set('file', new File([statementCsv([{ date: prev, shop: 'NET', amount: 4180 }], thisMonth)], 'a.csv'))
+    expect((await request('/api/statements', { method: 'POST', headers: { 'cf-access-jwt-assertion': token }, body: form })).status).toBe(201)
+    await deleteStatementPurchases()
+    const id = await seed({ day: 6, nextOn: prev, payment: 'rakuten_card', amount: 4180 })
+    // 自動の紐づけの書き込みだけを飛ばす(断る文は source を書くので飛ばさない)= 読んだ後に明細データか支出が変わったのと同じ結果
+    const skip = "BEFORE UPDATE OF entry_id ON statement_rows WHEN NEW.entry_origin = 'person' BEGIN SELECT RAISE(IGNORE); END"
+    const result = await withInterrupt(skip, () => withHouseholdDb((db) => runRecurring(env as unknown as Bindings, db, at(prev))))
+    expect(result).toMatchObject({ created: 0, failed: 0 })
+    expect(await made(id)).toEqual([])
+    expect(await nextOn(id)).toBe(prev)
+  })
   it('PF7: 支払元が人の財布(立て替え)の登録から作った支出は、同じ日・同じ額の自由な明細データにも紐づけない', async () => {
     const jst = new Date(Date.now() + 9 * 3600_000)
     const thisMonth = jst.toISOString().slice(0, 7)
