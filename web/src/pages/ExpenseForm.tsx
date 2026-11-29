@@ -118,7 +118,7 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
   const stored = useStoredDraft(storeKey(mode))
   // 初めの値は、画面を開いた後に取った応答だけで作る(端末に残った古い応答から作ると、保存で前の直しを巻き戻す)。
   // 端末の応答を戻し終えてから画面を描く(main.tsx の AfterRestore)。開いた後に取れたかは、応答の dataUpdatedAt が開いた時から
-  // 変わったかで見る(isFetchedAfterMount は落ちた回でも true。時刻として比べないので時計に頼らない。読み込みが通るたびに変わり、描き直しも起きる。
+  // 変わったかで見る(isFetchedAfterMount は落ちた回でも true。時刻として前後を比べない。読み込みが通るたびに変わり、描き直しも起きる。同じミリ秒の 2 回の書き込みは見分けられず、次に取れるまで待つ。
   // この画面の setQueryData でも変わる: 読み直しの done と、支出を直す画面の明細データを外す。どちらも口の応答・押した後の入力の止め方で、取れた応答と同じに扱ってよい)。
   // 開いた後に取れた応答があれば、その後の読み込みが落ちても誤りの画面にしない(入力を消さない)
   const [openedSeen] = useState(q.dataUpdatedAt)
