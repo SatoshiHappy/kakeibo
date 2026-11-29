@@ -10,25 +10,6 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "kakeibo",
-      // 本番の D1(2026-11-16 に `wrangler d1 create kakeibo --location=apac` で作った)
-      "database_id": "3cb56bf1-11c8-4ed7-a49a-9f8a7efe138d",
-      // 手元の D1 の置き場の鍵(wrangler は手元でこちらを先に使う)。本番の ID を書く前からの手元のデータを指し続ける
-      "preview_database_id": "00000000-0000-0000-0000-000000000000",
-      "migrations_dir": "migrations"
-    },
-    {
-      // 利用者の母の世帯の D1(基盤 §3.3。世帯の一覧は worker/households.ts。2026-11-25 に `wrangler d1 create kakeibo-mother --location=apac` で作った)
-      "binding": "DB_MOTHER",
-      "database_name": "kakeibo-mother",
-      "database_id": "6a687cb6-2558-4fdf-8188-b1f2c448fc7c",
-      "preview_database_id": "00000000-0000-0000-0000-000000000001",
-      "migrations_dir": "migrations"
-    }
-  ],
   "r2_buckets": [
     { "binding": "RECEIPTS", "bucket_name": "kakeibo-receipts" },
     // 運用のバケット(基盤 §9.5。取り込み・書き出し・運用の操作と結果)。画像の束縛と分ける。読めるのは DO のクラスのファイルと Cron の一覧だけ(lint)

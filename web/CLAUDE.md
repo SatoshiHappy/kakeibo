@@ -8,7 +8,7 @@
 - `npm run e2e` = 開発サーバーを相手にする E2E(`e2e/`。WebKit の 390px・402px)→ 本番のビルドを相手にする E2E(`e2e-preview/`。Service Worker と表 K)。WebKit は WSL に OS のライブラリが要る(入れ済み。入れ直すなら `sudo env "PATH=$PATH" npx playwright install-deps webkit`)
 
 ## 本番のミラー(2026-11-26 ユーザーの決定)
-- 家計簿の作業を始めるとき、`~/backups/kakeibo/<今の DO の名前>/` の最新の `do_*.sql`(`failed_` の名前のファイルは数えない = 基盤の表 BK)が 30 日より古い(か無い)世帯があれば、作業の前に `npm run backup:do`(引数なし = 全部の世帯の今の DO)を走らせて報告に書く(作り変えが終わっても取り続けるため)。切り替え(基盤 §9.7)の前は D1 の `d1_*.sql` と `npm run backup:d1`。
+- 家計簿の作業を始めるとき、`~/backups/kakeibo/<今の DO の名前>/` の最新の `do_*.sql`(`failed_` の名前のファイルは数えない = 基盤の表 BK)が 30 日より古い(か無い)世帯があれば、作業の前に `npm run backup:do`(引数なし = 全部の世帯の今の DO)を走らせて報告に書く(作り変えが終わっても取り続けるため)。
 
 ## 区切りごとに走らせる検査(2026-11-26 棚卸しのステップ 2 の 4・ステップ 3 の 11)
 上の検査に加えて、次の区切りで走らせる(時間がかかるので、変更のたびには走らせない): 機能のまとまりを足し終えたとき(設計の棚卸しと同じ区切り)・置き場の移し替えや作り変えのステップの前と後(前後で比べ、下がれば原因を分けられるように)。測った値は基盤 §8.4 の E4・E5 の行に日付と残す。
@@ -17,7 +17,7 @@
 
 ## 改修の大きさ(2026-11-26 ユーザーの決定)
 - このリポジトリは AI が持ち主として直す。今のコードの形・今の振る舞いを残すことを理由に根本の直しを避けない。検査(npm test・E2E・check:migrate・check:rows)で確かめられ、直る見込みが高ければ、影響の広い作り直し(表の作り直し・置き場の移し替え・口の形の変更)を聞かずに行う。
-- 守るのは本番の家族の記録: 表の作り直しは写しを取る(切り替え = 基盤 §9.7 までは `npm run backup:d1`。後は凍結の後の `export` の結果 = §9.5)→ `check:migrate` → 書き込みを止めて当てる手順で、件数と値が前後で同じことを確かめる。記録を消す・意味を変える移行(列を消す・値を書き換える)は先に聞く。
+- 守るのは本番の家族の記録: 表の作り直しは写しを取る(凍結の後の `export` の結果 = §9.5)→ `check:migrate` → 書き込みを止めて当てる手順で、件数と値が前後で同じことを確かめる。記録を消す・意味を変える移行(列を消す・値を書き換える)は先に聞く。
 - 全体の CLAUDE.md の「DB スキーマ変更は先に確認」は、このリポジトリでは上の 2 つ目の移行だけに当てる。
 
 ## 選んだ部品(途中で変えない。基盤 §2)
@@ -32,7 +32,7 @@
 | E2E | Playwright の WebKit(390px・402px。基盤 §6) |
 | ミューテーションテスト | StrykerJS(`@stryker-mutator/core`・`vitest-runner`。`stryker.config.json`・`vitest.mutation.config.ts`。基盤 §8.3 のステップ 0)。バージョンを固定する(理由は `stryker.config.json` の `tsconfigFile_comment`) |
 | Service Worker | 自前の `public/sw.js`(部品を足さない)。本番のビルドだけで登録する |
-| 設定の読み | wrangler の `unstable_readConfig`(`scripts/backup-d1.mjs` の世帯の D1 の一覧と運用のバケットの名前・`vitest.config.ts` の毎日の判定の時刻)。wrangler のバージョンを固定する(上げるときは `npm run backup:d1`・`npm run backup:do -- <予行の DO の名前>`・`npm test` で確かめる)。`.mjs` のスクリプトが Worker の TS を読むのは Vite の `runnerImport`(`scripts/lib/load.mjs`) |
+| 設定の読み | wrangler の `unstable_readConfig`(`scripts/backup.mjs` の運用のバケットの名前・`vitest.config.ts` の毎日の判定の時刻)。wrangler のバージョンを固定する(上げるときは `npm run backup:do -- <予行の DO の名前>`・`npm test` で確かめる)。`.mjs` のスクリプトが Worker の TS を読むのは Vite の `runnerImport`(`scripts/lib/load.mjs`) |
 | 字体 | `@fontsource/noto-sans-jp`・`@fontsource/inter`(同梱。`src/main.tsx` で読む。外のオリジンから読まない) |
 
 ## API の呼び方
@@ -64,7 +64,7 @@
 
 ## 世帯(基盤 §3.3)
 - 世帯ごとに SQLite の DO(`HouseholdStore`)を 1 つ持つ。今の DO の名前は `worker/domain/store.ts` の `CURRENT_STORES`、世帯の一覧(キー → 毎日の判定の時刻 = `triggers.crons` と同じ値。ずれは `test/households.test.ts` が落とす)は `worker/households.ts` の `HOUSEHOLDS` だけ。ログインした人の世帯は秘密の値 `HOUSEHOLD_MAP`(Worker の入口 `worker/front.ts` = 基盤の表 HD。作り直すのは `npm run household-map`。入れるのは `-- --put` = 秘密を入れるので先に聞く)。
-- 口は DO の中の入口(`worker/auth.ts` の `storeEntry`)が渡す `c.var.db` だけを使う。毎日の判定は DO の `runDaily`(表 DJ)。D1 の束縛(`DB`・`DB_MOTHER`)は切り替えの後に D1 を消すまで残る(`backup:d1` が読む)。`env.DB` を読むと lint が落とす。services・突き合わせの関数は呼び手の tx のハンドル `Tx` を引数で受ける(`env` から DB を取らない)。
+- 口は DO の中の入口(`worker/auth.ts` の `storeEntry`)が渡す `c.var.db` だけを使う。毎日の判定は DO の `runDaily`(表 DJ)。D1 の束縛は 2026-11-30 に外した(D1 そのものは消すまで残る。ID は `../docs/運用/本番の手順.md`)。services・突き合わせの関数は呼び手の tx のハンドル `Tx` を引数で受ける(`env` から DB を取らない)。
 - 移行は DO が起きるときに当てる(表 IM。テストは `test/apply-migrations.ts` が一覧の全部の今の DO に空の取り込みファイルを置く)。世帯を足すときは `npm run dev:setup` を走らせ、落ちる検査(`test/households.test.ts`・`test/store.unit.test.ts`・型)に従って足す。本番の写しの確かめ(`check:migrate`・`check:rows`)も世帯ごとに、世帯ごとの写し(下の「Worker の SQL」の check:migrate の行と同じ写し)を 1 つずつ渡して走らせる。
 
 ## Worker の置き場と依存の向き(2026-11-26。基盤 §8.1)
@@ -95,7 +95,7 @@
 - 作った行の id は、INSERT の結果の `lastRowId`(`t.run` の中の位置で受ける)から取る。書いた後の値が要るなら同じ tx の中で読む(`t.run` の最後に読む文を置く)。
 - 既にある支出を消す・書き換える文の直前には、同じ条件で前の内容を残す文(`worker/db/entry_history.ts` の `insertHistory`・`insertOrphanHistory`)を置く(データと照合 §1.21・表 EH。2026-11-26 ユーザーの決定。入口とした人は `worker/http/via.ts` の `historyBy`、自動の突き合わせは `system`)。支出を消す・書き換える文を足すときも同じ。
 - 入出金の表(`entries`)は支出・収入・資金移動を持つ。支出として読む文は `kind = 'expense'` で絞る(収入・資金移動を支出の一覧・集計・突き合わせに混ぜない = 基盤 §8.4 の E7。`test/home.test.ts` が確かめる)。制約の誤りの文で表の名前を見る判定は層に置く(`isDuplicateStockName`・`isDuplicateEntryRequest` など)。
-- 表を作り直す移行を足したら、本番の写しで前後を比べる: `MIGRATE_BACKUP=<写しの .json> npm run check:migrate`(写し = 凍結の後に `export` を置き、その結果が指す書き出しを落としたもの = 基盤 §9.5・手順は `../docs/運用/本番の手順.md` の「表を作り直す移行を出すとき」。毎日のミラーの `do_*.json` は使わない(凍結の前の中身でありうる)。切り替え(基盤 §9.7)の前は `npm run backup:d1` の `d1copy_*.json`)(`scripts/migrate.check.mjs`。写しは DO と同じ取り込みで戻し、残りの移行も DO と同じ関数で当てる = `scripts/lib/local-store.ts`。確かめの一覧は `scripts/migrate.checks.mjs` を移行ごとに書き直す = 対象の移行 `MIGRATION` を当て済みの写しには比べずに止まる。本番の写しは npm test に入れない)。 本番の写しに無い行の形は、合成の写し `scripts/fixtures/ledger-before-0004.sql`・`ledger-before-0010.sql`(移行の前の形の D1 の写し。家族の記録を使わない。`.sql` は `d1_copy` に直して通す = `scripts/lib/local-store.test.ts` が npm test で確かめる)を同じ `MIGRATE_BACKUP`・`ROWS_BACKUP` に渡して通す(移行の前の形の写しを足すときは同じ所に置く)。
+- 表を作り直す移行を足したら、本番の写しで前後を比べる: `MIGRATE_BACKUP=<写しの .json> npm run check:migrate`(写し = 凍結の後に `export` を置き、その結果が指す書き出しを落としたもの = 基盤 §9.5・手順は `../docs/運用/本番の手順.md` の「表を作り直す移行を出すとき」。毎日のミラーの `do_*.json` は使わない(凍結の前の中身でありうる))(`scripts/migrate.check.mjs`。写しは DO と同じ取り込みで戻し、残りの移行も DO と同じ関数で当てる = `scripts/lib/local-store.ts`。確かめの一覧は `scripts/migrate.checks.mjs` を移行ごとに書き直す = 対象の移行 `MIGRATION` を当て済みの写しには比べずに止まる。本番の写しは npm test に入れない)。 本番の写しに無い行の形は、合成の写し `scripts/fixtures/ledger-before-0004.sql`・`ledger-before-0010.sql`(移行の前の形の D1 の写し。家族の記録を使わない。`.sql` は `d1_copy` に直して通す = `scripts/lib/local-store.test.ts` が npm test で確かめる)を同じ `MIGRATE_BACKUP`・`ROWS_BACKUP` に渡して通す(移行の前の形の写しを足すときは同じ所に置く)。
 - 文の検査: `test/statements.test.ts` が層の全部の文に、移行を当てた世帯の DO で `EXPLAIN` を掛ける(表・列の名前と値の数の誤りを落とす)。文の中の文字に `?` を書かない(値の数を `?` で数えるため)。
 - 行の schema を変えたら、本番の写しで確かめる: `ROWS_BACKUP=<写しの .json(check:migrate と同じ写し)> npm run check:rows`(`scripts/rows.check.ts`。本番の写しは家族の記録なので npm test に入れない)。
 - 世帯の DO の器(`worker/db/store.ts`。基盤 §9.4・§9.5)だけは、`read`・`write` の層を通さず `tx` のハンドルで文を直に流す: 書き出し・取り込みは全部の表に同じ仕事をするので表の名前と列から文を作り(表ごとの定数の文にできない)、器の表(`_kakeibo_migrations`・`_kakeibo_meta`・`_kakeibo_ops` の 3 つ)の文と移行のファイルもここに置く(器は家族の記録の表の外で、API が読む層ではない)。行は層の schema に通さず、書き出しの形の schema = `snapshotSchema` で確かめる。ほかの文はこの例外に入れない。
@@ -109,7 +109,7 @@
 ## テスト
 - 業務の規則は API 側に置き、`test/` の結合テストで守る(`@cloudflare/vitest-plugin`)。
 - 画面が応答から作る規則(表 G・表 H など)は、計算だけの関数にして `src/**/*.test.ts` で通す(DOM を使わない)。
-- 結合テストの準備と確かめは口(`request`)で行い、表を直接触らない(lint の `no-restricted-properties` が `env.DB` を落とす)。口で作れない状態(利用者の登録・テストの間の後始末・同時の割り込み・読む口の無い値)だけ `test/db.ts` に関数を足して使う。除くのは制約のテスト(`test/schema.test.ts`)だけ。時刻を過去・先にするときは表を書き換えず `atTime`(`test/helpers.ts`)で口に記録させる(基盤 §8.3 の段 1)。
+- 結合テストの準備と確かめは口(`request`)で行い、表を直接触らない(D1 の束縛は無い。表に触れる関数は `test/db.ts` に置く)。口で作れない状態(利用者の登録・テストの間の後始末・同時の割り込み・読む口の無い値)だけ `test/db.ts` に関数を足して使う。除くのは制約のテスト(`test/schema.test.ts`)だけ。時刻を過去・先にするときは表を書き換えず `atTime`(`test/helpers.ts`)で口に記録させる(基盤 §8.3 の段 1)。
 - `test/` の DO・D1 を使わないテスト(計算だけの関数のテスト)は名前を `*.unit.test.ts` にする(ミューテーションテストが Node で走らせる = `vitest.mutation.config.ts`)。計算だけの関数のファイルを足したら、ミューテーションテストの対象(`stryker.config.json` の `mutate`)に入っているかを確かめる。
 - デシジョン表の行は、テストの題に行の番号をそのまま書く(`C13`・`K2`。数字だけの表は `A-1 の 2 行`)。`scripts/check-table-rows.mjs` が `npm test` の前に漏れを見つける。
 

@@ -1,11 +1,60 @@
 // 手元の写し(scripts/lib/local-store.ts)を合成の写し(scripts/fixtures。家族の記録を使わない)で確かめる。Node で走らせる(vitest.scripts.config.ts)
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { assert, describe, expect, it } from 'vitest'
 import { MIGRATIONS } from '../../worker/db/migration-files'
 import { bodyOf, fingerprintOf, isBlank, readSnapshot, type Snapshot } from '../../worker/db/store'
 import type { TxDb } from '../../worker/db/run'
-import { FUTURE_SKEW_MS, applyMigrations, imagesOf, checkSnapshotSql, contentDigest, d1CopySnapshot, digestDifferences, inTx, INTERNAL_TABLES, isD1Only, isStale, openAsStore, openSnapshot, parseSnapshotFile, pendingMigrations, snapshotSql, STALE_AFTER_MS } from './local-store'
+import { FUTURE_SKEW_MS, applyMigrations, imagesOf, checkSnapshotSql, d1CopySnapshot, inTx, INTERNAL_TABLES, isStale, openAsStore, openSnapshot, parseSnapshotFile, pendingMigrations, snapshotSql, STALE_AFTER_MS } from './local-store'
+
+// D1 の写しを直した取り込みファイル(d1CopySnapshot = check:migrate・check:rows が合成の写しと切り替えの前の写しに使う)が、元の D1 と同じ中身かを比べる部品
+
+const quote = (name: string) => `"${name.replace(/"/g, '""')}"`
+
+/** D1 だけが持つ物(移行の記録・D1 と miniflare の内部の表)。D1 の写しを取り込みファイルと比べるときに除く */
+const isD1Only = (name: string) => name === 'd1_migrations' || name.startsWith('_cf_')
+
+type ContentDigest = { rows: Record<string, { count: number; hash: string }>; schema: string[] }
+
+/**
+ * 表ごとの行の数と hash・表・索引・トリガーの定義(写しの前後を比べる。_cf_ と自動の索引は除く。skip の名前の物と、その sqlite_sequence の行も除く)。
+ * 除いた後に行の無い sqlite_sequence は表ごと比べない(移行 0010 の前の D1 では d1_migrations の番号のためだけにあり、取り込んだ先には無い)
+ */
+function contentDigest(sqlite: DatabaseSync, skip: (name: string) => boolean = () => false): ContentDigest {
+  const objects = (sqlite.prepare('SELECT type, name, sql FROM sqlite_master ORDER BY type, name').all() as { type: string; name: string; sql: string | null }[]).filter(
+    (o) => !o.name.startsWith('_cf_') && !o.name.startsWith('sqlite_autoindex_') && !skip(o.name),
+  )
+  const rows: ContentDigest['rows'] = {}
+  for (const t of objects.filter((o) => o.type === 'table')) {
+    const lines = (sqlite.prepare(`SELECT * FROM ${quote(t.name)}`).all() as Record<string, unknown>[])
+      .filter((r) => t.name !== 'sqlite_sequence' || !skip(String(r.name)))
+      .map((r) => JSON.stringify(r, (_k, v: unknown) => (v instanceof Uint8Array ? Buffer.from(v).toString('hex') : v)))
+      .sort()
+    rows[t.name] = { count: lines.length, hash: createHash('sha256').update(lines.join('\n')).digest('hex') }
+  }
+  const schema = objects.filter((o) => o.sql !== null).map((o) => `${o.type} ${o.name}: ${o.sql}`)
+  if (rows.sqlite_sequence?.count === 0) {
+    delete rows.sqlite_sequence
+    return { rows, schema: schema.filter((x) => !x.startsWith('table sqlite_sequence:')) }
+  }
+  return { rows, schema }
+}
+
+/** 2 つの contentDigest の違い(無ければ空) */
+function digestDifferences(expected: ContentDigest, actual: ContentDigest, from: string, to: string): string[] {
+  const problems: string[] = []
+  for (const t of new Set([...Object.keys(expected.rows), ...Object.keys(actual.rows)])) {
+    const e = expected.rows[t]
+    const a = actual.rows[t]
+    if (!e || !a || e.hash !== a.hash) problems.push(`${t}: ${from} ${e?.count ?? '無し'} 行 / ${to} ${a?.count ?? '無し'} 行(中身の指紋が違う)`)
+  }
+  const eSchema = new Set(expected.schema)
+  const aSchema = new Set(actual.schema)
+  for (const s of eSchema) if (!aSchema.has(s)) problems.push(`${to}に無い定義: ${s.slice(0, 100)}`)
+  for (const s of aSchema) if (!eSchema.has(s)) problems.push(`${from}に無い定義: ${s.slice(0, 100)}`)
+  return problems
+}
 
 const fixture = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url).pathname, 'utf8')
 const NOW = '2026-11-29T00:00:00.000Z'
@@ -151,7 +200,7 @@ ${exported.head.migrations.map((m, i) => `INSERT INTO d1_migrations (id, name) V
     expect(copy.head.sqliteSequence).toEqual(exported.head.sqliteSequence)
     expect(copy.head.migrations).toEqual(exported.head.migrations)
     expect(copy.head.fingerprint).toBe(exported.head.fingerprint)
-    // backup:d1 の比べ: D1 だけの物と器の表を除けば同じ。番号の行を 1 つ消すと違いとして出る
+    // D1 の写しとの比べ: D1 だけの物と器の表を除けば同じ。番号の行を 1 つ消すと違いとして出る
     const raw = rawDb(d1)
     const back = await openSnapshot(copy, NOW)
     expect(digestDifferences(contentDigest(raw, isD1Only), contentDigest(back, (n) => (INTERNAL_TABLES as readonly string[]).includes(n)), '元', '先')).toEqual([])
@@ -163,7 +212,7 @@ ${exported.head.migrations.map((m, i) => `INSERT INTO d1_migrations (id, name) V
     raw.close()
   })
 
-  it('backup:d1 の比べ: 移行 0010 の前の D1(番号の行は d1_migrations だけ)は、行の無い sqlite_sequence を表ごと比べない', async () => {
+  it('D1 の写しとの比べ: 移行 0010 の前の D1(番号の行は d1_migrations だけ)は、行の無い sqlite_sequence を表ごと比べない', async () => {
     const sql = fixture('ledger-before-0010.sql')
     const raw = rawDb(sql)
     const back = await openSnapshot(await d1CopySnapshot(sql, 'family', NOW), NOW)

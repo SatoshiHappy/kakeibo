@@ -1,8 +1,7 @@
 // 手元の写し(基盤 §9.5 の「手元の写し」)。世帯の DO と同じ器の関数(worker/db/store.ts)を、手元の SQLite(node:sqlite)の上で使う:
 // D1 の写しを取り込みファイル(source = d1_copy)に直す・取り込みファイルや書き出しを手元の SQLite に戻す・残りの移行を当てる・戻せる順の .sql を作る。
-// 使うのは backup(scripts/backup-d1.mjs)・check:migrate(scripts/migrate.check.mjs)・check:rows(scripts/rows.check.ts)。
+// 使うのは backup(scripts/backup.mjs)・check:migrate(scripts/migrate.check.mjs)・check:rows(scripts/rows.check.ts)。
 // .mjs からは Vite の runnerImport で読む(Worker のファイルの読み込みと import.meta.glob をそのまま通すため)
-import { createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { CONTRACT_VERSION } from '../../shared/contract-version'
 import { MIGRATIONS, type MigrationFile } from '../../worker/db/migration-files'
@@ -213,50 +212,6 @@ export async function checkSnapshotSql(sql: string, snap: Snapshot): Promise<voi
 export const isStale = (exportedAt: string, now: string) => {
   const age = Date.parse(now) - Date.parse(exportedAt)
   return !(age <= STALE_AFTER_MS && age >= -FUTURE_SKEW_MS)
-}
-
-/** D1 だけが持つ物(移行の記録・D1 と miniflare の内部の表)。D1 の写しを取り込みファイルと比べるときに除く */
-export const isD1Only = (name: string) => name === 'd1_migrations' || name.startsWith('_cf_')
-
-export type ContentDigest = { rows: Record<string, { count: number; hash: string }>; schema: string[] }
-
-/**
- * 表ごとの行の数と hash・表・索引・トリガーの定義(写しの前後を比べる。_cf_ と自動の索引は除く。skip の名前の物と、その sqlite_sequence の行も除く)。
- * 除いた後に行の無い sqlite_sequence は表ごと比べない(移行 0010 の前の D1 では d1_migrations の番号のためだけにあり、取り込んだ先には無い)
- */
-export function contentDigest(sqlite: DatabaseSync, skip: (name: string) => boolean = () => false): ContentDigest {
-  const objects = (sqlite.prepare('SELECT type, name, sql FROM sqlite_master ORDER BY type, name').all() as { type: string; name: string; sql: string | null }[]).filter(
-    (o) => !o.name.startsWith('_cf_') && !o.name.startsWith('sqlite_autoindex_') && !skip(o.name),
-  )
-  const rows: ContentDigest['rows'] = {}
-  for (const t of objects.filter((o) => o.type === 'table')) {
-    const lines = (sqlite.prepare(`SELECT * FROM ${quote(t.name)}`).all() as Record<string, unknown>[])
-      .filter((r) => t.name !== 'sqlite_sequence' || !skip(String(r.name)))
-      .map((r) => JSON.stringify(r, (_k, v: unknown) => (v instanceof Uint8Array ? Buffer.from(v).toString('hex') : v)))
-      .sort()
-    rows[t.name] = { count: lines.length, hash: createHash('sha256').update(lines.join('\n')).digest('hex') }
-  }
-  const schema = objects.filter((o) => o.sql !== null).map((o) => `${o.type} ${o.name}: ${o.sql}`)
-  if (rows.sqlite_sequence?.count === 0) {
-    delete rows.sqlite_sequence
-    return { rows, schema: schema.filter((x) => !x.startsWith('table sqlite_sequence:')) }
-  }
-  return { rows, schema }
-}
-
-/** 2 つの contentDigest の違い(無ければ空) */
-export function digestDifferences(expected: ContentDigest, actual: ContentDigest, from: string, to: string): string[] {
-  const problems: string[] = []
-  for (const t of new Set([...Object.keys(expected.rows), ...Object.keys(actual.rows)])) {
-    const e = expected.rows[t]
-    const a = actual.rows[t]
-    if (!e || !a || e.hash !== a.hash) problems.push(`${t}: ${from} ${e?.count ?? '無し'} 行 / ${to} ${a?.count ?? '無し'} 行(中身の指紋が違う)`)
-  }
-  const eSchema = new Set(expected.schema)
-  const aSchema = new Set(actual.schema)
-  for (const s of eSchema) if (!aSchema.has(s)) problems.push(`${to}に無い定義: ${s.slice(0, 100)}`)
-  for (const s of aSchema) if (!eSchema.has(s)) problems.push(`${from}に無い定義: ${s.slice(0, 100)}`)
-  return problems
 }
 
 /** 書き出し・取り込みファイルの receipt_images の置いた画像(表の行から読む)。表か列が無ければ投げる(黙って 0 枚にしない) */

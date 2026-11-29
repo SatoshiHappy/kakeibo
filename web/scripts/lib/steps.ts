@@ -1,4 +1,4 @@
-// 手元の写しの手順の並びと失敗の扱い(基盤の表 BK)。backup(scripts/backup-d1.mjs)の D1 の道と DO の道が同じこの規則を使う
+// 手元の写しの手順の並びと失敗の扱い(基盤の表 BK)。backup(scripts/backup.mjs)の DO の道がこの規則を使う(D1 の道は 2026-11-30 に外した)
 import { existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 
