@@ -198,7 +198,7 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
     await send('GET', '/api/receipts')
     await send('GET', `/api/receipts/${id}`)
     await send('GET', `/api/receipts/${id}/images/1`)
-    await send('POST', `/api/receipts/${id}/read`)
+    await send('POST', `/api/receipts/${id}/read`, { reread: false })
     await send('DELETE', `/api/receipts/${id}`)
   })
 

@@ -117,6 +117,11 @@ export async function receiptAi(receiptId: number) {
 }
 
 /** レシートの読み取りの回を進める(読み取りの途中にほかの人が読み直した状態。口では同時に起こせない) */
+/** レシートの写真を、まだ置き場に置けていない状態にする(置くのが落ちた送信。口で作るには置き場を落とす差し替えが要る) */
+export async function unstoreImages(receiptId: number) {
+  await DB.prepare('UPDATE receipt_images SET stored_at = NULL WHERE receipt_id = ?').bind(receiptId).run()
+}
+
 export async function setReceiptAttempt(receiptId: number, attempt: number) {
   await DB.prepare('UPDATE receipts SET ai_attempt = ? WHERE id = ?').bind(attempt, receiptId).run()
 }

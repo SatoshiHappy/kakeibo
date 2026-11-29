@@ -111,6 +111,8 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
   // 読めなかった・手で入力する(V3)で入力を始めた後に読み取りが終わっても、入力を置き換えない。入れ替えるかは人が選ぶ
   const [held, setHeld] = useState(false)
   const [replaced, setReplaced] = useState(false)
+  // 読み直した回数(読めた → 読めたでも入力を作り直す)
+  const [generation, setGeneration] = useState(0)
   // 行が変わった描画のうちに直す(React の「前の描画の値を覚える」形。effect で直すと 1 回古い形で描く)
   const [seenRow, setSeenRow] = useState<string | undefined>(undefined)
   if (start?.row !== seenRow) {
@@ -156,12 +158,17 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
   const usable = replaced ? null : usableStored(start.row, stored, data.expense, data.paidFrom)
   return (
     <Editor
-      key={`${storeKey(mode)}:${row}`}
+      key={`${storeKey(mode)}:${row}:${generation}`}
       mode={mode}
       data={data}
       row={row}
       initial={usable ?? start.draft}
       restored={usable !== null}
+      onReread={() => {
+        setReplaced(true)
+        setHeld(false)
+        setGeneration((g) => g + 1)
+      }}
       onUseAi={
         keepV3
           ? () => {
@@ -199,8 +206,6 @@ function errorText(e: unknown): string {
     case 'receipt_already_saved':
     case 'saved_receipt':
       return 'このレシートはもう支出に保存されています(ほかの端末で保存したなど)。開き直してください。'
-    case 'already_read':
-      return 'このレシートはもう読めています。開き直してください。'
     case 'conflict':
       return 'ほかの端末で同時に読み直しています。少し待って開き直してください。'
     case 'images_not_stored':
@@ -222,6 +227,8 @@ function Editor(props: {
   restored: boolean
   /** V3 で入力中に読み取りが終わった。押すと AI の結果で入れ直す */
   onUseAi?: () => void
+  /** 読み直して、読み直した後の応答を取った(入力を作り直す) */
+  onReread?: () => void
   title: string
   back: Back
 }) {
@@ -312,10 +319,18 @@ function Editor(props: {
   const reread = useMutation({
     mutationFn: () => {
       if (mode.kind !== 'receipt') throw new Error('reread: 読み取り直すのはレシートの下書きだけ')
-      return api.request('POST /api/receipts/:id/read', { id: mode.receiptId })
+      return api.request('POST /api/receipts/:id/read', { id: mode.receiptId }, { reread: true })
     },
-    onSettled: () => refetchAfterSave({ queryKey: [formKey(mode)] }),
-    onError: (e) => setErrors([errorText(e)]),
+    // 読み直しは入力を捨てて、読み直した結果から始め直す(端末に残した入力も使わない = 表 V の脚注)。
+    // 口は読み終えてから応答するので、読み直した後の応答を取ってから入力を作り直す(読めた → 読めたでも作り直す)
+    onSuccess: async () => {
+      await refetchAfterSave({ queryKey: [formKey(mode)] })
+      props.onReread?.()
+    },
+    onError: (e) => {
+      setErrors([errorText(e)])
+      void refetchAfterSave({ queryKey: [formKey(mode)] })
+    },
   })
 
   const setItem = (k: string, patch: Partial<ItemDraft>) => setDraft((d) => ({ ...d, items: d.items.map((i) => (i.key === k ? { ...i, ...patch } : i)) }))
@@ -357,7 +372,7 @@ function Editor(props: {
                 : undefined
           }
         >
-          {row === 'V3' && (
+          {(row === 'V1' || row === 'V3') && (
             <button className="sbtn" type="button" disabled={busy} onClick={() => reread.mutate()}>
               {reread.isPending ? '読み直しています…' : '読み直す'}
             </button>

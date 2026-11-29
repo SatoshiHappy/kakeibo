@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { models } from '../worker/ai/model'
 import { accessToken, atTime, request, serveTestCerts } from './helpers'
 import { deleteUnsavedReceipt, restartRead, writeReadFailure, writeReadResult } from '../worker/db/receipts'
-import { addUser, receiptAi, receiptImageKeys, runWrites, setReceiptAttempt, setStoredAiResult } from './db'
+import { addUser, receiptAi, receiptImageKeys, runWrites, setReceiptAttempt, setStoredAiResult, unstoreImages } from './db'
 import { withStoreEnv } from './store-db'
 
 type Gen = ConstructorParameters<typeof MockLanguageModelV4>[0] extends infer O
@@ -58,7 +58,9 @@ async function upload(files: File[] = [jpeg()], clientRequestId = `r-${++seq}`) 
 }
 const auth = () => ({ 'cf-access-jwt-assertion': token })
 const get = (path: string) => request(path, { headers: auth() })
-const post = (path: string) => request(path, { method: 'POST', headers: auth() })
+/** 読み取りの口(表 RR。reread = 頼み方。既定は送った後に画面が裏で頼む読み) */
+const read = (id: number, reread = false) =>
+  request(`/api/receipts/${id}/read`, { method: 'POST', headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify({ reread }) })
 
 
 describe('段 7 の前に保存した読み取りの結果', () => {
@@ -160,28 +162,105 @@ describe('画像を送る', () => {
 describe('読み取り', () => {
   it('型どおりの応答は読めたになり、結果が残る', async () => {
     const { id } = await (await upload()).json<{ id: number }>()
-    const res = await post(`/api/receipts/${id}/read`)
+    const res = await read(id)
     expect(res.status).toBe(200)
     const body = await res.json<{ read: string; result: typeof goodRead; model: string }>()
     expect(body.read).toBe('read')
     expect(body.result.items[0]?.name).toBe('牛乳')
     expect(body.model).toBe('anthropic/claude-sonnet-5-5')
   })
-  it('読めたものはもう一度読まない', async () => {
-    const { id } = await (await upload()).json<{ id: number }>()
-    await post(`/api/receipts/${id}/read`)
-    expect((await post(`/api/receipts/${id}/read`)).status).toBe(409)
+  describe('表 RR 読み取りの口の 1 回目の tx', () => {
+    const errorOf = async (res: Response) => ({ status: res.status, error: (await res.json<{ error: string }>()).error })
+    const saveFrom = (receiptId: number) =>
+      request('/api/expenses', {
+        method: 'POST',
+        headers: { ...auth(), 'content-type': 'application/json' },
+        body: JSON.stringify({ clientRequestId: `rr-save-${++seq}`, receiptId, occurredOn: '2026-11-01', storeName: '店', paymentMethod: 'household_other', fromAssetId: null, items: [{ name: null, itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }], adjustments: [] }),
+      })
+    it('RR1 レシートが無い → 404 not_found(頼み方によらない)', async () => {
+      expect(await errorOf(await read(999_999, false))).toEqual({ status: 404, error: 'not_found' })
+      expect(await errorOf(await read(999_999, true))).toEqual({ status: 404, error: 'not_found' })
+    })
+    it('RR2 保存済み → 409 saved_receipt で外の AI を呼ばない(頼み方・表示によらない)', async () => {
+      const { id } = await (await upload()).json<{ id: number }>()
+      expect((await read(id)).status).toBe(200)
+      expect((await saveFrom(id)).status).toBe(201)
+      vi.mocked(models.languageModel).mockClear()
+      expect(await errorOf(await read(id, true))).toEqual({ status: 409, error: 'saved_receipt' })
+      expect(await errorOf(await read(id, false))).toEqual({ status: 409, error: 'saved_receipt' })
+      expect(models.languageModel).not.toHaveBeenCalled()
+      expect((await receiptAi(id)).attempt).toBe(1)
+    })
+    it('RR3 写真が全部置けていない → 409 images_not_stored(頼み方によらない)', async () => {
+      const { id } = await (await upload()).json<{ id: number }>()
+      await unstoreImages(id)
+      expect(await errorOf(await read(id, false))).toEqual({ status: 409, error: 'images_not_stored' })
+      expect(await errorOf(await read(id, true))).toEqual({ status: 409, error: 'images_not_stored' })
+    })
+    it('RR4 読み取り中 → 今の回を読む(回を進めない。頼み方によらない)', async () => {
+      for (const reread of [false, true]) {
+        const { id } = await (await upload()).json<{ id: number }>()
+        expect((await read(id, reread)).status).toBe(200)
+        expect(await receiptAi(id)).toMatchObject({ attempt: 1, status: 'read' })
+      }
+    })
+    it('RR5 読めなかった・時間切れ → 回を 1 進めて読む(頼み方によらない)', async () => {
+      for (const reread of [false, true]) {
+        ai.doGenerate = textResult('broken')
+        const failed = (await (await upload()).json<{ id: number }>()).id
+        await read(failed)
+        ai.doGenerate = textResult(JSON.stringify(goodRead))
+        expect(((await (await read(failed, reread)).json()) as { read: string }).read).toBe('read')
+        expect((await receiptAi(failed)).attempt).toBe(2)
+        // 時間切れ(読み取り待ちのまま 5 分を超えた)
+        const timedOut = (await (await upload()).json<{ id: number }>()).id
+        const later = new Date(Date.now() + 6 * 60_000)
+        vi.useFakeTimers({ now: later, toFake: ['Date'] })
+        expect((await read(timedOut, reread)).status).toBe(200)
+        vi.useRealTimers()
+        expect(await receiptAi(timedOut)).toMatchObject({ attempt: 2, status: 'read' })
+      }
+    })
+    it('RR6 読めた・自動(送った後の読み)→ 409 already_read で読み直さない(送り直しで外の AI を 2 回呼ばない)', async () => {
+      const { id } = await (await upload()).json<{ id: number }>()
+      await read(id)
+      vi.mocked(models.languageModel).mockClear()
+      expect(await errorOf(await read(id, false))).toEqual({ status: 409, error: 'already_read' })
+      expect(models.languageModel).not.toHaveBeenCalled()
+      expect((await receiptAi(id)).attempt).toBe(1)
+    })
+    it('RR7 読めた・人(「読み直す」)→ 回を 1 進めて読み、新しい読みに置き換える', async () => {
+      const { id } = await (await upload()).json<{ id: number }>()
+      await read(id)
+      ai.doGenerate = textResult(JSON.stringify({ ...goodRead, storeName: '読み直した店' }))
+      const body = (await (await read(id, true)).json()) as { read: string; result: { storeName: string } }
+      expect(body).toMatchObject({ read: 'read', result: { storeName: '読み直した店' } })
+      expect((await receiptAi(id)).attempt).toBe(2)
+    })
+    it('RR7 読み直しが読めなかった → 前の読みは残さず読めなかった(種類つき)', async () => {
+      const { id } = await (await upload()).json<{ id: number }>()
+      await read(id)
+      ai.doGenerate = textResult('broken')
+      expect((await (await read(id, true)).json()) as { read: string; result: unknown }).toMatchObject({ read: 'failed', result: null })
+    })
+    it('体が読めない(reread が真偽でない・無い)は 400', async () => {
+      const { id } = await (await upload()).json<{ id: number }>()
+      for (const body of [undefined, '{}', JSON.stringify({ reread: 'yes' })]) {
+        const res = await request(`/api/receipts/${id}/read`, { method: 'POST', headers: { ...auth(), 'content-type': 'application/json' }, body })
+        expect(res.status).toBe(400)
+      }
+    })
   })
   it('型に合わない応答は読めなかった(invalid_output)', async () => {
     ai.doGenerate = textResult('{"nope":1}')
     const { id } = await (await upload()).json<{ id: number }>()
-    const body = await (await post(`/api/receipts/${id}/read`)).json<{ read: string; errorKind: string }>()
+    const body = await (await read(id)).json<{ read: string; errorKind: string }>()
     expect(body).toMatchObject({ read: 'failed', errorKind: 'invalid_output' })
   })
   it('一覧に無い商品カテゴリを選んだ応答は読めなかった(invalid_output)', async () => {
     ai.doGenerate = textResult(JSON.stringify({ ...goodRead, items: [{ ...goodRead.items[0], itemCategoryId: 999 }] }))
     const { id } = await (await upload()).json<{ id: number }>()
-    const body = await (await post(`/api/receipts/${id}/read`)).json<{ errorKind: string }>()
+    const body = await (await read(id)).json<{ errorKind: string }>()
     expect(body.errorKind).toBe('invalid_output')
   })
   it('在庫の品物: 渡した一覧(やめていない品物)に当たれば残す。無い品物・返品の商品は外し、個数が無ければ 1', async () => {
@@ -207,7 +286,7 @@ describe('読み取り', () => {
       return textResult(JSON.stringify({ ...goodRead, items }))
     }
     const { id } = await (await upload()).json<{ id: number }>()
-    const body = await (await post(`/api/receipts/${id}/read`)).json<{ read: string; result: { items: { stockItemId: number | null; stockQuantity: number | null }[] } }>()
+    const body = await (await read(id)).json<{ read: string; result: { items: { stockItemId: number | null; stockQuantity: number | null }[] } }>()
     expect(body.read).toBe('read')
     expect(body.result.items.map((i) => [i.stockItemId, i.stockQuantity])).toEqual([[live, 2], [live, 1], [null, null], [null, null]])
     expect(prompt).toContain(`${live}: 洗剤-`)
@@ -222,7 +301,7 @@ describe('読み取り', () => {
       return textResult(JSON.stringify({ ...goodRead, items: [{ ...goodRead.items[0], itemCategoryId: sid }] }))
     }
     const { id } = await (await upload()).json<{ id: number }>()
-    const body = await (await post(`/api/receipts/${id}/read`)).json<{ errorKind: string }>()
+    const body = await (await read(id)).json<{ errorKind: string }>()
     expect(prompt).toContain('1: 食費')
     expect(prompt).not.toContain(`${sid}: 貯蓄から`)
     expect(body.errorKind).toBe('invalid_output')
@@ -232,15 +311,15 @@ describe('読み取り', () => {
       throw new APICallError({ message: 'rate', url: 'x', requestBodyValues: {}, statusCode: 429, isRetryable: false })
     }
     const { id } = await (await upload()).json<{ id: number }>()
-    const body = await (await post(`/api/receipts/${id}/read`)).json<{ errorKind: string }>()
+    const body = await (await read(id)).json<{ errorKind: string }>()
     expect(body.errorKind).toBe('quota')
   })
   it('読めなかったものは読み直すと回が 1 増える', async () => {
     ai.doGenerate = textResult('broken')
     const { id } = await (await upload()).json<{ id: number }>()
-    await post(`/api/receipts/${id}/read`)
+    await read(id)
     ai.doGenerate = textResult(JSON.stringify(goodRead))
-    const body = await (await post(`/api/receipts/${id}/read`)).json<{ read: string }>()
+    const body = await (await read(id)).json<{ read: string }>()
     expect(body.read).toBe('read')
     expect((await receiptAi(id)).attempt).toBe(2)
   })
@@ -251,7 +330,7 @@ describe('読み取り', () => {
       await setReceiptAttempt(id, 2)
       return textResult(JSON.stringify(goodRead))
     }
-    expect((await post(`/api/receipts/${id}/read`)).status).toBe(200)
+    expect((await read(id)).status).toBe(200)
     expect(await receiptAi(id)).toMatchObject({ status: 'waiting', result: null })
   })
   it('読む間に捨てて作り直しても、新しいレシートは別の id で、捨てたレシートの読みを書かない(404)', async () => {
@@ -263,14 +342,14 @@ describe('読み取り', () => {
       again = (await (await upload()).json<{ id: number }>()).id
       return textResult(JSON.stringify(goodRead))
     }
-    expect((await post(`/api/receipts/${id}/read`)).status).toBe(404)
+    expect((await read(id)).status).toBe(404)
     expect(again).not.toBe(id)
     expect(await receiptAi(again)).toMatchObject({ status: 'waiting', attempt: 1, result: null })
   })
   it('送信の ID が違う(読んだ後に作り直した別の)レシートは読み直さない', async () => {
     ai.doGenerate = textResult('broken')
     const { id } = await (await upload()).json<{ id: number }>()
-    await post(`/api/receipts/${id}/read`)
+    await read(id)
     await runWrites(restartRead({ id, clientRequestId: 'r-other' }, 1, '2026-11-26T00:00:00Z'))
     expect(await receiptAi(id)).toMatchObject({ status: 'failed', attempt: 1 })
   })
@@ -304,7 +383,7 @@ describe('下書きの一覧(撮る画面。データと照合 §4.6)', () => {
   it('読めた下書きは店名・印字の合計・写真の枚数を添え、読み取り中は店名と合計が null', async () => {
     const a = (await (await upload([jpeg(), jpeg()])).json<{ id: number }>()).id
     const b = (await (await upload([jpeg()])).json<{ id: number }>()).id
-    expect((await post(`/api/receipts/${a}/read`)).status).toBe(200)
+    expect((await read(a)).status).toBe(200)
     const list = await drafts()
     expect(list.find((d) => d.id === a)).toMatchObject({ read: 'read', storeName: 'テストストア', printedTotal: 216, imageCount: 2 })
     expect(list.find((d) => d.id === b)).toMatchObject({ read: 'reading', storeName: null, printedTotal: null, imageCount: 1 })
@@ -312,7 +391,7 @@ describe('下書きの一覧(撮る画面。データと照合 §4.6)', () => {
   it('読めなかった下書きは種類(表 R の R4)を添え、読めた・読み取り中は null', async () => {
     ai.doGenerate = textResult('これは JSON ではない')
     const id = (await (await upload()).json<{ id: number }>()).id
-    await post(`/api/receipts/${id}/read`)
+    await read(id)
     const waiting = (await (await upload()).json<{ id: number }>()).id
     const list = await drafts()
     expect(list.find((d) => d.id === id)).toMatchObject({ read: 'failed', errorKind: 'invalid_output' })
@@ -321,7 +400,7 @@ describe('下書きの一覧(撮る画面。データと照合 §4.6)', () => {
   it('店名が空文字(読めなかった)なら null', async () => {
     ai.doGenerate = textResult(JSON.stringify({ ...goodRead, storeName: '', printedTotal: null }))
     const id = (await (await upload()).json<{ id: number }>()).id
-    await post(`/api/receipts/${id}/read`)
+    await read(id)
     expect((await drafts()).find((d) => d.id === id)).toMatchObject({ read: 'read', storeName: null, printedTotal: null })
   })
 })

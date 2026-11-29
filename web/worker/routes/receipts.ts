@@ -14,6 +14,7 @@ import { activeStockItems } from '../db/stock_items'
 import { readDisplay } from '../domain/receipts'
 import { presentReceipt, receiptDetail } from '../services/receipts'
 import { readForm } from '../http/form'
+import { readReceiptBody } from '../../shared/contracts/inputs'
 import { must } from '../../shared/must'
 
 const MAX_IMAGES = 10
@@ -101,21 +102,25 @@ receipts.get('/:id{[0-9]+}/images/:position{[0-9]+}', async (c) => {
   return new Response(obj.body, { headers })
 })
 
-// 読み取り(R3): 読み取り待ちならその回を読む。読めなかった(時間切れを含む)なら回を 1 増やして読み直す(§2.1)。
-// 1 回目の tx で確かめて回を決め、R2・外の AI を待ち、2 回目の tx で今の回の応答だけを書く(読む間の作り直し・遅れた前の回は書く文の照らしで 0 行)
+// 読み取り(R3): 1 回目の tx で表 RR(データと照合 §2.1)のとおりに断るか回を決め(読み取り待ちならその回を読む。読めなかった・時間切れと、
+// 人が頼んだ読めたものの読み直しは回を 1 増やす)、R2・外の AI を待ち、2 回目の tx で今の回の応答だけを書く(読む間の作り直し・遅れた前の回は書く文の照らしで 0 行)
 receipts.post('/:id{[0-9]+}/read', async (c) => {
   const db = c.var.db
   const id = Number(c.req.param('id'))
+  const parsed = readReceiptBody.safeParse(await c.req.json().catch(() => undefined))
+  if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
+  const { reread } = parsed.data
   const startedAt = nowIso()
   const r = transact(db, (t) => {
     const [[row], images] = t.run(receiptRow(id), imagesOf(id))
     if (!row) return t.refuse('not_found')
     const ref = { id, clientRequestId: row.client_request_id }
+    if (row.entry_id !== null) return t.refuse('saved_receipt')
     if (images.some((i) => i.stored_at === null)) return t.refuse('images_not_stored')
     const display = readDisplay(row.ai_status, row.ai_requested_at, new Date())
-    if (display === 'read') return t.refuse('already_read')
+    if (display === 'read' && !reread) return t.refuse('already_read')
     let attempt = row.ai_attempt
-    if (display === 'failed' || display === 'timed_out') {
+    if (display !== 'reading') {
       t.run(restartRead(ref, attempt, startedAt))
       attempt += 1
     }

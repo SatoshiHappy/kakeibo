@@ -2,6 +2,7 @@
 // - 保存の応答だけが落ちた後に直して押し直すと、直した内容で保存される(送り直しは reused → PUT)
 // - 支出を直す画面は、端末に残った古い応答でなく、開いた後に取った値から始める
 // - 手で入力している途中に読み取りが終わっても、入力を置き換えない
+// - 読めたレシートの「読み直す」は、直していた入力を捨てて読み直した結果から始め直す
 import { expect, test, type Page } from '@playwright/test'
 import { deleteExpense } from './expenses'
 
@@ -110,4 +111,44 @@ test('手で入力している途中に読み取りが終わっても入力は�
   await expect(page.getByLabel('店')).toHaveValue('手で入れた店')
   await swap.click()
   await expect(page.getByLabel('店')).toHaveValue('AI の店')
+})
+
+test('RR7 読めたレシートの「読み直す」: 直していた入力を捨てて、読み直した結果から始め直す(表 V の V1)', async ({ page }) => {
+  await page.goto('/capture')
+  let store = 'AI の店'
+  const receipt = () => ({
+    id: 999002,
+    uploadedAt: '2026-11-16T00:00:00Z',
+    read: 'read',
+    errorKind: null,
+    model: 'anthropic/claude-sonnet-5-5',
+    result: {
+      storeName: store,
+      purchasedOn: '2026-11-15',
+      paymentMethod: 'household_other', fromAssetId: null,
+      items: [{ name: '牛乳', baseAmount: 238, taxRate: 8, itemCategoryId: 1, stockItemId: null, stockQuantity: null }],
+      adjustments: [],
+      printedTotal: 238,
+    },
+    expenseId: null,
+    images: [{ position: 1, stored: true }],
+  })
+  await page.route('**/api/expense-form?receipt=999002', async (route) => {
+    const real = (await (await route.fetch({ url: route.request().url().replace(/\?.*$/, '') })).json()) as Record<string, unknown>
+    await route.fulfill({ json: { ...real, receipt: receipt() } })
+  })
+  await page.route('**/api/receipts/999002/images/*', (route) => route.fulfill({ status: 404, json: { error: 'not_found' } }))
+  const asked: unknown[] = []
+  await page.route('**/api/receipts/999002/read', async (route) => {
+    asked.push(route.request().postDataJSON())
+    store = '読み直した店'
+    await route.fulfill({ json: receipt() })
+  })
+  await page.goto('/receipts/999002')
+  await expect(page.getByLabel('店')).toHaveValue('AI の店')
+  await page.getByLabel('店').fill('直した店')
+  await page.getByRole('button', { name: '読み直す' }).click()
+  await expect(page.getByLabel('店')).toHaveValue('読み直した店')
+  expect(asked).toEqual([{ reread: true }])
+  await expect(page.getByRole('button', { name: '読み直す' })).toBeEnabled()
 })

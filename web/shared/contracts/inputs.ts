@@ -167,6 +167,8 @@ export const updateRecurringBody = z.strictObject({ ...recurringFields, nextOn: 
 
 export const contributionBody = z.strictObject({ fromMonth: month, contribution: z.number().int().min(0).max(CONTRIBUTION_MAX).nullable() })
 /** 家計の口座の今日(日本時間)の残高の更新(表 AD。§1.23) */
+/** 読み取りの頼み方(データと照合の表 RR): false = 送った後に画面が裏で頼む・true = 人が「読み直す」を押した */
+export const readReceiptBody = z.strictObject({ reread: z.boolean() })
 export const accountBalanceBody = z.strictObject({ amount: z.number().int().min(0).max(BALANCE_MAX) })
 /** もしもの時のお金(§1.26。世帯で 1 つの額) */
 export const emergencyFundBody = z.strictObject({ amount: z.number().int().min(0).max(CONTRIBUTION_MAX) })

@@ -23,7 +23,7 @@ test('下書き(読めなかった)を手で入れて保存 → 支出を直す 
   })
   expect(up.status()).toBe(201)
   const { id: receiptId } = (await up.json()) as { id: number }
-  await page.request.post(`/api/receipts/${receiptId}/read`, { headers: { origin } })
+  await page.request.post(`/api/receipts/${receiptId}/read`, { headers: { origin }, data: { reread: false } })
   const store = `E2E 店 ${info.project.name}`
   try {
     // V3: 読めなかった下書き
