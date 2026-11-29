@@ -2,7 +2,7 @@
 // 毎日 1 回の Cron Trigger(scheduled)から呼ぶ。HTTP の口は持たない(Access と §3.1 の判定を外す経路を作らない)
 import { buildPushPayload, type VapidKeys } from '@block65/webcrypto-web-push'
 import { deleteSubscription, listSubscriptions } from './db/push_subscriptions'
-import { run, type Db } from './db/run'
+import { run, transactOk, type Db } from './db/run'
 import { clearAlerted, markAlerted } from './db/stock_items'
 import { stockOverview, type StockOverviewItem } from './services/stock'
 import { nowIso } from '../shared/dates'
@@ -33,7 +33,7 @@ export function alertLine(item: { name: string; status: StockStatus }) {
 /** 表 N。書いてから送る(同じ判定が 2 回走っても 2 通にならない) */
 export async function runStockAlerts(env: Bindings, db: Db, now: Date): Promise<AlertRun> {
   const vapid = vapidKeys(env)
-  const items = (await stockOverview(db, now)).filter((i): i is StockOverviewItem & { status: StockStatus } => i.status !== null) // やめた品物は掛けない
+  const items = transactOk(db, (t) => stockOverview(t, now)).filter((i): i is StockOverviewItem & { status: StockStatus } => i.status !== null) // やめた品物は掛けない
   const n1 = items.filter((i) => i.status.state === 'soon' && !i.alerted)
   const n3 = items.filter((i) => i.status.state === 'ok' && i.alerted)
   const out: AlertRun = { alerted: [], cleared: n3.map((i) => i.id), sent: 0, removed: 0, failed: 0 }

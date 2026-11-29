@@ -14,7 +14,7 @@ import { methodLabels } from '../db/payment_methods'
 import { paidFromChoices, paidFromReads } from '../services/paidFrom'
 import { itemCategoriesWithRole } from '../db/reads/expenses'
 import { itemCategoryPrefs, trendPoints } from '../db/reads/master'
-import { all, first, run } from '../db/run'
+import { all, first, run, transactOk } from '../db/run'
 import { itemCategoryAmounts } from '../services/itemCategories'
 import { must } from '../../shared/must'
 
@@ -118,7 +118,7 @@ master.put('/budgets', async (c) => {
 master.get('/summary', async (c) => {
   const m = month.safeParse(c.req.query('month'))
   if (!m.success) return c.json({ error: 'invalid_month' }, 400)
-  return c.json({ month: m.data, itemCategories: await itemCategoryAmounts(c.var.db, { start: `${m.data}-01`, months: 1 }, m.data) })
+  return c.json({ month: m.data, itemCategories: transactOk(c.var.db, (t) => itemCategoryAmounts(t, { start: `${m.data}-01`, months: 1 }, m.data)) })
 })
 
 // 商品カテゴリごとの総計(§4.4): year を渡せばその年、渡さなければ通算
@@ -128,7 +128,7 @@ master.get('/summary/totals', async (c) => {
   const year = q.data.year
   const range = year === undefined ? null : ({ start: `${year}-01-01`, months: 12 } as const)
   // firstYear: 記録のいちばん古い年(画面が去年より前の年を選べるように。記録が無ければ null)
-  const [itemCategories, oldest] = await Promise.all([itemCategoryAmounts(c.var.db, range, null), first(c.var.db, firstOccurredOn())])
+  const [itemCategories, oldest] = transactOk(c.var.db, (t) => [itemCategoryAmounts(t, range, null), t.first(firstOccurredOn())] as const)
   return c.json({ year: year === undefined ? null : Number(year), firstYear: oldest?.d ? Number(oldest.d.slice(0, 4)) : null, itemCategories })
 })
 
@@ -136,14 +136,16 @@ master.get('/summary/totals', async (c) => {
 master.get('/summary/trend', async (c) => {
   const q = trendQuery.safeParse({ from: c.req.query('from'), to: c.req.query('to') })
   if (!q.success || q.data.from > q.data.to) return c.json({ error: 'invalid_range' }, 400)
-  const results = await all(c.var.db, trendPoints(q.data.from, q.data.to))
-  // 推移の画面を 1 回で出す(データと照合 §4.1): 最後の月の §4.2(表 G の予算)と商品カテゴリの名前
-  const [lastMonth, names, saved] = await Promise.all([
-    itemCategoryAmounts(c.var.db, { start: `${q.data.to}-01`, months: 1 }, q.data.to),
-    all(c.var.db, itemCategoryNames()),
+  const thisMonth = jstDate().slice(0, 7)
+  const { from, to } = q.data
+  const [results, lastMonth, names, saved] = transactOk(c.var.db, (t) => [
+    t.all(trendPoints(from, to)),
+    // 推移の画面を 1 回で出す(データと照合 §4.1): 最後の月の §4.2(表 G の予算)と商品カテゴリの名前
+    itemCategoryAmounts(t, { start: `${to}-01`, months: 1 }, to),
+    t.all(itemCategoryNames()),
     // へそくりの累計の線(表 I)。期間の月のうち数え始めから今月までの点(累計は期間の前の分も含む)
-    readSavingsMonths(c.var.db, jstDate().slice(0, 7)),
-  ])
+    readSavingsMonths(t, thisMonth),
+  ] as const)
   const savings = saved.filter((m) => m.month >= q.data.from && m.month <= q.data.to)
   return c.json({ from: q.data.from, to: q.data.to, points: results, lastMonth, itemCategories: names, savings, savingsTotal: savingsOf(saved).total })
 })

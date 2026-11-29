@@ -6,7 +6,7 @@ import { receiptDetail } from '../services/receipts'
 import { expenseFormQuery } from '../../shared/contracts/inputs'
 import { methodsWithCardCompatible } from '../db/payment_methods'
 import { itemCategoriesWithRole } from '../db/reads/expenses'
-import { run } from '../db/run'
+import { ok, transact } from '../db/run'
 import { stockChoices } from '../db/stock_items'
 import { paidFromChoices, paidFromReads } from '../services/paidFrom'
 
@@ -15,18 +15,22 @@ export const expenseForm = new Hono<AppEnv>()
 expenseForm.get('/', async (c) => {
   const q = expenseFormQuery.safeParse({ receipt: c.req.query('receipt'), expense: c.req.query('expense') })
   if (!q.success) return c.json({ error: 'invalid_query' }, 400)
-  const db = c.var.db
-
-  const expense = q.data.expense === undefined ? null : await expenseDetail(db, q.data.expense)
-  if (q.data.expense !== undefined && !expense) return c.json({ error: 'not_found' }, 404)
-  const receiptId = q.data.receipt ?? expense?.receiptId ?? null
-  const receipt = receiptId === null ? null : await receiptDetail(db, receiptId)
-  if (q.data.receipt !== undefined && !receipt) return c.json({ error: 'not_found' }, 404)
-
+  const { expense: expenseId, receipt: receiptQuery } = q.data
+  const now = new Date()
+  const r = transact(c.var.db, (t) => {
+    const expense = expenseId === undefined ? null : expenseDetail(t, expenseId)
+    if (expenseId !== undefined && !expense) return t.refuse('not_found')
+    const receiptId = receiptQuery ?? expense?.receiptId ?? null
+    const receipt = receiptId === null ? null : receiptDetail(t, receiptId, now)
+    if (receiptQuery !== undefined && !receipt) return t.refuse('not_found')
+    return ok({ expense, receipt, lists: t.run(itemCategoriesWithRole(), methodsWithCardCompatible(), stockChoices(), ...paidFromReads()) })
+  })
+  if (!r.ok) return c.json({ error: r.error }, 404)
+  const { expense, receipt } = r.value
+  const [itemCategories, methods, stockItems, selectable, walletRows] = r.value.lists
   // やめた商品カテゴリ・品物は、直す支出に今付いているものだけ選べる(§1.6)
   const usedItemCategories = new Set(expense?.items.map((i) => i.itemCategoryId) ?? [])
   const usedStock = new Set(expense?.items.map((i) => i.stockItemId).filter((v) => v !== null) ?? [])
-  const [itemCategories, methods, stockItems, selectable, walletRows] = await run(db, itemCategoriesWithRole(), methodsWithCardCompatible(), stockChoices(), ...paidFromReads())
   const choices = paidFromChoices(selectable, walletRows, c.get('user').id)
   return c.json({
     itemCategories: itemCategories

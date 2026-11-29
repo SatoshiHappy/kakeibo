@@ -2,15 +2,15 @@
 import { contributionAmounts } from '../db/contribution_amounts'
 import { contributionPayments } from '../db/contribution_payments'
 import { advances, extras } from '../db/reads/contributions'
-import { run, type Db } from '../db/run'
+import type { Tx } from '../db/run'
 import { members } from '../db/users'
 import { contributionAt } from '../../shared/contributions'
 import { extrasTotalOf, extraShares, nextContribution, nextMonth, pendingExtraShares, recordedContributions } from '../domain/contributions'
 import { kindsWith } from '../../shared/kinds'
 
 /** 全部の人の表 TR の行(m)と、記録に書くその人の上乗せの和(extrasTotal)・まだ振り込まれていない上乗せ(pendingExtras。表 AB)。後の 2 つは応答に出さない */
-export async function contributionsView(db: Db) {
-  const [people, payments, advanceRows, amountRows, extraRows] = await run(db, members(), contributionPayments(), advances(), contributionAmounts(), extras(kindsWith('topUp')))
+export function contributionsView(t: Tx) {
+  const [people, payments, advanceRows, amountRows, extraRows] = t.run(members(), contributionPayments(), advances(), contributionAmounts(), extras(kindsWith('topUp')))
   const amountsOf = (userId: number) => amountRows.filter((r) => r.user_id === userId).map((r) => ({ fromMonth: r.from_month, amount: r.amount }))
   // 表 TX: 特別費を、その月に効く負担額の比で人ごとに分ける(誰が払ったかによらない)
   const shares = extraShares(

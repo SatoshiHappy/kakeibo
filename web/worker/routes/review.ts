@@ -25,17 +25,14 @@ import {
   searchStatementRowsForExpense,
   searchExpensesForStatementRow,
 } from '../db/reads/review'
-import { all, first, run, type Db } from '../db/run'
+import { all, first, run, transactOk, type Db } from '../db/run'
 import { presentStatementRow, reviewItems } from '../services/review'
 
 export const review = new Hono<AppEnv>()
 
 review.get('/', async (c) => {
-  const db = c.var.db
-  const [items, methods] = await Promise.all([
-    reviewItems(db, matchWindowDays(c.env)),
-    all(db, methodLabels()),
-  ])
+  const w = matchWindowDays(c.env)
+  const [items, methods] = transactOk(c.var.db, (t) => [reviewItems(t, w), t.all(methodLabels())] as const)
   return c.json({ items, paymentMethods: methods })
 })
 

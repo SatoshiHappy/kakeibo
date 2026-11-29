@@ -21,7 +21,7 @@ import { markFirstSaved } from '../db/receipts'
 import { insertHistory } from '../db/entry_history'
 import { historyBy } from '../http/via'
 import { itemCategoriesWithRole, expensesInMonth, itemCategoriesInMonth, receiptForSave } from '../db/reads/expenses'
-import { all, first, run, type Db } from '../db/run'
+import { all, first, run, transactOk, type Db } from '../db/run'
 import { stockRetirements } from '../db/stock_items'
 import { expenseDetail, presentRow } from '../services/expenses'
 import { must } from '../../shared/must'
@@ -88,7 +88,8 @@ expenses.get('/', async (c) => {
 })
 
 expenses.get('/:id{[0-9]+}', async (c) => {
-  const detail = await expenseDetail(c.var.db, Number(c.req.param('id')))
+  const id = Number(c.req.param('id'))
+  const detail = transactOk(c.var.db, (t) => expenseDetail(t, id))
   return detail ? c.json(detail) : c.json({ error: 'not_found' }, 404)
 })
 

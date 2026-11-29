@@ -1,7 +1,7 @@
 // 要求ごとの本体の tx の回数(基盤 §9.2 の確かめ方 1。S2.5c): 契約のキーごとに期待の値を並べ、本体の DB の仕事が tx 1 回(か 0 回)であることを確かめる。
 // 'R3' = 外を待つ API(tx → 待つ → tx。数えない)、'まだ' = 1 回の形に移していない API(移したら数と呼び方を書く。'まだ' が 0 件で S2.5c の完了)。
 // 入口(worker/auth.ts の storeEntry)が users を引く tx はちょうど 1 回で、本体の数から除く
-import { beforeAll, describe, expect, it } from 'vitest'
+import { assert, beforeAll, describe, expect, it } from 'vitest'
 import type { ContractKey } from '../shared/contracts'
 import { txStartedForTest } from '../worker/db/run'
 import { accessToken, request, serveTestCerts } from './helpers'
@@ -30,18 +30,33 @@ async function newRecurring() {
   const list = await (await request('/api/recurring', { headers: auth() })).json<{ items: { id: number; updatedAt: string }[] }>()
   return { id, updatedAt: list.items.find((i) => i.id === id)?.updatedAt }
 }
+/** 自分の振込の行(準備。負担額を入れてから読む) */
+async function myContribution() {
+  const me = await (await request('/api/me', { headers: auth() })).json<{ id: number }>()
+  await request(`/api/contributions/${me.id}`, json('PUT', { fromMonth: '2026-11', contribution: 1000 }))
+  const view = await (await request('/api/contributions', { headers: auth() })).json<{ members: { userId: number; next: { month: string } | null; payments: { month: string; createdAt: string }[] }[] }>()
+  const mine = view.members.find((m) => m.userId === me.id)
+  assert(mine)
+  return { id: me.id, ...mine }
+}
+/** 支出を 1 つ作って id を返す(準備) */
+async function newExpense() {
+  const body = { clientRequestId: `tx-count-e-${++seq}`, receiptId: null, occurredOn: '2026-11-10', storeName: '店', paymentMethod: 'rakuten_card', fromAssetId: null, items: [{ name: 'a', itemCategoryId: 1, taxRate: null, baseAmount: 300 }], adjustments: [] }
+  return (await (await request('/api/expenses', json('POST', body))).json<{ id: number }>()).id
+}
 const RECURRING = { name: '家賃', itemCategoryId: 4, amount: 50000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 20, nextOn: '2030-01-20' }
 const SUBSCRIPTION = { endpoint: 'https://push.example.com/tx-count', keys: { p256dh: 'p', auth: 'a' } }
 
-type Expected = { body: 0 | 1; call: () => Promise<Response> } | 'R3' | 'まだ'
+/** status = 数える要求の応答の状態(既定は 2xx。準備の要らない 404 の道でも本体の tx は 1 回) */
+type Expected = { body: 0 | 1; call: () => Promise<Response>; status?: number } | 'R3' | 'まだ'
 const EXPECTED: Record<ContractKey, Expected> = {
   'GET /api/me': { body: 0, call: () => get('/api/me') },
   'POST /api/mcp': 'まだ', // MCP の外の口は本体が DB に触れない(0)。中のツールは呼ぶ API と同じに数える
-  'GET /api/home': 'まだ',
-  'POST /api/account/balance': 'まだ',
+  'GET /api/home': { body: 1, call: () => get('/api/home?month=2026-11') },
+  'POST /api/account/balance': { body: 1, call: () => send('POST', '/api/account/balance', { amount: 100000 }) },
   'GET /api/expense-form': { body: 1, call: () => get('/api/expense-form') },
   'GET /api/expenses': { body: 1, call: () => get('/api/expenses?month=2026-11') },
-  'GET /api/expenses/:id': 'まだ',
+  'GET /api/expenses/:id': { body: 1, call: async () => get(`/api/expenses/${await newExpense()}`) },
   'POST /api/expenses': 'まだ',
   'PUT /api/expenses/:id': 'まだ',
   'PATCH /api/expenses/:id/items/:position': 'まだ',
@@ -54,9 +69,9 @@ const EXPECTED: Record<ContractKey, Expected> = {
   'GET /api/prefs': { body: 1, call: () => get('/api/prefs?month=2026-11') },
   'PUT /api/budgets': 'まだ',
   'GET /api/summary': { body: 1, call: () => get('/api/summary?month=2026-11') },
-  'GET /api/summary/totals': 'まだ',
-  'GET /api/summary/trend': 'まだ',
-  'GET /api/stock': 'まだ',
+  'GET /api/summary/totals': { body: 1, call: () => get('/api/summary/totals') },
+  'GET /api/summary/trend': { body: 1, call: () => get('/api/summary/trend?from=2026-01&to=2026-11') },
+  'GET /api/stock': { body: 1, call: () => get('/api/stock') },
   'POST /api/stock': 'まだ',
   'PATCH /api/stock/:id': 'まだ',
   'POST /api/stock/:id/use': 'まだ',
@@ -75,13 +90,30 @@ const EXPECTED: Record<ContractKey, Expected> = {
     },
   },
   'DELETE /api/recurring/:id': { body: 1, call: async () => send('DELETE', `/api/recurring/${(await newRecurring()).id}`) },
-  'GET /api/contributions': 'まだ',
-  'PUT /api/contributions/:userId': 'まだ',
-  'PUT /api/contributions/wedding-fund': 'まだ',
-  'PUT /api/contributions/emergency-fund': 'まだ',
-  'POST /api/contributions/:userId/payments': 'まだ',
-  'DELETE /api/contributions/:userId/payments/:month': 'まだ',
-  'GET /api/review': 'まだ',
+  'GET /api/contributions': { body: 1, call: () => get('/api/contributions') },
+  'PUT /api/contributions/:userId': { body: 1, call: async () => send('PUT', `/api/contributions/${(await myContribution()).id}`, { fromMonth: '2026-12', contribution: 1000 }) },
+  'PUT /api/contributions/wedding-fund': { body: 1, call: () => send('PUT', '/api/contributions/wedding-fund', { fromMonth: '2026-11', amount: 1000 }) },
+  'PUT /api/contributions/emergency-fund': { body: 1, call: () => send('PUT', '/api/contributions/emergency-fund', { amount: 1000 }) },
+  'POST /api/contributions/:userId/payments': {
+    body: 1,
+    call: async () => {
+      const { id, next } = await myContribution()
+      assert(next)
+      return send('POST', `/api/contributions/${id}/payments`, { month: next.month, paid: 1000 })
+    },
+  },
+  'DELETE /api/contributions/:userId/payments/:month': {
+    body: 1,
+    call: async () => {
+      const { id, next } = await myContribution()
+      assert(next)
+      await request(`/api/contributions/${id}/payments`, json('POST', { month: next.month, paid: 1000 }))
+      const [last] = (await myContribution()).payments
+      assert(last)
+      return send('DELETE', `/api/contributions/${id}/payments/${last.month}?createdAt=${encodeURIComponent(last.createdAt)}`)
+    },
+  },
+  'GET /api/review': { body: 1, call: () => get('/api/review') },
   'GET /api/review/search': 'まだ',
   'POST /api/review/link': 'まだ',
   'POST /api/review/reject': 'まだ',
@@ -90,7 +122,7 @@ const EXPECTED: Record<ContractKey, Expected> = {
   'POST /api/review/ack-diff': 'まだ',
   'POST /api/receipts': 'R3',
   'GET /api/receipts': { body: 1, call: () => get('/api/receipts') },
-  'GET /api/receipts/:id': 'まだ',
+  'GET /api/receipts/:id': { body: 1, call: () => get('/api/receipts/999999'), status: 404 },
   'GET /api/receipts/:id/images/:position': 'まだ',
   'POST /api/receipts/:id/read': 'R3',
   'DELETE /api/receipts/:id': 'R3',
@@ -110,12 +142,13 @@ describe('要求ごとの本体の tx の回数(基盤 §9.2 の確かめ方 1)'
     it(`${key} は本体の tx が ${expected.body} 回`, async () => {
       measured = []
       const res = await expected.call()
-      expect(res.status).toBeLessThan(300)
+      if (expected.status === undefined) expect(res.status).toBeLessThan(300)
+      else expect(res.status).toBe(expected.status)
       expect(measured).toEqual([expected.body])
     })
   }
   it('まだ 1 回の形に移していない API の数(移すたびに減らす。0 で S2.5c の完了)', () => {
-    expect(Object.values(EXPECTED).filter((e) => e === 'まだ').length).toBe(36)
+    expect(Object.values(EXPECTED).filter((e) => e === 'まだ').length).toBe(22)
   })
 })
 

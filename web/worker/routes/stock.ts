@@ -5,7 +5,7 @@ import { undoCutoff } from '../domain/stock'
 import { nowIso } from '../../shared/dates'
 import type { AppEnv } from '../types'
 import { createStockBody, stockCountBody, updateStockBody } from '../../shared/contracts/inputs'
-import { all, first, run } from '../db/run'
+import { first, run, transactOk } from '../db/run'
 import { insertStockItem, stockRetiredAt, updateStockItem } from '../db/stock_items'
 import { changed } from '../http/refused'
 import { deleteUse, insertCount, insertFirstCount, insertUse, latestMoves, useMove } from '../db/stock_moves'
@@ -27,11 +27,8 @@ export const stock = new Hono<AppEnv>()
 
 stock.get('/', async (c) => {
   const now = new Date()
-  const [items, latest] = await Promise.all([
-    stockOverview(c.var.db, now),
-    // 品物ごとの最新の動き。U9 に当たる(使った・10 分以内)なら取り消せる
-    all(c.var.db, latestMoves()),
-  ])
+  // 品物ごとの最新の動き。U9 に当たる(使った・10 分以内)なら取り消せる
+  const [items, latest] = transactOk(c.var.db, (t) => [stockOverview(t, now), t.all(latestMoves())] as const)
   const cutoff = undoCutoff(now)
   const undoable = new Map(latest.filter((m) => m.kind === 'use' && m.moved_at >= cutoff).map((m) => [m.stock_item_id, m.id]))
   return c.json({

@@ -9,7 +9,7 @@ import { activeItemCategoriesExceptKinds } from '../db/item_categories'
 import { imagesOf, insertImage, markImageStored, storedImageKey } from '../db/receipt_images'
 import { deleteUnsavedReceipt, insertReceipt, isDuplicateReceiptRequest, receiptIdByRequest, restartRead, writeReadFailure, writeReadResult } from '../db/receipts'
 import { drafts, receiptRow } from '../db/reads/receipts'
-import { all, first, run } from '../db/run'
+import { all, first, run, transactOk } from '../db/run'
 import { activeStockItems } from '../db/stock_items'
 import { readDisplay } from '../domain/receipts'
 import { presentReceipt, receiptDetail } from '../services/receipts'
@@ -91,7 +91,9 @@ receipts.get('/', async (c) => {
 })
 
 receipts.get('/:id{[0-9]+}', async (c) => {
-  const detail = await receiptDetail(c.var.db, Number(c.req.param('id')))
+  const id = Number(c.req.param('id'))
+  const now = new Date()
+  const detail = transactOk(c.var.db, (t) => receiptDetail(t, id, now))
   return detail ? c.json(detail) : c.json({ error: 'not_found' }, 404)
 })
 

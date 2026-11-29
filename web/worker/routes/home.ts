@@ -4,7 +4,7 @@ import { matchWindowDays } from '../services/reconcile'
 import { soonOrder, type StockStatus } from '../domain/stock'
 import { month } from '../../shared/contracts/inputs'
 import { draftCount } from '../db/reads/home'
-import { first } from '../db/run'
+import { transactOk } from '../db/run'
 import { jstDate } from '../../shared/dates'
 import type { AppEnv } from '../types'
 import { itemCategoryAmounts } from '../services/itemCategories'
@@ -18,17 +18,17 @@ export const home = new Hono<AppEnv>()
 home.get('/', async (c) => {
   const m = month.safeParse(c.req.query('month'))
   if (!m.success) return c.json({ error: 'invalid_month' }, 400)
-  const db = c.var.db
-  const today = jstDate()
-  const thisMonth = today.slice(0, 7)
-  const [itemCategories, drafts, review, stock, acct] = await Promise.all([
-    itemCategoryAmounts(db, { start: `${m.data}-01`, months: 1 }, m.data),
-    first(db, draftCount()),
-    reviewItems(db, matchWindowDays(c.env)),
-    stockOverview(db, new Date()),
+  const thisMonth = jstDate().slice(0, 7)
+  const w = matchWindowDays(c.env)
+  const now = new Date()
+  const { itemCategories, drafts, review, stock, acct } = transactOk(c.var.db, (t) => ({
+    itemCategories: itemCategoryAmounts(t, { start: `${m.data}-01`, months: 1 }, m.data),
+    drafts: t.first(draftCount()),
+    review: reviewItems(t, w),
+    stock: stockOverview(t, now),
     // 口座の内訳(表 AB): 今月を見ているときだけ読む
-    m.data === thisMonth ? readAccount(db) : null,
-  ])
+    acct: m.data === thisMonth ? readAccount(t) : null,
+  }))
   const soon = stock.filter((s): s is typeof s & { status: StockStatus } => s.status?.state === 'soon').sort((a, b) => soonOrder(a, b))
   return c.json({
     month: m.data,

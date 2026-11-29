@@ -130,6 +130,16 @@ export function transact<T, E extends string>(db: Db, fn: (t: Tx) => TxResult<T,
   }
 }
 
+/**
+ * 断らない tx(読むだけの API・断りの無い書き込み・まだ移していない呼び手が services を呼ぶ)。callback の値をそのまま返す。
+ * 中で t.refuse を作ると transact と同じく投げて戻す(断るなら transact を使う)
+ */
+export function transactOk<T>(db: Db, fn: (t: Tx) => T extends PromiseLike<unknown> ? never : T): T {
+  const r = transact(db, (t) => ok(fn(t)))
+  if (!r.ok) throw new Error('transactOk: 起きない(ok だけを返す)')
+  return r.value
+}
+
 /** 読む文を 1 つ流して全部の行を返す */
 export function all<S extends z.ZodType>(db: Db, q: Read<S>): Promise<z.output<S>[]> {
   return run(db, q).then(([rows]) => rows) // run が入れ子を同期で投げる(async にすると Promise に閉じ込める)

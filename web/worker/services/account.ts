@@ -6,7 +6,7 @@ import { insertHouseholdBalance } from '../db/asset_balances'
 import { cardExpensesByBilling, carriedReserve, fixedAheadThisMonth, latestAccount, monthRestNotCarried, } from '../db/reads/account'
 import { weddingFundAmounts } from '../db/wedding_fund_amounts'
 import { emergencyFund } from '../db/emergency_fund'
-import { run, type Write, type Db } from '../db/run'
+import type { Tx, Write } from '../db/run'
 import { account, snapshotOf } from '../domain/account'
 import { must } from '../../shared/must'
 
@@ -15,18 +15,17 @@ import { must } from '../../shared/must'
  * transfers = 今月分までのまだ入っていない振込の和(receivable)と、その中のまだ振り込まれていない特別費の上乗せ(pendingExtras = 支出の id ごとの全員の分の和)。
  * 振込の画面と同じ表 TR・表 TX の値(services どうしで読まないよう入口が渡す)
  */
-export async function recordBalance(
-  db: Db,
+export function recordBalance(
+  t: Tx,
   today: string,
   amount: number,
   transfers: { receivable: number; pendingExtras: Map<number, number> },
   registeredBy: number,
   now: string,
-): Promise<Write[]> {
+): Write[] {
   const thisMonth = today.slice(0, 7)
   const monthEnd = addDays(`${addMonths(thisMonth, 1)}-01`, -1)
-  const [card, [reserve], [rest], [fixed], fund, [emergency]] = await run(
-    db,
+  const [card, [reserve], [rest], [fixed], fund, [emergency]] = t.run(
     // 先々月以前の請求月は今日までに引き落とされている(先月の請求月は、27 日が土日で今月の 1 日にずれることがある。済んだかは snapshotOf が日で決める)
     cardExpensesByBilling(kindsWith('topUp'), addMonths(thisMonth, -1)),
     carriedReserve(kindsWith('monthly'), thisMonth),
@@ -49,8 +48,8 @@ export async function recordBalance(
 }
 
 /** 表 AB: 内訳を固めた最も新しい残高の行。無ければ null(AB1) */
-export async function readAccount(db: Db) {
-  const [[r]] = await run(db, latestAccount())
+export function readAccount(t: Tx) {
+  const r = t.first(latestAccount())
   if (!r) return null
   return account(
     { recordedOn: r.recorded_on, amount: r.amount },

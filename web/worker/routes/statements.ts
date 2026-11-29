@@ -13,7 +13,7 @@ import { insertStatementRow, rowsOfBillingMonth } from '../db/statement_rows'
 import { insertExpense } from '../db/entries'
 import { insertItem } from '../db/items'
 import { importDestinations, importedMonths } from '../db/reads/statements'
-import { all, first, run, type Write } from '../db/run'
+import { all, run, transactOk, type Write } from '../db/run'
 import { readForm } from '../http/form'
 import { insertImport } from '../db/statement_imports'
 
@@ -150,10 +150,8 @@ async function importStatement(c: Context<AppEnv>) {
     throw e
   }
   // 画面の結果(データと照合 §4.10): 今回入れた行の行き先と、取り込んだ後の確かめることの数
-  const [dest, items] = await Promise.all([
-    first(db, importDestinations(importKey)),
-    reviewItems(db, matchWindowDays(c.env)),
-  ])
+  const w = matchWindowDays(c.env)
+  const [dest, items] = transactOk(db, (t) => [t.first(importDestinations(importKey)), reviewItems(t, w)] as const)
   return c.json(
     {
       billingMonth,
