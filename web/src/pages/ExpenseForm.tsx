@@ -103,21 +103,23 @@ function useStoredDraft(key: string) {
 function ExpenseFormPage({ mode }: { mode: Mode }) {
   const navigate = useNavigate()
   const [manual, setManual] = useState(false)
-  // 読み直しの間(データと照合の表 RV): 押した時の回・行・口の応答・押した時に取った応答の回数。入力は読み取りが終わってから消す
-  // (2026-11-30 ユーザー回答「aiの読み取りが完了してから消せば？」)。終わったかは口の応答が届いたかでなく、取れた応答の回と表示で決める
-  const [rr, setRr] = useState<{ round: number; row: 'V1' | 'V3'; initial: ExpenseDraft; post: RereadPost; countAtPress: number } | null>(null)
+  // 読み直しの間(データと照合の表 RV): 読み直しの番号・押した時の回・行・応答(描く元)・初めの値・口の応答・どの応答より後に取れたものを見るか
+  // (seenAt = 押した時、断られた・届かなかった時の応答の dataUpdatedAt。時刻として比べず、変わったかだけを見る = 時計に頼らない)。
+  // 入力は読み取りが終わってから消す(2026-11-30 ユーザー回答「aiの読み取りが完了してから消せば？」)。終わったかは口の応答が届いたかでなく、取れた応答の回と表示で決める
+  type Rereading = { id: number; round: number; row: 'V1' | 'V3'; data: FormResponse; initial: ExpenseDraft; post: RereadPost; seenAt: number }
+  const [rr, setRr] = useState<Rereading | null>(null)
+  const seq = useRef(0)
   const queryClient = useQueryClient()
   const q = useApiQuery('GET /api/expense-form', formParams(mode), {
     refetchInterval: (query) => (rr !== null || (query.state.data?.receipt?.read === 'reading' && !manual) ? POLL_MS : false),
   })
   const stored = useStoredDraft(storeKey(mode))
-  // 取った応答の回数(読み込みが通るたびに 1 増える。落ちた回は数えない)。描き直しは応答が変わるたびに起きるので、描く時に読む
-  const updates = queryClient.getQueryState([formKey(mode)])?.dataUpdateCount ?? 0
   // 初めの値は、画面を開いた後に取った応答だけで作る(端末に残った古い応答から作ると、保存で前の直しを巻き戻す)。
-  // 端末の応答を戻し終えてから画面を描く(main.tsx の AfterRestore)。開いた後に取れたかは取った回数で見る(isFetchedAfterMount は
-  // 落ちた回でも true・時計に頼らない)。開いた後に取れた応答があれば、その後の読み込みが落ちても誤りの画面にしない(入力を消さない)
-  const [openCount] = useState(updates)
-  const fresh = updates > openCount
+  // 端末の応答を戻し終えてから画面を描く(main.tsx の AfterRestore)。開いた後に取れたかは、応答の dataUpdatedAt が開いた時から
+  // 変わったかで見る(isFetchedAfterMount は落ちた回でも true。時刻として比べないので時計に頼らない。読み込みが通るたびに変わり、描き直しも起きる)。
+  // 開いた後に取れた応答があれば、その後の読み込みが落ちても誤りの画面にしない(入力を消さない)
+  const [openedSeen] = useState(q.dataUpdatedAt)
+  const fresh = q.dataUpdatedAt !== openedSeen
   const start = q.data !== undefined && fresh ? startOf(mode, q.data, undefined, manual) : null
   const notFound = q.isError && q.error instanceof ApiError && q.error.status === 404
   // 読めなかった・手で入力する(V3)で入力を始めた後に読み取りが終わっても、入力を置き換えない。入れ替えるかは人が選ぶ
@@ -147,17 +149,20 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
   useEffect(() => {
     if (generation > 0) void del(draftKey).catch((e: unknown) => console.warn('draft delete failed', e))
   }, [generation, draftKey])
-  // 押した後に取れた最新の応答で次を決める(表 RV)
-  if (rr !== null) {
-    const latest = notFound ? 'not_found' : updates > rr.countAtPress ? (q.data?.receipt ?? null) : null
-    const step = rereadStep(rr.round, rr.post, latest)
-    if (step === 'rebuild') rebuild()
-    else if (step !== 'wait') setRr(null)
-  }
+  // 押した後(断られた・届かなかったなら、その後)に取れた最新の応答で次を決める(表 RV)
+  const latest = rr === null ? null : notFound ? 'not_found' : q.dataUpdatedAt !== rr.seenAt ? (q.data?.receipt ?? null) : null
+  const step = rr === null ? null : rereadStep(rr.round, rr.post, latest)
+  // 描く時に直す(上の seenRow と同じ形)。作り直した後に遅れて届いた口の応答は、作り直す前の入力(Editor)が受けて捨てる
+  if (step === 'rebuild') rebuild()
+  else if (step === 'keep' || step === 'leave') setRr(null)
   const reread = {
     start: (row: 'V1' | 'V3') => {
-      const receipt = q.data?.receipt
-      if (receipt && start && 'draft' in start) setRr({ round: receipt.attempt, row, initial: start.draft, post: 'pending', countAtPress: updates })
+      const data = q.data
+      const receipt = data?.receipt
+      if (!data || !receipt || !start || !('draft' in start)) return null
+      const id = ++seq.current
+      setRr({ id, round: receipt.attempt, row, data, initial: start.draft, post: 'pending', seenAt: q.dataUpdatedAt })
+      return id
     },
     // 口の応答が通った(RV3): 応答で作り直す。5 秒ごとの読み込みの古い応答に上書きさせない
     done: async (receipt: NonNullable<FormResponse['receipt']>) => {
@@ -165,8 +170,11 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
       queryClient.setQueryData<FormResponse>([formKey(mode)], (d) => (d ? { ...d, receipt } : d))
       rebuild()
     },
-    // 断られた・届かなかった: 取れた応答で決める(RV4〜RV9)。呼び手が読み込み直す
-    failed: (post: 'refused' | 'offline') => setRr((r) => (r ? { ...r, post } : r)),
+    // 断られた・届かなかった: その後に取れた応答で決める(RV4〜RV9。失敗の前に取れた応答では決めない)。呼び手が読み込み直す
+    failed: (id: number, post: 'refused' | 'offline') => {
+      const at = q.dataUpdatedAt
+      setRr((r) => (r && r.id === id ? { ...r, post, seenAt: at } : r))
+    },
   }
 
   const redirect = start?.row === 'V4' ? start.to : null
@@ -209,7 +217,7 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
     <Editor
       key={`${storeKey(mode)}:${row}:${generation}`}
       mode={mode}
-      data={data}
+      data={rr !== null ? rr.data : data}
       row={row}
       initial={editing.initial}
       restored={rr === null && usable !== null}
@@ -274,8 +282,8 @@ function Editor(props: {
   /** V3 で入力中に読み取りが終わった。押すと AI の結果で入れ直す */
   onUseAi?: () => void
   /** 「読み直す」の始まり・断られた・通った(画面の側が描く応答を決める) */
-  reread: { start: (row: 'V1' | 'V3') => void; failed: (post: 'refused' | 'offline') => void; done: (receipt: NonNullable<FormResponse['receipt']>) => Promise<void> }
-  /** 読み直しの間(表 RV。入力を止める) */
+  reread: { start: (row: 'V1' | 'V3') => number | null; failed: (id: number, post: 'refused' | 'offline') => void; done: (receipt: NonNullable<FormResponse['receipt']>) => Promise<void> }
+  /** 読み直しの間(表 RV。入力を止め、押した時の応答で描く) */
   rereading: boolean
   title: string
   back: Back
@@ -368,18 +376,29 @@ function Editor(props: {
   // 「読み直す」: 口は読み終えてから応答する。読み直す間は入力を止め(inert)、通ったら画面の側が応答で入力を作り直す。
   // 断られた・届かなかったら入力はそのまま(何も捨てない)で知らせる。続けて押しても 1 回だけ頼む(isPending が描画に出る前の 2 回目を止める)
   const rereading = useRef(false)
+  // この入力が画面にあるか(作り直されると外れる)
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
   const reread = useMutation({
-    mutationFn: (receiptId: number) => api.request('POST /api/receipts/:id/read', { id: receiptId }, { reread: true }),
+    mutationFn: (v: { receiptId: number; id: number }) => api.request('POST /api/receipts/:id/read', { id: v.receiptId }, { reread: true }),
     onMutate: () => setErrors([]),
     onSuccess: async (receipt) => {
+      // 取れた応答で先に作り直した(表 RV の RV5)・画面を離れた後に届いた応答は捨てる(作り直した後の入力を消さない)
+      if (!alive.current) return
       await props.reread.done(receipt)
       void refetchAfterSave({ queryKey: [formKey(mode)] })
     },
-    onError: (e) => {
+    onError: (e, v) => {
+      if (!alive.current) return
       const offline = !(e instanceof ApiError) || e.status === null
       // 届かなかったときは、口で読み直しが進んだかを読み込めるまで決めない(表 RV の RV9)
       setErrors([offline && !shownInBar(e) ? '通信できませんでした。つながったら、読み直しの結果を確かめます。' : errorText(e)])
-      props.reread.failed(offline ? 'offline' : 'refused')
+      props.reread.failed(v.id, offline ? 'offline' : 'refused')
       void refetchAfterSave({ queryKey: [formKey(mode)] })
     },
     onSettled: () => {
@@ -388,9 +407,10 @@ function Editor(props: {
   })
   const startReread = () => {
     if (mode.kind !== 'receipt' || rereading.current || props.rereading || (row !== 'V1' && row !== 'V3')) return
+    const id = props.reread.start(row)
+    if (id === null) return
     rereading.current = true
-    props.reread.start(row)
-    reread.mutate(mode.receiptId)
+    reread.mutate({ receiptId: mode.receiptId, id })
   }
 
   const setItem = (k: string, patch: Partial<ItemDraft>) => setDraft((d) => ({ ...d, items: d.items.map((i) => (i.key === k ? { ...i, ...patch } : i)) }))

@@ -310,3 +310,41 @@ test('RR5 読めなかったレシート(V3)の「読み直す」: 手で入れ�
   await expect(page.getByRole('button', { name: 'AI の結果に入れ替える' })).toHaveCount(0)
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
+
+test('RV7 断られて取れた応答が押す前と同じでも、読み直しの間を抜けて入力はそのまま', async ({ page }) => {
+  await page.goto('/capture')
+  await fakeReceipt(page, 999007, { read: 'read', store: 'AI の店' })
+  await page.route('**/api/receipts/999007/read', (route) => route.fulfill({ status: 409, json: { error: 'images_not_stored' } }))
+  await page.goto('/receipts/999007')
+  await page.getByLabel('店').fill('直した店')
+  await page.getByRole('button', { name: '読み直す' }).click()
+  await expect(page.getByRole('alert')).toContainText('写真が届いていない')
+  await expect(page.getByRole('button', { name: '読み直す' })).toBeEnabled()
+  await expect(page.locator('section[aria-labelledby="items-title"]')).not.toHaveAttribute('inert', '')
+  await expect(page.getByLabel('店')).toHaveValue('直した店')
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
+test('RV5 取れた応答で先に作り直した後に、口の応答が遅れて届いても入力をもう一度作り直さない', async ({ page }) => {
+  await page.goto('/capture')
+  const state: { read: 'read' | 'failed' | 'reading'; store: string; attempt: number } = { read: 'read', store: 'AI の店', attempt: 1 }
+  const receipt = await fakeReceipt(page, 999008, state)
+  let release = () => {}
+  await page.route('**/api/receipts/999008/read', async (route) => {
+    // 口は読み直して書いた(5 秒ごとの読み込みがそれを取る)が、応答は遅れて届く
+    Object.assign(state, { read: 'read', store: '読み直した店', attempt: 2 })
+    await new Promise<void>((r) => (release = r))
+    await route.fulfill({ json: receipt() })
+  })
+  await page.goto('/receipts/999008')
+  await page.getByRole('button', { name: '読み直す' }).click()
+  await expect(page.getByLabel('店')).toHaveValue('読み直した店', { timeout: 15_000 })
+  await page.getByLabel('店').fill('作り直した後に直した店')
+  const late = page.waitForResponse('**/api/receipts/999008/read')
+  release()
+  await late
+  // 「作り直されない」ことを見るので、遅れた応答を画面が受けて作り直すだけの間(数 ms)より長く待ってから確かめる
+  await page.waitForTimeout(500)
+  await expect(page.getByLabel('店')).toHaveValue('作り直した後に直した店')
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
