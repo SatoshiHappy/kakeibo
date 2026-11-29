@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { WRITES_FROZEN_HEADER } from '../shared/contract-version'
 import { accessToken, request, serveTestCerts, uploadReceipt } from './helpers'
 import { addUser, clearTables, unretireItemCategories } from './db'
+import { withStoreEnv } from './store-db'
 
 let token: string
 const frozen = { WRITES_FROZEN: '1' }
@@ -22,6 +23,17 @@ beforeEach(async () => {
 })
 
 describe('書き込みの停止', () => {
+  it('DO の中のアプリも凍結を見る(Worker が凍結でなくても、凍結の DO は書く口を 503 で断り、読む口に見出しを付ける。MCP・運用のアプリと同じ束ね = 基盤 §9.1)', async () => {
+    const [write, read] = await withStoreEnv(frozen, async () => [
+      await request('/api/expenses', expense('frozen-do')),
+      await request('/api/expenses?month=2026-11', { headers: { 'cf-access-jwt-assertion': token } }),
+    ])
+    expect(write?.status).toBe(503)
+    expect(await write?.json()).toEqual({ error: 'writes_frozen' })
+    expect(read?.status).toBe(200)
+    expect(read?.headers.get(WRITES_FROZEN_HEADER)).toBe('1')
+    expect((await (await request('/api/expenses?month=2026-11', { headers: { 'cf-access-jwt-assertion': token } })).json<{ expenses: unknown[] }>()).expenses).toEqual([])
+  })
   it('止めた版は書く口を 503 writes_frozen で断り、何も書かない', async () => {
     const res = await request('/api/expenses', expense('frozen-1'), frozen)
     expect(res.status).toBe(503)

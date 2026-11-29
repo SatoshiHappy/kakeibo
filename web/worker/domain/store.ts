@@ -1,6 +1,6 @@
 // 世帯の DO の名前と移行の段取りの計算(基盤 §9.3・§9.4・表 IM)。D1・DO に触れない
 
-/** 世帯のキー(worker/households.ts の HOUSEHOLDS の名前と同じ。test/households.test.ts が比べる) */
+/** 世帯のキー(worker/households.ts の HOUSEHOLDS のキーと同じ。test/households.test.ts が比べる) */
 export const HOUSEHOLD_KEYS = ['family', 'mother'] as const
 export type HouseholdKey = (typeof HOUSEHOLD_KEYS)[number]
 
@@ -32,7 +32,7 @@ export function importRefusal(head: { householdKey: string; migrations: readonly
 }
 
 /**
- * 世帯のキー → 今の DO の名前(基盤 §9.3。S2.5b で要求を DO に向けるまで、本番のこの名前の DO は起こさない)。
+ * 世帯のキー → 今の DO の名前(基盤 §9.3)。本番の要求はみなこの名前の DO に届く(worker/front.ts = 表 HD)。名前を替えると、取り込みファイルの無い名前は起きない(HD6 の 500)。
  * 戻しは、この 1 行を次の名前に替えて出す(§8.3)
  */
 export const CURRENT_STORES: Readonly<Record<HouseholdKey, string>> = { family: 'family-1', mother: 'mother-1' }

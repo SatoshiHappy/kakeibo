@@ -14,6 +14,9 @@ const store = await load('worker/db/store.ts')
 const { CONTRACT_VERSION } = await load('shared/contract-version.ts')
 const { CURRENT_STORES, HOUSEHOLD_KEYS } = await load('worker/domain/store.ts')
 
+const { unstable_readConfig } = await import('wrangler')
+const bucket = unstable_readConfig({ config: './wrangler.jsonc' }).r2_buckets.find((b) => b.binding === 'OPS')?.bucket_name
+if (!bucket) throw new Error('運用のバケット(OPS)が wrangler.jsonc に無い')
 const now = new Date().toISOString()
 const dir = mkdtempSync(join(tmpdir(), 'kakeibo-dev-'))
 try {
@@ -31,7 +34,7 @@ try {
       }
       const file = join(dir, `${CURRENT_STORES[key]}.json`)
       writeFileSync(file, JSON.stringify(store.snapshotSchema.parse(snap)))
-      execFileSync('npx', ['wrangler', 'r2', 'object', 'put', `kakeibo-ops/imports/${CURRENT_STORES[key]}.json`, '--local', '--file', file, '--content-type', 'application/json'], { stdio: 'inherit' })
+      execFileSync('npx', ['wrangler', 'r2', 'object', 'put', `${bucket}/imports/${CURRENT_STORES[key]}.json`, '--local', '--file', file, '--content-type', 'application/json'], { stdio: 'inherit' })
     } finally {
       ls.closeReporting(sqlite, `${key} の手元の取り込みファイルの SQLite`)
     }
@@ -42,9 +45,12 @@ try {
 
 // 世帯の対応(本番は wrangler secret。手元は .dev.vars = git に入れない)
 const varsFile = '.dev.vars'
-// 一重引用符 = dotenv が中身をそのまま読む(二重引用符は \" を戻さない)。ほかの行は変えない
+// 一重引用符 = dotenv が中身をそのまま読む(二重引用符は \" を戻さない)。HOUSEHOLD_MAP の行だけを置き換えるか足し、ほかの行(空の行を含む)は変えない
 const line = `HOUSEHOLD_MAP='${JSON.stringify({ [DEV_EMAIL]: 'family' })}'`
 const current = existsSync(varsFile) ? readFileSync(varsFile, 'utf8') : ''
-const kept = current.split('\n').filter((l) => l !== '' && !l.startsWith('HOUSEHOLD_MAP='))
-writeFileSync(varsFile, `${[...kept, line].join('\n')}\n`)
+const lines = current === '' ? [] : current.replace(/\n$/, '').split('\n')
+const at = lines.findIndex((l) => l.startsWith('HOUSEHOLD_MAP='))
+if (at >= 0) lines[at] = line
+else lines.push(line)
+writeFileSync(varsFile, `${lines.join('\n')}\n`)
 console.log('手元の世帯の DO の取り込みファイルを置き、.dev.vars の HOUSEHOLD_MAP を書いた(ほかの行は変えない)')

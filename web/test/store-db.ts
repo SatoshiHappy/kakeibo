@@ -58,6 +58,23 @@ export function storeD1(household: HouseholdKey) {
 }
 
 /** 層の関数(毎日の判定・突き合わせ・層の文)を、世帯の今の DO のストレージで呼ぶ(DO のストレージは DO の中でしか使えない) */
+type Patchable = { env: Bindings }
+/** 世帯の今の DO の環境の値をテストの間だけ差し替える(DO は自分の環境を持つので、Worker に渡す vars は届かない) */
+export async function withStoreEnv<T>(vars: Partial<Bindings>, fn: () => Promise<T>, household: HouseholdKey = 'family'): Promise<T> {
+  const original = await runInDurableObject(stubOf(household), (instance) => {
+    const o = (instance as unknown as Patchable).env
+    ;(instance as unknown as Patchable).env = { ...o, ...vars }
+    return o
+  })
+  try {
+    return await fn()
+  } finally {
+    await runInDurableObject(stubOf(household), (instance) => {
+      ;(instance as unknown as Patchable).env = original
+    })
+  }
+}
+
 export function withHouseholdDb<T>(fn: (db: Db) => Promise<T> | T, household: HouseholdKey = 'family'): Promise<T> {
   return runInDurableObject(stubOf(household), (_i, state) => fn({ kind: 'store', store: state.storage }))
 }

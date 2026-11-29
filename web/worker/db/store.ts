@@ -17,11 +17,11 @@ export type Source = (typeof SOURCES)[number]
 export const INTERNAL_TABLES = ['_kakeibo_migrations', '_kakeibo_meta', '_kakeibo_ops'] as const
 /**
  * 書き出しに入れない物(DO の内部・SQLite の内部の名前の頭と、器の 3 つの表そのもの。器の表の上のトリガーなど、ほかの物は書き出す = 表 OW)。
- * `__miniflare_` = 手元の開発サーバー(miniflare)が名前で取った DO に作る表(`__miniflare_do_name`。本番には無い。数えると手元の DO が「まっさらでない」になり、取り込みファイルを読まない)
+ * `__miniflare_do_name` = 手元の開発サーバー(miniflare)が名前で取った DO に作る表(本番には無い。数えると手元の DO が「まっさらでない」になり、取り込みファイルを読まない。表 OW の除く物)
  */
 const isExcluded = (o: { type: string; name: string }) =>
   o.name.startsWith('_cf_') ||
-  o.name.startsWith('__miniflare_') ||
+  o.name === '__miniflare_do_name' ||
   o.name.startsWith('sqlite_') ||
   (o.type === 'table' && (INTERNAL_TABLES as readonly string[]).includes(o.name))
 

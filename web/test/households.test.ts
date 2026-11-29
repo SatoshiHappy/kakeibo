@@ -147,8 +147,9 @@ describe('HD3 世帯の対応(秘密の値)を読めない → 500(体は intern
 })
 
 describe('HD4 世帯の対応に無いメール → 403(DO を呼ばない)', () => {
-  it('どの世帯の対応にも無いメール', async () => {
-    const res = await me('stranger@example.com')
+  it('どの世帯の対応にも無いメール(呼ぶと投げる DO を渡しても 403 = 呼んでいない)', async () => {
+    const down = { getByName: () => ({ fetch: () => Promise.reject(new Error('must_not_call')) }) } as unknown as Bindings['HOUSEHOLD']
+    const res = await me('stranger@example.com', { HOUSEHOLD: down })
     expect(res.status).toBe(403)
     expect(await res.json()).toEqual({ error: 'forbidden' })
   })

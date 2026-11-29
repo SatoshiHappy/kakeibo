@@ -1,5 +1,5 @@
 // 毎日の判定(基盤の表 DJ): Worker の scheduled が世帯の今の DO の runDaily を呼び、DO が判定の部分(繰り返し入力・在庫の通知)と書き出しを流す
-import { env, runInDurableObject } from 'cloudflare:test'
+import { env } from 'cloudflare:test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CURRENT_STORES } from '../worker/domain/store'
 import { storeStub } from '../worker/household-store'
@@ -7,6 +7,7 @@ import worker from '../worker/index'
 import type { Bindings } from '../worker/types'
 import { accessToken, atTime, request, serveTestCerts } from './helpers'
 import { addUser, clearTables } from './db'
+import { withStoreEnv } from './store-db'
 
 const bindings = env as unknown as Bindings
 const FAMILY = 'alice@example.com'
@@ -35,24 +36,6 @@ const opsWithPut = (put: R2Bucket['put']) =>
 const failingOps = opsWithPut(() => Promise.reject(new Error('ops_down')))
 
 const family = () => storeStub(bindings, CURRENT_STORES.family)
-type Patchable = { env: Bindings }
-
-/** DO の環境の値をテストの間だけ差し替える(DO は自分の環境を持つので、Worker の vars は届かない) */
-async function withStoreEnv<T>(vars: Partial<Bindings>, fn: () => Promise<T>): Promise<T> {
-  const original = await runInDurableObject(family(), (instance) => {
-    const o = (instance as unknown as Patchable).env
-    ;(instance as unknown as Patchable).env = { ...o, ...vars }
-    return o
-  })
-  try {
-    return await fn()
-  } finally {
-    await runInDurableObject(family(), (instance) => {
-      ;(instance as unknown as Patchable).env = original
-    })
-  }
-}
-
 const headers = async () => ({ 'cf-access-jwt-assertion': await accessToken({ email: FAMILY }), 'content-type': 'application/json' })
 /** その日に作る繰り返し入力を 1 つ登録する */
 async function registerDue() {

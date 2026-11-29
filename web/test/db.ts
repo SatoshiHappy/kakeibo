@@ -48,8 +48,16 @@ export async function clearTables(...tables: Table[]) {
 }
 
 /** 利用者を入れる(利用者は Access の許可と D1 の行で決まり、入れる口は無い) */
+/** 世帯の対応に足す(1 つのメールは 1 つの世帯 = 表 HD の「起きない」行。ほかの世帯に居れば投げる) */
+function register(email: string, household: HouseholdKey) {
+  const key = email.toLowerCase()
+  const other = registeredHouseholds.get(key)
+  if (other !== undefined && other !== household) throw new Error(`test_household_conflict: ${key} は ${other} の世帯に居る`)
+  registeredHouseholds.set(key, household)
+}
+
 export async function addUser(email: string, displayName = email) {
-  registeredHouseholds.set(email.toLowerCase(), 'family')
+  register(email, 'family')
   await DB.prepare(
     "INSERT INTO users (email, display_name, created_at) VALUES (?, ?, '2026-11-15T00:00:00Z') ON CONFLICT (email) DO NOTHING",
   )
@@ -338,7 +346,7 @@ export async function setStoredAiResult(receiptId: number, result: unknown) {
 
 /** 母の世帯の D1 に利用者を入れる(基盤 §3.3。世帯をまたぐ振り分けのテストだけが使う) */
 export async function addMotherUser(email: string, displayName = email) {
-  registeredHouseholds.set(email.toLowerCase(), 'mother')
+  register(email, 'mother')
   await DB_MOTHER.prepare(
     "INSERT INTO users (email, display_name, created_at) VALUES (?, ?, '2026-11-15T00:00:00Z') ON CONFLICT (email) DO NOTHING",
   )
@@ -348,6 +356,7 @@ export async function addMotherUser(email: string, displayName = email) {
 
 /** 母の世帯の D1 を空にする(CLEAR_ORDER の表と利用者。子の表が先。CLEAR_ORDER の外の表に行を作るテストでは使えない) */
 export async function clearMotherHousehold() {
+  for (const [email, household] of registeredHouseholds) if (household === 'mother') registeredHouseholds.delete(email)
   await DB_MOTHER.batch([...CLEAR_ORDER, 'assets', 'users'].map((t) => DB_MOTHER.prepare(`DELETE FROM ${t}`)))
 }
 
