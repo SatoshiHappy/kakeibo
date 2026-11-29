@@ -139,8 +139,11 @@ test('RR7 読めたレシートの「読み直す」: 直していた入力を�
   })
   await page.route('**/api/receipts/999002/images/*', (route) => route.fulfill({ status: 404, json: { error: 'not_found' } }))
   const asked: unknown[] = []
+  let release = () => {}
+  const answered = new Promise<void>((r) => (release = r))
   await page.route('**/api/receipts/999002/read', async (route) => {
     asked.push(route.request().postDataJSON())
+    await answered
     store = '読み直した店'
     await route.fulfill({ json: receipt() })
   })
@@ -148,7 +151,13 @@ test('RR7 読めたレシートの「読み直す」: 直していた入力を�
   await expect(page.getByLabel('店')).toHaveValue('AI の店')
   await page.getByLabel('店').fill('直した店')
   await page.getByRole('button', { name: '読み直す' }).click()
+  // 押した時点で読み取り中(V2)になり、直していた入力は出ない
+  await expect(page.getByText('読み取り中…')).toBeVisible()
+  await expect(page.getByLabel('店')).toHaveCount(0)
+  release()
   await expect(page.getByLabel('店')).toHaveValue('読み直した店')
   expect(asked).toEqual([{ reread: true }])
   await expect(page.getByRole('button', { name: '読み直す' })).toBeEnabled()
+  // 読み直しの後の読み込みが差し替えの口を通っている途中に閉じても落とさない
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
 })

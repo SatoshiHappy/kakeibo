@@ -216,8 +216,11 @@ describe('読み取り', () => {
         const timedOut = (await (await upload()).json<{ id: number }>()).id
         const later = new Date(Date.now() + 6 * 60_000)
         vi.useFakeTimers({ now: later, toFake: ['Date'] })
-        expect((await read(timedOut, reread)).status).toBe(200)
-        vi.useRealTimers()
+        try {
+          expect((await read(timedOut, reread)).status).toBe(200)
+        } finally {
+          vi.useRealTimers()
+        }
         expect(await receiptAi(timedOut)).toMatchObject({ attempt: 2, status: 'read' })
       }
     })
@@ -243,12 +246,13 @@ describe('読み取り', () => {
       ai.doGenerate = textResult('broken')
       expect((await (await read(id, true)).json()) as { read: string; result: unknown }).toMatchObject({ read: 'failed', result: null })
     })
-    it('体が読めない(reread が真偽でない・無い)は 400', async () => {
+    it('体が読めない(reread が真偽でない・無い)は 400(レシートが無くても、表 RR より先)', async () => {
       const { id } = await (await upload()).json<{ id: number }>()
-      for (const body of [undefined, '{}', JSON.stringify({ reread: 'yes' })]) {
-        const res = await request(`/api/receipts/${id}/read`, { method: 'POST', headers: { ...auth(), 'content-type': 'application/json' }, body })
-        expect(res.status).toBe(400)
-      }
+      for (const target of [id, 999_999])
+        for (const body of [undefined, '{}', JSON.stringify({ reread: 'yes' })]) {
+          const res = await request(`/api/receipts/${target}/read`, { method: 'POST', headers: { ...auth(), 'content-type': 'application/json' }, body })
+          expect(await errorOf(res)).toEqual({ status: 400, error: 'invalid_body' })
+        }
     })
   })
   it('型に合わない応答は読めなかった(invalid_output)', async () => {
