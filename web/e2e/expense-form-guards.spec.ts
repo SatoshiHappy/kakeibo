@@ -150,8 +150,9 @@ test('RR7 読めたレシートの「読み直す」: 直していた入力を�
   await page.goto('/receipts/999002')
   await expect(page.getByLabel('店')).toHaveValue('AI の店')
   await page.getByLabel('店').fill('直した店')
-  await page.getByRole('button', { name: '読み直す' }).click()
-  // 押した時点で読み取り中(V2)になり、直していた入力は出ない
+  // 続けて押しても 1 回だけ頼む
+  await page.getByRole('button', { name: '読み直す' }).click({ clickCount: 2 })
+  // 押した時点で読み取り中になり、直していた入力は出ない
   await expect(page.getByText('読み取り中…')).toBeVisible()
   await expect(page.getByLabel('店')).toHaveCount(0)
   release()
@@ -159,5 +160,63 @@ test('RR7 読めたレシートの「読み直す」: 直していた入力を�
   expect(asked).toEqual([{ reread: true }])
   await expect(page.getByRole('button', { name: '読み直す' })).toBeEnabled()
   // 読み直しの後の読み込みが差し替えの口を通っている途中に閉じても落とさない
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
+/** 確かめて保存の画面のレシートを差し替える(id ごと。read は表 R の表示、store は AI が読んだ店) */
+async function fakeReceipt(page: Page, id: number, state: { read: 'read' | 'failed'; store: string }) {
+  const receipt = () => ({
+    id,
+    uploadedAt: '2026-11-16T00:00:00Z',
+    read: state.read,
+    errorKind: state.read === 'failed' ? 'invalid_output' : null,
+    model: 'anthropic/claude-sonnet-5-5',
+    result:
+      state.read === 'read'
+        ? {
+            storeName: state.store,
+            purchasedOn: '2026-11-15',
+            paymentMethod: 'household_other', fromAssetId: null,
+            items: [{ name: '牛乳', baseAmount: 238, taxRate: 8, itemCategoryId: 1, stockItemId: null, stockQuantity: null }],
+            adjustments: [],
+            printedTotal: 238,
+          }
+        : null,
+    expenseId: null,
+    images: [{ position: 1, stored: true }],
+  })
+  await page.route(`**/api/expense-form?receipt=${id}`, async (route) => {
+    const real = (await (await route.fetch({ url: route.request().url().replace(/\?.*$/, '') })).json()) as Record<string, unknown>
+    await route.fulfill({ json: { ...real, receipt: receipt() } })
+  })
+  await page.route(`**/api/receipts/${id}/images/*`, (route) => route.fulfill({ status: 404, json: { error: 'not_found' } }))
+  return receipt
+}
+
+test('読み直しが断られた・届かなかったら、押した時の入力に戻して知らせる(何も捨てない)', async ({ page }) => {
+  await page.goto('/capture')
+  await fakeReceipt(page, 999003, { read: 'read', store: 'AI の店' })
+  await page.route('**/api/receipts/999003/read', (route) => route.fulfill({ status: 409, json: { error: 'conflict' } }))
+  await page.goto('/receipts/999003')
+  await page.getByLabel('店').fill('直した店')
+  await page.getByRole('button', { name: '読み直す' }).click()
+  await expect(page.getByRole('alert')).toContainText('ほかの端末で同時に読み直しています')
+  await expect(page.getByLabel('店')).toHaveValue('直した店')
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
+test('RR5 読めなかったレシート(V3)の「読み直す」: 手で入れた入力を捨てて、読めた結果から始め直す', async ({ page }) => {
+  await page.goto('/capture')
+  const state: { read: 'read' | 'failed'; store: string } = { read: 'failed', store: '読み直した店' }
+  const receipt = await fakeReceipt(page, 999004, state)
+  await page.route('**/api/receipts/999004/read', async (route) => {
+    state.read = 'read'
+    await route.fulfill({ json: receipt() })
+  })
+  await page.goto('/receipts/999004')
+  await page.getByLabel('店').fill('手で入れた店')
+  await page.getByRole('button', { name: '読み直す' }).click()
+  await expect(page.getByLabel('店')).toHaveValue('読み直した店')
+  await expect(page.getByRole('button', { name: 'AI の結果に入れ替える' })).toHaveCount(0)
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
