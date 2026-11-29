@@ -2,7 +2,7 @@
 import type { MiddlewareHandler } from 'hono'
 import { csrf } from 'hono/csrf'
 import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from 'jose'
-import { first, type StoreDb } from './db/run'
+import { transactOk, type StoreDb } from './db/run'
 import { userByEmail } from './db/users'
 import { STORE_USER_HEADER } from './http/via'
 import type { AppEnv } from './types'
@@ -57,7 +57,7 @@ export const storeEntry =
   (db: StoreDb): MiddlewareHandler<AppEnv> =>
   async (c, next) => {
     const email = c.req.header(STORE_USER_HEADER)?.toLowerCase()
-    const user = email ? await first(db, userByEmail(email)) : null
+    const user = email ? transactOk(db, (t) => t.first(userByEmail(email))) : null
     if (!user) return c.json({ error: 'forbidden' }, 403)
     c.set('user', user)
     c.set('db', db)

@@ -14,7 +14,7 @@ import { methodLabels } from '../db/payment_methods'
 import { paidFromChoices, paidFromReads } from '../services/paidFrom'
 import { itemCategoriesWithRole } from '../db/reads/expenses'
 import { itemCategoryPrefs, trendPoints } from '../db/reads/master'
-import { all, ok, run, transact, transactOk } from '../db/run'
+import { ok, transact, transactOk } from '../db/run'
 import { itemCategoryAmounts } from '../services/itemCategories'
 import { must } from '../../shared/must'
 
@@ -22,12 +22,12 @@ export const master = new Hono<AppEnv>()
 
 // 外の AI の道具の一覧: 支払元の選択肢(表 PF)と、過去の支出が持つ決済方法の名前
 master.get('/payment-methods', async (c) => {
-  const [paymentMethods, selectable, walletRows] = await run(c.var.db, methodLabels(), ...paidFromReads())
+  const [paymentMethods, selectable, walletRows] = transactOk(c.var.db, (t) => t.run(methodLabels(), ...paidFromReads()))
   return c.json({ paymentMethods, paidFrom: paidFromChoices(selectable, walletRows, c.get('user').id).paidFrom })
 })
 
 master.get('/item-categories', async (c) => {
-  const results = await all(c.var.db, itemCategoriesWithRole())
+  const results = transactOk(c.var.db, (t) => t.all(itemCategoriesWithRole()))
   return c.json({ itemCategories: results.map((r) => ({ ...r, retired: r.retired === 1 })) })
 })
 
@@ -101,7 +101,7 @@ const PATCH_STATUS = { invalid_kind: 400, not_found: 404, duplicate_name: 409, s
 master.get('/prefs', async (c) => {
   const m = month.safeParse(c.req.query('month'))
   if (!m.success) return c.json({ error: 'invalid_month' }, 400)
-  const results = await all(c.var.db, itemCategoryPrefs(m.data))
+  const results = transactOk(c.var.db, (t) => t.all(itemCategoryPrefs(m.data)))
   return c.json({
     month: m.data,
     itemCategories: results.map((r) => ({ ...r, retired: r.retired === 1, carriesOver: r.carriesOver === 1 })),

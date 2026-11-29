@@ -3,7 +3,7 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { nowIso } from '../../shared/dates'
-import { run } from '../db/run'
+import { ok, transact } from '../db/run'
 import { insertUser, isDuplicateUserEmail } from '../db/users'
 import type { AppEnv } from '../types'
 
@@ -15,12 +15,16 @@ const userBody = z.strictObject({ email: z.email().transform((e) => e.toLowerCas
 ops.post('/users', async (c) => {
   const parsed = userBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
-  try {
-    const [inserted] = await run(c.get('db'), insertUser(parsed.data.email, parsed.data.displayName, nowIso()))
-    return c.json({ id: inserted.lastRowId }, 201)
-  } catch (e) {
-    // 同じメールが居る(users.email の UNIQUE)
-    if (isDuplicateUserEmail(e)) return c.json({ error: 'email_taken' }, 409)
-    throw e
-  }
+  const now = nowIso()
+  const r = transact(c.get('db'), (t) => {
+    try {
+      return ok(t.run(insertUser(parsed.data.email, parsed.data.displayName, now))[0].lastRowId)
+    } catch (e) {
+      // 同じメールが居る(users.email の UNIQUE が正本。受けてすぐ断る = 基盤 §9.2 の R2)
+      if (isDuplicateUserEmail(e)) return t.refuse('email_taken')
+      throw e
+    }
+  })
+  if (!r.ok) return c.json({ error: r.error }, 409)
+  return c.json({ id: r.value }, 201)
 })

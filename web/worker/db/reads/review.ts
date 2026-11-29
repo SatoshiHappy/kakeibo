@@ -1,7 +1,7 @@
 // 要確認の口の読み(2 つ以上の表に触れるもの)。正本: docs/設計/データと照合.md 表 A-2・表 A-3・表 L・§4.9
 import { z } from 'zod'
 import { flag, int, intOrNull, text } from '../columns'
-import { ADVANCE_OWNER_SQL, AMOUNT_SQL, BY_PERSON_ORIGINS, DIFF_SQL, FREE_PERSON_EXPENSE_SQL, FREE_STATEMENT_ROW_SQL } from '../parts'
+import { ADVANCE_OWNER_SQL, AMOUNT_SQL, BY_PERSON_ORIGINS, DIFF_SQL, FREE_PERSON_EXPENSE_SQL, FREE_STATEMENT_ROW_SQL, MATCHABLE_PERSON_EXPENSE_SQL } from '../parts'
 import { read } from '../run'
 
 /** 人の支出と、額・自由か(紐づいた明細データが無い)・明細データとの差・片付けた印(立て替えは明細データの相手にしないので除く = 表 PF の PF7) */
@@ -64,12 +64,15 @@ export const searchStatementRowsForExpense = read(
   (expenseId: number, occurredOn: string, amount: number) => [occurredOn, occurredOn, expenseId, amount, occurredOn],
 )
 
-/** 支出 1 件の自然な鍵・日付・カードと合うか・額・紐づいた明細データの数 */
+/**
+ * 支出 1 件の自然な鍵・日付・カードと合うか・額と、紐づいた明細データ 1 つを外すと自由になるか(free_after_release。
+ * 突き合わせの相手になりうる人の支出で、紐づいた明細データがちょうど 1 つ = FREE_PERSON_EXPENSE_SQL の外した後の形)
+ */
 export const expenseForRelease = read(
-  `SELECT e.id, e.client_request_id, e.updated_at, e.occurred_on, pm.card_compatible, ${AMOUNT_SQL} AS amount,
-          (SELECT count(*) FROM statement_rows WHERE entry_id = e.id) AS n
+  `SELECT e.id, e.client_request_id, e.occurred_on, pm.card_compatible, ${AMOUNT_SQL} AS amount,
+          (${MATCHABLE_PERSON_EXPENSE_SQL} AND (SELECT count(*) FROM statement_rows WHERE entry_id = e.id) = 1) AS free_after_release
    FROM entries e JOIN payment_methods pm ON pm.code = e.payment_method WHERE e.id = ? AND e.kind = 'expense'`,
-  z.strictObject({ id: int, client_request_id: text, updated_at: text, occurred_on: text, card_compatible: int, amount: int, n: int }),
+  z.strictObject({ id: int, client_request_id: text, occurred_on: text, card_compatible: int, amount: int, free_after_release: flag }),
   (id: number) => [id],
 )
 

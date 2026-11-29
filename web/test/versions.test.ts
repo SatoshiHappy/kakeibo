@@ -1,12 +1,12 @@
 // 表 VR: 読んだ後に変わった記録への書き込み(消す・商品カテゴリだけ直す・繰り返し入力の直し・紐づける・別の買い物・自動の紐づけ・予算)。
-// 正本: docs/設計/データと照合.md の表 VR。守りの条件は層の文に古い読みの値を渡して流し(runWrites)、口の返し方(読み直しの規則・やり直し)は
-// テストの間だけ置くトリガーで書く時の状態を変えて確かめる(withInterrupt。口では書く前の割り込みを起こせない)
+// 正本: docs/設計/データと照合.md の表 VR。口の断りは口で確かめる。読みと書きが 1 回の tx になって起きなくなった行は test/tx-count.test.ts が題に持つ。
+// 突き合わせの守り(VR21・VR22・VR24。まだ tx 1 回に移していない毎日の判定が使う)は、層の文に古い読みの値を渡して流して確かめる(runWrites)
 import { addMonths } from '../shared/dates'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { clearBudgetOnChange } from '../worker/db/budgets'
 import { linkKeyToPerson, refuseStaleAutoLink } from '../worker/db/statement_rows'
 import { accessToken, deletePathOf, request, serveTestCerts, statementCsv, versionOf } from './helpers'
-import { addUser, budgetRowCount, clearTables, runWrites, statementRowKey, statementRowsInDb, withInterrupt } from './db'
+import { addUser, budgetRowCount, clearTables, runWrites, statementRowKey, statementRowsInDb } from './db'
 
 let token: string
 let seq = 0
@@ -353,25 +353,5 @@ describe('作った後・断られた後の読み直し(表 VR の読み直し�
     const { id } = await res.json<{ id: number }>()
     const { items } = await get<{ items: { id: number; name: string }[] }>('/api/stock')
     expect(items.find((i) => i.id === id)?.name).toBe(name)
-  })
-  it('レシートを送る: 同時の送り直しで重なって断られ、読み直すまでに無い → 404 not_found(500 にしない)', async () => {
-    const key = `w-${++seq}`
-    const form = new FormData()
-    form.set('clientRequestId', key)
-    form.append('images', new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'r.jpg', { type: 'image/jpeg' }))
-    const res = await withInterrupt(
-      `BEFORE INSERT ON receipts WHEN NEW.client_request_id = '${key}' BEGIN SELECT RAISE(ABORT, 'UNIQUE constraint failed: receipts.client_request_id'); END`,
-      () => request('/api/receipts', { method: 'POST', headers: auth(), body: form }),
-    )
-    expect(await outcome(res)).toEqual({ status: 404, error: 'not_found' })
-  })
-  it('レシートを送る: 写真を入れた後、読むまでにほかの端末が消した → 404 not_found', async () => {
-    const form = new FormData()
-    form.set('clientRequestId', `w-${++seq}`)
-    form.append('images', new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'r.jpg', { type: 'image/jpeg' }))
-    const res = await withInterrupt('AFTER INSERT ON receipt_images BEGIN DELETE FROM receipts WHERE id = NEW.receipt_id; END', () =>
-      request('/api/receipts', { method: 'POST', headers: auth(), body: form }),
-    )
-    expect(await outcome(res)).toEqual({ status: 404, error: 'not_found' })
   })
 })

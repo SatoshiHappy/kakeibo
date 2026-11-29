@@ -7,9 +7,6 @@ export const receiptIdByRequest = read('SELECT id FROM receipts WHERE client_req
   clientRequestId,
 ])
 
-/** 同じ送信(client_request_id)のレシートがもうある(同時の送り直しが先に入れた) */
-export const isDuplicateReceiptRequest = (e: unknown) => e instanceof Error && e.message.includes('UNIQUE constraint failed: receipts.client_request_id')
-
 /** 読み取り待ちのレシートを入れる */
 export const insertReceipt = write(
   `INSERT INTO receipts (client_request_id, uploaded_by, uploaded_at, ai_status, ai_attempt, ai_requested_at)

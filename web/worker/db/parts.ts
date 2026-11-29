@@ -27,11 +27,13 @@ export const ADVANCE_OWNER_SQL = `(SELECT a.owner_id FROM assets a WHERE a.id = 
 /** 家計の口座 = 名義が世帯の財布(1 つ。索引 assets_household_account。表 AB)の id */
 export const HOUSEHOLD_ACCOUNT_SQL = `(SELECT id FROM assets WHERE kind = 'wallet' AND owner_id IS NULL)`
 
+/** 突き合わせの相手になりうる人の支出 `e`(支出・人の出所・立て替えでない)。紐づいた明細データの有無は見ない(自由かは FREE_PERSON_EXPENSE_SQL) */
+export const MATCHABLE_PERSON_EXPENSE_SQL = `e.kind = 'expense' AND e.origin IN ${BY_PERSON_ORIGINS} AND ${ADVANCE_OWNER_SQL} IS NULL`
 /**
  * 明細データの相手になる「自由な人の支出」`e`(データと照合 §3.0 の自由な支出 P。立て替えは相手にしない = 表 PF の PF7)。
  * 突き合わせが読む文と、自動の紐づけを書く時の照らし(表 VR の VR22)が同じ条件を使う。`e` は entries の別名
  */
-export const FREE_PERSON_EXPENSE_SQL = `e.kind = 'expense' AND e.origin IN ${BY_PERSON_ORIGINS} AND ${ADVANCE_OWNER_SQL} IS NULL
+export const FREE_PERSON_EXPENSE_SQL = `${MATCHABLE_PERSON_EXPENSE_SQL}
   AND NOT EXISTS (SELECT 1 FROM statement_rows c WHERE c.entry_id = e.id)`
 
 /**

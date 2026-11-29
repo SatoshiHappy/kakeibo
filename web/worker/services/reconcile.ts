@@ -1,5 +1,6 @@
 // 突き合わせを掛ける(読む → 評価する → 書く)。正本: docs/設計/データと照合.md §3.0・§2.3・§2.4
 // 読むのは呼び手の tx の中で、書く文は元の操作(支出の保存・直し・削除、金融機関の明細の取り込み)の文と同じ tx の t.run に入れる。
+// 毎日の判定(recurring.ts の createOne)だけは、まだ読みの tx と書く batch が別(書く時の照らし refuseStaleAutoLink が当たりうる = 表 VR の VR22・VR23)。
 // 評価は「読んだデータに、今回の操作が書くものを重ねた写し」で行う(overlay。読みは書く文より前に流れるため)。
 // 書く文は明細データ・支出を自然な鍵で指す(同じ tx で入るものも既にあるものも同じ文。基盤 §8.1)
 import { insertOrphanHistory } from '../db/entry_history'
@@ -112,7 +113,7 @@ export function reconcileStatements(t: Tx, w: number, dates: string[], overlay: 
       // 支出の側が読んだときのままでなく書けなかったら、次の文が tx ごと断る(表 VR の VR22)
       statements.push(linkKeyToPerson(keyOf(expenseKeys, d.expenseId, '支出'), r, d.unregisteredExpenseId), refuseStaleAutoLink(r, d.unregisteredExpenseId))
       // まとめる(§2.4): 明細データが人の支出に移ったら未登録の支出を消す
-      // 消す前の内容を残す(表 EH の EH10。自動の突き合わせは人を持たない)
+      // 消す前の内容を残す(表 EH の EH14。自動の突き合わせは人を持たない)
       if (d.unregisteredExpenseId !== null)
         statements.push(
           // 精算済みの印を人の支出に移す(§1.25)

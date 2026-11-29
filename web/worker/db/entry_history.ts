@@ -39,7 +39,7 @@ export const insertHistory = write(
 )
 
 /**
- * 表 EH の EH9・EH10: まとめる(§2.4)で未登録の支出を消す前に、消す文と同じ条件で今の内容を残す。消す文(deleteOrphanUnregisteredExpense)の直前に置く
+ * 表 EH の EH13・EH14: まとめる(§2.4)で未登録の支出を消す前に、消す文と同じ条件で今の内容を残す。消す文(deleteOrphanUnregisteredExpense)の直前に置く
  * (明細データは同じ batch の前の文で人の支出に移っているので、statementRowIds は空になる)
  */
 export const insertOrphanHistory = write(

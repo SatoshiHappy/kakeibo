@@ -12,7 +12,7 @@ import { insertStatementRow, rowsOfBillingMonth } from '../db/statement_rows'
 import { insertExpense } from '../db/entries'
 import { insertItem } from '../db/items'
 import { importDestinations, importedMonths } from '../db/reads/statements'
-import { all, transactOk, type Write } from '../db/run'
+import { transactOk, type Write } from '../db/run'
 import { readForm } from '../http/form'
 import { insertImport } from '../db/statement_imports'
 
@@ -164,6 +164,6 @@ statements.post('/', async (c) => {
 
 // 取り込み済みの請求月(データと照合 §4.10)
 statements.get('/', async (c) => {
-  const results = await all(c.var.db, importedMonths())
+  const results = transactOk(c.var.db, (t) => t.all(importedMonths()))
   return c.json({ imports: results.map((r) => ({ billingMonth: r.billing_month, rows: r.rows, lastImportedAt: r.last })) })
 })

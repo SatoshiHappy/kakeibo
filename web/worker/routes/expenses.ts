@@ -20,7 +20,7 @@ import { markFirstSaved } from '../db/receipts'
 import { insertHistory } from '../db/entry_history'
 import { historyBy } from '../http/via'
 import { itemCategoriesWithRole, expensesInMonth, itemCategoriesInMonth, receiptForSave } from '../db/reads/expenses'
-import { ok, run, transact, transactOk, type Tx } from '../db/run'
+import { ok, transact, transactOk, type Tx } from '../db/run'
 import { stockRetirements } from '../db/stock_items'
 import { expenseDetail, presentRow } from '../services/expenses'
 import { must } from '../../shared/must'
@@ -71,14 +71,8 @@ expenses.get('/', async (c) => {
   const m = month.safeParse(c.req.query('month'))
   if (!m.success) return c.json({ error: 'invalid_month' }, 400)
   // 一覧の画面(データと照合 §4.8)が 1 回で出せるよう、各商品の商品カテゴリの並び・商品カテゴリ・決済方法を添える
-  const db = c.var.db
-  const [rows, items, itemCategories, methods, walletRows] = await run(
-    db,
-    expensesInMonth(m.data),
-    itemCategoriesInMonth(m.data),
-    itemCategoriesWithRole(),
-    methodsWithStatementExpected(),
-    wallets(),
+  const [rows, items, itemCategories, methods, walletRows] = transactOk(c.var.db, (t) =>
+    t.run(expensesInMonth(m.data), itemCategoriesInMonth(m.data), itemCategoriesWithRole(), methodsWithStatementExpected(), wallets()),
   )
   const catIds = new Map<number, number[]>()
   for (const i of items) {

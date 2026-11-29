@@ -89,7 +89,7 @@ review.post('/link', async (c) => {
     })
     t.run(
       linkToPerson(statementRow.id, expense.id),
-      // まとめる(§2.4): 未登録の支出を消す前の内容を残す(表 EH の EH9)
+      // まとめる(§2.4): 未登録の支出を消す前の内容を残す(表 EH の EH13)
       ...(statementRow.unregistered_expense_id !== null
         ? [
             // 精算済みの印を人の支出に移す(§1.25)
@@ -122,7 +122,7 @@ review.post('/reject', async (c) => {
     const matching = reconcileStatements(t, w, [statementRow.occurred_on, expense.occurred_on], {
       freedRowIds: linked ? [statementRow.id] : [],
       extraRejections: [{ rowId: statementRow.id, expenseId: expense.id }],
-      ...(freedExpense && freedExpense.n === 1
+      ...(freedExpense?.free_after_release === 1
         ? {
             expense: {
               id: freedExpense.id,

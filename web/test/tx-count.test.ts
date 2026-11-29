@@ -1,10 +1,10 @@
 // 要求ごとの本体の tx の回数(基盤 §9.2 の確かめ方 1。S2.5c): 契約のキーごとに期待の値を並べ、本体の DB の仕事が tx 1 回(か 0 回)であることを確かめる。
-// 'R3' = 外を待つ API(tx → 待つ → tx。数えない)、'まだ' = 1 回の形に移していない API(移したら数と呼び方を書く。'まだ' が 0 件で S2.5c の完了)。
+// 'R3' = 外を待つ API(tx → 待つ → tx。数えない。レシートの送信 = 行を入れる tx と置けた写真ごとの tx、読み取り = 回を決める tx と結果を書く tx)、'まだ' = 1 回の形に移していない API(移したら数と呼び方を書く。'まだ' が 0 件で S2.5c の完了)。
 // 入口(worker/auth.ts の storeEntry)が users を引く tx はちょうど 1 回で、本体の数から除く
 import { assert, beforeAll, describe, expect, it } from 'vitest'
 import type { ContractKey } from '../shared/contracts'
 import { txStartedForTest } from '../worker/db/run'
-import { accessToken, request, serveTestCerts, statementCsv } from './helpers'
+import { accessToken, request, serveTestCerts, statementCsv, uploadReceipt } from './helpers'
 import { addUser, statementRowsInDb } from './db'
 
 /** 入口が users を引く tx の数(画面の API は users を書かない = 基盤 §9.2) */
@@ -214,7 +214,8 @@ const EXPECTED: Record<ContractKey, Expected> = {
   'GET /api/receipts/:id': { body: 1, call: () => get('/api/receipts/999999'), status: 404 },
   'GET /api/receipts/:id/images/:position': { body: 1, call: () => get('/api/receipts/999999/images/1'), status: 404 },
   'POST /api/receipts/:id/read': 'R3',
-  'DELETE /api/receipts/:id': 'R3',
+  // 消すのは tx 1 回(画像の置き場の画像を消すのを待つのは tx の後)
+  'DELETE /api/receipts/:id': { body: 1, call: async () => send('DELETE', `/api/receipts/${await uploadReceipt(token, `tx-count-r-${++seq}`)}`) },
   'POST /api/statements': {
     body: 1,
     call: () => {

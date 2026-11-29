@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { models } from '../worker/ai/model'
 import { accessToken, atTime, request, serveTestCerts } from './helpers'
 import { deleteUnsavedReceipt, restartRead, writeReadFailure, writeReadResult } from '../worker/db/receipts'
-import { addUser, receiptAi, receiptImageKeys, runWrites, setReceiptAttempt, setStoredAiResult, withInterrupt } from './db'
+import { addUser, receiptAi, receiptImageKeys, runWrites, setReceiptAttempt, setStoredAiResult } from './db'
 
 type Gen = ConstructorParameters<typeof MockLanguageModelV4>[0] extends infer O
   ? O extends { doGenerate?: infer G }
@@ -240,14 +240,6 @@ describe('読み取り', () => {
     expect((await post(`/api/receipts/${id}/read`)).status).toBe(404)
     expect(again).not.toBe(id)
     expect(await receiptAi(again)).toMatchObject({ status: 'waiting', attempt: 1, result: null })
-  })
-  it('読み直しの始めが 0 行(読んだ後にほかの人が読み直した)なら 409 conflict', async () => {
-    ai.doGenerate = textResult('broken')
-    const { id } = await (await upload()).json<{ id: number }>()
-    await post(`/api/receipts/${id}/read`)
-    const res = await withInterrupt('BEFORE UPDATE OF ai_attempt ON receipts BEGIN SELECT RAISE(IGNORE); END', () => post(`/api/receipts/${id}/read`))
-    expect(res.status).toBe(409)
-    expect(await res.json()).toEqual({ error: 'conflict' })
   })
   it('送信の ID が違う(読んだ後に作り直した別の)レシートは読み直さない', async () => {
     ai.doGenerate = textResult('broken')

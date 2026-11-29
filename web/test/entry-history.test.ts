@@ -162,6 +162,18 @@ describe('表 EH: tx のほかの文が断られる', () => {
     expect(await entryHistoryRows()).toEqual([])
     expect((await (await request(`/api/expenses/${id}`, { headers: auth() })).json<{ storeName: string }>()).storeName).toBe('前の店')
   })
+  it('EH10 消す・商品カテゴリだけ直すも、後の文が制約で断られたら tx ごと戻り 500。消さず・直さず残さない', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const id = await save('前の店')
+    const fail = (on: string) => `BEFORE ${on} BEGIN SELECT RAISE(ABORT, 'CHECK constraint failed: test'); END`
+    const deleted = await withInterrupt(fail('DELETE ON entries'), async () => request(await deletePathOf(id, token), json('DELETE')))
+    expect(deleted.status).toBe(500)
+    const patched = await withInterrupt(fail('UPDATE OF category_id ON items'), async () => request(`/api/expenses/${id}/items/1`, json('PATCH', { itemCategoryId: 2, baseUpdatedAt: await versionOf(id, token) })))
+    expect(patched.status).toBe(500)
+    expect(await entryHistoryRows()).toEqual([])
+    const detail = await (await request(`/api/expenses/${id}`, { headers: auth() })).json<{ storeName: string; items: { itemCategoryId: number }[] }>()
+    expect({ store: detail.storeName, categories: detail.items.map((i) => i.itemCategoryId) }).toEqual({ store: '前の店', categories: [1, 1] })
+  })
 })
 
 describe('表 EH: 入口', () => {

@@ -10,7 +10,7 @@ import { methodLabels } from '../db/payment_methods'
 import { checkPaidFrom, paidFromCheckReads, paidFromChoices, paidFromReads } from '../services/paidFrom'
 import type { PaidFrom } from '../domain/paidFrom'
 import { activeRecurring, endRecurring, insertRecurring, recurringIdByRequest, recurringState, updateRecurring } from '../db/recurring_entries'
-import { ok, run, transact, type Tx } from '../db/run'
+import { ok, transact, transactOk, type Tx } from '../db/run'
 
 async function body<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
   const json = await c.req.json().catch(() => undefined)
@@ -34,8 +34,7 @@ export const recurring = new Hono<AppEnv>()
 
 // 止めていない登録の一覧と、選べる商品カテゴリ・決済方法(画面は API 1 回。基盤 §2.3)
 recurring.get('/', async (c) => {
-  const db = c.var.db
-  const [items, itemCategories, methods, selectable, walletRows] = await run(db, activeRecurring(), activeItemCategories(), methodLabels(), ...paidFromReads())
+  const [items, itemCategories, methods, selectable, walletRows] = transactOk(c.var.db, (t) => t.run(activeRecurring(), activeItemCategories(), methodLabels(), ...paidFromReads()))
   const choices = paidFromChoices(selectable, walletRows, c.get('user').id)
   return c.json({
     items: items.map((r) => ({
