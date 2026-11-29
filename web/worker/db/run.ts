@@ -17,6 +17,9 @@ export type RowOf<F> = F extends (...args: never[]) => Read<infer S> ? z.output<
 const registered = new Set<string>()
 /** 今走っている tx の数(0 か 1。入れ子の禁止 = R2) */
 let inTxDepth = 0
+/** 始めた tx の数(テストが要求ごとの tx の回数を数える = 基盤 §9.2 の確かめ方 1。本番では読まない) */
+let txStarted = 0
+export const txStartedForTest = () => txStarted
 
 /** 層に置いた全部の文(文の検査のテストが EXPLAIN を掛ける。モジュールを読み込んだ時に決まる) */
 export const allStatements = (): readonly string[] => [...registered]
@@ -169,6 +172,7 @@ export function tx<T>(storage: DurableObjectStorage, fn: (db: TxDb) => T extends
   // 入れ子の禁止(R2): 入れ子の transactionSync の振る舞いに頼らない。callback は同期なので、この数は 1 つの tx の間だけ 1 になる
   if (inTxDepth > 0) nested('tx: tx の中で tx を始めた(R2)')
   inTxDepth++
+  txStarted++
   nestedInThisTx = false
   try {
     return txOnce(storage, fn)
