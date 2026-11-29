@@ -65,10 +65,10 @@ b { font-weight: 700; }
 /* ログインを確かめられない(表 K の K3) */
 .authbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 12px 8px; padding: 6px 6px 6px 12px; border-radius: var(--r); background: var(--warn-bg); color: var(--warn-fg); font-size: 12px; }
 
-/* 表 K のメンテナンス: 中身を隠し(.screen の display を上書きする)、1 行だけを画面の真ん中に出す */
-.screen[hidden] { display: none; }
-.screen > main.maintenance { justify-content: center; align-items: center; }
-.maintenance p { font-size: 17px; font-weight: 700; margin: 0; color: var(--fg); }
+/* 表 K のメンテナンス: 全画面の小窓で中身を覆い、1 行だけを真ん中に出す(display は開いている時だけ上書きする = 閉じた小窓を出さない) */
+dialog.maintenance { position: fixed; inset: 0; inline-size: 100%; block-size: 100%; max-inline-size: none; max-block-size: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: var(--fg); }
+dialog.maintenance[open] { display: grid; place-items: center; }
+dialog.maintenance p { font-size: 17px; font-weight: 700; margin: 0; }
 
 /* ホーム(モック 14 版の home) */
 .bar-top h1.center { text-align: center; }

@@ -1,5 +1,5 @@
 // 画面の外枠: 上の帯・中身・下のタブ(基盤 §2.1・§2.2)
-import { useEffect, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useRef, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { addMonths } from '../../shared/dates'
 import { Link, NavLink } from 'react-router'
 import { monthLabel } from '../lib/format'
@@ -170,21 +170,29 @@ function AuthBar() {
 /** メンテナンスの間に、抜けたかを確かめる間(表 K のメンテナンス) */
 export const MAINTENANCE_CHECK_MS = 30_000
 
-/** 表 K のメンテナンス: どの画面も中身を隠してこれだけを出す。間をおいて口を呼び、K1 が来たら(api が状態を ok にして)元の画面に戻る */
+/**
+ * 表 K のメンテナンス: 全画面の小窓(showModal)で中身を覆う。開いている小窓(品物の小窓など)より前に出て、その外を操作できなくする(中身は外さない)。
+ * 利用者は閉じられない(Safari は closedby を持たないので cancel を止める)。間をおいて口を呼び、K1 が来たら(api が状態を ok にして)閉じる。閉じるとブラウザが元の入力欄にフォーカスを戻す
+ */
 function Maintenance() {
+  const ref = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
   useEffect(() => {
+    const dialog = ref.current
+    dialog?.showModal()
     // 状態は表 K の行が写す(K1 で抜ける・K9 のまま・K2 で再読み込み)。状態の変わらない誤り(K5・K6)は記録だけして次の回を待つ
     const check = () =>
       api.get('GET /api/me', {}).catch((e: unknown) => console.warn('maintenance_check_failed', e instanceof ApiError ? e.code : 'unknown'))
     const timer = setInterval(() => void check(), MAINTENANCE_CHECK_MS)
-    return () => clearInterval(timer)
+    return () => {
+      clearInterval(timer)
+      dialog?.close()
+    }
   }, [])
   return (
-    <section className="screen" aria-label="メンテナンス中">
-      <main className="maintenance">
-        <p role="alert">メンテナンス中</p>
-      </main>
-    </section>
+    <dialog ref={ref} className="maintenance" aria-labelledby={titleId} {...({ closedby: 'none' } as object)} onCancel={(e) => e.preventDefault()}>
+      <p id={titleId}>メンテナンス中</p>
+    </dialog>
   )
 }
 
@@ -194,12 +202,12 @@ export function Screen({ label, top, tabs, children }: { label: string; top: Rea
   useEffect(() => {
     document.documentElement.setAttribute('data-drawn', '')
   }, [])
-  // メンテナンスの間は中身を隠すだけ(外すと入力の途中の値が消える。表 K のメンテナンス)
+  // メンテナンスの間は小窓で覆うだけ(中身を外すと入力の途中の値が消える。表 K のメンテナンス)
   const maintenance = useSyncExternalStore(subscribeAuth, api.authState) === 'maintenance'
   return (
     <>
       {maintenance && <Maintenance />}
-      <section className="screen" aria-label={label} hidden={maintenance}>
+      <section className="screen" aria-label={label}>
         {top}
         <AuthBar />
         <main>{children}</main>
