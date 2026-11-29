@@ -116,10 +116,12 @@ test('手で入力している途中に読み取りが終わっても入力は�
 test('RR7 読めたレシートの「読み直す」: 読み直す間は入力を止め、通ったら直していた入力を捨てて読み直した結果から始め直す(表 V の V1)', async ({ page }) => {
   await page.goto('/capture')
   let store = 'AI の店'
+  // 口は読み直す間(回を進めてから読み終えるまで)読み取り中を返す
+  let serverRead: 'read' | 'reading' = 'read'
   const receipt = () => ({
     id: 999002,
     uploadedAt: '2026-11-16T00:00:00Z',
-    read: 'read',
+    read: serverRead,
     errorKind: null,
     model: 'anthropic/claude-sonnet-5-5',
     result: {
@@ -143,8 +145,10 @@ test('RR7 読めたレシートの「読み直す」: 読み直す間は入力�
   const answered = new Promise<void>((r) => (release = r))
   await page.route('**/api/receipts/999002/read', async (route) => {
     asked.push(route.request().postDataJSON())
+    serverRead = 'reading'
     await answered
     store = '読み直した店'
+    serverRead = 'read'
     await route.fulfill({ json: receipt() })
   })
   await page.goto('/receipts/999002')
@@ -154,7 +158,21 @@ test('RR7 読めたレシートの「読み直す」: 読み直す間は入力�
   await page.getByRole('button', { name: '読み直す' }).click({ clickCount: 2 })
   // 読み直す間は入力を止める(押せない・入れられない)
   await expect(page.getByRole('button', { name: '読み直しています…' })).toBeDisabled()
+  await expect(page.locator('div.panel').filter({ has: page.getByLabel('店') })).toHaveAttribute('inert', '')
   await expect(page.locator('section[aria-labelledby="items-title"]')).toHaveAttribute('inert', '')
+  await expect(page.getByRole('button', { name: '保存' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '捨てる' })).toBeDisabled()
+  // 読み直す間に画面が読み込み直しても(窓に戻った時)、読み取り中の画面に移らず入力はそのまま
+  const refetched = page.waitForResponse('**/api/expense-form?receipt=999002')
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+    window.dispatchEvent(new Event('visibilitychange'))
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+    window.dispatchEvent(new Event('visibilitychange'))
+  })
+  await refetched
+  await expect(page.getByLabel('店')).toHaveValue('直した店')
+  await expect(page.getByText('読み取り中…')).toHaveCount(0)
   release()
   await expect(page.getByLabel('店')).toHaveValue('読み直した店')
   expect(asked).toEqual([{ reread: true }])
@@ -196,11 +214,17 @@ async function fakeReceipt(page: Page, id: number, state: { read: 'read' | 'fail
 test('読み直しが断られた・届かなかったら、入力はそのままで知らせる(何も捨てない)', async ({ page }) => {
   await page.goto('/capture')
   await fakeReceipt(page, 999003, { read: 'read', store: 'AI の店' })
-  await page.route('**/api/receipts/999003/read', (route) => route.fulfill({ status: 409, json: { error: 'conflict' } }))
+  let answer: 'conflict' | 'offline' = 'conflict'
+  await page.route('**/api/receipts/999003/read', (route) => (answer === 'conflict' ? route.fulfill({ status: 409, json: { error: 'conflict' } }) : route.abort('internetdisconnected')))
   await page.goto('/receipts/999003')
   await page.getByLabel('店').fill('直した店')
   await page.getByRole('button', { name: '読み直す' }).click()
   await expect(page.getByRole('alert')).toContainText('ほかの端末で同時に読み直しています')
+  await expect(page.getByLabel('店')).toHaveValue('直した店')
+  // 届かなかった(通信の誤り): 読み込み直さず(画面全体を誤りにしない)、入力はそのまま
+  answer = 'offline'
+  await page.getByRole('button', { name: '読み直す' }).click()
+  await expect(page.getByRole('alert')).toContainText('通信できませんでした')
   await expect(page.getByLabel('店')).toHaveValue('直した店')
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })

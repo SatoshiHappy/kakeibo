@@ -105,9 +105,13 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
     refetchInterval: (query) => (query.state.data?.receipt?.read === 'reading' && !manual ? POLL_MS : false),
   })
   const stored = useStoredDraft(storeKey(mode))
+  // 読み直す間は、押した時の応答で画面を描く(口は回を進めてから読み終えるまで読み取り中を返すので、その間の読み込み = 窓に戻った時・5 秒ごと
+  // の応答で V2 に移ると、入力が消え、読み直しの結果も出ない)。入力は読み直しが終わってから作り直す(2026-11-30 ユーザー回答「aiの読み取りが完了してから消せば？」)
+  const [frozen, setFrozen] = useState<FormResponse | null>(null)
+  const view = frozen ?? q.data
   // 初めの値は、画面を開いた後に取った応答だけで作る(端末に残った古い応答から作ると、保存で前の直しを巻き戻す)。
   // 端末の応答を戻し終えてから画面を描く(main.tsx の AfterRestore)ので、戻した応答は isFetchedAfterMount に数えない
-  const start = q.data !== undefined && q.isFetchedAfterMount ? startOf(mode, q.data, undefined, manual) : null
+  const start = view !== undefined && q.isFetchedAfterMount ? startOf(mode, view, undefined, manual) : null
   // 読めなかった・手で入力する(V3)で入力を始めた後に読み取りが終わっても、入力を置き換えない。入れ替えるかは人が選ぶ
   const [held, setHeld] = useState(false)
   const [replaced, setReplaced] = useState(false)
@@ -120,21 +124,27 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
     if (start?.row === 'V2') setHeld(false)
   }
 
-  // 「読み直す」が通った(表 V の V1・V3・表 RR の RR5・RR7): 応答のレシートで入力を作り直す(読めた → 読めたでも)。
-  // 5 秒ごとの読み込みの古い応答に上書きさせない。端末に残した入力も消す(開き直しても前の入力を戻さない)。
-  // 入力の守り(held)と「待たずに手で入力する」は、読み直した後の行から決め直す(読めなかった = V3 ならまた守る)
+  // 「読み直す」(表 V の V1・V3・表 RR の RR5・RR7)。通ったら応答のレシートで入力を作り直す(読めた → 読めたでも)。
+  // 端末に残した入力を消し(開き直しても前の入力を戻さない)、5 秒ごとの読み込みの古い応答に上書きさせない。
+  // 入力の守り(held)と「待たずに手で入力する」は読み直した後の行から決め直す(読めなかった = V3 ならまた守る)。
+  // 待つ所(端末の削除・読み込みの取り消し)を先に済ませてから、状態をまとめて変える(途中の形を描かない)
   const queryClient = useQueryClient()
   // 読み直しが通った回数(入力の key に入れる)
   const [generation, setGeneration] = useState(0)
-  const onRereadDone = async (receipt: NonNullable<FormResponse['receipt']>) => {
-    await queryClient.cancelQueries({ queryKey: [formKey(mode)] })
-    queryClient.setQueryData<FormResponse>([formKey(mode)], (d) => (d ? { ...d, receipt } : d))
-    await del(storeKey(mode)).catch((e: unknown) => console.warn('draft delete failed', e))
-    setReplaced(true)
-    setManual(false)
-    setHeld(false)
-    setSeenRow(undefined)
-    setGeneration((g) => g + 1)
+  const reread = {
+    start: () => setFrozen(q.data ?? null),
+    failed: () => setFrozen(null),
+    done: async (receipt: NonNullable<FormResponse['receipt']>) => {
+      await del(storeKey(mode)).catch((e: unknown) => console.warn('draft delete failed', e))
+      await queryClient.cancelQueries({ queryKey: [formKey(mode)] })
+      queryClient.setQueryData<FormResponse>([formKey(mode)], (d) => (d ? { ...d, receipt } : d))
+      setFrozen(null)
+      setReplaced(true)
+      setManual(false)
+      setHeld(false)
+      setSeenRow(undefined)
+      setGeneration((g) => g + 1)
+    },
   }
 
   const redirect = start?.row === 'V4' ? start.to : null
@@ -151,12 +161,13 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
     </Screen>
   )
 
-  if (q.isError) {
+  // 読み直す間は押した時の応答で描き続ける(読み込みが落ちても入力を消さない)
+  if (q.isError && !frozen) {
     const notFound = q.error instanceof ApiError && q.error.status === 404
     return shell(<p className="note">{notFound ? '見つかりません。もう保存したか、捨てた下書きです。' : '読み込めませんでした。通信のある所で開き直してください。'}</p>)
   }
-  if (!q.data || !start || stored === undefined) return shell(<p className="note">読み込み中…</p>)
-  const data = q.data
+  if (!view || !start || stored === undefined) return shell(<p className="note">読み込み中…</p>)
+  const data = view
   if (start.row === 'V4') return shell(<p className="note">保存済みの支出を開いています…</p>)
   if (start.row === 'V7') return shell(<StatementEditor mode={mode} data={data} />)
   if (start.row === 'V2')
@@ -179,7 +190,7 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
       row={row}
       initial={usable ?? start.draft}
       restored={usable !== null}
-      onRereadDone={onRereadDone}
+      reread={reread}
       onUseAi={
         keepV3
           ? () => {
@@ -238,8 +249,8 @@ function Editor(props: {
   restored: boolean
   /** V3 で入力中に読み取りが終わった。押すと AI の結果で入れ直す */
   onUseAi?: () => void
-  /** 「読み直す」が通った(応答のレシートで入力を作り直す) */
-  onRereadDone: (receipt: NonNullable<FormResponse['receipt']>) => Promise<void>
+  /** 「読み直す」の始まり・断られた・通った(画面の側が描く応答を決める) */
+  reread: { start: () => void; failed: () => void; done: (receipt: NonNullable<FormResponse['receipt']>) => Promise<void> }
   title: string
   back: Back
 }) {
@@ -329,21 +340,29 @@ function Editor(props: {
   })
 
   // 「読み直す」: 口は読み終えてから応答する。読み直す間は入力を止め(inert)、通ったら画面の側が応答で入力を作り直す。
-  // 断られた・届かなかったら入力はそのまま(何も捨てない)で知らせる。続けて押しても 1 回だけ頼む(isPending が描画に出る前の 2 回目を止める)
+  // 断られた・届かなかったら入力はそのまま(何も捨てない)で知らせる。届かなかった(通信の誤り)ときは読み込み直さない
+  // (読み込みも落ちて画面全体が誤りになり、入力が消えるため)。続けて押しても 1 回だけ頼む(isPending が描画に出る前の 2 回目を止める)
   const rereading = useRef(false)
   const reread = useMutation({
     mutationFn: (receiptId: number) => api.request('POST /api/receipts/:id/read', { id: receiptId }, { reread: true }),
     onMutate: () => setErrors([]),
-    onSuccess: (receipt) => props.onRereadDone(receipt),
-    onError: (e) => setErrors([errorText(e)]),
+    onSuccess: async (receipt) => {
+      await props.reread.done(receipt)
+      void refetchAfterSave({ queryKey: [formKey(mode)] })
+    },
+    onError: (e) => {
+      setErrors([errorText(e)])
+      props.reread.failed()
+      if (e instanceof ApiError && e.status !== null) void refetchAfterSave({ queryKey: [formKey(mode)] })
+    },
     onSettled: () => {
       rereading.current = false
-      void refetchAfterSave({ queryKey: [formKey(mode)] })
     },
   })
   const startReread = () => {
     if (mode.kind !== 'receipt' || rereading.current) return
     rereading.current = true
+    props.reread.start()
     reread.mutate(mode.receiptId)
   }
 
@@ -398,7 +417,7 @@ function Editor(props: {
       {props.onUseAi && (
         <p className="note" role="status">
           AI の読み取りが終わりました。入力はそのままです。{' '}
-          <button className="textbtn" type="button" onClick={props.onUseAi}>
+          <button className="textbtn" type="button" disabled={busy} onClick={props.onUseAi}>
             AI の結果に入れ替える
           </button>
         </p>
