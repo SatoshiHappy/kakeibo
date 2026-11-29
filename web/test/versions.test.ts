@@ -3,8 +3,7 @@
 // テストの間だけ置くトリガーで書く時の状態を変えて確かめる(withInterrupt。口では書く前の割り込みを起こせない)
 import { addMonths } from '../shared/dates'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { kindsWith } from '../shared/kinds'
-import { clearBudgetOnChange, upsertBudget } from '../worker/db/budgets'
+import { clearBudgetOnChange } from '../worker/db/budgets'
 import { claimVersionOf, deleteExpense, personExpense } from '../worker/db/entries'
 import { insertRejection } from '../worker/db/match_rejections'
 import { all } from '../worker/db/run'
@@ -320,7 +319,7 @@ describe('自動の紐づけ(表 VR の VR21〜VR24)', () => {
   })
 })
 
-describe('予算(表 VR の VR25〜VR28)と、やめる・種類を変えるときの予算なし(§4.11)', () => {
+describe('予算(表 VR の VR25・VR26・VR28。VR27 は起きない = test/tx-count.test.ts)と、やめる・種類を変えるときの予算なし(§4.11)', () => {
   async function newItemCategory(kind: string) {
     const res = await request('/api/item-categories', json('POST', { name: `予算の確かめ${++seq}`, kind }))
     expect(res.status).toBe(201)
@@ -378,18 +377,6 @@ describe('予算(表 VR の VR25〜VR28)と、やめる・種類を変えると�
   it('VR26 やめていない・変動費でない → 409 budget_not_variable', async () => {
     const id = await newItemCategory('fixed')
     expect(await outcome(await putBudget(id, 3000))).toEqual({ status: 409, error: 'budget_not_variable' })
-  })
-  it('VR27 書く時にやめていた・種類が変わっていた → 書かない(0 行)。口は 409 changed', async () => {
-    const retired = await newItemCategory('variable')
-    expect((await request(`/api/item-categories/${retired}`, json('PATCH', { retired: true }))).status).toBe(200)
-    const fixed = await newItemCategory('variable')
-    expect((await request(`/api/item-categories/${fixed}`, json('PATCH', { kind: 'fixed' }))).status).toBe(200)
-    await runWrites(upsertBudget(retired, thisMonth, 5000, kindsWith('monthly')), upsertBudget(fixed, thisMonth, 5000, kindsWith('monthly')))
-    expect(await budgetOf(retired)).toBeNull()
-    expect(await budgetOf(fixed)).toBeNull()
-    const id = await newItemCategory('variable')
-    const res = await withInterrupt('BEFORE INSERT ON budgets BEGIN SELECT RAISE(IGNORE); END', () => putBudget(id, 4000))
-    expect(await outcome(res)).toEqual({ status: 409, error: 'changed' })
   })
   it('VR28 書く時もやめていない・変動費 → 200 で書く', async () => {
     const id = await newItemCategory('variable')
@@ -462,14 +449,6 @@ describe('作った後・断られた後の読み直し(表 VR の読み直し�
     const { id } = await res.json<{ id: number }>()
     const { items } = await get<{ items: { id: number; name: string }[] }>('/api/stock')
     expect(items.find((i) => i.id === id)?.name).toBe(name)
-  })
-  it('U10 在庫の数を入れ直す: 書く時に断られたが、読み直すと品物はあってやめていない → 409 changed(500 にしない)', async () => {
-    const { id } = await (await request('/api/stock', json('POST', { name: `品-${++seq}`, count: 2 }))).json<{ id: number }>()
-    // 「書く時はやめていて、読み直すまでに戻された」は、口の中で割り込みを起こせないので、書く文を 0 行にして(やめていた時と同じ結果)、
-    // 読み直すと品物があってやめていない状態で代える。口の分かれ目は「書いた行が 0」と「読み直した状態」だけなので同じ道を通る。
-    // 書く時にやめた品物を断ることそのものは U2 のテスト(stock-api.test.ts)が確かめる
-    const res = await withInterrupt('BEFORE INSERT ON stock_moves BEGIN SELECT RAISE(IGNORE); END', () => request(`/api/stock/${id}/count`, json('POST', { count: 5 })))
-    expect(await outcome(res)).toEqual({ status: 409, error: 'changed' })
   })
   it('レシートを送る: 同時の送り直しで重なって断られ、読み直すまでに無い → 404 not_found(500 にしない)', async () => {
     const key = `w-${++seq}`

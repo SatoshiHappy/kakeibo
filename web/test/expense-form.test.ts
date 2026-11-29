@@ -61,6 +61,21 @@ describe('確かめて保存の画面の口', () => {
     expect((await get('/api/expense-form?receipt=999999')).status).toBe(404)
     expect((await get('/api/expense-form?expense=999999')).status).toBe(404)
   })
+  it('下書きから保存: 下書きが無ければ 404 receipt_not_found、もう保存した下書きを別の要求で保存すると 409 receipt_already_saved(何も作らない)', async () => {
+    const save = (receiptId: number) =>
+      request('/api/expenses', {
+        method: 'POST',
+        headers: headers(),
+        body: JSON.stringify({ clientRequestId: `fe-${++seq}`, receiptId, occurredOn: '2026-11-03', storeName: 's', paymentMethod: 'household_other', fromAssetId: null, items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 100 }], adjustments: [] }),
+      })
+    const outcome = async (res: Response) => ({ status: res.status, body: await res.json() })
+    expect(await outcome(await save(999999))).toEqual({ status: 404, body: { error: 'receipt_not_found' } })
+    const r = await receipt()
+    await expense(r, 1)
+    const before = await countRows('entries')
+    expect(await outcome(await save(r))).toEqual({ status: 409, body: { error: 'receipt_already_saved' } })
+    expect(await countRows('entries')).toBe(before)
+  })
   it('手入力: レシートも支出も null。商品カテゴリ・在庫の品物はやめていないものだけ。決済方法は全部(名前を引く)・支払元の選択肢は選べるものだけ', async () => {
     await retireItemCategory(2)
     const f = await (await get('/api/expense-form')).json<Form>()

@@ -30,12 +30,10 @@ export const clearBudgetOnChange = (itemCategoryId: number, fromMonth: string, c
   [deleteLaterBudgets(itemCategoryId, fromMonth, change), insertNoBudget(itemCategoryId, fromMonth, change)] as const
 
 /**
- * ある月から効く額を入れる。null は「この月から予算なし」。書く時に商品カテゴリがやめていなくて、種類が kinds(変動費 = 表 M の monthly)のときだけ書く
- * (読んだ後にやめた・種類を変えたら 0 行 = 表 VR の VR27。やめる・種類を変える直しが書いた「予算なし」を古い画面の保存で戻さない)
+ * ある月から効く額を入れる。null は「この月から予算なし」。やめていない変動費の商品カテゴリか(表 VR の VR25・VR26)は、同じ tx の中で口が読んで確かめる
  */
 export const upsertBudget = write(
-  `INSERT INTO budgets (category_id, from_month, amount)
-   SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM item_categories WHERE id = ? AND retired_at IS NULL AND kind IN (SELECT value FROM json_each(?)))
+  `INSERT INTO budgets (category_id, from_month, amount) VALUES (?, ?, ?)
    ON CONFLICT (category_id, from_month) DO UPDATE SET amount = excluded.amount`,
-  (itemCategoryId: number, fromMonth: string, amount: number | null, kinds: readonly string[]) => [itemCategoryId, fromMonth, amount, itemCategoryId, JSON.stringify(kinds)],
+  (itemCategoryId: number, fromMonth: string, amount: number | null) => [itemCategoryId, fromMonth, amount],
 )

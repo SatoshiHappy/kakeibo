@@ -17,6 +17,9 @@ export const activeStockItems = read('SELECT id, name FROM stock_items WHERE ret
 
 export const stockRetiredAt = read('SELECT retired_at FROM stock_items WHERE id = ?', z.strictObject({ retired_at: textOrNull }), (id: number) => [id])
 
+/** 品物を入れる・直す文が、名前の重なり(UNIQUE)で断られた誤りか */
+export const isDuplicateStockName = (e: unknown) => e instanceof Error && e.message.includes('UNIQUE constraint failed: stock_items.name')
+
 /** 品物を入れる。名前が重なれば UNIQUE で投げる */
 export const insertStockItem = write(
   'INSERT INTO stock_items (name, notify_days, created_by, created_at) VALUES (?, ?, ?, ?)',

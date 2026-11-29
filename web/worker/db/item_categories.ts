@@ -6,6 +6,13 @@ import { read, write } from './run'
 /** すべての商品カテゴリの id とやめた時刻(保存で選べる商品カテゴリの確かめ。§1.6) */
 export const itemCategoryRetirements = read('SELECT id, retired_at FROM item_categories', z.strictObject({ id: int, retired_at: textOrNull }))
 
+/** 商品カテゴリを入れる・直す文が、名前の重なり(UNIQUE)で断られた誤りか */
+export const isDuplicateItemCategoryName = (e: unknown) => e instanceof Error && e.message.includes('UNIQUE constraint failed: item_categories.name')
+/** 未分類などの決まった商品カテゴリをやめようとして、トリガーに断られた誤りか */
+export const isSystemCategoryRetire = (e: unknown) => e instanceof Error && e.message.includes('system category cannot be retired')
+/** 止めていない繰り返し入力が指す商品カテゴリをやめようとして、トリガーに断られた誤りか */
+export const isUsedByRecurring = (e: unknown) => e instanceof Error && e.message.includes('category used by recurring expense')
+
 /** 新しい商品カテゴリを並びの最後に入れる。名前が重なれば UNIQUE で投げる */
 export const insertItemCategory = write(
   'INSERT INTO item_categories (name, sort_order, kind, carries_over) VALUES (?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM item_categories), ?, ?)',

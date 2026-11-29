@@ -44,6 +44,14 @@ async function newExpense() {
   const body = { clientRequestId: `tx-count-e-${++seq}`, receiptId: null, occurredOn: '2026-11-10', storeName: '店', paymentMethod: 'rakuten_card', fromAssetId: null, items: [{ name: 'a', itemCategoryId: 1, taxRate: null, baseAmount: 300 }], adjustments: [] }
   return (await (await request('/api/expenses', json('POST', body))).json<{ id: number }>()).id
 }
+/** 在庫の品物を 1 つ作って id を返す(準備) */
+async function newStock(count = 2) {
+  return (await (await request('/api/stock', json('POST', { name: `tx-count-s-${++seq}`, count }))).json<{ id: number }>()).id
+}
+/** 商品カテゴリを 1 つ作って id を返す(準備。変動費) */
+async function newItemCategory() {
+  return (await (await request('/api/item-categories', json('POST', { name: `tx-count-c-${++seq}`, kind: 'variable' }))).json<{ id: number }>()).id
+}
 const RECURRING = { name: '家賃', itemCategoryId: 4, amount: 50000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 20, nextOn: '2030-01-20' }
 const SUBSCRIPTION = { endpoint: 'https://push.example.com/tx-count', keys: { p256dh: 'p', auth: 'a' } }
 
@@ -63,20 +71,33 @@ const EXPECTED: Record<ContractKey, Expected> = {
   'DELETE /api/expenses/:id': 'まだ',
   'GET /api/payment-methods': { body: 1, call: () => get('/api/payment-methods') },
   'GET /api/item-categories': { body: 1, call: () => get('/api/item-categories') },
-  'POST /api/item-categories': 'まだ',
-  'PUT /api/item-categories/order': 'まだ',
-  'PATCH /api/item-categories/:id': 'まだ',
+  'POST /api/item-categories': { body: 1, call: () => send('POST', '/api/item-categories', { name: `tx-count-c-${++seq}`, kind: 'variable' }) },
+  'PUT /api/item-categories/order': {
+    body: 1,
+    call: async () => {
+      const { itemCategories } = await (await request('/api/item-categories', { headers: auth() })).json<{ itemCategories: { id: number }[] }>()
+      return send('PUT', '/api/item-categories/order', { ids: itemCategories.map((c) => c.id) })
+    },
+  },
+  'PATCH /api/item-categories/:id': { body: 1, call: async () => send('PATCH', `/api/item-categories/${await newItemCategory()}`, { name: `tx-count-c-${++seq}` }) },
   'GET /api/prefs': { body: 1, call: () => get('/api/prefs?month=2026-11') },
-  'PUT /api/budgets': 'まだ',
+  'PUT /api/budgets': { body: 1, call: async () => send('PUT', '/api/budgets', { itemCategoryId: await newItemCategory(), fromMonth: '2026-11', amount: 1000 }) },
   'GET /api/summary': { body: 1, call: () => get('/api/summary?month=2026-11') },
   'GET /api/summary/totals': { body: 1, call: () => get('/api/summary/totals') },
   'GET /api/summary/trend': { body: 1, call: () => get('/api/summary/trend?from=2026-01&to=2026-11') },
   'GET /api/stock': { body: 1, call: () => get('/api/stock') },
-  'POST /api/stock': 'まだ',
-  'PATCH /api/stock/:id': 'まだ',
-  'POST /api/stock/:id/use': 'まだ',
-  'POST /api/stock/:id/count': 'まだ',
-  'DELETE /api/stock/:id/moves/:moveId': 'まだ',
+  'POST /api/stock': { body: 1, call: () => send('POST', '/api/stock', { name: `tx-count-s-${++seq}`, count: 1 }) },
+  'PATCH /api/stock/:id': { body: 1, call: async () => send('PATCH', `/api/stock/${await newStock()}`, { notifyDays: 3 }) },
+  'POST /api/stock/:id/use': { body: 1, call: async () => send('POST', `/api/stock/${await newStock()}/use`) },
+  'POST /api/stock/:id/count': { body: 1, call: async () => send('POST', `/api/stock/${await newStock()}/count`, { count: 5 }) },
+  'DELETE /api/stock/:id/moves/:moveId': {
+    body: 1,
+    call: async () => {
+      const id = await newStock()
+      const { moveId } = await (await request(`/api/stock/${id}/use`, json('POST', {}))).json<{ moveId: number }>()
+      return send('DELETE', `/api/stock/${id}/moves/${moveId}`)
+    },
+  },
   'GET /api/push/key': { body: 0, call: () => get('/api/push/key') },
   'PUT /api/push/subscriptions': { body: 1, call: () => send('PUT', '/api/push/subscriptions', SUBSCRIPTION) },
   'DELETE /api/push/subscriptions': { body: 1, call: () => send('DELETE', '/api/push/subscriptions', { endpoint: SUBSCRIPTION.endpoint }) },
@@ -148,12 +169,14 @@ describe('要求ごとの本体の tx の回数(基盤 §9.2 の確かめ方 1)'
     })
   }
   it('まだ 1 回の形に移していない API の数(移すたびに減らす。0 で S2.5c の完了)', () => {
-    expect(Object.values(EXPECTED).filter((e) => e === 'まだ').length).toBe(22)
+    expect(Object.values(EXPECTED).filter((e) => e === 'まだ').length).toBe(13)
   })
 })
 
 // 表 VR のうち、本体の tx が 1 回になって「起きない」にした行(基盤 §9.2 の表 VR の守りの切り分け)。止めるもの = 上の回数の検査と R1 の型
-describe('起きない表 VR の行(本体の tx が 1 回)', () => {
+describe('起きない表 VR・表 U の行(本体の tx が 1 回)', () => {
   const once = (key: ContractKey) => expect(EXPECTED[key]).toMatchObject({ body: 1 })
   it('VR15 繰り返し入力を直す口が読んでから書くまでに、ほかの要求が直す・止めることは起きない', () => once('PUT /api/recurring/:id'))
+  it('VR27 予算の口が商品カテゴリを読んでから書くまでに、やめる・種類を変えることは起きない', () => once('PUT /api/budgets'))
+  it('U10 入れ直しの書く文が 0 行になった後、読み直すまでに品物が戻されることは起きない(表 U)', () => once('POST /api/stock/:id/count'))
 })

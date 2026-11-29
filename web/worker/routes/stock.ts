@@ -5,9 +5,8 @@ import { undoCutoff } from '../domain/stock'
 import { nowIso } from '../../shared/dates'
 import type { AppEnv } from '../types'
 import { createStockBody, stockCountBody, updateStockBody } from '../../shared/contracts/inputs'
-import { first, run, transactOk } from '../db/run'
-import { insertStockItem, stockRetiredAt, updateStockItem } from '../db/stock_items'
-import { changed } from '../http/refused'
+import { ok, transact, transactOk, type Tx } from '../db/run'
+import { insertStockItem, isDuplicateStockName, stockRetiredAt, updateStockItem } from '../db/stock_items'
 import { deleteUse, insertCount, insertFirstCount, insertUse, latestMoves, useMove } from '../db/stock_moves'
 import { stockOverview } from '../services/stock'
 
@@ -16,12 +15,15 @@ async function body<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
 }
 
 /** 書けなかったときの理由(表 U の優先順 U1 → U2)。どちらでもなければ null */
-async function itemRefusal(c: Context<AppEnv>, id: number) {
-  const s = await first(c.var.db, stockRetiredAt(id))
-  if (!s) return c.json({ error: 'not_found' }, 404)
-  if (s.retired_at !== null) return c.json({ error: 'retired' }, 409)
+function itemRefusal(t: Tx, id: number) {
+  const s = t.first(stockRetiredAt(id))
+  if (!s) return t.refuse('not_found')
+  if (s.retired_at !== null) return t.refuse('retired')
   return null
 }
+
+/** 断りの状態の番号(表 U。名前の重なりは §1.14) */
+const STATUS = { not_found: 404, move_not_found: 404, retired: 409, no_stock: 409, not_latest: 409, undo_expired: 409, duplicate_name: 409 } as const
 
 export const stock = new Hono<AppEnv>()
 
@@ -41,23 +43,25 @@ stock.get('/', async (c) => {
   })
 })
 
-// 品物を登録する。最初の数は入れ直し(count)として同じ batch で書く(§2.5)
+// 品物を登録する。最初の数は入れ直し(count)として同じ tx で書く(§2.5)
 stock.post('/', async (c) => {
   const parsed = await body(c, createStockBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const b = parsed.data
-  const db = c.var.db
-  const user = c.get('user')
+  const user = c.get('user').id
   const now = nowIso()
-  let createdId: number
-  try {
-    const [inserted] = await run(db, insertStockItem(b.name, b.notifyDays, user.id, now), insertFirstCount(b.name, b.count, user.id, now))
-    createdId = inserted.lastRowId
-  } catch (e) {
-    if (e instanceof Error && e.message.includes('UNIQUE constraint failed')) return c.json({ error: 'duplicate_name' }, 409)
-    throw e
-  }
-  return c.json({ id: createdId }, 201)
+  const r = transact(c.var.db, (t) => {
+    try {
+      const [inserted] = t.run(insertStockItem(b.name, b.notifyDays, user, now), insertFirstCount(b.name, b.count, user, now))
+      return ok(inserted.lastRowId)
+    } catch (e) {
+      // 名前の重なりの正本は UNIQUE(受けたらすぐ断りを返す = 基盤 §9.2 の R2 の読みに替えるまでの形)
+      if (isDuplicateStockName(e)) return t.refuse('duplicate_name')
+      throw e
+    }
+  })
+  if (!r.ok) return c.json({ error: r.error }, STATUS[r.error])
+  return c.json({ id: r.value }, 201)
 })
 
 // 名前・知らせる日数を直す・やめる/戻す(§1.14。やめていてもできる。数は変わらない)
@@ -66,22 +70,32 @@ stock.patch('/:id{[0-9]+}', async (c) => {
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const b = parsed.data
   const id = Number(c.req.param('id'))
-  try {
-    const [res] = await run(c.var.db, updateStockItem(id, b, nowIso()))
-    if (res.changes === 0) return c.json({ error: 'not_found' }, 404)
-  } catch (e) {
-    if (e instanceof Error && e.message.includes('UNIQUE constraint failed')) return c.json({ error: 'duplicate_name' }, 409)
-    throw e
-  }
-  return c.json({ id })
+  const now = nowIso()
+  const r = transact(c.var.db, (t) => {
+    try {
+      const [res] = t.run(updateStockItem(id, b, now))
+      return res.changes === 0 ? t.refuse('not_found') : ok(id)
+    } catch (e) {
+      if (isDuplicateStockName(e)) return t.refuse('duplicate_name')
+      throw e
+    }
+  })
+  if (!r.ok) return c.json({ error: r.error }, STATUS[r.error])
+  return c.json({ id: r.value })
 })
 
 // 「使った」(表 U の U1〜U4)。数が 1 以上かを同じ文で数える(§2.5)
 stock.post('/:id{[0-9]+}/use', async (c) => {
   const id = Number(c.req.param('id'))
-  const [res] = await run(c.var.db, insertUse(id, c.get('user').id, nowIso()))
-  if (res.changes === 1) return c.json({ moveId: res.lastRowId }, 201)
-  return (await itemRefusal(c, id)) ?? c.json({ error: 'no_stock' }, 409)
+  const user = c.get('user').id
+  const now = nowIso()
+  const r = transact(c.var.db, (t) => {
+    const [res] = t.run(insertUse(id, user, now))
+    if (res.changes === 1) return ok(res.lastRowId)
+    return itemRefusal(t, id) ?? t.refuse('no_stock')
+  })
+  if (!r.ok) return c.json({ error: r.error }, STATUS[r.error])
+  return c.json({ moveId: r.value }, 201)
 })
 
 // 今の数を入れ直す(表 U の U1・U2・U5)。delta = c − n(s) を同じ文で数える(§2.5)
@@ -89,26 +103,37 @@ stock.post('/:id{[0-9]+}/count', async (c) => {
   const parsed = await body(c, stockCountBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const id = Number(c.req.param('id'))
-  const c_ = parsed.data.count
-  const [res] = await run(c.var.db, insertCount(id, c_, c.get('user').id, nowIso()))
-  if (res.changes === 1) return c.json({ moveId: res.lastRowId }, 201)
-  // 断られた後に戻された(やめた品物が戻った)なら、読んだ後の変化(表 VR の読み直しの規則)
-  return (await itemRefusal(c, id)) ?? changed(c)
+  const count = parsed.data.count
+  const user = c.get('user').id
+  const now = nowIso()
+  const r = transact(c.var.db, (t) => {
+    const [res] = t.run(insertCount(id, count, user, now))
+    if (res.changes === 1) return ok(res.lastRowId)
+    // 書く文が 0 行なのは、無い(U1)かやめた(U2)ときだけ(同じ tx の中で戻されること = U10 は起きない)
+    const refused = itemRefusal(t, id)
+    if (refused) return refused
+    throw new Error('stock count: 書けなかったのに品物はあってやめていない(起きない。表 U の U10)')
+  })
+  if (!r.ok) return c.json({ error: r.error }, STATUS[r.error])
+  return c.json({ moveId: r.value }, 201)
 })
 
-// 「使った」の取り消し(表 U の U1・U2・U6〜U9)。条件を WHERE に入れた 1 つの DELETE で消し、消せなければ読み直して理由を返す
+// 「使った」の取り消し(表 U の U1・U2・U6〜U9)。条件を WHERE に入れた 1 つの DELETE で消し、消せなければ同じ tx で読んで理由を返す
 stock.delete('/:id{[0-9]+}/moves/:moveId{[0-9]+}', async (c) => {
   const id = Number(c.req.param('id'))
   const moveId = Number(c.req.param('moveId'))
-  const db = c.var.db
   const cutoff = undoCutoff(new Date())
-  const [res] = await run(db, deleteUse(id, moveId, cutoff))
-  if (res.changes === 1) return c.body(null, 204)
-  const refused = await itemRefusal(c, id)
-  if (refused) return refused
-  const move = await first(db, useMove(id, moveId))
-  // U6。品物の not_found(U1)と分ける(ほかの端末が先に取り消したときに「品物が外れた」と誤って出さないため)
-  if (!move) return c.json({ error: 'move_not_found' }, 404)
-  if (move.has_later === 1) return c.json({ error: 'not_latest' }, 409) // U7
-  return c.json({ error: 'undo_expired' }, 409) // U8
+  const r = transact(c.var.db, (t) => {
+    const [res] = t.run(deleteUse(id, moveId, cutoff))
+    if (res.changes === 1) return ok(null)
+    const refused = itemRefusal(t, id)
+    if (refused) return refused
+    const move = t.first(useMove(id, moveId))
+    // U6。品物の not_found(U1)と分ける(ほかの端末が先に取り消したときに「品物が外れた」と誤って出さないため)
+    if (!move) return t.refuse('move_not_found')
+    if (move.has_later === 1) return t.refuse('not_latest') // U7
+    return t.refuse('undo_expired') // U8
+  })
+  if (!r.ok) return c.json({ error: r.error }, STATUS[r.error])
+  return c.body(null, 204)
 })

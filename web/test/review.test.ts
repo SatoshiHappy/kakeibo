@@ -106,6 +106,14 @@ describe('表 A-2(自由な支出 P の側)', () => {
     expect((await send('/api/review/ack-no-statement', 'POST', { expenseId: p })).status).toBe(200)
     expect((await list()).filter((i) => i.type === 'no_statement')).toEqual([])
   })
+  it('A-2 の 5 行の口: 確認済みにする支出が無い・人の支出でない(未登録の支出)→ 404 not_found', async () => {
+    expect(await (await send('/api/review/ack-no-statement', 'POST', { expenseId: 999999 })).json()).toEqual({ error: 'not_found' })
+    await importCsv([{ date: day(1), amount: 999 }])
+    const [row] = await statementRowsInDb()
+    assert(row?.expense_origin === 'statement_purchase' && row.expense_id !== null)
+    const res = await send('/api/review/ack-no-statement', 'POST', { expenseId: row.expense_id })
+    expect({ status: res.status, body: await res.json() }).toEqual({ status: 404, body: { error: 'not_found' } })
+  })
   it('A-2 の 6 行: 現金の支出は出さない', async () => {
     await saveExpense(day(20), 100, 'household_other')
     await importCsv([{ date: day(1), amount: 999 }])
