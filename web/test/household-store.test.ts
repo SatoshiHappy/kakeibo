@@ -298,16 +298,18 @@ describe('1 つのトランザクション(基盤 §9.2)', () => {
     })
   })
 
-  it('R5 boolean・object の束ねる値は断る(黙って文字で入れない)。changes・lastRowId は直前の書く文の値', async () => {
+  it('R5 boolean・object の束ねる値は断る(黙って文字で入れない)。changes・lastRowId は直前の書く文の値(changes は文が直に変えた行だけ。トリガー・CASCADE が変えた行は数えない = D1 の meta.changes と違う。lastRowId は文が足した行)', async () => {
     await putImport('family-63', blank('family'))
     await runInDurableObject(stub('family-63'), (_i, state) => {
       tx(state.storage, (db) => {
         const query = db.query as (sql: string, ...binds: unknown[]) => unknown
         expect(() => query("SELECT ? AS v", true)).toThrow('束ねられない値')
         expect(() => query("SELECT ? AS v", {})).toThrow('束ねられない値')
+        // users の行を足すとトリガー users_wallet が assets にも 1 行足す
         db.query("INSERT INTO users (email, display_name, created_at) VALUES ('d@example.com', 'D', 'x')")
         expect(db.changes()).toBe(1)
-        expect(db.lastRowId()).toBeGreaterThan(0)
+        expect(db.lastRowId()).toBe(db.query("SELECT id FROM users WHERE email = 'd@example.com'")[0]?.id)
+        expect(db.query("SELECT count(*) AS n FROM assets a JOIN users u ON u.id = a.owner_id WHERE u.email = 'd@example.com'")[0]?.n).toBe(1)
       })
     })
   })

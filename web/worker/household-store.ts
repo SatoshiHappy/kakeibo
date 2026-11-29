@@ -78,7 +78,7 @@ function apiRequests(body: string) {
 }
 
 /** 世帯の DO の stub を取る 1 つの関数(置き場所の希望を渡す。DO はできた後に動かない = 基盤 §9.3) */
-export const storeStub = (env: Bindings, name: string) => env.HOUSEHOLD.getByName(name, { locationHint: 'apac' })
+export const storeStub = (env: Bindings, name: string) => env.HOUSEHOLD.getByName(name, { locationHint: 'apac-ne' })
 
 // 公開するのは fetch・runOp・exportNow だけ(ほかは # = RPC で呼べない。TS の private は実行の時に効かない)
 export class HouseholdStore extends DurableObject<Bindings> {
