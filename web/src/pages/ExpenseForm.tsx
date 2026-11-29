@@ -110,8 +110,11 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
   const [frozen, setFrozen] = useState<FormResponse | null>(null)
   const view = frozen ?? q.data
   // 初めの値は、画面を開いた後に取った応答だけで作る(端末に残った古い応答から作ると、保存で前の直しを巻き戻す)。
-  // 端末の応答を戻し終えてから画面を描く(main.tsx の AfterRestore)ので、戻した応答は isFetchedAfterMount に数えない
-  const start = view !== undefined && q.isFetchedAfterMount ? startOf(mode, view, undefined, manual) : null
+  // 端末の応答を戻し終えてから画面を描く(main.tsx の AfterRestore)ので、戻した応答の時刻は開いた時より前。
+  // 開いた後に取れた応答があれば、その後の読み込みが落ちても誤りの画面にしない(入力を消さない。isFetchedAfterMount は落ちた回でも true なので時刻で見る)
+  const [openedAt] = useState(() => Date.now())
+  const fresh = q.dataUpdatedAt >= openedAt
+  const start = view !== undefined && (frozen !== null || fresh) ? startOf(mode, view, undefined, manual) : null
   // 読めなかった・手で入力する(V3)で入力を始めた後に読み取りが終わっても、入力を置き換えない。入れ替えるかは人が選ぶ
   const [held, setHeld] = useState(false)
   const [replaced, setReplaced] = useState(false)
@@ -120,7 +123,7 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
   if (start?.row !== seenRow) {
     setSeenRow(start?.row)
     if (start?.row === 'V3') setHeld(true)
-    // 読み取り中(V2)は入力を出していないので、守る入力も無い(開いた時に読み取り中など。「読み直す」の後は onRereadDone が決め直す)
+    // 読み取り中(V2)は入力を出していないので、守る入力も無い(開いた時に読み取り中など。「読み直す」の後は reread.done が決め直す)
     if (start?.row === 'V2') setHeld(false)
   }
 
@@ -131,21 +134,33 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
   const queryClient = useQueryClient()
   // 読み直しが通った回数(入力の key に入れる)
   const [generation, setGeneration] = useState(0)
+  // 届かなかった(通信の誤り)時刻。口では読み直しが進んでいるかもしれないので、その後に読み込めるまで「読み直す」を出さない(外の AI を 2 回呼ばない)
+  const [unsureAt, setUnsureAt] = useState<number | null>(null)
   const reread = {
     start: () => setFrozen(q.data ?? null),
-    failed: () => setFrozen(null),
+    // 断られた・届かなかった: 押した時の応答に戻して入力を残す(読み直す間の読み込みが取った読み取り中・誤りで描き直さない)。
+    // 呼び手がこの後に読み込み直し、そこで行が変われば(ほかの端末が保存した・口で読み直しが進んでいた)、その行の画面になる
+    failed: async (offline: boolean) => {
+      await queryClient.cancelQueries({ queryKey: [formKey(mode)] })
+      if (frozen) queryClient.setQueryData<FormResponse>([formKey(mode)], frozen)
+      setFrozen(null)
+      if (offline) setUnsureAt(Date.now())
+    },
     done: async (receipt: NonNullable<FormResponse['receipt']>) => {
-      await del(storeKey(mode)).catch((e: unknown) => console.warn('draft delete failed', e))
       await queryClient.cancelQueries({ queryKey: [formKey(mode)] })
       queryClient.setQueryData<FormResponse>([formKey(mode)], (d) => (d ? { ...d, receipt } : d))
       setFrozen(null)
+      setUnsureAt(null)
       setReplaced(true)
       setManual(false)
       setHeld(false)
       setSeenRow(undefined)
       setGeneration((g) => g + 1)
+      // 端末の入力は replaced で使わなくなったので、消すのは待たない(消せなくても画面を止めない)
+      void del(storeKey(mode)).catch((e: unknown) => console.warn('draft delete failed', e))
     },
   }
+  const canReread = unsureAt === null || q.dataUpdatedAt > unsureAt
 
   const redirect = start?.row === 'V4' ? start.to : null
   useEffect(() => {
@@ -161,9 +176,9 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
     </Screen>
   )
 
-  // 読み直す間は押した時の応答で描き続ける(読み込みが落ちても入力を消さない)
-  if (q.isError && !frozen) {
-    const notFound = q.error instanceof ApiError && q.error.status === 404
+  // 読み直す間は押した時の応答で描き続ける。ほかは、開いた後に取れた応答が無い・もう無い(404)ときだけ誤りの画面
+  const notFound = q.isError && q.error instanceof ApiError && q.error.status === 404
+  if (q.isError && !frozen && (!fresh || notFound)) {
     return shell(<p className="note">{notFound ? '見つかりません。もう保存したか、捨てた下書きです。' : '読み込めませんでした。通信のある所で開き直してください。'}</p>)
   }
   if (!view || !start || stored === undefined) return shell(<p className="note">読み込み中…</p>)
@@ -191,6 +206,7 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
       initial={usable ?? start.draft}
       restored={usable !== null}
       reread={reread}
+      canReread={canReread}
       onUseAi={
         keepV3
           ? () => {
@@ -250,7 +266,9 @@ function Editor(props: {
   /** V3 で入力中に読み取りが終わった。押すと AI の結果で入れ直す */
   onUseAi?: () => void
   /** 「読み直す」の始まり・断られた・通った(画面の側が描く応答を決める) */
-  reread: { start: () => void; failed: () => void; done: (receipt: NonNullable<FormResponse['receipt']>) => Promise<void> }
+  reread: { start: () => void; failed: (offline: boolean) => Promise<void>; done: (receipt: NonNullable<FormResponse['receipt']>) => Promise<void> }
+  /** 「読み直す」を出してよい(届かなかった後に読み込めるまで出さない) */
+  canReread: boolean
   title: string
   back: Back
 }) {
@@ -340,8 +358,7 @@ function Editor(props: {
   })
 
   // 「読み直す」: 口は読み終えてから応答する。読み直す間は入力を止め(inert)、通ったら画面の側が応答で入力を作り直す。
-  // 断られた・届かなかったら入力はそのまま(何も捨てない)で知らせる。届かなかった(通信の誤り)ときは読み込み直さない
-  // (読み込みも落ちて画面全体が誤りになり、入力が消えるため)。続けて押しても 1 回だけ頼む(isPending が描画に出る前の 2 回目を止める)
+  // 断られた・届かなかったら入力はそのまま(何も捨てない)で知らせる。続けて押しても 1 回だけ頼む(isPending が描画に出る前の 2 回目を止める)
   const rereading = useRef(false)
   const reread = useMutation({
     mutationFn: (receiptId: number) => api.request('POST /api/receipts/:id/read', { id: receiptId }, { reread: true }),
@@ -350,10 +367,11 @@ function Editor(props: {
       await props.reread.done(receipt)
       void refetchAfterSave({ queryKey: [formKey(mode)] })
     },
-    onError: (e) => {
+    onError: async (e) => {
       setErrors([errorText(e)])
-      props.reread.failed()
-      if (e instanceof ApiError && e.status !== null) void refetchAfterSave({ queryKey: [formKey(mode)] })
+      await props.reread.failed(!(e instanceof ApiError) || e.status === null)
+      // 落ちても誤りの画面にしない(開いた後に取れた応答がある)。届かなかったときも、口で読み直しが進んだかを知るために読み込む
+      void refetchAfterSave({ queryKey: [formKey(mode)] })
     },
     onSettled: () => {
       rereading.current = false
@@ -405,7 +423,7 @@ function Editor(props: {
                 : undefined
           }
         >
-          {(row === 'V1' || row === 'V3') && data.receipt.read !== 'reading' && (
+          {(row === 'V1' || row === 'V3') && data.receipt.read !== 'reading' && props.canReread && (
             // 読み取り中(「待たずに手で入力する」の V3)は出さない: 押すと今の回をもう一度読み、外の AI を 2 回呼ぶ(表 RR の RR4)
             <button className="sbtn" type="button" disabled={busy} onClick={startReread}>
               {reread.isPending ? '読み直しています…' : '読み直す'}

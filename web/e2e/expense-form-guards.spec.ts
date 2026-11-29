@@ -182,7 +182,7 @@ test('RR7 読めたレシートの「読み直す」: 読み直す間は入力�
 })
 
 /** 確かめて保存の画面のレシートを差し替える(id ごと。read は表 R の表示、store は AI が読んだ店) */
-async function fakeReceipt(page: Page, id: number, state: { read: 'read' | 'failed'; store: string }) {
+async function fakeReceipt(page: Page, id: number, state: { read: 'read' | 'failed' | 'reading'; store: string }) {
   const receipt = () => ({
     id,
     uploadedAt: '2026-11-16T00:00:00Z',
@@ -211,21 +211,47 @@ async function fakeReceipt(page: Page, id: number, state: { read: 'read' | 'fail
   return receipt
 }
 
-test('読み直しが断られた・届かなかったら、入力はそのままで知らせる(何も捨てない)', async ({ page }) => {
+test('読み直しが断られた・届かなかったら、入力はそのままで知らせる(何も捨てない。読み直す間の読み込みが読み取り中を返していても)', async ({ page }) => {
   await page.goto('/capture')
-  await fakeReceipt(page, 999003, { read: 'read', store: 'AI の店' })
-  let answer: 'conflict' | 'offline' = 'conflict'
-  await page.route('**/api/receipts/999003/read', (route) => (answer === 'conflict' ? route.fulfill({ status: 409, json: { error: 'conflict' } }) : route.abort('internetdisconnected')))
+  const state: { read: 'read' | 'failed' | 'reading'; store: string } = { read: 'read', store: 'AI の店' }
+  await fakeReceipt(page, 999003, state)
+  const refocus = async () => {
+    const refetched = page.waitForResponse('**/api/expense-form?receipt=999003')
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+      window.dispatchEvent(new Event('visibilitychange'))
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+      window.dispatchEvent(new Event('visibilitychange'))
+    })
+    await refetched
+  }
+  let answer: 'saved' | 'offline' = 'saved'
+  let release = () => {}
+  await page.route('**/api/receipts/999003/read', async (route) => {
+    // 読み直す間の読み込みは読み取り中を返す
+    state.read = 'reading'
+    await new Promise<void>((r) => (release = r))
+    state.read = 'read'
+    if (answer === 'saved') await route.fulfill({ status: 409, json: { error: 'images_not_stored' } })
+    else await route.abort('internetdisconnected')
+  })
   await page.goto('/receipts/999003')
   await page.getByLabel('店').fill('直した店')
   await page.getByRole('button', { name: '読み直す' }).click()
-  await expect(page.getByRole('alert')).toContainText('ほかの端末で同時に読み直しています')
+  await expect(page.getByRole('button', { name: '読み直しています…' })).toBeDisabled()
+  await refocus()
+  release()
+  await expect(page.getByRole('alert')).toContainText('写真が届いていない')
   await expect(page.getByLabel('店')).toHaveValue('直した店')
-  // 届かなかった(通信の誤り): 読み込み直さず(画面全体を誤りにしない)、入力はそのまま
+  // 届かなかった(通信の誤り): 入力はそのまま。口で読み直しが進んでいるかもしれないので、読み込めるまで「読み直す」を出さない
   answer = 'offline'
   await page.getByRole('button', { name: '読み直す' }).click()
+  await expect(page.getByRole('button', { name: '読み直しています…' })).toBeDisabled()
+  await refocus()
+  release()
   await expect(page.getByRole('alert')).toContainText('通信できませんでした')
   await expect(page.getByLabel('店')).toHaveValue('直した店')
+  await expect(page.getByRole('button', { name: '読み直す' })).toBeVisible()
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
