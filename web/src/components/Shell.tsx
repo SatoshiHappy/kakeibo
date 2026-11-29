@@ -172,8 +172,8 @@ function AuthBar() {
 export const MAINTENANCE_CHECK_MS = 30_000
 
 /**
- * 表 K のメンテナンス: 全画面の小窓(showModal)で中身を覆う。開いている小窓(品物の小窓など)より前に出て、その外を操作できなくする(中身は外さない)。
- * 小窓は置いたまま open で開け閉めする(useModal。閉じるとブラウザが元の入力欄にフォーカスを戻す)。利用者は閉じられない: cancel を止め
+ * 表 K のメンテナンス: 全画面の小窓(showModal)で中身を覆う。中身は Screen が inert にする(開いていた小窓・後から開く小窓も操作できない。中身は外さない)。
+ * 小窓は置いたまま open で開け閉めする(useModal)。文は開いた時に差し込む(role=alert の読み上げは差し込んだ時に起きる)。利用者は閉じられない: cancel を止め
  * (Safari は closedby を持たない)、それでも閉じたらメンテナンスの間は開き直す。開いている間は間をおいて口を呼び、K1 が来たら(api が状態を ok にして)閉じる
  */
 function MaintenanceDialog({ open }: { open: boolean }) {
@@ -192,16 +192,17 @@ function MaintenanceDialog({ open }: { open: boolean }) {
       ref={ref}
       className="maintenance"
       aria-labelledby={titleId}
-      tabIndex={-1}
       {...({ closedby: 'none' } as object)}
       onCancel={(e) => e.preventDefault()}
       onClose={() => {
         if (api.authState() === 'maintenance') ref.current?.showModal()
       }}
     >
-      <p id={titleId} role="alert">
-        メンテナンス中
-      </p>
+      {open && (
+        <p id={titleId} role="alert">
+          メンテナンス中
+        </p>
+      )}
     </dialog>
   )
 }
@@ -217,7 +218,7 @@ export function Screen({ label, top, tabs, children }: { label: string; top: Rea
   return (
     <>
       <MaintenanceDialog open={maintenance} />
-      <section className="screen" aria-label={label}>
+      <section className="screen" aria-label={label} inert={maintenance}>
         {top}
         <AuthBar />
         <main>{children}</main>
