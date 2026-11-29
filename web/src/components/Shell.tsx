@@ -1,5 +1,5 @@
 // 画面の外枠: 上の帯・中身・下のタブ(基盤 §2.1・§2.2)
-import { useEffect, useId, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { addMonths } from '../../shared/dates'
 import { Link, NavLink } from 'react-router'
 import { monthLabel } from '../lib/format'
@@ -8,7 +8,6 @@ import { ApiError } from '../lib/api'
 import { api } from '../lib/query'
 import { hasRejected, isStalled, useTray } from '../lib/trayStore'
 import { Icon, type IconName } from './Icon'
-import { useModal } from './useModal'
 import type { MonthNav } from './useMonthParam'
 
 // 5 つ目の「設定」に、たまに使う機能と設定をしまう(基盤 §2.2。2026-11-17 ユーザーがモックの案 10 を採用。在庫は 2026-11-25 に設定へ移し、振込を置いた)
@@ -172,13 +171,25 @@ function AuthBar() {
 export const MAINTENANCE_CHECK_MS = 30_000
 
 /**
- * 表 K のメンテナンス: 全画面の小窓(showModal)で中身を覆う。中身は Screen が inert にする(開いていた小窓・後から開く小窓も操作できない。中身は外さない)。
- * 小窓は置いたまま open で開け閉めする(useModal)。文は開いた時に差し込む(role=alert の読み上げは差し込んだ時に起きる)。利用者は閉じられない: cancel を止め
- * (Safari は closedby を持たない)、それでも閉じたらメンテナンスの間は開き直す。開いている間は間をおいて口を呼び、K1 が来たら(api が状態を ok にして)閉じる
+ * 表 K のメンテナンス: 全画面の小窓(showModal)で中身を覆う。中身は Screen が inert にする(開いていた小窓も操作できない。後から開く小窓は useModal が抜けるまで開かない)。
+ * 文は開いた後に差し込む(role=alert の読み上げは、見えている所に差し込んだ時に起きる。開くのは描く前 = layout effect)。利用者は閉じられない: cancel を止め
+ * (Safari は closedby を持たない)、それでも閉じたらメンテナンスの間は開き直して文を差し込み直す。開いている間は間をおいて口を呼び、K1 が来たら(api が状態を ok にして)閉じる
  */
 function MaintenanceDialog({ open }: { open: boolean }) {
-  const ref = useModal(open)
+  const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
+  /** 開いた回(文を差し込み直す鍵)。0 = まだ開いていない */
+  const [shown, setShown] = useState(0)
+  const reopen = () => {
+    ref.current?.showModal()
+    setShown((n) => n + 1)
+  }
+  useLayoutEffect(() => {
+    const d = ref.current
+    if (!d) return
+    if (open && !d.open) reopen()
+    if (!open && d.open) d.close()
+  }, [open])
   useEffect(() => {
     if (!open) return
     // 状態は表 K の行が写す(K1 で抜ける・K9 のまま・K2 で再読み込み)。状態の変わらない誤り(K5・K6)は記録だけして次の回を待つ
@@ -195,11 +206,11 @@ function MaintenanceDialog({ open }: { open: boolean }) {
       {...({ closedby: 'none' } as object)}
       onCancel={(e) => e.preventDefault()}
       onClose={() => {
-        if (api.authState() === 'maintenance') ref.current?.showModal()
+        if (api.authState() === 'maintenance') reopen()
       }}
     >
-      {open && (
-        <p id={titleId} role="alert">
+      {open && shown > 0 && (
+        <p key={shown} id={titleId} role="alert">
           メンテナンス中
         </p>
       )}
@@ -213,7 +224,7 @@ export function Screen({ label, top, tabs, children }: { label: string; top: Rea
   useEffect(() => {
     document.documentElement.setAttribute('data-drawn', '')
   }, [])
-  // メンテナンスの間は小窓で覆うだけ(中身を外すと入力の途中の値が消える。表 K のメンテナンス)
+  // メンテナンスの間は小窓で覆い、中身を inert にする(中身は外さない = 入力の途中の値は残る。表 K のメンテナンス)
   const maintenance = useSyncExternalStore(subscribeAuth, api.authState) === 'maintenance'
   return (
     <>
