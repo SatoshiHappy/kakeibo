@@ -320,8 +320,8 @@ describe('端末に残した入力を読む', () => {
 
 describe('表 RV 確かめて保存の画面の読み直しの間(押した時の回 = 2)', () => {
   const at = (read: ReceiptDetail['read'], attempt: number, expenseId: number | null = null) => ({ read, attempt, expenseId })
-  it('RV1 保存済み → leave(口の応答・回によらない)', () => {
-    for (const post of ['pending', 'refused', 'offline'] as const) expect(rereadStep(2, post, at('read', 3, 77))).toBe('leave')
+  it('RV1 保存済み → leave(口の応答 = 通ったも含めて・回によらない)', () => {
+    for (const post of ['pending', 'done', 'refused', 'offline'] as const) expect(rereadStep(2, post, at('read', 3, 77))).toBe('leave')
     expect(rereadStep(2, 'pending', at('reading', 2, 77))).toBe('leave')
   })
   it('RV3 口の応答が通った → rebuild(取れた応答 = 口の応答によらない。同じ回を読んだ RR4 の応答も)', () => {

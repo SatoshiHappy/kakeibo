@@ -111,9 +111,9 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
   // 読み直しを終えた後も残す断りの文(表 RV の RV7・RV8)
   const [rereadError, setRereadError] = useState<string | null>(null)
   const seq = useRef(0)
-  // 続けて押しても 1 回だけ頼む(rr が描画に出る前の 2 回目の押しを止める)。押した時の作り直しの回数を持ち、作り直した後(RV5)は
-  // 前の要求が終わる前でも押せる(前の要求の応答は番号で捨てる)
-  const pressing = useRef<number | null>(null)
+  // 続けて押しても 1 回だけ頼む(rr が描画に出る前の 2 回目の押しを止める)。押した時の作り直しの回数と番号を持ち、作り直した後(RV5)は
+  // 前の要求が終わる前でも押せる(前の要求の応答は、下の onSuccess・onError が番号で見分けて rr と cache に触れない)
+  const pressing = useRef<{ generation: number; id: number } | null>(null)
   const queryClient = useQueryClient()
   const q = useApiQuery('GET /api/expense-form', formParams(mode), {
     refetchInterval: (query) => (rr !== null || (query.state.data?.receipt?.read === 'reading' && !manual) ? POLL_MS : false),
@@ -170,11 +170,13 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
   const reread = useMutation({
     mutationFn: (v: { receiptId: number; id: number }) => api.request('POST /api/receipts/:id/read', { id: v.receiptId }, { reread: true }),
     // 通った(RV3): 応答を cache に入れ(5 秒ごとの読み込みの古い応答に上書きさせない)、表で作り直す。
-    // 遅れて届いた応答(作り直した・終えた後)も、手元より回が古くなければ cache には入れるが、作り直しはしない
+    // 遅れて届いた応答(取れた応答で先に作り直した・終えた後)は cache にも触れない(書くと dataUpdatedAt が変わり、次の読み直しが
+    // 失敗の後に取れた応答と見誤る)。読み込み直しは onSettled がする。rr は描くたびに options に入るので、外の AI を待つ(秒の)間に今の値になる
     onSuccess: async (receipt, v) => {
+      if (rr?.id !== v.id) return
       await queryClient.cancelQueries({ queryKey: [formKey(mode)] })
-      // 手元に回の進んだ応答があれば(ほかの端末の次の読み直し)、古い応答で戻さない
-      queryClient.setQueryData<FormResponse>([formKey(mode)], (d) => (d && !(d.receipt && d.receipt.attempt > receipt.attempt) ? { ...d, receipt } : d))
+      // 手元に回の進んだ応答があれば(ほかの端末の次の読み直し)、古い応答で戻さない(undefined = 書かない)
+      queryClient.setQueryData<FormResponse>([formKey(mode)], (d) => (d && !(d.receipt && d.receipt.attempt > receipt.attempt) ? { ...d, receipt } : undefined))
       update(v.id, { post: 'done' })
     },
     // 断られた・届かなかった: その後に取れた応答で決める(RV4〜RV9。失敗の前に取れた応答では決めない)。
@@ -184,17 +186,17 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
       const error = offline && !shownInBar(e) ? '通信できませんでした。つながったら、読み直しの結果を確かめます。' : errorText(e)
       update(v.id, { post: offline ? 'offline' : 'refused', error, seenAt: queryClient.getQueryState([formKey(mode)])?.dataUpdatedAt ?? 0 })
     },
-    onSettled: () => {
-      pressing.current = null
+    onSettled: (_data, _error, v) => {
+      if (pressing.current?.id === v.id) pressing.current = null
       void refetchAfterSave({ queryKey: [formKey(mode)] })
     },
   })
   const startReread = (row: 'V1' | 'V3') => {
     const data = q.data
     const receipt = data?.receipt
-    if (mode.kind !== 'receipt' || pressing.current === generation || rr !== null || !data || !receipt || !start || !('draft' in start)) return
-    pressing.current = generation
+    if (mode.kind !== 'receipt' || pressing.current?.generation === generation || rr !== null || !data || !receipt || !start || !('draft' in start)) return
     const id = ++seq.current
+    pressing.current = { generation, id }
     setRereadError(null)
     setRr({ id, round: receipt.attempt, row, data, initial: start.draft, post: 'pending', error: null, seenAt: null })
     reread.mutate({ receiptId: mode.receiptId, id })

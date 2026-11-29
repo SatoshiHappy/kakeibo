@@ -322,9 +322,9 @@ test('RV5 取れた応答で作り直した後は、前の口の応答が届く�
   await page.goto('/capture')
   const state: ReceiptState = { read: 'read', store: 'AI の店', attempt: 1 }
   await fakeReceipt(page, 999009, state)
-  const asked: number[] = []
-  await page.route('**/api/receipts/999009/read', async () => {
-    asked.push(asked.length + 1)
+  const asked: unknown[] = []
+  await page.route('**/api/receipts/999009/read', async (route) => {
+    asked.push(route.request().postDataJSON())
     // 口は読み直して書いたが、応答は返らない(届かないまま)
     Object.assign(state, { read: 'read', store: `読み直した店 ${asked.length}`, attempt: (state.attempt ?? 1) + 1 })
     await new Promise<void>(() => {})
@@ -334,6 +334,6 @@ test('RV5 取れた応答で作り直した後は、前の口の応答が届く�
   await expect(page.getByLabel('店')).toHaveValue('読み直した店 1', { timeout: 15_000 })
   await page.getByRole('button', { name: '読み直す' }).click()
   await expect(page.getByRole('button', { name: '読み直しています…' })).toBeDisabled()
-  await expect.poll(() => asked.length).toBe(2)
+  await expect.poll(() => asked).toEqual([{ reread: true }, { reread: true }])
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
