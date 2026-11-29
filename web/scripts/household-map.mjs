@@ -7,6 +7,8 @@ import { execFileSync } from 'node:child_process'
 import { load } from './lib/load.mjs'
 
 const put = process.argv.includes('--put')
+// --from-imports: 書き出しの代わりに取り込みファイル(imports/<名前>.json)を読む。切り替え(基盤 §9.7)で、DO を起こす前に対応を入れておくため
+const fromImports = process.argv.includes('--from-imports')
 const ls = await load('scripts/lib/local-store.ts')
 const { emailsOf, householdMap } = await load('scripts/lib/household-map.ts')
 const { CURRENT_STORES, HOUSEHOLD_KEYS } = await load('worker/domain/store.ts')
@@ -19,16 +21,17 @@ if (!bucket) throw new Error('運用のバケット(OPS)が wrangler.jsonc に�
  * DO の取り込みが import_invalid の名前だけを出すのと同じ)
  */
 async function readLatest(name) {
+  const key = fromImports ? `imports/${name}.json` : `backups/${name}/latest.json`
   let text
   try {
-    text = execFileSync('npx', ['wrangler', 'r2', 'object', 'get', `${bucket}/backups/${name}/latest.json`, '--remote', '--pipe'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
+    text = execFileSync('npx', ['wrangler', 'r2', 'object', 'get', `${bucket}/${key}`, '--remote', '--pipe'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
   } catch (e) {
-    throw new Error(`latest_get_failed: ${name}(終わりの番号 ${e.status})`)
+    throw new Error(`latest_get_failed: ${key}(終わりの番号 ${e.status})`)
   }
   try {
     return await ls.parseSnapshotFile(text)
   } catch {
-    throw new Error(`latest_invalid: ${name} の書き出しが読めない`)
+    throw new Error(`latest_invalid: ${key} が読めない`)
   }
 }
 
@@ -38,7 +41,7 @@ for (const key of HOUSEHOLD_KEYS) {
   const snap = await readLatest(name)
   if (snap.head.householdKey !== key) throw new Error(`household_key_mismatch: ${name} の書き出しの世帯のキーが ${key} でない`)
   const emails = emailsOf(snap)
-  console.log(`${key}(${name}): ${emails.length} 人・書き出し ${snap.head.exportedAt}`)
+  console.log(`${key}(${name}): ${emails.length} 人・${snap.head.source} ${snap.head.exportedAt}`)
   byHousehold.push([key, emails])
 }
 const map = householdMap(byHousehold)
