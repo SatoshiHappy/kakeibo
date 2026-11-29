@@ -1,7 +1,7 @@
 // 確かめて保存(見本はモック 14 版の confirm)。下書きから・手入力・保存済みの支出を直す。正本: データと照合 §4.7・表 V・表 T・§5
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { del, get, set } from 'idb-keyval'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { shownCategories, type PendingCategory } from '../lib/categoryEdits'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { Confirm } from '../components/Confirm'
@@ -114,6 +114,9 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
   // 続けて押しても 1 回だけ頼む(rr が描画に出る前の 2 回目の押しを止める)。押した時の作り直しの回数と番号を持ち、作り直した後(RV5)は
   // 前の要求が終わる前でも押せる(前の要求の応答は、下の onSuccess・onError が番号で見分けて rr と cache に触れない)
   const pressing = useRef<{ generation: number; id: number } | null>(null)
+  // 今の読み直しの番号(口の応答が今の読み直しのものかを見分ける)。描いた直後(layout effect = ほかの処理が割り込む前)に rr から写し、
+  // 押した時にも入れる。前の要求の callback は押す前の描画の値を持ち続けるので、rr の値を直に読まない
+  const currentReread = useRef<number | null>(null)
   const queryClient = useQueryClient()
   const q = useApiQuery('GET /api/expense-form', formParams(mode), {
     refetchInterval: (query) => (rr !== null || (query.state.data?.receipt?.read === 'reading' && !manual) ? POLL_MS : false),
@@ -167,13 +170,17 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
   }
   // 口の応答で rr を変えるのは番号が今の読み直しと同じときだけ(取れた応答で先に作り直した・終えた後に遅れて届いた応答では変えない)
   const update = (id: number, patch: Partial<Rereading>) => setRr((r) => (r && r.id === id ? { ...r, ...patch } : r))
+  const rrId = rr?.id ?? null
+  useLayoutEffect(() => {
+    currentReread.current = rrId
+  }, [rrId])
   const reread = useMutation({
     mutationFn: (v: { receiptId: number; id: number }) => api.request('POST /api/receipts/:id/read', { id: v.receiptId }, { reread: true }),
     // 通った(RV3): 応答を cache に入れ(5 秒ごとの読み込みの古い応答に上書きさせない)、表で作り直す。
     // 遅れて届いた応答(取れた応答で先に作り直した・終えた後)は cache にも触れない(書くと dataUpdatedAt が変わり、次の読み直しが
-    // 失敗の後に取れた応答と見誤る)。読み込み直しは onSettled がする。rr は描くたびに options に入るので、外の AI を待つ(秒の)間に今の値になる
+    // 失敗の後に取れた応答と見誤る)。読み込み直しは onSettled がする
     onSuccess: async (receipt, v) => {
-      if (rr?.id !== v.id) return
+      if (currentReread.current !== v.id) return
       await queryClient.cancelQueries({ queryKey: [formKey(mode)] })
       // 手元に回の進んだ応答があれば(ほかの端末の次の読み直し)、古い応答で戻さない(undefined = 書かない)
       queryClient.setQueryData<FormResponse>([formKey(mode)], (d) => (d && !(d.receipt && d.receipt.attempt > receipt.attempt) ? { ...d, receipt } : undefined))
@@ -197,6 +204,7 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
     if (mode.kind !== 'receipt' || pressing.current?.generation === generation || rr !== null || !data || !receipt || !start || !('draft' in start)) return
     const id = ++seq.current
     pressing.current = { generation, id }
+    currentReread.current = id
     setRereadError(null)
     setRr({ id, round: receipt.attempt, row, data, initial: start.draft, post: 'pending', error: null, seenAt: null })
     reread.mutate({ receiptId: mode.receiptId, id })
