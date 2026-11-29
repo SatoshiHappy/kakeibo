@@ -171,7 +171,7 @@ function AuthBar() {
 export const MAINTENANCE_CHECK_MS = 30_000
 
 /**
- * 表 K のメンテナンス: 全画面の小窓(showModal)で中身を覆う。中身は Screen が inert にする(開いていた小窓も操作できない。後から開く小窓は useModal が抜けるまで開かない)。
+ * 表 K のメンテナンス: 全画面の小窓(showModal)で中身を覆う。中身は Screen が inert にする(開いていた小窓・後から開いた小窓も操作できない)。
  * 文は開いた後に差し込む(role=alert の読み上げは、見えている所に差し込んだ時に起きる。開くのは描く前 = layout effect)。利用者は閉じられない: cancel を止め
  * (Safari は closedby を持たない)、それでも閉じたらメンテナンスの間は開き直して文を差し込み直す。開いている間は間をおいて口を呼び、K1 が来たら(api が状態を ok にして)閉じる
  */
@@ -188,7 +188,10 @@ function MaintenanceDialog({ open }: { open: boolean }) {
     const d = ref.current
     if (!d) return
     if (open && !d.open) reopen()
-    if (!open && d.open) d.close()
+    if (!open) {
+      if (d.open) d.close()
+      setShown(0) // 次に開いた時も、開いた後に文を差し込む
+    }
   }, [open])
   useEffect(() => {
     if (!open) return
@@ -206,7 +209,8 @@ function MaintenanceDialog({ open }: { open: boolean }) {
       {...({ closedby: 'none' } as object)}
       onCancel={(e) => e.preventDefault()}
       onClose={() => {
-        if (api.authState() === 'maintenance') reopen()
+        // 閉じられた(cancel を止められない Escape など)。開き直した後に届いた古い close では開き直さない
+        if (api.authState() === 'maintenance' && !ref.current?.open) reopen()
       }}
     >
       {open && shown > 0 && (
