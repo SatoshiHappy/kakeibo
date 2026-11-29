@@ -9,7 +9,7 @@ const designDir = join(root, '../docs/設計')
 const testDirs = [join(root, 'test'), join(root, 'src'), join(root, 'scripts')] // scripts = 手元の写しの単体テスト(表 BK)
 // 画面の読み込みを通さないと確かめられない表だけは E2E の題で数える(npm test は E2E を走らせないので、ほかの表は単体・結合テストの題だけで数える)
 const e2eDirs = [join(root, 'e2e'), join(root, 'e2e-preview')]
-const E2E_TABLES = new Set(['BF', 'RV']) // RV = 読み直しの間(口の応答が通った RV3 は画面が応答で作り直すので E2E。ほかの行は rereadStep の単体テストにもある)
+const E2E_TABLES = new Set(['BF'])
 
 // まだテストを書く段に来ていない表。理由を出して漏れに数えない(書いたらここから消す)
 const PENDING = {

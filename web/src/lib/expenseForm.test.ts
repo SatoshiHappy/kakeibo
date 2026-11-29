@@ -324,6 +324,11 @@ describe('表 RV 確かめて保存の画面の読み直しの間(押した時�
     for (const post of ['pending', 'refused', 'offline'] as const) expect(rereadStep(2, post, at('read', 3, 77))).toBe('leave')
     expect(rereadStep(2, 'pending', at('reading', 2, 77))).toBe('leave')
   })
+  it('RV3 口の応答が通った → rebuild(取れた応答 = 口の応答によらない。同じ回を読んだ RR4 の応答も)', () => {
+    expect(rereadStep(2, 'done', at('read', 3))).toBe('rebuild')
+    expect(rereadStep(2, 'done', at('failed', 3))).toBe('rebuild')
+    expect(rereadStep(2, 'done', at('read', 2))).toBe('rebuild')
+  })
   it('RV2 無い(404)→ leave', () => {
     for (const post of ['pending', 'refused', 'offline'] as const) expect(rereadStep(2, post, 'not_found')).toBe('leave')
   })

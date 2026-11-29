@@ -215,12 +215,7 @@ describe('読み取り', () => {
         // 時間切れ(読み取り待ちのまま 5 分を超えた)
         const timedOut = (await (await upload()).json<{ id: number }>()).id
         const later = new Date(Date.now() + 6 * 60_000)
-        vi.useFakeTimers({ now: later, toFake: ['Date'] })
-        try {
-          expect((await read(timedOut, reread)).status).toBe(200)
-        } finally {
-          vi.useRealTimers()
-        }
+        expect((await atTime(later, () => read(timedOut, reread))).status).toBe(200)
         expect(await receiptAi(timedOut)).toMatchObject({ attempt: 2, status: 'read' })
       }
     })

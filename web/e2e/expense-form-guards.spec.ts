@@ -115,41 +115,17 @@ test('手で入力している途中に読み取りが終わっても入力は�
 
 test('RR7 RV3 RV4 読めたレシートの「読み直す」: 読み直す間は入力を止め、通ったら直していた入力を捨てて読み直した結果から始め直す(表 V の V1)', async ({ page }) => {
   await page.goto('/capture')
-  let store = 'AI の店'
   // 口は読み直す間(回を進めてから読み終えるまで)読み取り中を返す
-  let serverRead: 'read' | 'reading' = 'read'
-  const receipt = () => ({
-    id: 999002,
-    uploadedAt: '2026-11-16T00:00:00Z',
-    read: serverRead,
-    attempt: store === 'AI の店' ? 1 : 2,
-    errorKind: null,
-    model: 'anthropic/claude-sonnet-5-5',
-    result: {
-      storeName: store,
-      purchasedOn: '2026-11-15',
-      paymentMethod: 'household_other', fromAssetId: null,
-      items: [{ name: '牛乳', baseAmount: 238, taxRate: 8, itemCategoryId: 1, stockItemId: null, stockQuantity: null }],
-      adjustments: [],
-      printedTotal: 238,
-    },
-    expenseId: null,
-    images: [{ position: 1, stored: true }],
-  })
-  await page.route('**/api/expense-form?receipt=999002', async (route) => {
-    const real = (await (await route.fetch({ url: route.request().url().replace(/\?.*$/, '') })).json()) as Record<string, unknown>
-    await route.fulfill({ json: { ...real, receipt: receipt() } })
-  })
-  await page.route('**/api/receipts/999002/images/*', (route) => route.fulfill({ status: 404, json: { error: 'not_found' } }))
+  const state: ReceiptState = { read: 'read', store: 'AI の店' }
+  const receipt = await fakeReceipt(page, 999002, state)
   const asked: unknown[] = []
   let release = () => {}
   const answered = new Promise<void>((r) => (release = r))
   await page.route('**/api/receipts/999002/read', async (route) => {
     asked.push(route.request().postDataJSON())
-    serverRead = 'reading'
+    state.read = 'reading'
     await answered
-    store = '読み直した店'
-    serverRead = 'read'
+    Object.assign(state, { read: 'read', store: '読み直した店', attempt: 2 })
     await route.fulfill({ json: receipt() })
   })
   await page.goto('/receipts/999002')
@@ -164,14 +140,7 @@ test('RR7 RV3 RV4 読めたレシートの「読み直す」: 読み直す間は
   await expect(page.getByRole('button', { name: '保存' })).toBeDisabled()
   await expect(page.getByRole('button', { name: '捨てる' })).toBeDisabled()
   // 読み直す間に画面が読み込み直しても(窓に戻った時)、読み取り中の画面に移らず入力はそのまま
-  const refetched = page.waitForResponse('**/api/expense-form?receipt=999002')
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
-    window.dispatchEvent(new Event('visibilitychange'))
-    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
-    window.dispatchEvent(new Event('visibilitychange'))
-  })
-  await refetched
+  await refocus(page, 999002)
   await expect(page.getByLabel('店')).toHaveValue('直した店')
   await expect(page.getByText('読み取り中…')).toHaveCount(0)
   release()
@@ -182,8 +151,11 @@ test('RR7 RV3 RV4 読めたレシートの「読み直す」: 読み直す間は
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
-/** 確かめて保存の画面のレシートを差し替える(id ごと。read は表 R の表示、store は AI が読んだ店) */
-async function fakeReceipt(page: Page, id: number, state: { read: 'read' | 'failed' | 'reading'; store: string; attempt?: number }) {
+/** 差し替えるレシートの状態(read は表 R の表示、store は AI が読んだ店、attempt は読みの回、expenseId はほかの端末が保存した支出) */
+type ReceiptState = { read: 'read' | 'failed' | 'reading'; store: string; attempt?: number; expenseId?: number }
+
+/** 確かめて保存の画面のレシートを差し替える(id ごと。state を書き換えると、次の読み込みからその状態を返す) */
+async function fakeReceipt(page: Page, id: number, state: ReceiptState) {
   const receipt = () => ({
     id,
     uploadedAt: '2026-11-16T00:00:00Z',
@@ -202,7 +174,7 @@ async function fakeReceipt(page: Page, id: number, state: { read: 'read' | 'fail
             printedTotal: 238,
           }
         : null,
-    expenseId: null,
+    expenseId: state.expenseId ?? null,
     images: [{ position: 1, stored: true }],
   })
   await page.route(`**/api/expense-form?receipt=${id}`, async (route) => {
@@ -213,35 +185,37 @@ async function fakeReceipt(page: Page, id: number, state: { read: 'read' | 'fail
   return receipt
 }
 
+/** 窓を裏に回して戻す(画面が読み込み直す)。その読み込みの応答を待つ */
+async function refocus(page: Page, id: number) {
+  const refetched = page.waitForResponse(`**/api/expense-form?receipt=${id}`)
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+    window.dispatchEvent(new Event('visibilitychange'))
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+    window.dispatchEvent(new Event('visibilitychange'))
+  })
+  await refetched
+}
+
 test('RV7 RV8 読み直しが断られた・届かなかったら、入力はそのままで知らせる(何も捨てない。読み直す間の読み込みが読み取り中を返していても)', async ({ page }) => {
   await page.goto('/capture')
-  const state: { read: 'read' | 'failed' | 'reading'; store: string } = { read: 'read', store: 'AI の店' }
+  const state: ReceiptState = { read: 'read', store: 'AI の店' }
   await fakeReceipt(page, 999003, state)
-  const refocus = async () => {
-    const refetched = page.waitForResponse('**/api/expense-form?receipt=999003')
-    await page.evaluate(() => {
-      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
-      window.dispatchEvent(new Event('visibilitychange'))
-      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
-      window.dispatchEvent(new Event('visibilitychange'))
-    })
-    await refetched
-  }
-  let answer: 'saved' | 'offline' = 'saved'
+  let answer: 'refused' | 'offline' = 'refused'
   let release = () => {}
   await page.route('**/api/receipts/999003/read', async (route) => {
     // 読み直す間の読み込みは読み取り中を返す
     state.read = 'reading'
     await new Promise<void>((r) => (release = r))
     state.read = 'read'
-    if (answer === 'saved') await route.fulfill({ status: 409, json: { error: 'images_not_stored' } })
+    if (answer === 'refused') await route.fulfill({ status: 409, json: { error: 'images_not_stored' } })
     else await route.abort('internetdisconnected')
   })
   await page.goto('/receipts/999003')
   await page.getByLabel('店').fill('直した店')
   await page.getByRole('button', { name: '読み直す' }).click()
   await expect(page.getByRole('button', { name: '読み直しています…' })).toBeDisabled()
-  await refocus()
+  await refocus(page, 999003)
   release()
   await expect(page.getByRole('alert')).toContainText('写真が届いていない')
   await expect(page.getByLabel('店')).toHaveValue('直した店')
@@ -249,7 +223,7 @@ test('RV7 RV8 読み直しが断られた・届かなかったら、入力はそ
   answer = 'offline'
   await page.getByRole('button', { name: '読み直す' }).click()
   await expect(page.getByRole('button', { name: '読み直しています…' })).toBeDisabled()
-  await refocus()
+  await refocus(page, 999003)
   release()
   await expect(page.getByRole('alert')).toContainText('通信できませんでした')
   await expect(page.getByLabel('店')).toHaveValue('直した店')
@@ -259,7 +233,7 @@ test('RV7 RV8 読み直しが断られた・届かなかったら、入力はそ
 
 test('RV5 読み直しの応答だけが届かず、口では読み直せていた → 取れた応答の回が進んでいれば、その結果で入力を作り直す(AI をもう一度呼ばない)', async ({ page }) => {
   await page.goto('/capture')
-  const state: { read: 'read' | 'failed' | 'reading'; store: string; attempt: number } = { read: 'read', store: 'AI の店', attempt: 1 }
+  const state: ReceiptState = { read: 'read', store: 'AI の店', attempt: 1 }
   await fakeReceipt(page, 999005, state)
   let asked = 0
   await page.route('**/api/receipts/999005/read', async (route) => {
@@ -278,15 +252,10 @@ test('RV5 読み直しの応答だけが届かず、口では読み直せてい�
 
 test('RV1 読み直す間にほかの端末で保存された → 読み直しを終え、保存済みの支出へ移る', async ({ page }) => {
   await page.goto('/capture')
-  const state: { read: 'read' | 'failed' | 'reading'; store: string; attempt: number } = { read: 'read', store: 'AI の店', attempt: 1 }
-  const receipt = await fakeReceipt(page, 999006, state)
-  let saved = false
-  await page.route('**/api/expense-form?receipt=999006', async (route) => {
-    const real = (await (await route.fetch({ url: route.request().url().replace(/\?.*$/, '') })).json()) as Record<string, unknown>
-    await route.fulfill({ json: { ...real, receipt: { ...receipt(), expenseId: saved ? 888888 : null } } })
-  })
+  const state: ReceiptState = { read: 'read', store: 'AI の店' }
+  await fakeReceipt(page, 999006, state)
   await page.route('**/api/receipts/999006/read', async (route) => {
-    saved = true
+    state.expenseId = 888888
     await route.fulfill({ status: 409, json: { error: 'saved_receipt' } })
   })
   await page.goto('/receipts/999006')
@@ -327,7 +296,7 @@ test('RV7 断られて取れた応答が押す前と同じでも、読み直し�
 
 test('RV5 取れた応答で先に作り直した後に、口の応答が遅れて届いても入力をもう一度作り直さない', async ({ page }) => {
   await page.goto('/capture')
-  const state: { read: 'read' | 'failed' | 'reading'; store: string; attempt: number } = { read: 'read', store: 'AI の店', attempt: 1 }
+  const state: ReceiptState = { read: 'read', store: 'AI の店', attempt: 1 }
   const receipt = await fakeReceipt(page, 999008, state)
   let release = () => {}
   await page.route('**/api/receipts/999008/read', async (route) => {
