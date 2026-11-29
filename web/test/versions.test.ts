@@ -4,8 +4,6 @@
 import { addMonths } from '../shared/dates'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { clearBudgetOnChange } from '../worker/db/budgets'
-import { claimVersionOf, deleteExpense } from '../worker/db/entries'
-import { setItemCategory } from '../worker/db/items'
 import { linkKeyToPerson, refuseStaleAutoLink } from '../worker/db/statement_rows'
 import { accessToken, deletePathOf, request, serveTestCerts, statementCsv, versionOf } from './helpers'
 import { addUser, budgetRowCount, clearTables, runWrites, statementRowKey, statementRowsInDb, withInterrupt } from './db'
@@ -66,7 +64,7 @@ const itemCategoriesOf = async (id: number) => (await get<{ items: { itemCategor
 const patch = (id: number, position: number, itemCategoryId: number, baseUpdatedAt: string) =>
   request(`/api/expenses/${id}/items/${position}`, json('PATCH', { itemCategoryId, baseUpdatedAt }))
 
-describe('支出を消す(表 VR の VR1〜VR6)', () => {
+describe('支出を消す(表 VR の VR1〜VR3・VR6。VR4・VR5 は起きない = test/tx-count.test.ts)', () => {
   it('VR1 支出が無い → 404', async () => {
     expect(await outcome(await request(`/api/expenses/999999?baseUpdatedAt=${STALE}`, json('DELETE')))).toEqual({ status: 404, error: 'not_found' })
   })
@@ -81,19 +79,6 @@ describe('支出を消す(表 VR の VR1〜VR6)', () => {
     expect(await outcome(await request(`/api/expenses/${id}`, json('DELETE')))).toEqual({ status: 400, error: 'invalid_query' })
     expect((await request(`/api/expenses/${id}`, { headers: auth() })).status).toBe(200)
   })
-  it('VR4 書く時に読んだ版の行を消せなかった(支出は残っている)→ batch ごと断る。口は読み直して 409 changed', async () => {
-    const { id } = await saveExpense(day(4), 500)
-    await expect(runWrites(...deleteExpense(id, STALE))).rejects.toThrow(/NOT NULL constraint failed: entries\.updated_at/)
-    const res = await withInterrupt('BEFORE DELETE ON entries BEGIN SELECT RAISE(IGNORE); END', async () => request(await deletePathOf(id, token), json('DELETE')))
-    expect(await outcome(res)).toEqual({ status: 409, error: 'changed' })
-    expect((await request(`/api/expenses/${id}`, { headers: auth() })).status).toBe(200)
-  })
-  it('VR5 書く時にもう無い(ほかの端末が消した)→ 消す文は 0 行で通る(口は 204)', async () => {
-    const { id } = await saveExpense(day(4), 500)
-    const opened = await versionOf(id, token)
-    expect((await request(await deletePathOf(id, token), json('DELETE'))).status).toBe(204)
-    await runWrites(...deleteExpense(id, opened))
-  })
   it('VR6 版が同じ → 204 で消す', async () => {
     const { id } = await saveExpense(day(4), 500)
     expect((await request(await deletePathOf(id, token), json('DELETE'))).status).toBe(204)
@@ -101,7 +86,7 @@ describe('支出を消す(表 VR の VR1〜VR6)', () => {
   })
 })
 
-describe('商品カテゴリだけ直す(表 VR の VR7〜VR12)', () => {
+describe('商品カテゴリだけ直す(表 VR の VR7〜VR9・VR12。VR10・VR11 は起きない = test/tx-count.test.ts)', () => {
   it('VR7 その位置の商品が無い・支出が無い → 404', async () => {
     const { id } = await saveExpense(day(6), 500)
     expect(await outcome(await patch(id, 9, 2, await versionOf(id, token)))).toEqual({ status: 404, error: 'not_found' })
@@ -115,23 +100,6 @@ describe('商品カテゴリだけ直す(表 VR の VR7〜VR12)', () => {
   it('VR9 版が同じで商品カテゴリが使えない → 400 invalid_item_category', async () => {
     const { id } = await saveExpense(day(6), 500)
     expect(await outcome(await patch(id, 1, 999999, await versionOf(id, token)))).toEqual({ status: 400, error: 'invalid_item_category' })
-  })
-  it('VR10 書く時に読んだ版で版を進められなかった(支出は残っている)→ batch ごと断って直さない。口は読み直して 409 changed', async () => {
-    const { id } = await saveExpense(day(6), 500)
-    await expect(runWrites(...claimVersionOf(id, STALE, '2030-01-01T00:00:00Z'), setItemCategory(id, 1, 2))).rejects.toThrow(/NOT NULL constraint failed: entries\.updated_at/)
-    // 版を進める文だけを飛ばす(断る文は版を NULL にするので飛ばさない)
-    const res = await withInterrupt('BEFORE UPDATE OF updated_at ON entries WHEN NEW.updated_at IS NOT NULL BEGIN SELECT RAISE(IGNORE); END', async () =>
-      patch(id, 1, 2, await versionOf(id, token)),
-    )
-    expect(await outcome(res)).toEqual({ status: 409, error: 'changed' })
-    expect(await itemCategoriesOf(id)).toEqual([1, 1])
-  })
-  it('VR11 書く時に支出が無い → 文は 0 行で通り、口は書いた後の読みで 404', async () => {
-    const { id } = await saveExpense(day(6), 500)
-    const opened = await versionOf(id, token)
-    // 商品カテゴリを書いた直後に支出が消された状態(batch は通るので取り消されない)
-    const res = await withInterrupt('AFTER UPDATE OF category_id ON items BEGIN DELETE FROM entries WHERE id = NEW.entry_id; END', () => patch(id, 1, 2, opened))
-    expect(await outcome(res)).toEqual({ status: 404, error: 'not_found' })
   })
   it('VR12 版が同じ → 直して進めた版を返し、続けて直すときはその版で通る(前の版は断る)', async () => {
     const { id } = await saveExpense(day(6), 500)
@@ -250,32 +218,18 @@ describe('自動の紐づけ(表 VR の VR21〜VR24)', () => {
     expect((await request('/api/review/reject', json('POST', { statementRowId: r!.id, expenseId: p.id }))).status).toBe(200)
     expect((await statementRowsInDb()).find((x) => x.id === s2!.id)).toMatchObject({ expense_id: p.id, expense_origin: 'person' })
   })
-  it('VR23 やり直しでも断られた → 口は 409 changed(支出の保存・取り込み)で、何も書かない', async () => {
+  it('VR23 やり直しでも断られた → 口は 409 changed(取り込み)で、何も書かない', async () => {
     expect((await importCsv([{ date: day(11), amount: 1100 }])).status).toBe(201)
     const before = await statementRowsInDb()
-    // 自動の紐づけの書き込みだけを、何度でも飛ばす(断る文は source を書くので飛ばさない)
+    // 自動の紐づけの書き込みだけを、何度でも飛ばす(断る文は source を書くので飛ばさない)。支出の保存は tx 1 回なので起きない(test/tx-count.test.ts)
     const skip = "BEFORE UPDATE OF entry_id ON statement_rows WHEN NEW.entry_origin = 'person' BEGIN SELECT RAISE(IGNORE); END"
-    const saved = await withInterrupt(skip, () =>
-      request(
-        '/api/expenses',
-        json('POST', {
-          clientRequestId: `v-${++seq}`,
-          receiptId: null,
-          occurredOn: day(11),
-          storeName: '店',
-          paymentMethod: 'rakuten_card',
-          fromAssetId: null,
-          items: [{ name: 'a', itemCategoryId: 1, taxRate: null, baseAmount: 1100 }],
-          adjustments: [],
-        }),
-      ),
-    )
-    expect(await outcome(saved)).toEqual({ status: 409, error: 'changed' })
-    expect(await statementRowsInDb()).toEqual(before)
+    await saveExpense(day(11), 1100)
     await saveExpense(day(12), 1200)
+    const after = await statementRowsInDb()
     const imported = await withInterrupt(skip, () => importCsv([{ date: day(11), amount: 1100 }, { date: day(12), amount: 1200 }]))
     expect(await outcome(imported)).toEqual({ status: 409, error: 'changed' })
-    expect(await statementRowsInDb()).toEqual(before)
+    expect(await statementRowsInDb()).toEqual(after)
+    expect(after.length).toBe(before.length)
   })
   it('VR24 明細データも支出も読んだときのまま → 紐づける(同じ batch で作る・直す支出は版 null で照らさない)', async () => {
     const { row, rowKey, p, version } = await rowAndExpense()
@@ -396,14 +350,6 @@ describe('作った後・断られた後の読み直し(表 VR の読み直し�
     expect(res.status).toBe(201)
     const { id } = await res.json<{ id: number }>()
     expect((await request(`/api/expenses/${id}`, { headers: auth() })).status).toBe(200)
-  })
-  it('支出を作る: 同時の送り直しで重なって断られ、読み直すまでに消されていた → 404 not_found(500 にしない)', async () => {
-    const key = `w-${++seq}`
-    const res = await withInterrupt(
-      `BEFORE INSERT ON entries WHEN NEW.client_request_id = '${key}' BEGIN SELECT RAISE(ABORT, 'UNIQUE constraint failed: entries.client_request_id'); END`,
-      () => request('/api/expenses', json('POST', expenseBody(key))),
-    )
-    expect(await outcome(res)).toEqual({ status: 404, error: 'not_found' })
   })
   const recurringBody = (clientRequestId: string) => ({ clientRequestId, name: '家賃', itemCategoryId: 4, amount: 101500, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 27 })
   it('繰り返し入力を作る: 作った登録の id を返す', async () => {

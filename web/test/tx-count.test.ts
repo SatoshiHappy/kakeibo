@@ -40,9 +40,9 @@ async function myContribution() {
   return { id: me.id, ...mine }
 }
 /** 支出を 1 つ作って id を返す(準備) */
+const expenseBody = (clientRequestId: string) => ({ clientRequestId, receiptId: null, occurredOn: '2026-11-10', storeName: '店', paymentMethod: 'rakuten_card', fromAssetId: null, items: [{ name: 'a', itemCategoryId: 1, taxRate: null, baseAmount: 300 }], adjustments: [] })
 async function newExpense() {
-  const body = { clientRequestId: `tx-count-e-${++seq}`, receiptId: null, occurredOn: '2026-11-10', storeName: '店', paymentMethod: 'rakuten_card', fromAssetId: null, items: [{ name: 'a', itemCategoryId: 1, taxRate: null, baseAmount: 300 }], adjustments: [] }
-  return (await (await request('/api/expenses', json('POST', body))).json<{ id: number }>()).id
+  return (await (await request('/api/expenses', json('POST', expenseBody(`tx-count-e-${++seq}`)))).json<{ id: number }>()).id
 }
 /** 在庫の品物を 1 つ作って id を返す(準備) */
 async function newStock(count = 2) {
@@ -80,10 +80,33 @@ const EXPECTED: Record<ContractKey, Expected> = {
   'GET /api/expense-form': { body: 1, call: () => get('/api/expense-form') },
   'GET /api/expenses': { body: 1, call: () => get('/api/expenses?month=2026-11') },
   'GET /api/expenses/:id': { body: 1, call: async () => get(`/api/expenses/${await newExpense()}`) },
-  'POST /api/expenses': 'まだ',
-  'PUT /api/expenses/:id': 'まだ',
-  'PATCH /api/expenses/:id/items/:position': 'まだ',
-  'DELETE /api/expenses/:id': 'まだ',
+  'POST /api/expenses': { body: 1, call: () => send('POST', '/api/expenses', expenseBody(`tx-count-e-${++seq}`)) },
+  'PUT /api/expenses/:id': {
+    body: 1,
+    call: async () => {
+      const id = await newExpense()
+      const { updatedAt } = await (await request(`/api/expenses/${id}`, { headers: auth() })).json<{ updatedAt: string }>()
+      const { clientRequestId: _key, receiptId: _receipt, ...content } = expenseBody('')
+      const items = content.items.map((i) => ({ ...i, stockItemId: null, stockQuantity: null }))
+      return send('PUT', `/api/expenses/${id}`, { ...content, items, storeName: '直した店', baseUpdatedAt: updatedAt })
+    },
+  },
+  'PATCH /api/expenses/:id/items/:position': {
+    body: 1,
+    call: async () => {
+      const id = await newExpense()
+      const { updatedAt } = await (await request(`/api/expenses/${id}`, { headers: auth() })).json<{ updatedAt: string }>()
+      return send('PATCH', `/api/expenses/${id}/items/1`, { itemCategoryId: 2, baseUpdatedAt: updatedAt })
+    },
+  },
+  'DELETE /api/expenses/:id': {
+    body: 1,
+    call: async () => {
+      const id = await newExpense()
+      const { updatedAt } = await (await request(`/api/expenses/${id}`, { headers: auth() })).json<{ updatedAt: string }>()
+      return send('DELETE', `/api/expenses/${id}?baseUpdatedAt=${encodeURIComponent(updatedAt)}`)
+    },
+  },
   'GET /api/payment-methods': { body: 1, call: () => get('/api/payment-methods') },
   'GET /api/item-categories': { body: 1, call: () => get('/api/item-categories') },
   'POST /api/item-categories': { body: 1, call: () => send('POST', '/api/item-categories', { name: `tx-count-c-${++seq}`, kind: 'variable' }) },
@@ -205,13 +228,21 @@ describe('要求ごとの本体の tx の回数(基盤 §9.2 の確かめ方 1)'
     })
   }
   it('まだ 1 回の形に移していない API の数(移すたびに減らす。0 で S2.5c の完了)', () => {
-    expect(Object.values(EXPECTED).filter((e) => e === 'まだ').length).toBe(7)
+    expect(Object.values(EXPECTED).filter((e) => e === 'まだ').length).toBe(3)
   })
 })
 
 // 表 VR のうち、本体の tx が 1 回になって「起きない」にした行(基盤 §9.2 の表 VR の守りの切り分け)。止めるもの = 上の回数の検査と R1 の型
-describe('起きない表 VR・表 U の行(本体の tx が 1 回)', () => {
+describe('起きない表 VR・表 U・表 EH の行(本体の tx が 1 回)', () => {
   const once = (key: ContractKey) => expect(EXPECTED[key]).toMatchObject({ body: 1 })
+  it('VR4 VR5 支出を消す口が読んでから書くまでに、ほかの要求が直す・消すことは起きない(表 EH の EH2・EH3 も)', () => once('DELETE /api/expenses/:id'))
+  it('VR10 VR11 商品カテゴリだけ直す口が読んでから書くまでに、ほかの要求が直す・消すことは起きない(表 EH の EH8・EH9 も)', () => once('PATCH /api/expenses/:id/items/:position'))
+  it('EH5 EH6 支出を直す口が読んでから書くまでに、ほかの要求が直す・消すことは起きない', () => once('PUT /api/expenses/:id'))
+  it('EH10 支出を消す・直す・商品カテゴリだけ直す口の後の文が、割り込みで断られることは起きない(文の誤りは tx ごと戻して 500)', () => {
+    once('DELETE /api/expenses/:id')
+    once('PUT /api/expenses/:id')
+    once('PATCH /api/expenses/:id/items/:position')
+  })
   it('VR15 繰り返し入力を直す口が読んでから書くまでに、ほかの要求が直す・止めることは起きない', () => once('PUT /api/recurring/:id'))
   it('VR27 予算の口が商品カテゴリを読んでから書くまでに、やめる・種類を変えることは起きない', () => once('PUT /api/budgets'))
   it('VR17 紐づける口が明細データを読んでから書くまでに、紐づけ先が変わることは起きない', () => once('POST /api/review/link'))

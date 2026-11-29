@@ -29,13 +29,13 @@ const SNAPSHOT_SQL = `json_object(
   'statementRowIds', json((SELECT json_group_array(sr.id) FROM statement_rows sr WHERE sr.entry_id = entries.id)))`
 
 /**
- * 表 EH の EH1〜EH8: 人の操作で支出を消す・直す前に、支出が読んだバージョン(baseUpdatedAt)のままなら今の内容を 1 行残す。書く batch の先頭に置く
- * (続く書く文が断られれば batch ごと戻る。書く時に支出が無い・バージョンが違えば 0 行)
+ * 表 EH の EH1・EH4・EH7: 人の操作で支出を消す・直す前に、今の内容を 1 行残す。書く文の先頭に置く
+ * (読んだ版のままかは、同じ tx の中で口が読んで確かめる。続く書く文が投げれば tx ごと戻る)
  */
 export const insertHistory = write(
   `INSERT INTO entry_history (entry_id, action, via, done_by, done_at, snapshot)
-   SELECT entries.id, ?, ?, ?, ?, ${SNAPSHOT_SQL} FROM entries WHERE entries.id = ? AND entries.kind = 'expense' AND entries.updated_at = ?`,
-  (id: number, baseUpdatedAt: string, action: HistoryAction, by: HistoryBy, doneAt: string) => [action, by.via, by.doneBy, doneAt, id, baseUpdatedAt],
+   SELECT entries.id, ?, ?, ?, ?, ${SNAPSHOT_SQL} FROM entries WHERE entries.id = ? AND entries.kind = 'expense'`,
+  (id: number, action: HistoryAction, by: HistoryBy, doneAt: string) => [action, by.via, by.doneBy, doneAt, id],
 )
 
 /**

@@ -1,10 +1,8 @@
 // 確かめて保存の画面の口(データと照合 §4.7)
 import { beforeEach, describe, expect, it } from 'vitest'
-import { claimVersion, isRefusedEdit } from '../worker/db/entries'
-import { deleteItems, insertItem } from '../worker/db/items'
 import { jstDate } from '../shared/dates'
-import { accessToken, deletePathOf, request, serveTestCerts, uploadReceipt, versionOf } from './helpers'
-import { addUser, clearTables, countRows, createdAtOf, runWrites, setExpenseVersion, unretireItemCategories } from './db'
+import { accessToken, request, serveTestCerts, uploadReceipt, versionOf } from './helpers'
+import { addUser, clearTables, countRows, createdAtOf, unretireItemCategories } from './db'
 
 let token: string
 let seq = 0
@@ -181,38 +179,6 @@ describe('保存の口の検査(§1.6)', () => {
     const again = await post(first)
     expect(await again.json()).toEqual({ id, reused: true, updatedAt: created })
     expect((await put(id, { ...body, storeName: '送り直しの直し', baseUpdatedAt: created })).status).toBe(409)
-  })
-  it('同時の直し: 口の確かめの後・書く前に版が進んでいたら、batch ごと断って商品も消さない(claimVersion)', async () => {
-    const { id } = await (await post(base({ occurredOn: '2026-10-02' }))).json<{ id: number }>()
-    const opened = await versionOf(id, token)
-    await setExpenseVersion(id, '2000-01-01T00:00:00Z') // ほかの直しが入った
-    // 層の関数(claimVersion)が返す文を直接流して、版の守りを試す(口では書く前の割り込みを起こせない)。段 3・4 で層と一緒に動かす
-    const write = runWrites(...claimVersion(id, { occurredOn: '2026-10-02', storeName: '遅れた直し', paymentMethod: 'household_other', fromAssetId: null, baseUpdatedAt: opened }, '2026-11-17T00:00:00Z'), deleteItems(id))
-    const err = await write.then(() => null, (e: unknown) => e)
-    expect(String(err)).toContain('NOT NULL constraint failed: entries.updated_at')
-    expect(isRefusedEdit(err)).toBe(true)
-    expect((await (await get(`/api/expenses/${id}`)).json<{ items: unknown[] }>()).items).toHaveLength(1)
-    expect(await storeNameOf(id)).not.toBe('遅れた直し')
-    // 読んだ版のままなら通る
-    await runWrites(...claimVersion(id, { occurredOn: '2026-10-02', storeName: '間に合った直し', paymentMethod: 'household_other', fromAssetId: null, baseUpdatedAt: '2000-01-01T00:00:00Z' }, '2026-11-17T00:00:00Z'))
-    expect(await versionOf(id, token)).toBe('2026-11-17T00:00:00Z')
-  })
-  it('同時の削除: 口の確かめの後・書く前にほかの端末が支出を消していたら、batch ごと断って何も入れない(口は changed で返す)', async () => {
-    const b = base({ occurredOn: '2026-10-03' })
-    const { id } = await (await post(b)).json<{ id: number }>()
-    const opened = await versionOf(id, token)
-    const before = await countRows('items')
-    expect((await request(await deletePathOf(id, token), { method: 'DELETE', headers: headers() })).status).toBe(204)
-    // 直す口が作る文(版の守り・商品の消しと入れ直し)を、消した後に流す
-    const write = runWrites(
-      ...claimVersion(id, { occurredOn: '2026-10-03', storeName: '消された後の直し', paymentMethod: 'household_other', fromAssetId: null, baseUpdatedAt: opened }, '2026-11-17T00:00:00Z'),
-      deleteItems(id),
-      insertItem(b.clientRequestId, { position: 1, name: '品物', itemCategoryId: 1, taxRate: null, baseAmount: 100, amount: 100, stockItemId: null, stockQuantity: null }),
-    )
-    const err = await write.then(() => null, (e: unknown) => e)
-    expect(String(err)).toContain('NOT NULL constraint failed: items.entry_id')
-    expect(isRefusedEdit(err)).toBe(true) // 口はこれで changed を返す
-    expect(await countRows('items')).toBe(before - 1)
   })
   it('日付: 本当にない日(2026-02-29・2026-11-31)は 400 invalid_body。うるう日は通る', async () => {
     expect((await post(base({ occurredOn: '2026-02-29' }))).status).toBe(400)

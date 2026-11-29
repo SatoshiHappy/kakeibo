@@ -187,11 +187,6 @@ export async function unretireItemCategories() {
   await DB.prepare('UPDATE item_categories SET retired_at = NULL').run()
 }
 
-/** 支出の版を書き換える(口の確かめの後・書く前に、ほかの人の直しが入った状態。口では同時に起こせない) */
-export async function setExpenseVersion(expenseId: number, updatedAt: string) {
-  await DB.prepare('UPDATE entries SET updated_at = ? WHERE id = ?').bind(updatedAt, expenseId).run()
-}
-
 /** 支出を作った時刻(読む口に出ない) */
 export async function createdAtOf(expenseId: number) {
   return (await DB.prepare('SELECT created_at FROM entries WHERE id = ?').bind(expenseId).first<{ created_at: string }>())!.created_at

@@ -1,12 +1,9 @@
 // 表 EH: 消した・直した支出の前の内容を残す(データと照合 §1.21)。読む API は無い(戻すのは手順)ので、残った行は test/db.ts で読む。
-// 書く時の割り込み(EH2・EH5・EH8・EH10)はテストの間だけ置くトリガーで起こす(withInterrupt。表 VR のテストと同じ)。
-// 書く時にもう無い(EH3・EH6・EH9)は、口では読んでから書くまでの間に消せないので、DB のレイヤーの文を書く時の状態で流す(表 VR の VR5 と同じ)
+// 書く時の割り込み(EH2・EH3・EH5・EH6・EH8〜EH10)は、読みと書きが 1 回の tx なので起きない(test/tx-count.test.ts)。
 import { beforeEach, describe, expect, it } from 'vitest'
-import { claimVersionOf, deleteExpense } from '../worker/db/entries'
-import { insertHistory } from '../worker/db/entry_history'
 import { VIA_HEADER } from '../worker/http/via'
 import { accessToken, deletePathOf, request, serveTestCerts, statementCsv, versionOf } from './helpers'
-import { addUser, clearTables, entryHistoryRows, extraSettlementIds, runWrites, seedExtraSettlement, statementRowsInDb, withInterrupt } from './db'
+import { addUser, clearTables, entryHistoryRows, extraSettlementIds, seedExtraSettlement, statementRowsInDb } from './db'
 
 let token: string
 let alice: number
@@ -16,7 +13,6 @@ const now = new Date(Date.now() + 9 * 3600_000)
 const thisMonth = now.toISOString().slice(0, 7)
 const prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))
 const day = (d: number) => `${prev.toISOString().slice(0, 7)}-${String(d).padStart(2, '0')}`
-const AT = '2026-11-26T00:00:00Z'
 
 beforeEach(async () => {
   serveTestCerts()
@@ -56,7 +52,6 @@ const put = async (id: number, storeName: string) => request(`/api/expenses/${id
 const patch = async (id: number, itemCategoryId: number) =>
   request(`/api/expenses/${id}/items/1`, json('PATCH', { itemCategoryId, baseUpdatedAt: await versionOf(id, token) }))
 const del = async (id: number, extra: Record<string, string> = {}) => request(await deletePathOf(id, token), json('DELETE', undefined, extra))
-const screenBy = () => ({ via: 'screen' as const, doneBy: alice })
 
 /** 楽天カードの明細を 1 行取り込む(未登録の支出ができる) */
 async function importRow(amount: number) {
@@ -80,7 +75,6 @@ async function callTool(name: string, args: Record<string, unknown>) {
 }
 
 /** 書く時にバージョンを進められない(読んだ後にほかが直した)割り込み */
-const BUMPED = 'BEFORE UPDATE OF updated_at ON entries WHEN NEW.updated_at IS NOT NULL BEGIN SELECT RAISE(IGNORE); END'
 
 describe('表 EH: 消す', () => {
   it('EH1 読んだバージョンのまま消す(画面)→ 消す前の内容を delete・screen の行に残す。残した内容で同じ API から入れ直せる', async () => {
@@ -128,20 +122,6 @@ describe('表 EH: 消す', () => {
     const again = await (await request(`/api/expenses/${(await restored.json<{ id: number }>()).id}`, { headers: auth() })).json<{ total: number }>()
     expect(again.total).toBe(before.total)
   })
-  it('EH2 読んだ後にほかが直した(書く時に消せない)→ 409 changed で残さない', async () => {
-    const id = await save()
-    const path = await deletePathOf(id, token)
-    const res = await withInterrupt('BEFORE DELETE ON entries BEGIN SELECT RAISE(IGNORE); END', () => request(path, json('DELETE')))
-    expect(res.status).toBe(409)
-    expect(await entryHistoryRows()).toEqual([])
-  })
-  it('EH3 書く時にもう無い(ほかの端末が先に消した)→ 0 行で通り、先に消した操作の 1 行だけ残る', async () => {
-    const id = await save()
-    const opened = await versionOf(id, token)
-    expect((await del(id)).status).toBe(204)
-    await runWrites(insertHistory(id, opened, 'delete', screenBy(), AT), ...deleteExpense(id, opened))
-    expect((await entryHistoryRows()).map((r) => r.action)).toEqual(['delete'])
-  })
 })
 
 describe('表 EH: 直す', () => {
@@ -151,20 +131,6 @@ describe('表 EH: 直す', () => {
     const rows = await entryHistoryRows()
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ entry_id: id, action: 'update', via: 'screen', done_by: alice, snapshot: { storeName: '前の店' } })
-  })
-  it('EH5 読んだ後にほかが直した(送ったバージョンが古い・書く時にバージョンを進められない)→ 409 changed で残さない', async () => {
-    const id = await save()
-    expect((await request(`/api/expenses/${id}`, json('PUT', { ...content('後'), baseUpdatedAt: '2000-01-01T00:00:00Z' }))).status).toBe(409)
-    const body = { ...content('後'), baseUpdatedAt: await versionOf(id, token) }
-    expect((await withInterrupt(BUMPED, () => request(`/api/expenses/${id}`, json('PUT', body)))).status).toBe(409)
-    expect(await entryHistoryRows()).toEqual([])
-  })
-  it('EH6 書く時にもう無い(ほかの端末が先に消した)→ 残す文は 0 行(口は表 VR のとおり 404)', async () => {
-    const id = await save()
-    const opened = await versionOf(id, token)
-    expect((await del(id)).status).toBe(204)
-    await runWrites(insertHistory(id, opened, 'update', screenBy(), AT))
-    expect((await entryHistoryRows()).map((r) => r.action)).toEqual(['delete'])
   })
 })
 
@@ -180,32 +146,6 @@ describe('表 EH: 商品カテゴリだけ直す', () => {
     const sr = await importRow(900)
     expect((await patch(sr.expense_id!, 2)).status).toBe(200)
     expect((await entryHistoryRows())[0]).toMatchObject({ entry_id: sr.expense_id, action: 'set_item_category', snapshot: { origin: 'statement_purchase' } })
-  })
-  it('EH8 書く時にバージョンを進められない(読んだ後にほかが直した)→ 409 changed で残さない', async () => {
-    const id = await save()
-    const body = { itemCategoryId: 2, baseUpdatedAt: await versionOf(id, token) }
-    expect((await withInterrupt(BUMPED, () => request(`/api/expenses/${id}/items/1`, json('PATCH', body)))).status).toBe(409)
-    expect(await entryHistoryRows()).toEqual([])
-  })
-  it('EH9 書く時にもう無い(ほかの端末が先に消した)→ 残す文は 0 行', async () => {
-    const id = await save()
-    const opened = await versionOf(id, token)
-    expect((await del(id)).status).toBe(204)
-    await runWrites(insertHistory(id, opened, 'set_item_category', screenBy(), AT), ...claimVersionOf(id, opened, AT))
-    expect((await entryHistoryRows()).map((r) => r.action)).toEqual(['delete'])
-  })
-})
-
-describe('表 EH: batch のほかの文が断られる', () => {
-  it('EH10 支出は読んだバージョンのままでも、同じ batch の後の文が断られた → batch ごと戻り、直さず残さない', async () => {
-    const id = await save('前の店')
-    const body = { ...content('後の店'), baseUpdatedAt: await versionOf(id, token) }
-    const res = await withInterrupt("BEFORE INSERT ON items BEGIN SELECT RAISE(ABORT, 'NOT NULL constraint failed: items.entry_id'); END", () =>
-      request(`/api/expenses/${id}`, json('PUT', body)),
-    )
-    expect(res.status).toBe(409)
-    expect(await entryHistoryRows()).toEqual([])
-    expect((await (await request(`/api/expenses/${id}`, { headers: auth() })).json<{ storeName: string }>()).storeName).toBe('前の店')
   })
 })
 
