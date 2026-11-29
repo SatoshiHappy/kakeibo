@@ -17,12 +17,11 @@ export const insertImage = write(
   (clientRequestId: string, position: number, r2Key: string, byteSize: number, at: string) => [clientRequestId, position, r2Key, byteSize, at],
 )
 
-/** R2 に置けた写真の時刻を入れる */
-export const markImageStored = write('UPDATE receipt_images SET stored_at = ? WHERE receipt_id = ? AND position = ?', (receiptId: number, position: number, at: string) => [
-  at,
-  receiptId,
-  position,
-])
+/**
+ * R2 に置けた写真の時刻を入れる。写真の行は自然なキー r2_key(送信ごとに作る UUID = 置いた画像そのもの)で指す
+ * (置くのを待つ間に下書きが捨てられた・作り直されたら 0 行。基盤 §9.2 の R3)
+ */
+export const markImageStored = write('UPDATE receipt_images SET stored_at = ? WHERE r2_key = ?', (r2Key: string, at: string) => [at, r2Key])
 
 /** R2 に置けた写真の鍵(置けていなければ 0 行) */
 export const storedImageKey = read(

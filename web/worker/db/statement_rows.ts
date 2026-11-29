@@ -107,7 +107,7 @@ export const insertStatementRow = write(
 
 /**
  * 突き合わせが決めた紐づけ: 明細データ r を人の支出(鍵 expense.key)に紐づける(表 VR の VR21〜VR24)。書くのは次の全部が読んだときのままのときだけ:
- * r の紐づけ先が unregisteredExpenseId(VR21 の書き込みの守り)・支出があり、版が expense.version(null = 同じ batch で作る・版を進める支出なので照らさない)・
+ * r の紐づけ先が unregisteredExpenseId(VR21 の書き込みの守り)・支出があり、版が expense.version(null = 同じ tx で作る・版を進める支出なので照らさない)・
  * 自由(FREE_PERSON_EXPENSE_SQL)・その組が「別の買い物」でない。書けなかったときに断るかは、直後の refuseStaleAutoLink が決める。
  * 支出は自然な鍵で引くが、版と自由の条件を同じ行に掛けるので ENTRY_BY_KEY でなく別名 e の FROM にする(FREE_PERSON_EXPENSE_SQL は e を見る)
  */
@@ -127,15 +127,14 @@ export const linkKeyToPerson = write(
 
 /**
  * linkKeyToPerson の直後に置き、r の紐づけ先がまだ読んだときのまま(= 支出の側が読んだときのままでなく、紐づけなかった)なら
- * source を NULL にして NOT NULL で batch ごと断る(VR22)。r の紐づけ先が変わっていた(VR21)・紐づけた(VR24)ときは何もしない
+ * source を NULL にして NOT NULL で tx ごと断る(VR22)。r の紐づけ先が変わっていた(VR21)・紐づけた(VR24)ときは何もしない。
+ * 呼び手は全部、読みと書きが 1 回の tx なので割り込みでは当たらない(VR21〜VR23 = 起きない。2026-11-29 S2.5c)。最後の守りとして残し、
+ * 当たれば重ねた評価(突き合わせの overlay)の誤りとして 500 にする(黙って違う支出に紐づけない)
  */
 export const refuseStaleAutoLink = write(`UPDATE statement_rows SET source = NULL WHERE id = ${ROW_BY_KEY} AND entry_id IS ?`, (r: RowKey, unregisteredExpenseId: number | null) => [
   ...rowKeyBinds(r),
   unregisteredExpenseId,
 ])
-
-/** 突き合わせの batch が refuseStaleAutoLink で断られた誤りか(まだ tx 1 回に移していない毎日の判定が受けて changed にする = VR23。tx 1 回の口では起きない) */
-export const isStaleAutoLink = (e: unknown) => e instanceof Error && e.message.includes('NOT NULL constraint failed: statement_rows.source')
 
 /**
  * 明細データ r を、同じ batch で作った未登録の支出(鍵 expenseKey)に紐づける(r が紐づいていないときだけ)。

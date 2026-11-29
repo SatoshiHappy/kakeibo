@@ -26,7 +26,7 @@ import * as receiptImages from '../worker/db/receipt_images'
 import * as receiptsRows from '../worker/db/receipts'
 import * as recurringRows from '../worker/db/recurring_entries'
 import { ADVANCE_OWNER_SQL, BY_PERSON_ORIGINS } from '../worker/db/parts'
-import { allStatements, run, type Read } from '../worker/db/run'
+import { allStatements, transactOk, type Read } from '../worker/db/run'
 import * as stockItems from '../worker/db/stock_items'
 import * as stockMoves from '../worker/db/stock_moves'
 import * as users from '../worker/db/users'
@@ -175,7 +175,7 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   direct.push(readsAccount.carriedReserve(['variable'], thisMonth), readsAccount.monthRestNotCarried(['variable'], thisMonth), readsAccount.fixedAheadThisMonth(['fixed'], '2100-12-31'))
   for (const r of direct) {
     try {
-      await run(db, r)
+      transactOk(db, (t) => t.run(r))
     } catch (e) {
       failures.push(`${r.sql.slice(0, 80).replace(/\s+/g, ' ')}: ${(e as Error).message.slice(0, 500)}`)
     }

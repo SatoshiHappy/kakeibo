@@ -46,8 +46,8 @@ export const updateStockItem = write(
   ],
 )
 
-/** 知らせた印を入れる(まだ入っていないときだけ) */
-export const markAlerted = write('UPDATE stock_items SET alerted_at = ? WHERE id = ? AND alerted_at IS NULL', (id: number, at: string) => [at, id])
+/** 知らせた印を入れる(まだ入っていないかは、同じ tx の中で在庫の通知が読んで確かめる) */
+export const markAlerted = write('UPDATE stock_items SET alerted_at = ? WHERE id = ?', (id: number, at: string) => [at, id])
 
 /** 知らせた印を外す */
 export const clearAlerted = write('UPDATE stock_items SET alerted_at = NULL WHERE id = ?', (id: number) => [id])

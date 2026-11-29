@@ -7,6 +7,7 @@ import { models } from '../worker/ai/model'
 import { accessToken, atTime, request, serveTestCerts } from './helpers'
 import { deleteUnsavedReceipt, restartRead, writeReadFailure, writeReadResult } from '../worker/db/receipts'
 import { addUser, receiptAi, receiptImageKeys, runWrites, setReceiptAttempt, setStoredAiResult } from './db'
+import { withStoreEnv } from './store-db'
 
 type Gen = ConstructorParameters<typeof MockLanguageModelV4>[0] extends infer O
   ? O extends { doGenerate?: infer G }
@@ -112,6 +113,31 @@ describe('画像を送る', () => {
     const res = await request(`/api/receipts/${again}/images/1`, { headers: { ...auth(), 'if-none-match': etag } })
     expect(res.status).toBe(200)
     expect(res.headers.get('etag')).not.toBe(etag)
+  })
+  it('R3 写真を置くのを待つ間に下書きが捨てられた → 置いた後の tx は 0 行で、ほかの行に印を入れない(応答は今のまま 201 = 決定のレビューの I10)', async () => {
+    let release = () => {}
+    const gate = new Promise<void>((r) => (release = r))
+    let putting = () => {}
+    const started = new Promise<void>((r) => (putting = r))
+    /** put だけが gate まで止まる画像の置き場(ほかのメソッドは本物。束縛はスプレッドで写すとメソッドが落ちる) */
+    const stalled = new Proxy(env.RECEIPTS, {
+      get(target, prop) {
+        if (prop === 'put') return async (...a: Parameters<R2Bucket['put']>) => (putting(), await gate, target.put(...a))
+        const v: unknown = Reflect.get(target, prop)
+        return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v
+      },
+    })
+    await withStoreEnv({ RECEIPTS: stalled }, async () => {
+      const sending = upload([jpeg()])
+      await started
+      const { drafts } = await (await get('/api/receipts')).json<{ drafts: { id: number }[] }>()
+      const id = Math.max(...drafts.map((d) => d.id))
+      expect((await request(`/api/receipts/${id}`, { method: 'DELETE', headers: auth() })).status).toBe(204)
+      release()
+      const res = await sending
+      expect(res.status).toBe(201)
+      expect((await get(`/api/receipts/${id}`)).status).toBe(404)
+    })
   })
   it('同じ送信の ID の送り直しは下書きを増やさない', async () => {
     const draftCount = async () => (await (await get('/api/receipts')).json<{ drafts: unknown[] }>()).drafts.length

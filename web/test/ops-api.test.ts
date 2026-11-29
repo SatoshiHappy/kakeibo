@@ -1,7 +1,7 @@
 // 運用の操作の api(基盤 §9.5 の表 OW の OW7〜OW9)と、DO の中のアプリの入口(DO の fetch = 表 HD の DO の側)
 import { env, runInDurableObject } from 'cloudflare:test'
 import { assert, describe, expect, it } from 'vitest'
-import { run, tx } from '../worker/db/run'
+import { transactOk, tx } from '../worker/db/run'
 import { insertUser, isDuplicateUserEmail } from '../worker/db/users'
 import { recordOp, type Snapshot } from '../worker/db/store'
 import { runOpsCron } from '../worker/ops-cron'
@@ -189,7 +189,7 @@ describe('表 OW 運用の操作の api', () => {
     expect((r.responses as { status: number; body: unknown }[])[1]).toMatchObject({ status: 409, body: { error: 'email_taken' } })
     const duplicate = await runInDurableObject(stub('family-30'), async (_i, state) => {
       try {
-        await run({ kind: 'store', store: state.storage }, insertUser('ops@example.com', '運用', 'x'))
+        transactOk({ kind: 'store', store: state.storage }, (t) => t.run(insertUser('ops@example.com', '運用', 'x')))
         return false
       } catch (e) {
         return isDuplicateUserEmail(e)

@@ -2,12 +2,11 @@
 // 毎日 1 回の Cron Trigger(scheduled)から呼ぶ。HTTP の口は持たない(Access と §3.1 の判定を外す経路を作らない)
 import { buildPushPayload, type VapidKeys } from '@block65/webcrypto-web-push'
 import { deleteSubscription, listSubscriptions } from './db/push_subscriptions'
-import { run, transactOk, type Db } from './db/run'
+import { transactOk, type Db } from './db/run'
 import { clearAlerted, markAlerted } from './db/stock_items'
 import { stockOverview, type StockOverviewItem } from './services/stock'
 import { nowIso } from '../shared/dates'
 import type { Bindings } from './types'
-import { must } from '../shared/must'
 import type { StockStatus } from './domain/stock'
 
 /** 通知の口が受け取りを待つ時間(秒)。翌日の判定より前に切れる */
@@ -30,23 +29,25 @@ export function alertLine(item: { name: string; status: StockStatus }) {
   return f.daysLeft < 0 ? `${item.name}(なくなる日を過ぎた)` : `${item.name}(あと${f.daysLeft}日)`
 }
 
-/** 表 N。書いてから送る(同じ判定が 2 回走っても 2 通にならない) */
+/**
+ * 表 N(R3 = tx → 外を待つ → tx。基盤 §9.2)。1 回目の tx で読んで印を書き、宛先を読む(書いてから送る = 同じ判定が 2 回走っても 2 通にならない)。
+ * 送るのを待つ間はほかの要求が割り込むので、購読をやめた宛先を消すのは宛先ごとの後の tx(宛先の id で指す。もう無ければ 0 行)
+ */
 export async function runStockAlerts(env: Bindings, db: Db, now: Date): Promise<AlertRun> {
   const vapid = vapidKeys(env)
-  const items = transactOk(db, (t) => stockOverview(t, now)).filter((i): i is StockOverviewItem & { status: StockStatus } => i.status !== null) // やめた品物は掛けない
-  const n1 = items.filter((i) => i.status.state === 'soon' && !i.alerted)
-  const n3 = items.filter((i) => i.status.state === 'ok' && i.alerted)
-  const out: AlertRun = { alerted: [], cleared: n3.map((i) => i.id), sent: 0, removed: 0, failed: 0 }
-  if (n1.length + n3.length === 0) return out
-
   const at = nowIso(now)
-  const results = await run(db, ...n1.map((i) => markAlerted(i.id, at)), ...n3.map((i) => clearAlerted(i.id)))
-  const toSend = n1.filter((_, k) => must(results[k], 'batch は文の数だけ結果を返す').changes === 1)
-  out.alerted = toSend.map((i) => i.id)
+  const { toSend, cleared, subs } = transactOk(db, (t) => {
+    const items = stockOverview(t, now).filter((i): i is StockOverviewItem & { status: StockStatus } => i.status !== null) // やめた品物は掛けない
+    const n1 = items.filter((i) => i.status.state === 'soon' && !i.alerted)
+    const n3 = items.filter((i) => i.status.state === 'ok' && i.alerted)
+    if (n1.length + n3.length === 0) return { toSend: n1, cleared: n3, subs: [] }
+    t.run(...n1.map((i) => markAlerted(i.id, at)), ...n3.map((i) => clearAlerted(i.id)))
+    return { toSend: n1, cleared: n3, subs: n1.length === 0 ? [] : t.all(listSubscriptions()) }
+  })
+  const out: AlertRun = { alerted: toSend.map((i) => i.id), cleared: cleared.map((i) => i.id), sent: 0, removed: 0, failed: 0 }
   if (toSend.length === 0) return out
 
   const data = { title: '在庫アラート', body: toSend.map(alertLine).join('・'), url: '/stock' }
-  const [subs] = await run(db, listSubscriptions())
   for (const sub of subs) {
     let status: number
     try {
@@ -66,7 +67,7 @@ export async function runStockAlerts(env: Bindings, db: Db, now: Date): Promise<
       out.sent += 1
     } else if (status === 404 || status === 410) {
       // 端末が購読をやめた
-      await run(db, deleteSubscription(sub.id))
+      transactOk(db, (t) => t.run(deleteSubscription(sub.id)))
       out.removed += 1
     } else {
       console.error('push_failed', status)

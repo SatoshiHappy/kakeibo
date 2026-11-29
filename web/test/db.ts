@@ -3,7 +3,7 @@
 // 口が今日より前を断る過去の状態・読む口の無い値(通知済み・購読・読み取りの回など)・表のトリガーと制約の確かめ。
 // 表を作り変える段(段 6)では、ここの関数の中身を新しい表に合わせ、返す形は保つ(テストの本体を変えない)。
 // ほかに表を直接触るのは、移行を当てる準備(apply-migrations.ts)・制約のテスト(schema.test.ts)だけ。口では起こせない書く前の割り込みは、層の文をここの runWrites で流す
-import { run, type Write } from '../worker/db/run'
+import { transactOk, type Write } from '../worker/db/run'
 import type { HouseholdKey } from '../worker/domain/store'
 import { storeD1, withHouseholdDb } from './store-db'
 
@@ -321,7 +321,7 @@ export async function explainError(sql: string): Promise<string | null> {
 
 /** 層の書く文を 1 つの batch で流す(口では書く前の割り込みを起こせないとき。読んだ後・書く前に別の口を呼んでから流す) */
 export async function runWrites(...writes: Write[]) {
-  await withHouseholdDb((db) => run(db, ...writes))
+  await withHouseholdDb((db) => transactOk(db, (t) => t.run(...writes)))
 }
 
 /** 文の問い合わせの計画(EXPLAIN QUERY PLAN の detail の並び)。`?` の数だけ NULL を渡す */

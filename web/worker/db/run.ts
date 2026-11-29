@@ -1,5 +1,5 @@
-// 層の文を流す 1 つの関数(基盤 §8.1)。層の関数は文・束ねる値・結果の行の schema のただのデータ(Query)を返し、
-// 流すのはここだけ。何文でも 1 つのトランザクションで流し、読む文の結果の行は schema に通す
+// 層の文を流す所(基盤 §8.1・§9.2)。層の関数は文・束ねる値・結果の行の schema のただのデータ(Query)を返し、
+// 流すのは tx の包み(transact・transactOk)のハンドルだけ。読む文の結果の行は schema に通す
 import type { z } from 'zod'
 
 /** 読む文。結果の行を schema に通して返す */
@@ -40,22 +40,6 @@ export function write<A extends unknown[] = []>(sql: string, binds?: (...args: A
 export type StoreDb = { readonly kind: 'store'; readonly store: DurableObjectStorage }
 /** 層の文を流す先(世帯の DO のストレージ。2026-11-29 に D1 から切り替えた = 基盤 §9.7) */
 export type Db = StoreDb
-
-/**
- * 文を流す。1 回の呼び出し = DO の transactionSync 1 つ(R5: 中の文が 1 つでも投げたら全部を戻し、同じ誤りの文で投げ返す)。
- * 読む文の結果の行を schema に通し、書く文は変えた行の数と INSERT の id を返す
- */
-export function run<const Q extends readonly Query[]>(db: Db, ...queries: Q): Promise<{ -readonly [K in keyof Q]: Result<Q[K]> }> {
-  // 入れ子の禁止は呼んだ時に同期で投げる(Promise の中で断ると、外の tx の callback が気づかずに確定する)
-  if (inTxDepth > 0) nested('run: tx の中で run を呼んだ(tx のハンドルの run を使う。R2)')
-  return runAsync(db, queries)
-}
-
-async function runAsync<const Q extends readonly Query[]>(db: Db, queries: Q): Promise<{ -readonly [K in keyof Q]: Result<Q[K]> }> {
-  if (queries.length === 0) return [] as unknown as { -readonly [K in keyof Q]: Result<Q[K]> }
-  checkRegistered(queries)
-  return tx(db.store, (t): unknown[] => runIn(t, queries)) as { -readonly [K in keyof Q]: Result<Q[K]> }
-}
 
 // ---- 1 つの API の tx(基盤 §9.2 の R2。2026-11-29 = 案 B) ----
 
@@ -140,16 +124,6 @@ export function transactOk<T>(db: Db, fn: (t: Tx) => T extends PromiseLike<unkno
   return r.value
 }
 
-/** 読む文を 1 つ流して全部の行を返す */
-export function all<S extends z.ZodType>(db: Db, q: Read<S>): Promise<z.output<S>[]> {
-  return run(db, q).then(([rows]) => rows) // run が入れ子を同期で投げる(async にすると Promise に閉じ込める)
-}
-
-/** 読む文を 1 つ流して最初の行を返す(無ければ null) */
-export function first<S extends z.ZodType>(db: Db, q: Read<S>): Promise<z.output<S> | null> {
-  return all(db, q).then((rows) => rows[0] ?? null)
-}
-
 // ---- SQLite の DO(基盤 §9.2)。transactionSync を呼ぶのはここだけ(R1) ----
 
 /** DO の SQLite に束ねてよい値(R5: boolean は文字 'true'、object は "[object Object]" で黙って入るので断る。BLOB の列は無い) */
@@ -217,7 +191,7 @@ function txOnce<T>(storage: DurableObjectStorage, fn: (db: TxDb) => T): T {
     try {
       const result = fn(db)
       if (isThenable(result)) throw new Error('tx: callback が Promise を返した(同期で書く。R1)')
-      if (nestedInThisTx) throw new Error('tx: callback の中で入れ子の tx・run を呼んだ(R2)')
+      if (nestedInThisTx) throw new Error('tx: callback の中で入れ子の tx を始めた(R2)')
       return result as T
     } finally {
       open = false

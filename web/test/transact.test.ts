@@ -1,6 +1,6 @@
 // 1 つの API の tx の包み(基盤 §9.2 の R2 = 案 B): 確定するのは ok: true を返したときだけ。断りの値・例外・Promise は全部戻る。入れ子は投げる
 import { describe, expect, it } from 'vitest'
-import { all, first, ok, run, transact, tx, type Db } from '../worker/db/run'
+import { ok, transact, transactOk, tx, type Db } from '../worker/db/run'
 import { insertUser, userByEmail } from '../worker/db/users'
 import { withHouseholdDb } from './store-db'
 
@@ -61,10 +61,10 @@ describe('tx の包み transact(R2)', () => {
     })
   })
 
-  it('入れ子は呼んだ時に同期で投げ、外の tx も戻る(tx の中で transact・tx・run・all・first を呼ばない)', async () => {
+  it('入れ子は呼んだ時に同期で投げ、外の tx も戻る(tx の中で transact・transactOk・tx を呼ばない)', async () => {
     const e = email()
     await withHouseholdDb(async (db) => {
-      for (const inner of [() => transact(db, () => ok(1)), () => tx(db.store, () => 1), () => void run(db, userByEmail(e)), () => void all(db, userByEmail(e)), () => void first(db, userByEmail(e))]) {
+      for (const inner of [() => transact(db, () => ok(1)), () => transactOk(db, () => 1), () => tx(db.store, () => 1)]) {
         expect(() =>
           transact(db, (t) => {
             t.run(insertUser(e, e, NOW))
@@ -78,7 +78,7 @@ describe('tx の包み transact(R2)', () => {
       expect(() =>
         transact(db, (t) => {
           t.run(insertUser(e, e, NOW))
-          void (async () => run(db, userByEmail(e)))().catch(() => {})
+          void (async () => transactOk(db, (t2) => t2.first(userByEmail(e))))().catch(() => {})
           return ok(1)
         }),
       ).toThrow(/入れ子/)

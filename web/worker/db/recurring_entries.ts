@@ -71,14 +71,10 @@ export const endRecurring = write(`UPDATE recurring_entries SET ended_at = ?, up
   id,
 ])
 
-/** claimNext の直後に置き、進めていなければ(読んだ後に直された・止められた・ほかの判定が進めた)updated_at を NULL にして batch ごと断る */
-export const refuseUnclaimedNext = write('UPDATE recurring_entries SET updated_at = CASE WHEN changes() = 1 THEN updated_at END WHERE id = ?', (id: number) => [id])
-
-/** refuseUnclaimedNext が batch を断った誤りか(繰り返し入力の行は消さず止めるだけなので、行はいつもある) */
-export const isRefusedNext = (e: unknown) => e instanceof Error && e.message.includes('NOT NULL constraint failed: recurring_entries.updated_at')
-
-/** 読んだ時の next_on・updated_at で止めていないときだけ next_on を進める */
-export const claimNext = write(
-  `UPDATE recurring_entries SET next_on = ?, updated_at = ${BUMP_VERSION_SQL} WHERE id = ? AND next_on = ? AND updated_at = ? AND ended_at IS NULL`,
-  (id: number, cur: { on: string; updatedAt: string }, next: string, at: string) => [next, at, at, id, cur.on, cur.updatedAt],
-)
+/** next_on を進めて版を進める(読んだ時の next_on・updated_at のままで止めていないかは、同じ tx の中で毎日の判定が読んで確かめる) */
+export const claimNext = write(`UPDATE recurring_entries SET next_on = ?, updated_at = ${BUMP_VERSION_SQL} WHERE id = ?`, (id: number, next: string, at: string) => [
+  next,
+  at,
+  at,
+  id,
+])

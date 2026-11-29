@@ -5,7 +5,11 @@ import { assert, beforeAll, describe, expect, it } from 'vitest'
 import type { ContractKey } from '../shared/contracts'
 import { txStartedForTest } from '../worker/db/run'
 import { accessToken, request, serveTestCerts, statementCsv, uploadReceipt } from './helpers'
-import { addUser, statementRowsInDb } from './db'
+import { addUser, seedRecurring, statementRowsInDb } from './db'
+import { withHouseholdDb } from './store-db'
+import { runRecurring } from '../worker/recurring'
+import type { Bindings } from '../worker/types'
+import { env } from 'cloudflare:workers'
 
 /** 入口が users を引く tx の数(画面の API は users を書かない = 基盤 §9.2) */
 const ENTRY_TX = 1
@@ -264,4 +268,15 @@ describe('起きない表 VR・表 U・表 EH の行(本体の tx が 1 回)', (
     once('POST /api/review/none')
   })
   it('U10 入れ直しの書く文が 0 行になった後、読み直すまでに品物が戻されることは起きない(表 U)', () => once('POST /api/stock/:id/count'))
+})
+
+// Cron が呼ぶ毎日の判定の繰り返し入力(基盤 §9.2 の確かめ方 1。在庫の通知は R3 で数えない)
+describe('毎日の判定の繰り返し入力の tx の回数', () => {
+  it('VR21 VR22 VR23 期日を読む tx の後、登録 1 つを作るのは tx 1 回(突き合わせを含む)。自動の紐づけが読んだ後の変化で断られることは起きない', async () => {
+    await seedRecurring({ day: 27, nextOn: '2026-10-27', key: `tx-count-q-${++seq}` })
+    const before = txStartedForTest()
+    const out = await withHouseholdDb((db) => runRecurring(env as unknown as Bindings, db, new Date('2026-10-27T00:00:00Z')))
+    expect(out).toEqual({ created: 1, skipped: 0, failed: 0 })
+    expect(txStartedForTest() - before).toBe(2)
+  })
 })

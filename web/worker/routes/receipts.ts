@@ -57,7 +57,7 @@ receipts.post('/', async (c) => {
     const file = must(files[img.position - 1], '写真の数は上の tx で合わせた')
     await c.env.RECEIPTS.put(img.r2_key, await file.arrayBuffer(), { httpMetadata: { contentType: 'image/jpeg' } })
     const at = nowIso()
-    transactOk(db, (t) => t.run(markImageStored(receiptId, img.position, at)))
+    transactOk(db, (t) => t.run(markImageStored(img.r2_key, at)))
   }
   return c.json({ id: receiptId }, reused ? 200 : 201)
 })

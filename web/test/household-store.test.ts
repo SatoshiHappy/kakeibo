@@ -339,23 +339,23 @@ describe('移行のファイルと DO の宣言(基盤 §9.3・§9.4)', () => {
   })
 })
 
-describe('DO のストレージに層の文を流す(run。基盤 §9.2 の R5)', () => {
-  it('R5 1 回の run は 1 つの tx: 書く文の行の数と INSERT の id を返し、読む文を schema に通す。途中の文が投げたら全部を戻して同じ誤りで投げる', async () => {
-    const { run } = await import('../worker/db/run')
+describe('DO のストレージに層の文を流す(tx のハンドルの run。基盤 §9.2 の R5)', () => {
+  it('R5 ハンドルの run は書く文の行の数と INSERT の id を返し、読む文を schema に通す。途中の文が投げたら tx ごと全部を戻して同じ誤りで投げる', async () => {
+    const { transactOk } = await import('../worker/db/run')
     const { insertItemCategory, itemCategoryIds } = await import('../worker/db/item_categories')
     await putImport('family-62', blank('family'))
     await stub('family-62').exportNow()
-    const out = await runInDurableObject(stub('family-62'), async (_i, state) => {
+    const out = await runInDurableObject(stub('family-62'), (_i, state) => {
       const db = { kind: 'store', store: state.storage } as const
-      const before = (await run(db, itemCategoryIds()))[0].length
-      const [ins, ids] = await run(db, insertItemCategory('テスト', 'variable', false), itemCategoryIds())
+      const before = transactOk(db, (t) => t.all(itemCategoryIds())).length
+      const [ins, ids] = transactOk(db, (t) => t.run(insertItemCategory('テスト', 'variable', false), itemCategoryIds()))
       let error = ''
       try {
-        await run(db, insertItemCategory('戻る', 'variable', false), insertItemCategory('テスト', 'variable', false))
+        transactOk(db, (t) => t.run(insertItemCategory('戻る', 'variable', false), insertItemCategory('テスト', 'variable', false)))
       } catch (e) {
         error = String(e)
       }
-      const after = (await run(db, itemCategoryIds()))[0].length
+      const after = transactOk(db, (t) => t.all(itemCategoryIds())).length
       return { before, ins, idsLength: ids.length, error, after }
     })
     expect(out.ins.changes).toBe(1)
