@@ -189,40 +189,35 @@ describe('表 K', () => {
 })
 
 describe('表 K のメンテナンス(K9・K10)', () => {
-  it('K9: 見出しの付いた 2xx は応答を返し、下書きを残し終えてからメンテナンスに入る。印は消す。K1 で抜ける', async () => {
+  it('K9: 見出しの付いた 2xx は応答を返し、その場でメンテナンスに入る(下書きは残さない)。印は消す。K1 で抜ける', async () => {
     const { api, store } = setup([frozenJson(200, { a: 1 }), json(200, {})], true, true)
-    const order: string[] = []
-    api.registerDraftSaver(async () => void order.push('saved'))
-    api.onAuthState((s) => void order.push(s))
+    const saver = vi.fn(async () => undefined)
+    api.registerDraftSaver(saver)
     expect(await api.request('GET /api/me')).toEqual({ a: 1 })
-    await vi.waitFor(() => expect(api.authState()).toBe('maintenance'))
-    expect(order).toEqual(['saved', 'maintenance'])
+    expect(api.authState()).toBe('maintenance')
+    expect(saver).not.toHaveBeenCalled()
     expect(store.size).toBe(0)
     await api.request('GET /api/stock')
     expect(api.authState()).toBe('ok')
   })
-  it('K10: 503 writes_frozen は誤り(writes_frozen)として返し、メンテナンスに入る。ほかの 503 は K5', async () => {
-    const { api } = setup([frozenJson(503, { error: 'writes_frozen' }), json(503, { error: 'unavailable' })])
+  it('K10: 503 writes_frozen は誤り(writes_frozen)として返し、その場でメンテナンスに入る。ほかの 503 は K5', async () => {
+    const { api } = setup([frozenJson(503, { error: 'writes_frozen' })])
     await expect(api.request('POST /api/stock', {}, { name: 'x', count: 1 })).rejects.toMatchObject({ status: 503, code: 'writes_frozen' })
-    await vi.waitFor(() => expect(api.authState()).toBe('maintenance'))
+    expect(api.authState()).toBe('maintenance')
     const other = setup([json(503, { error: 'unavailable' })])
     await expect(other.api.request('GET /api/me')).rejects.toMatchObject({ status: 503, code: 'unavailable' })
     expect(other.api.authState()).toBe('ok')
   })
-  it('K9 の後、下書きを残している間に K1 が来たらメンテナンスに入らない。同時に 2 つの K9 でも下書きは 1 回だけ残す', async () => {
-    const { api } = setup([frozenJson(200, {}), frozenJson(200, {}), json(200, {})])
-    let release = () => {}
-    const saves: string[] = []
-    api.registerDraftSaver(() => {
-      saves.push('save')
-      return new Promise<void>((r) => (release = r))
-    })
-    await Promise.all([api.request('GET /api/me'), api.request('GET /api/stock')])
+  it('状態は最後の応答で決まる: K9 → K1 → K9 はメンテナンス、メンテナンスの間の 403 forbidden は利用者の表に無い(K4)', async () => {
+    const { api } = setup([frozenJson(200, {}), json(200, {}), frozenJson(200, {}), json(403, { error: 'forbidden' })])
+    const seen: string[] = []
+    api.onAuthState((s) => void seen.push(s))
     await api.request('GET /api/me')
-    release()
-    await new Promise((r) => setTimeout(r, 0))
-    expect(api.authState()).toBe('ok')
-    expect(saves).toEqual(['save'])
+    await api.request('GET /api/stock')
+    await api.request('GET /api/me')
+    expect(api.authState()).toBe('maintenance')
+    await expect(api.request('GET /api/me')).rejects.toMatchObject({ status: 403 })
+    expect(seen).toEqual(['maintenance', 'ok', 'maintenance', 'not_registered'])
   })
 })
 

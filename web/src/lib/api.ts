@@ -82,9 +82,6 @@ export function createApi(deps: ApiDeps) {
   const listeners = new Set<(s: AuthState) => void>()
   let state: AuthState = 'ok'
   let reloading = false
-  /** K1 を受けた回数。メンテナンスに入る途中(下書きを残す間)に K1 が来たら入らない */
-  let k1Count = 0
-  let enteringMaintenance = false
 
   const setState = (s: AuthState) => {
     if (s === state) return
@@ -111,16 +108,6 @@ export function createApi(deps: ApiDeps) {
     deps.reload()
   }
 
-  /** メンテナンスに入る(K9・K10): 下書きを残してから(画面は中身を出さなくなる)。投げない */
-  async function enterMaintenance() {
-    if (state === 'maintenance' || enteringMaintenance) return
-    enteringMaintenance = true
-    const at = k1Count
-    await saveDrafts()
-    enteringMaintenance = false
-    if (k1Count === at) setState('maintenance')
-  }
-
   async function send(path: string, opts: RequestOptions): Promise<unknown> {
     const headers: Record<string, string> = { [SCREEN_MARK_HEADER]: SCREEN_MARK, [CONTRACT_VERSION_HEADER]: CONTRACT_VERSION }
     if (opts.json !== undefined) headers['Content-Type'] = 'application/json'
@@ -142,11 +129,8 @@ export function createApi(deps: ApiDeps) {
       deps.storage.removeItem(UPDATE_FLAG)
       // K2・K7 で読み込み直した後(ログインの済んだ後)。Service Worker に端末の画面を取り直させる(次にふつうに開いたとき、置き場の古い版を出さない)
       if (reloaded) deps.onReloaded?.()
-      if (res.headers.get(WRITES_FROZEN_HEADER) === '1') void enterMaintenance()
-      else {
-        k1Count += 1
-        setState('ok')
-      }
+      // K9 はその場でメンテナンスに入る(画面は中身を隠すだけで外さない = 下書きは残さない)。K1 で抜ける
+      setState(res.headers.get(WRITES_FROZEN_HEADER) === '1' ? 'maintenance' : 'ok')
       return res.status === 204 ? undefined : await res.json()
     }
     if (res.status === 401) {
@@ -167,7 +151,7 @@ export function createApi(deps: ApiDeps) {
       throw new ApiError(409, 'contract_mismatch', body)
     }
     if (res.status === 503 && body?.error === 'writes_frozen') {
-      void enterMaintenance() // K10
+      setState('maintenance') // K10
       throw new ApiError(503, 'writes_frozen', body)
     }
     // K5

@@ -4,6 +4,7 @@ import { addMonths } from '../../shared/dates'
 import { Link, NavLink } from 'react-router'
 import { monthLabel } from '../lib/format'
 import { useBadgeCounts } from '../lib/home'
+import { ApiError } from '../lib/api'
 import { api } from '../lib/query'
 import { hasRejected, isStalled, useTray } from '../lib/trayStore'
 import { Icon, type IconName } from './Icon'
@@ -169,17 +170,19 @@ function AuthBar() {
 /** メンテナンスの間に、抜けたかを確かめる間(表 K のメンテナンス) */
 export const MAINTENANCE_CHECK_MS = 30_000
 
-/** 表 K のメンテナンス: どの画面も中身の代わりにこれだけを出す。間をおいて口を呼び、K1 が来たら(api が状態を ok にして)元の画面に戻る */
+/** 表 K のメンテナンス: どの画面も中身を隠してこれだけを出す。間をおいて口を呼び、K1 が来たら(api が状態を ok にして)元の画面に戻る */
 function Maintenance() {
   useEffect(() => {
-    // 誤りは表 K の行が状態に写すので、ここでは受けるだけ(K1 で抜ける・K9 のまま・K2 で再読み込み)
-    const timer = setInterval(() => void api.get('GET /api/me', {}).catch(() => {}), MAINTENANCE_CHECK_MS)
+    // 状態は表 K の行が写す(K1 で抜ける・K9 のまま・K2 で再読み込み)。状態の変わらない誤り(K5・K6)は記録だけして次の回を待つ
+    const check = () =>
+      api.get('GET /api/me', {}).catch((e: unknown) => console.warn('maintenance_check_failed', e instanceof ApiError ? e.code : 'unknown'))
+    const timer = setInterval(() => void check(), MAINTENANCE_CHECK_MS)
     return () => clearInterval(timer)
   }, [])
   return (
     <section className="screen" aria-label="メンテナンス中">
-      <main className="maintenance" role="alert">
-        <h1>メンテナンス中</h1>
+      <main className="maintenance">
+        <p role="alert">メンテナンス中</p>
       </main>
     </section>
   )
@@ -191,14 +194,17 @@ export function Screen({ label, top, tabs, children }: { label: string; top: Rea
   useEffect(() => {
     document.documentElement.setAttribute('data-drawn', '')
   }, [])
-  const state = useSyncExternalStore(subscribeAuth, api.authState)
-  if (state === 'maintenance') return <Maintenance />
+  // メンテナンスの間は中身を隠すだけ(外すと入力の途中の値が消える。表 K のメンテナンス)
+  const maintenance = useSyncExternalStore(subscribeAuth, api.authState) === 'maintenance'
   return (
-    <section className="screen" aria-label={label}>
-      {top}
-      <AuthBar />
-      <main>{children}</main>
-      {tabs && <TabBar />}
-    </section>
+    <>
+      {maintenance && <Maintenance />}
+      <section className="screen" aria-label={label} hidden={maintenance}>
+        {top}
+        <AuthBar />
+        <main>{children}</main>
+        {tabs && <TabBar />}
+      </section>
+    </>
   )
 }

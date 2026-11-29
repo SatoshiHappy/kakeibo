@@ -40,10 +40,10 @@ export const queryDefaults = {
 
 export const queryClient = new QueryClient({ defaultOptions: queryDefaults })
 
-// 表 K のメンテナンスを抜けたら(K1)、全部の読みをやり直す(止めている間に読んだ応答は前の内容のまま)
+// 表 K のメンテナンスを K1 で抜けたら、全部の読みをやり直す(止めている間に読んだ応答は前の内容のまま)。K2〜K8 で消えたときはその行に任せる
 let inMaintenance = false
 api.onAuthState((s) => {
-  if (inMaintenance && s !== 'maintenance') void queryClient.invalidateQueries()
+  if (inMaintenance && s === 'ok') void queryClient.invalidateQueries()
   inMaintenance = s === 'maintenance'
 })
 
