@@ -1,7 +1,6 @@
 // 層の文を流す 1 つの関数(基盤 §8.1)。層の関数は文・束ねる値・結果の行の schema のただのデータ(Query)を返し、
-// prepare して流すのはここだけ。何文でも 1 つの batch(= 1 つのトランザクション)で流し、読む文の結果の行は schema に通す
+// 流すのはここだけ。何文でも 1 つのトランザクションで流し、読む文の結果の行は schema に通す
 import type { z } from 'zod'
-import { must } from '../../shared/must'
 
 /** 読む文。結果の行を schema に通して返す */
 export type Read<S extends z.ZodType = z.ZodType> = { kind: 'read'; sql: string; binds: unknown[]; schema: S }
@@ -16,6 +15,8 @@ type Result<Q> = Q extends Read<infer S> ? z.output<S>[] : WriteMeta
 export type RowOf<F> = F extends (...args: never[]) => Read<infer S> ? z.output<S> : never
 
 const registered = new Set<string>()
+/** 今走っている tx の数(0 か 1。入れ子の禁止 = R2) */
+let inTxDepth = 0
 
 /** 層に置いた全部の文(文の検査のテストが EXPLAIN を掛ける。モジュールを読み込んだ時に決まる) */
 export const allStatements = (): readonly string[] => [...registered]
@@ -34,42 +35,88 @@ export function write<A extends unknown[] = []>(sql: string, binds?: (...args: A
 
 /** 世帯の DO のストレージ(DO の中のアプリが c.var.db に入れる。基盤 §9.1) */
 export type StoreDb = { readonly kind: 'store'; readonly store: DurableObjectStorage }
-/** 層の文を流す先: D1(S2.5b で外す)か世帯の DO のストレージ。口・突き合わせ・Cron はどちらかを知らずに渡す */
-export type Db = D1Database | StoreDb
-const isStore = (db: Db): db is StoreDb => 'kind' in db && db.kind === 'store'
+/** 層の文を流す先(世帯の DO のストレージ。2026-11-29 に D1 から切り替えた = 基盤 §9.7) */
+export type Db = StoreDb
 
 /**
- * 文を流す。1 回の呼び出し = D1 の batch 1 つ / DO の transactionSync 1 つ(R5: 中の文が 1 つでも投げたら全部を戻し、同じ誤りの文で投げ返す)。
+ * 文を流す。1 回の呼び出し = DO の transactionSync 1 つ(R5: 中の文が 1 つでも投げたら全部を戻し、同じ誤りの文で投げ返す)。
  * 読む文の結果の行を schema に通し、書く文は変えた行の数と INSERT の id を返す
  */
-export async function run<const Q extends readonly Query[]>(db: Db, ...queries: Q): Promise<{ -readonly [K in keyof Q]: Result<Q[K]> }> {
+export function run<const Q extends readonly Query[]>(db: Db, ...queries: Q): Promise<{ -readonly [K in keyof Q]: Result<Q[K]> }> {
+  // 入れ子の禁止は呼んだ時に同期で投げる(Promise の中で断ると、外の tx の callback が気づかずに確定する)
+  if (inTxDepth > 0) throw new Error('run: tx の中で run を呼んだ(tx のハンドルの run を使う。R2)')
+  return runAsync(db, queries)
+}
+
+async function runAsync<const Q extends readonly Query[]>(db: Db, queries: Q): Promise<{ -readonly [K in keyof Q]: Result<Q[K]> }> {
   if (queries.length === 0) return [] as unknown as { -readonly [K in keyof Q]: Result<Q[K]> }
+  checkRegistered(queries)
+  return tx(db.store, (t): unknown[] => runIn(t, queries)) as { -readonly [K in keyof Q]: Result<Q[K]> }
+}
+
+// ---- 1 つの API の tx(基盤 §9.2 の R2。2026-11-29 = 案 B) ----
+
+/** tx の callback の結果。確定するのは ok: true を返したときだけ(断りの値・例外・Promise は全部戻る) */
+export type TxResult<T, E extends string> = { ok: true; value: T } | { ok: false; error: E }
+export const ok = <T>(value: T): { ok: true; value: T } => ({ ok: true, value })
+export const refuse = <E extends string>(error: E): { ok: false; error: E } => ({ ok: false, error })
+
+/** callback が受ける、層の文を流すハンドル(同期。callback が終わると使えない = R1) */
+export type Tx = {
+  run<const Q extends readonly Query[]>(...queries: Q): { -readonly [K in keyof Q]: Result<Q[K]> }
+  all<S extends z.ZodType>(q: Read<S>): z.output<S>[]
+  first<S extends z.ZodType>(q: Read<S>): z.output<S> | null
+}
+
+/** 断りを tx の外へ運ぶ番兵(この包みの中だけで投げて受ける。業務のコードの catch を通らない) */
+class Refused {
+  constructor(readonly result: { ok: false; error: string }) {}
+}
+
+function checkRegistered(queries: readonly Query[]) {
   // read・write で定義した文だけを流す(Query の型が公開なので、{ kind, sql } を手で作った文を実行の時にも断る。read・write を worker/db/ の外で呼ばないのは規約と lint の範囲)
   for (const q of queries) if (!registered.has(q.sql)) throw new Error(`run: 層で定義していない文: ${q.sql.slice(0, 60)}`)
-  if (isStore(db)) {
-    return tx(db.store, (t) =>
-      queries.map((q) => {
-        const rows = t.query(q.sql, ...(q.binds as SqlValue[]))
-        return q.kind === 'read' ? rows.map((row) => q.schema.parse(row)) : { changes: t.changes(), lastRowId: t.lastRowId() }
-      }),
-    ) as { -readonly [K in keyof Q]: Result<Q[K]> }
-  }
-  const results = await db.batch<Record<string, unknown>>(queries.map((q) => db.prepare(q.sql).bind(...q.binds)))
-  return queries.map((q, i) => {
-    const r = must(results[i], 'batch は文の数だけ結果を返す')
-    return q.kind === 'read' ? r.results.map((row) => q.schema.parse(row)) : { changes: r.meta.changes, lastRowId: r.meta.last_row_id }
+}
+
+function runIn<const Q extends readonly Query[]>(t: TxDb, queries: Q): { -readonly [K in keyof Q]: Result<Q[K]> } {
+  checkRegistered(queries)
+  return queries.map((q) => {
+    const rows = t.query(q.sql, ...(q.binds as SqlValue[]))
+    return q.kind === 'read' ? rows.map((row) => q.schema.parse(row)) : { changes: t.changes(), lastRowId: t.lastRowId() }
   }) as { -readonly [K in keyof Q]: Result<Q[K]> }
 }
 
+/**
+ * 1 つの API の tx(R2): callback の中で「読む → 判定 → 書く」を同期で行い、結果か断りを返す。
+ * 断り(ok: false)を返すと、それまでに書いた分も全部戻して、同じ値を返す。callback の例外は全部戻して同じ誤りで投げ返す
+ */
+export function transact<T, E extends string>(db: Db, fn: (t: Tx) => TxResult<T, E> extends PromiseLike<unknown> ? never : TxResult<T, E>): TxResult<T, E> {
+  try {
+    return tx(db.store, (t) => {
+      const handle: Tx = {
+        run: (...queries) => runIn(t, queries),
+        all: (q) => runIn(t, [q])[0],
+        first: (q) => runIn(t, [q])[0][0] ?? null,
+      }
+      const result = fn(handle)
+      if (isThenable(result)) throw new Error('transact: callback が Promise を返した(同期で書く。R1)')
+      if (!result.ok) throw new Refused(result)
+      return result
+    })
+  } catch (e) {
+    if (e instanceof Refused) return e.result as { ok: false; error: E }
+    throw e
+  }
+}
+
 /** 読む文を 1 つ流して全部の行を返す */
-export async function all<S extends z.ZodType>(db: Db, q: Read<S>): Promise<z.output<S>[]> {
-  const [rows] = await run(db, q)
-  return rows
+export function all<S extends z.ZodType>(db: Db, q: Read<S>): Promise<z.output<S>[]> {
+  return run(db, q).then(([rows]) => rows) // run が入れ子を同期で投げる(async にすると Promise に閉じ込める)
 }
 
 /** 読む文を 1 つ流して最初の行を返す(無ければ null) */
-export async function first<S extends z.ZodType>(db: Db, q: Read<S>): Promise<z.output<S> | null> {
-  return (await all(db, q))[0] ?? null
+export function first<S extends z.ZodType>(db: Db, q: Read<S>): Promise<z.output<S> | null> {
+  return all(db, q).then((rows) => rows[0] ?? null)
 }
 
 // ---- SQLite の DO(基盤 §9.2)。transactionSync を呼ぶのはここだけ(R1) ----
@@ -101,6 +148,18 @@ export const isThenable = (v: unknown): v is PromiseLike<unknown> =>
  * callback の中で投げても全部が戻る(R2)。ハンドルは callback が終わると使えない
  */
 export function tx<T>(storage: DurableObjectStorage, fn: (db: TxDb) => T extends PromiseLike<unknown> ? never : T): T {
+  // 入れ子の禁止(R2): 入れ子の transactionSync の振る舞いに頼らない。callback は同期なので、この数は 1 つの tx の間だけ 1 になる
+  if (inTxDepth > 0) throw new Error('tx: tx の中で tx を始めた(R2)')
+  inTxDepth++
+  try {
+    return txOnce(storage, fn)
+  } finally {
+    inTxDepth--
+  }
+}
+
+
+function txOnce<T>(storage: DurableObjectStorage, fn: (db: TxDb) => T): T {
   return storage.transactionSync(() => {
     let open = true
     const guard = () => {

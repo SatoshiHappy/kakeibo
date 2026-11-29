@@ -47,24 +47,25 @@ import { recurring } from '../worker/routes/recurring'
 import { review } from '../worker/routes/review'
 import { statements } from '../worker/routes/statements'
 import { stock } from '../worker/routes/stock'
+import type { StoreDb } from '../worker/db/run'
 import type { AppEnv } from '../worker/types'
 import { applyMigrations, closeReporting, d1CopySnapshot, openSnapshot, parseSnapshotFile, pendingMigrations } from './lib/local-store'
 
 const isRead = (sql: string) => /^\s*(SELECT|WITH)\b/i.test(sql)
 
-/** D1 の prepare・bind・batch を node:sqlite で真似る(読む文だけ。流した文を seen に残す) */
-function d1Over(sqlite: DatabaseSync, seen: Set<string>) {
-  type Stmt = { sql: string; binds: unknown[]; bind: (...b: unknown[]) => Stmt }
-  const stmt = (sql: string, binds: unknown[] = []): Stmt => ({ sql, binds, bind: (...b) => stmt(sql, b) })
-  return {
-    prepare: (sql: string) => stmt(sql),
-    batch: async (stmts: Stmt[]) =>
-      stmts.map((s) => {
-        if (!isRead(s.sql)) throw new Error(`書く文は流さない: ${s.sql.slice(0, 60)}`)
-        seen.add(s.sql)
-        return { results: sqlite.prepare(s.sql).all(...(s.binds as (string | number | null)[])), meta: { changes: 0, last_row_id: 0 } }
-      }),
-  } as unknown as D1Database
+/** 世帯の DO のストレージ(transactionSync・sql.exec)を node:sqlite で真似る(読む文だけ。流した文を seen に残す)。worker/db/run.ts の tx がこの上で動く */
+function storeOver(sqlite: DatabaseSync, seen: Set<string>): StoreDb {
+  const exec = (sql: string, ...binds: (string | number | null)[]) => {
+    const internal = /^\s*SELECT (changes|last_insert_rowid)\(\)/i.test(sql)
+    if (!internal) {
+      if (!isRead(sql)) throw new Error(`書く文は流さない: ${sql.slice(0, 60)}`)
+      seen.add(sql)
+    }
+    const rows = sqlite.prepare(sql).all(...binds) as Record<string, string | number | null>[]
+    return { toArray: () => rows, one: () => rows[0] }
+  }
+  const store = { transactionSync: <T>(fn: () => T): T => fn(), sql: { exec } }
+  return { kind: 'store', store: store as unknown as DurableObjectStorage }
 }
 
 it('本番の写しで、全部の読む文の結果が行の schema に通る', async () => {
@@ -78,13 +79,13 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   onTestFinished(() => closeReporting(sqlite, '行の確かめの SQLite')) // 落ちても閉じる
   applyMigrations(sqlite, pendingMigrations(snap.head.migrations), now)
   const seen = new Set<string>()
-  const db = d1Over(sqlite, seen)
+  const db = storeOver(sqlite, seen)
   const q = <T>(sql: string) => sqlite.prepare(sql).all() as T[]
 
   // 1. GET の口
   const failures: string[] = []
   const api = new Hono<AppEnv>()
-  // 入口(worker/auth.ts)の代わり: 世帯の D1 と、写しの最初の利用者を渡す(支払元の選択肢の並びがログインした人を見る)
+  // 入口(worker/auth.ts)の代わり: 世帯の DO のストレージ(の真似)と、写しの最初の利用者を渡す(支払元の選択肢の並びがログインした人を見る)
   const firstUser = q<{ id: number; email: string; display_name: string }>('SELECT id, email, display_name FROM users ORDER BY id LIMIT 1')[0] ?? { id: 0, email: '', display_name: '' }
   api.use(async (c, next) => {
     c.set('db', db)
