@@ -363,11 +363,11 @@ test('RV9 前の読み直しの応答が遅れて届いても、今の読み直�
   await expect(page.getByLabel('店')).toHaveValue('1 回目に読んだ店', { timeout: 15_000 })
   await page.getByRole('button', { name: '読み直す' }).click()
   await expect(page.getByRole('alert')).toContainText('つながったら、読み直しの結果を確かめます')
-  const late = page.waitForResponse('**/api/receipts/999010/read')
+  // 遅れた応答を画面が受け終えた(onSuccess の後の onSettled が読み込み直しを頼んだ)のを待ってから確かめる
+  const settled = page.waitForRequest('**/api/expense-form?receipt=999010')
   releaseFirst()
-  await late
-  // 「終えない」ことを見るので、遅れた応答を画面が受けるだけの間(数 ms)より長く待ってから確かめる
-  await page.waitForTimeout(500)
+  await settled
   await expect(page.getByRole('button', { name: '読み直しています…' })).toBeDisabled()
+  await expect(page.getByLabel('店')).toHaveValue('1 回目に読んだ店')
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
