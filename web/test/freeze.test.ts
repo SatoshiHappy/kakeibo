@@ -1,9 +1,11 @@
-// 本番の表を移す間の書き込みの停止(基盤 §8.3 の段 6 の切り替え)。WRITES_FROZEN = '1' の版は書く口を 503 で断り、毎日の判定もしない
+// 本番の表を移す間の書き込みの停止(基盤 §9.7 の切り替え・規則 F)。WRITES_FROZEN = '1' の版は書く口を 503 で断り、毎日の判定もしない。
+// 止めた版の応答には見出し X-Writes-Frozen を付ける(画面のメンテナンス = 表 K の K9・K10)
 import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
 import worker from '../worker/index'
 import type { Bindings } from '../worker/types'
-import { accessToken, request, serveTestCerts } from './helpers'
+import { WRITES_FROZEN_HEADER } from '../shared/contract-version'
+import { accessToken, request, serveTestCerts, uploadReceipt } from './helpers'
 import { addUser, clearTables, recurringExpenseCount, seedRecurring, unretireItemCategories } from './db'
 
 let token: string
@@ -27,15 +29,25 @@ describe('書き込みの停止', () => {
     const res = await request('/api/expenses', expense('frozen-1'), frozen)
     expect(res.status).toBe(503)
     expect(await res.json()).toEqual({ error: 'writes_frozen' })
+    expect(res.headers.get(WRITES_FROZEN_HEADER)).toBe('1') // K10
     const list = await request('/api/expenses?month=2026-11', { headers: { 'cf-access-jwt-assertion': token } })
     expect((await list.json<{ expenses: unknown[] }>()).expenses).toEqual([])
   })
-  it('止めた版も読む口は通す・ログインの無い要求は止める前に 401', async () => {
-    expect((await request('/api/expenses?month=2026-11', { headers: { 'cf-access-jwt-assertion': token } }, frozen)).status).toBe(200)
+  it('止めた版も読む口は通し、応答に見出しを付ける(K9。体を流す画像の応答も)・ログインの無い要求は止める前に 401', async () => {
+    const read = await request('/api/expenses?month=2026-11', { headers: { 'cf-access-jwt-assertion': token } }, frozen)
+    expect(read.status).toBe(200)
+    expect(read.headers.get(WRITES_FROZEN_HEADER)).toBe('1')
+    const id = await uploadReceipt(token, 'frozen-img')
+    const image = await request(`/api/receipts/${id}/images/1`, { headers: { 'cf-access-jwt-assertion': token } }, frozen)
+    expect(image.status).toBe(200)
+    expect(image.headers.get(WRITES_FROZEN_HEADER)).toBe('1')
+    expect(new Uint8Array(await image.arrayBuffer())).toEqual(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]))
     expect((await request('/api/expenses', { ...expense('frozen-2'), headers: { 'content-type': 'application/json' } }, frozen)).status).toBe(401)
   })
   it('止めていない版は書ける(WRITES_FROZEN が 1 でなければ止めない)', async () => {
-    expect((await request('/api/expenses', expense('frozen-3'), { WRITES_FROZEN: '0' })).status).toBe(201)
+    const res = await request('/api/expenses', expense('frozen-3'), { WRITES_FROZEN: '0' })
+    expect(res.status).toBe(201)
+    expect(res.headers.get(WRITES_FROZEN_HEADER)).toBeNull() // K1
   })
   it('止めた版は毎日の判定で繰り返し入力を作らない', async () => {
     const id = await seedRecurring({ day: 27, nextOn: '2026-10-27', key: 'frozen-r' })

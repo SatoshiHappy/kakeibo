@@ -1,6 +1,6 @@
 // 画面の API 呼び出しは全部ここを通す。正本: docs/設計/基盤.md §3.2・表 K
 // 依存(fetch・sessionStorage・再読み込み)は差し替えられる形にして、表 K の各行を単体テストで通す
-import { CONTRACT_VERSION, CONTRACT_VERSION_HEADER, SCREEN_MARK, SCREEN_MARK_HEADER } from '../../shared/contract-version'
+import { CONTRACT_VERSION, CONTRACT_VERSION_HEADER, SCREEN_MARK, SCREEN_MARK_HEADER, WRITES_FROZEN_HEADER } from '../../shared/contract-version'
 import type { Body, ContractKey, Params, Res } from '../../shared/contracts'
 import { withTimeout } from './timeout'
 
@@ -33,8 +33,8 @@ export const shownInBar = (e: unknown) =>
   e instanceof ApiError && (e.code === 'unauthenticated' || e.code === 'contract_mismatch' || (e.code === 'forbidden' && e.body?.error === 'forbidden'))
 export const BAR_ERROR_TEXT = '保存できませんでした。画面の上の知らせのとおりにしてください。'
 
-/** login_failed = K3(ログインを確かめられない)・not_registered = K4(利用者の表に無い)・update_failed = K8(新しい版を読み込めない) */
-export type AuthState = 'ok' | 'login_failed' | 'not_registered' | 'update_failed'
+/** login_failed = K3(ログインを確かめられない)・not_registered = K4(利用者の表に無い)・update_failed = K8(新しい版を読み込めない)・maintenance = K9・K10(口が書き込みを止めている) */
+export type AuthState = 'ok' | 'login_failed' | 'not_registered' | 'update_failed' | 'maintenance'
 
 export type ApiDeps = {
   fetch: (input: string, init: RequestInit) => Promise<Response>
@@ -82,6 +82,9 @@ export function createApi(deps: ApiDeps) {
   const listeners = new Set<(s: AuthState) => void>()
   let state: AuthState = 'ok'
   let reloading = false
+  /** K1 を受けた回数。メンテナンスに入る途中(下書きを残す間)に K1 が来たら入らない */
+  let k1Count = 0
+  let enteringMaintenance = false
 
   const setState = (s: AuthState) => {
     if (s === state) return
@@ -89,18 +92,33 @@ export function createApi(deps: ApiDeps) {
     for (const l of listeners) l(s)
   }
 
-  /** 登録された下書きの保存を全部終えてから、flag の印を付けて再読み込みする(K2・K7 と、K3・K8 の押す所の共通の道) */
-  async function saveDraftsAndReload(flag: typeof RELOAD_FLAG | typeof UPDATE_FLAG) {
-    if (reloading) return // 同時に複数の 401・409 が来ても、再読み込みは 1 回だけ
-    reloading = true
+  /** 登録された下書きの保存を全部終える(終わらなければ打ち切る)。投げない */
+  async function saveDrafts() {
     const results = await withTimeout(Promise.allSettled([...draftSavers].map((save) => save())), DRAFT_SAVE_TIMEOUT_MS, null)
     if (results === null) console.error('draft_save_timeout')
     for (const r of results ?? []) {
       // 下書きを残せなくてもログインには進む(残せなかったことは記録する)
       if (r.status === 'rejected') console.error('draft_save_failed', r.reason instanceof Error ? r.reason.name : 'unknown')
     }
+  }
+
+  /** 登録された下書きの保存を全部終えてから、flag の印を付けて再読み込みする(K2・K7 と、K3・K8 の押す所の共通の道) */
+  async function saveDraftsAndReload(flag: typeof RELOAD_FLAG | typeof UPDATE_FLAG) {
+    if (reloading) return // 同時に複数の 401・409 が来ても、再読み込みは 1 回だけ
+    reloading = true
+    await saveDrafts()
     deps.storage.setItem(flag, '1')
     deps.reload()
+  }
+
+  /** メンテナンスに入る(K9・K10): 下書きを残してから(画面は中身を出さなくなる)。投げない */
+  async function enterMaintenance() {
+    if (state === 'maintenance' || enteringMaintenance) return
+    enteringMaintenance = true
+    const at = k1Count
+    await saveDrafts()
+    enteringMaintenance = false
+    if (k1Count === at) setState('maintenance')
   }
 
   async function send(path: string, opts: RequestOptions): Promise<unknown> {
@@ -118,13 +136,17 @@ export function createApi(deps: ApiDeps) {
       throw new ApiError(null, 'offline', null, e) // K6
     }
     if (res.ok) {
-      // K1
+      // K1・K9(K9 = 口が書き込みを止めている。応答は返す)
       const reloaded = deps.storage.getItem(RELOAD_FLAG) !== null || deps.storage.getItem(UPDATE_FLAG) !== null
       deps.storage.removeItem(RELOAD_FLAG)
       deps.storage.removeItem(UPDATE_FLAG)
       // K2・K7 で読み込み直した後(ログインの済んだ後)。Service Worker に端末の画面を取り直させる(次にふつうに開いたとき、置き場の古い版を出さない)
       if (reloaded) deps.onReloaded?.()
-      setState('ok')
+      if (res.headers.get(WRITES_FROZEN_HEADER) === '1') void enterMaintenance()
+      else {
+        k1Count += 1
+        setState('ok')
+      }
       return res.status === 204 ? undefined : await res.json()
     }
     if (res.status === 401) {
@@ -143,6 +165,10 @@ export function createApi(deps: ApiDeps) {
       if (deps.storage.getItem(UPDATE_FLAG) !== null) setState('update_failed') // K8
       else await saveDraftsAndReload(UPDATE_FLAG) // K7
       throw new ApiError(409, 'contract_mismatch', body)
+    }
+    if (res.status === 503 && body?.error === 'writes_frozen') {
+      void enterMaintenance() // K10
+      throw new ApiError(503, 'writes_frozen', body)
     }
     // K5
     throw new ApiError(res.status, typeof body?.error === 'string' ? body.error : `http_${res.status}`, body)

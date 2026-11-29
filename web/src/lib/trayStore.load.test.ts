@@ -9,7 +9,7 @@ vi.mock('idb-keyval', () => ({
 }))
 vi.mock('./photo', () => ({ shrinkToJpeg: async () => new Blob() }))
 const request = vi.fn()
-vi.mock('./query', () => ({ api: { registerDraftSaver: () => undefined, request }, refetchAfterSave: vi.fn() }))
+vi.mock('./query', () => ({ api: { registerDraftSaver: () => undefined, request, onAuthState: () => () => undefined }, refetchAfterSave: vi.fn() }))
 
 const store = await import('./trayStore')
 

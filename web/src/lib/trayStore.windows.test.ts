@@ -13,7 +13,7 @@ vi.mock('idb-keyval', () => ({
 }))
 vi.mock('./photo', () => ({ shrinkToJpeg: async () => new Blob([new Uint8Array([1])], { type: 'image/jpeg' }) }))
 vi.mock('./query', () => ({
-  api: { registerDraftSaver: () => undefined, request: vi.fn(), authState: () => 'ok' },
+  api: { registerDraftSaver: () => undefined, request: vi.fn(), authState: () => 'ok', onAuthState: () => () => undefined },
   refetchAfterSave: vi.fn(async () => undefined),
 }))
 

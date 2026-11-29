@@ -368,9 +368,10 @@ async function drain() {
   for (;;) {
     const group = groupPhotos(state.photos).find((g) => g[0].queued)
     if (!group) return
-    // 帯が出ている間(K3 = ログインを確かめられない・K8 = 新しい版を読み込めない)は送らない(また断られるだけの写真を網に流さない)。帯の押す所の読み込み直しの後に続きから送る
+    // 帯が出ている間(K3 = ログインを確かめられない・K8 = 新しい版を読み込めない)とメンテナンスの間(K9・K10)は送らない(また断られるだけの写真を網に流さない)。
+    // 帯の押す所の読み込み直しの後・メンテナンスを抜けた後(startSender)に続きから送る
     const auth = api.authState()
-    if (auth === 'login_failed' || auth === 'update_failed') {
+    if (auth === 'login_failed' || auth === 'update_failed' || auth === 'maintenance') {
       publish(state.photos)
       return
     }
@@ -385,8 +386,8 @@ async function drain() {
       ;({ id } = await postReceipt(form))
     } catch (e) {
       if (!(e instanceof ApiError)) throw e
-      // D2・D3・D5: 送信待ちのまま止める(D5 = 口の版が違う。表 K の K7 の読み込み直しに任せる)
-      if (e.status === null || e.status === 401 || e.code === 'contract_mismatch') {
+      // D2・D3・D5・D6: 送信待ちのまま止める(D5 = 口の版が違う。表 K の K7 の読み込み直しに任せる。D6 = 口が書き込みを止めている。表 K のメンテナンスを抜けた後に送る)
+      if (e.status === null || e.status === 401 || e.code === 'contract_mismatch' || e.code === 'writes_frozen') {
         const message = e.cause instanceof Error ? `${e.cause.name}: ${e.cause.message}` : ''
         lastFailure = { status: e.status, code: e.code, message, ms: Date.now() - started, bytes: group.reduce((n, p) => n + p.blob.size, 0) }
         console.error('receipt_send_stalled', lastFailure)
@@ -413,6 +414,12 @@ async function drain() {
 /** アプリを開いた時に 1 回呼ぶ: 送信待ちが残っていれば送り、通信が戻った・アプリが前に出た時にも続きを送る(データと照合 §2.1) */
 export function startSender(win: Pick<Window, 'addEventListener'> = window, doc: Pick<Document, 'addEventListener' | 'visibilityState'> = document) {
   win.addEventListener('online', () => void resumeSending())
+  // 表 K のメンテナンスを抜けた(K1)ら続きを送る(D6)
+  let inMaintenance = false
+  api.onAuthState((s) => {
+    if (inMaintenance && s === 'ok') void resumeSending()
+    inMaintenance = s === 'maintenance'
+  })
   doc.addEventListener('visibilitychange', () => {
     if (doc.visibilityState === 'visible') void resumeSending()
   })

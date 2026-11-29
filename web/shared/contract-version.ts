@@ -8,3 +8,5 @@ export const CONTRACT_VERSION_HEADER = 'X-Contract-Version'
 /** 画面の印(画面は全部の呼び出しに付ける。版を送る前の画面も同じ綴りで付けていた = 表 KV の 3 行の見分け) */
 export const SCREEN_MARK_HEADER = 'X-Requested-With'
 export const SCREEN_MARK = 'XMLHttpRequest'
+/** 口が書き込みを止めている間(基盤 §9.5 の規則 F)、読む口の応答にも付ける見出し。画面はメンテナンスの画面を出す(表 K の K9・K10) */
+export const WRITES_FROZEN_HEADER = 'X-Writes-Frozen'

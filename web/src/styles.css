@@ -63,6 +63,9 @@ b { font-weight: 700; }
 .iconbtn .badge { top: 6px; left: 24px; }
 
 /* ログインを確かめられない(表 K の K3) */
+/* 表 K のメンテナンス: 中身の代わりに 1 行だけを、画面の真ん中に出す */
+.screen > main.maintenance { justify-content: center; align-items: center; }
+.maintenance h1 { font-size: 17px; font-weight: 700; margin: 0; color: var(--fg); }
 .authbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 12px 8px; padding: 6px 6px 6px 12px; border-radius: var(--r); background: var(--warn-bg); color: var(--warn-fg); font-size: 12px; }
 
 /* ホーム(モック 14 版の home) */

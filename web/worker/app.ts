@@ -1,7 +1,7 @@
 import { Hono, type MiddlewareHandler } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { secureHeaders } from 'hono/secure-headers'
-import { CONTRACT_VERSION, CONTRACT_VERSION_HEADER, SCREEN_MARK, SCREEN_MARK_HEADER } from '../shared/contract-version'
+import { CONTRACT_VERSION, CONTRACT_VERSION_HEADER, SCREEN_MARK, WRITES_FROZEN_HEADER, SCREEN_MARK_HEADER } from '../shared/contract-version'
 import { authenticate } from './auth'
 import { mcpHandler } from './mcp'
 import { expenses } from './routes/expenses'
@@ -39,11 +39,15 @@ export function buildApi(entry: MiddlewareHandler<AppEnv>, opts: { frozen: (env:
     if (version !== undefined && version !== CONTRACT_VERSION) return c.json({ error: 'contract_mismatch' }, 409)
     await next()
   })
-  // 本番の表を移す間(基盤 §8.3 の段 6 の切り替え)は書き込みを断る。`wrangler deploy --var WRITES_FROZEN:1` で出した版だけ当たる。
-  // 読む口(GET)は通す。外の AI の口(POST /api/mcp)は読みの道具も断る(止める間だけなので分けない)
+  // 本番の表を移す間(基盤 §9.7 の切り替え)は書き込みを断る。`wrangler deploy --var WRITES_FROZEN:1` で出した版だけ当たる。
+  // 読む口(GET)は通し、応答に見出しを付ける(画面はメンテナンスの画面を出す = 表 K の K9・K10)。外の AI の口(POST /api/mcp)は読みの道具も断る(止める間だけなので分けない)
   app.use('*', async (c, next) => {
-    if (opts.frozen(c.env) && c.req.method !== 'GET' && c.req.method !== 'HEAD') return c.json({ error: 'writes_frozen' }, 503)
+    if (!opts.frozen(c.env)) return next()
+    if (c.req.method !== 'GET' && c.req.method !== 'HEAD') return c.json({ error: 'writes_frozen' }, 503, { [WRITES_FROZEN_HEADER]: '1' })
     await next()
+    // 体を流す応答(画像)の見出しは変えられないことがあるので、作り直して付ける
+    c.res = new Response(c.res.body, c.res)
+    c.res.headers.set(WRITES_FROZEN_HEADER, '1')
   })
 
   app.get('/me', (c) => {

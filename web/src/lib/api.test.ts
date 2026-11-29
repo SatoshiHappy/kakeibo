@@ -1,6 +1,6 @@
 // 表 K の各行(基盤 §3.2)
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CONTRACT_VERSION, CONTRACT_VERSION_HEADER } from '../../shared/contract-version'
+import { CONTRACT_VERSION, CONTRACT_VERSION_HEADER, WRITES_FROZEN_HEADER } from '../../shared/contract-version'
 import { ApiError, createApi, DRAFT_SAVE_TIMEOUT_MS, pathOf, RELOAD_FLAG, shownInBar, UPDATE_FLAG, type ApiDeps } from './api'
 import { formBody } from '../../shared/form'
 
@@ -25,6 +25,8 @@ function setup(responses: (Response | Error)[], flag = false, updateFlag = false
   return { api: createApi(deps), deps, store, calls }
 }
 const json = (status: number, body: unknown) => Response.json(body, { status })
+/** 口が書き込みを止めている版の応答(見出し X-Writes-Frozen) */
+const frozenJson = (status: number, body: unknown) => Response.json(body, { status, headers: { [WRITES_FROZEN_HEADER]: '1' } })
 
 afterEach(() => {
   vi.useRealTimers()
@@ -183,6 +185,44 @@ describe('表 K', () => {
   it('K6: 通信の失敗は offline(status なし)', async () => {
     const { api } = setup([new TypeError('Failed to fetch')])
     await expect(api.request('GET /api/me')).rejects.toMatchObject({ status: null, code: 'offline', cause: expect.any(Error) })
+  })
+})
+
+describe('表 K のメンテナンス(K9・K10)', () => {
+  it('K9: 見出しの付いた 2xx は応答を返し、下書きを残し終えてからメンテナンスに入る。印は消す。K1 で抜ける', async () => {
+    const { api, store } = setup([frozenJson(200, { a: 1 }), json(200, {})], true, true)
+    const order: string[] = []
+    api.registerDraftSaver(async () => void order.push('saved'))
+    api.onAuthState((s) => void order.push(s))
+    expect(await api.request('GET /api/me')).toEqual({ a: 1 })
+    await vi.waitFor(() => expect(api.authState()).toBe('maintenance'))
+    expect(order).toEqual(['saved', 'maintenance'])
+    expect(store.size).toBe(0)
+    await api.request('GET /api/stock')
+    expect(api.authState()).toBe('ok')
+  })
+  it('K10: 503 writes_frozen は誤り(writes_frozen)として返し、メンテナンスに入る。ほかの 503 は K5', async () => {
+    const { api } = setup([frozenJson(503, { error: 'writes_frozen' }), json(503, { error: 'unavailable' })])
+    await expect(api.request('POST /api/stock', {}, { name: 'x', count: 1 })).rejects.toMatchObject({ status: 503, code: 'writes_frozen' })
+    await vi.waitFor(() => expect(api.authState()).toBe('maintenance'))
+    const other = setup([json(503, { error: 'unavailable' })])
+    await expect(other.api.request('GET /api/me')).rejects.toMatchObject({ status: 503, code: 'unavailable' })
+    expect(other.api.authState()).toBe('ok')
+  })
+  it('K9 の後、下書きを残している間に K1 が来たらメンテナンスに入らない。同時に 2 つの K9 でも下書きは 1 回だけ残す', async () => {
+    const { api } = setup([frozenJson(200, {}), frozenJson(200, {}), json(200, {})])
+    let release = () => {}
+    const saves: string[] = []
+    api.registerDraftSaver(() => {
+      saves.push('save')
+      return new Promise<void>((r) => (release = r))
+    })
+    await Promise.all([api.request('GET /api/me'), api.request('GET /api/stock')])
+    await api.request('GET /api/me')
+    release()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(api.authState()).toBe('ok')
+    expect(saves).toEqual(['save'])
   })
 })
 

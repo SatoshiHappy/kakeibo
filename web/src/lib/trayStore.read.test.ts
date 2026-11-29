@@ -17,7 +17,7 @@ vi.mock('idb-keyval', () => ({
 }))
 vi.mock('./photo', () => ({ shrinkToJpeg: async () => new Blob([new Uint8Array([1])], { type: 'image/jpeg' }) }))
 const request = vi.fn(async (key: string) => (key === 'POST /api/receipts' ? { id: 1 } : undefined))
-vi.mock('./query', () => ({ api: { registerDraftSaver: () => undefined, request: (k: string) => request(k), authState: () => 'ok' }, refetchAfterSave: vi.fn(async () => undefined) }))
+vi.mock('./query', () => ({ api: { registerDraftSaver: () => undefined, request: (k: string) => request(k), authState: () => 'ok', onAuthState: () => () => undefined }, refetchAfterSave: vi.fn(async () => undefined) }))
 
 const store = await import('./trayStore')
 

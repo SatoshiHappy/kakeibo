@@ -40,6 +40,13 @@ export const queryDefaults = {
 
 export const queryClient = new QueryClient({ defaultOptions: queryDefaults })
 
+// 表 K のメンテナンスを抜けたら(K1)、全部の読みをやり直す(止めている間に読んだ応答は前の内容のまま)
+let inMaintenance = false
+api.onAuthState((s) => {
+  if (inMaintenance && s !== 'maintenance') void queryClient.invalidateQueries()
+  inMaintenance = s === 'maintenance'
+})
+
 /** 端末に残す応答: 取るのに成功し、取ってから PERSIST_MAX_AGE 以内のもの(それより古い応答は残さず、残す量を区切る) */
 export const persistable = (query: Query, now = Date.now()) =>
   defaultShouldDehydrateQuery(query) && now - query.state.dataUpdatedAt <= PERSIST_MAX_AGE

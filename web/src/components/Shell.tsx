@@ -166,12 +166,33 @@ function AuthBar() {
   )
 }
 
+/** メンテナンスの間に、抜けたかを確かめる間(表 K のメンテナンス) */
+export const MAINTENANCE_CHECK_MS = 30_000
+
+/** 表 K のメンテナンス: どの画面も中身の代わりにこれだけを出す。間をおいて口を呼び、K1 が来たら(api が状態を ok にして)元の画面に戻る */
+function Maintenance() {
+  useEffect(() => {
+    // 誤りは表 K の行が状態に写すので、ここでは受けるだけ(K1 で抜ける・K9 のまま・K2 で再読み込み)
+    const timer = setInterval(() => void api.get('GET /api/me', {}).catch(() => {}), MAINTENANCE_CHECK_MS)
+    return () => clearInterval(timer)
+  }, [])
+  return (
+    <section className="screen" aria-label="メンテナンス中">
+      <main className="maintenance" role="alert">
+        <h1>メンテナンス中</h1>
+      </main>
+    </section>
+  )
+}
+
 /** 1 画面の形。tabs = 下のタブを出すか(戻る画面には出さない) */
 export function Screen({ label, top, tabs, children }: { label: string; top: ReactNode; tabs: boolean; children: ReactNode }) {
   // 画面を描いた印(index.html の守り = 基盤 表 BF。印が無いまま 6 秒たつと、開き直す道を出す)
   useEffect(() => {
     document.documentElement.setAttribute('data-drawn', '')
   }, [])
+  const state = useSyncExternalStore(subscribeAuth, api.authState)
+  if (state === 'maintenance') return <Maintenance />
   return (
     <section className="screen" aria-label={label}>
       {top}

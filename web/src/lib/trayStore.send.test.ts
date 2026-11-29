@@ -27,6 +27,12 @@ const request = vi.fn()
 const authState = vi.fn(() => 'ok')
 /** 401 の読み込み直しの前に呼ばれる下書きの保存(trayStore が登録する) */
 let draftSaver: () => Promise<void> = async () => undefined
+/** 表 K の状態が変わったときの通知(startSender が登録する) */
+const authListeners = new Set<(s: string) => void>()
+const changeAuth = (s: string) => {
+  authState.mockReturnValue(s)
+  for (const l of authListeners) l(s)
+}
 vi.mock('./query', () => ({
   api: {
     registerDraftSaver: (f: () => Promise<void>) => {
@@ -34,6 +40,10 @@ vi.mock('./query', () => ({
     },
     request: (...a: unknown[]) => request(...a),
     authState: () => authState(),
+    onAuthState: (l: (s: string) => void) => {
+      authListeners.add(l)
+      return () => authListeners.delete(l)
+    },
   },
   refetchAfterSave: vi.fn(async () => undefined),
 }))
@@ -61,6 +71,7 @@ const left = () => (stored ?? []).map((p) => `${p.id}${p.queued ? '(送信待ち
 beforeEach(() => {
   request.mockReset()
   authState.mockReturnValue('ok')
+  authListeners.clear()
 })
 
 /** 並びの写真の ID(各テストは並びを空にして終わる) */
@@ -120,6 +131,25 @@ describe('表 D 送信待ちのレシートを送った結果', () => {
     respond({ id: 51 }, { id: 52 })
     await store.resumeSending()
     expect(left()).toEqual([])
+  })
+
+  it('D6 口が書き込みを止めている(503 writes_frozen)なら、送れなかったにせず送信待ちのまま止める。メンテナンスの間は送らず、抜けた(K1)ら続きから送る', async () => {
+    store.startSender(new EventTarget(), Object.assign(new EventTarget(), { visibilityState: 'hidden' as DocumentVisibilityState }))
+    await store.idle()
+    await store.addPhotos([new File([new Uint8Array([1])], 'a.jpg')])
+    respond(new ApiError(503, 'writes_frozen'))
+    await store.sendTray()
+    await store.idle()
+    expect(posts()).toBe(1)
+    expect(left()).toEqual([expect.stringContaining('(送信待ち)')])
+    expect(rejected()).toBe(false)
+    changeAuth('maintenance')
+    request.mockClear()
+    await store.resumeSending()
+    expect(posts()).toBe(0)
+    respond({ id: 71 })
+    changeAuth('ok')
+    await vi.waitFor(() => expect(left()).toEqual([]))
   })
 
   it('帯が出ている間(ログインを確かめられない・新しい版を読み込めない)は送らず、送信待ちのまま。帯が消えたら続きから送る', async () => {
