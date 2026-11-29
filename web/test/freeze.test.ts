@@ -1,12 +1,9 @@
-// 本番の表を移す間の書き込みの停止(基盤 §9.7 の切り替え・規則 F)。WRITES_FROZEN = '1' の版は書く口を 503 で断り、毎日の判定もしない。
+// 本番の表を移す間の書き込みの停止(基盤 §9.7 の切り替え・規則 F)。WRITES_FROZEN = '1' の版は書く口を 503 で断る(Worker の入口 = 表 HD の HD5)。
 // 止めた版の応答には見出し X-Writes-Frozen を付ける(画面のメンテナンス = 表 K の K9・K10)
-import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
-import worker from '../worker/index'
-import type { Bindings } from '../worker/types'
 import { WRITES_FROZEN_HEADER } from '../shared/contract-version'
 import { accessToken, request, serveTestCerts, uploadReceipt } from './helpers'
-import { addUser, clearTables, recurringExpenseCount, seedRecurring, unretireItemCategories } from './db'
+import { addUser, clearTables, unretireItemCategories } from './db'
 
 let token: string
 const frozen = { WRITES_FROZEN: '1' }
@@ -49,16 +46,5 @@ describe('書き込みの停止', () => {
     expect(res.status).toBe(201)
     expect(res.headers.get(WRITES_FROZEN_HEADER)).toBeNull() // K1
   })
-  it('止めた版は毎日の判定で繰り返し入力を作らない', async () => {
-    const id = await seedRecurring({ day: 27, nextOn: '2026-10-27', key: 'frozen-r' })
-    const waits: Promise<unknown>[] = []
-    const ctx = { waitUntil: (p: Promise<unknown>) => waits.push(p), passThroughOnException: () => {}, props: {} } as unknown as ExecutionContext
-    const controller = { scheduledTime: Date.parse('2026-10-27T00:00:00Z'), cron: '0 0 * * *', noRetry: () => {} } as ScheduledController
-    await worker.scheduled(controller, { ...(env as unknown as Bindings), ...frozen }, ctx)
-    await Promise.all(waits)
-    expect(await recurringExpenseCount(id)).toBe(0)
-    await worker.scheduled(controller, env as unknown as Bindings, ctx)
-    await Promise.all(waits)
-    expect(await recurringExpenseCount(id)).toBe(1)
-  })
+  // 止めた版の毎日の判定(判定を流さず書き出すだけ)は test/daily.test.ts の表 DJ の DJ4
 })

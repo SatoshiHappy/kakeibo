@@ -1,10 +1,10 @@
-// 設計書 §1 の制約が D1 で期待どおり働くことを確かめる(§1.1 の最後の項・§1.6・§1.9・§1.13・表 AS)。
-import { env } from 'cloudflare:workers'
+// 設計書 §1 の制約が世帯の DO の SQLite で期待どおり働くことを確かめる(§1.1 の最後の項・§1.6・§1.9・§1.13・表 AS)。
 import { beforeAll, describe, expect, it } from 'vitest'
 import { rowKeyOf } from '../worker/domain/statement-csv'
 import { addUser } from './db'
+import { storeD1 } from './store-db'
 
-const db = env.DB
+const db = storeD1('family')
 const now = '2026-11-15T00:00:00Z'
 let userId: number
 let seq = 0

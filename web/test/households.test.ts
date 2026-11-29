@@ -1,11 +1,13 @@
-// 世帯ごとの D1(基盤 §3.3)と、入口の判定(基盤 §3.1)の世帯の引きの行(3・4・5・7 行)。
-// 世帯の引きは認可の条件なので、家族の世帯・母の世帯・両方・どちらにも無いを展開して通す
+// 世帯ごとの DO(基盤 §9.3)と、入口の判定(表 HD)の世帯をまたぐ行(HD3〜HD8)。
+// 世帯の選びは認可の条件なので、家族の世帯・母の世帯・どちらにも無い・対応と users のずれを展開して通す
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import worker from '../worker/index'
 import { HOUSEHOLD_KEYS } from '../worker/domain/store'
 import { OPS_CRON } from '../worker/ops-cron'
-import { HOUSEHOLDS, householdForCron, households, LOOKUP_WAIT_MS } from '../worker/households'
+import { HOUSEHOLDS, householdForCron } from '../worker/households'
+import { WRITES_FROZEN_HEADER } from '../shared/contract-version'
+import { STORE_USER_HEADER } from '../worker/http/via'
 import type { Bindings } from '../worker/types'
 import { accessToken, atTime, ORIGIN, request, serveTestCerts } from './helpers'
 import { addMotherUser, addUser, clearMotherHousehold, clearTables } from './db'
@@ -56,19 +58,8 @@ async function storeNames(email: string) {
   )
 }
 
-/** 引くと誤りで終わる D1(世帯の D1 が壊れた) */
-const brokenDb = {
-  prepare: () => ({ bind: () => ({}) }),
-  batch: () => Promise.reject(new Error('d1_down')),
-} as unknown as D1Database
 
-/** 引いても答えない D1(世帯の D1 が止まった) */
-const silentDb = {
-  prepare: () => ({ bind: () => ({}) }),
-  batch: () => new Promise(() => {}),
-} as unknown as D1Database
-
-describe('§3.1 の 7 行: 全部の世帯が答え、ちょうど 1 つで見つかった → その世帯の D1・その利用者として通す', () => {
+describe('HD9 世帯の対応と、その世帯の DO の利用者の表にある → その世帯の DO・その利用者として通す', () => {
   it('家族の世帯の人は家族の利用者として扱う', async () => {
     const res = await me(FAMILY)
     expect(res.status).toBe(200)
@@ -80,12 +71,18 @@ describe('§3.1 の 7 行: 全部の世帯が答え、ちょうど 1 つで見�
       expect(res.status).toBe(200)
     })
   }
+  it('画面が付けた見出し x-kakeibo-user は効かない(Worker が JWT のメールで必ず上書きする = 同じ世帯の別の人になりすませない。基盤 §9.1)', async () => {
+    await addUser('bob@example.com', 'ボブ')
+    const res = await request('/api/me', { headers: { ...(await as(FAMILY)), [STORE_USER_HEADER]: 'bob@example.com' } })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ email: FAMILY, displayName: 'アリス' })
+  })
   it('母の世帯の人は母の世帯の利用者として扱う', async () => {
     const res = await me(MOTHER)
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ email: MOTHER, displayName: '母' })
   })
-  it('世帯の間で支出は見えない(書いた世帯の D1 にだけ入る)', async () => {
+  it('世帯の間で支出は見えない(書いた世帯の DO にだけ入る)', async () => {
     await addExpense(FAMILY, '家族の店')
     await addExpense(MOTHER, '母の店')
     expect(await storeNames(FAMILY)).toEqual(['家族の店'])
@@ -132,61 +129,63 @@ describe('レシートの画像(R2 は全部の世帯で 1 つのバケット。
   })
 })
 
-describe('§3.1 の 4 行: 全部の世帯が答え、どこにも無い → 403', () => {
-  it('どの世帯の利用者の表にも無いメール', async () => {
+describe('HD3 世帯の対応(秘密の値)を読めない → 500(体は internal。記録を残す)', () => {
+  for (const [why, map] of [
+    ['無い', undefined],
+    ['JSON でない', 'not json'],
+    ['値が世帯の一覧に無い', JSON.stringify({ [FAMILY]: 'other' })],
+    ['キーのメールが小文字でない', JSON.stringify({ 'Alice@example.com': 'family' })],
+  ] as const) {
+    it(why, async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const res = await me(FAMILY, { HOUSEHOLD_MAP: map })
+      expect(res.status).toBe(500)
+      expect(await res.json()).toEqual({ error: 'internal' })
+      expect(log).toHaveBeenCalledWith('household_map_invalid')
+    })
+  }
+})
+
+describe('HD4 世帯の対応に無いメール → 403(DO を呼ばない)', () => {
+  it('どの世帯の対応にも無いメール', async () => {
     const res = await me('stranger@example.com')
     expect(res.status).toBe(403)
     expect(await res.json()).toEqual({ error: 'forbidden' })
   })
 })
 
-describe('§3.1 の 5 行: 2 つ以上の世帯で見つかった → 500(設定の誤り。どちらの世帯にも入れない)', () => {
-  it('同じメールが家族と母の両方の世帯にある', async () => {
-    await addMotherUser(FAMILY)
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const res = await me(FAMILY)
-    expect(res.status).toBe(500)
-    expect(await res.json()).toEqual({ error: 'household_conflict' })
-    expect(log).toHaveBeenCalledWith('household_conflict', 'family,mother')
+describe('HD5 凍結中の状態を変える要求 → 503 writes_frozen(DO を呼ばない。見出し付き)・読むだけの要求は DO に渡す', () => {
+  it('凍結中の POST は 503、GET は通る(どちらも見出し X-Writes-Frozen)', async () => {
+    const write = await request('/api/expenses', { method: 'POST', headers: await as(FAMILY), body: '{}' }, { WRITES_FROZEN: '1' })
+    expect(write.status).toBe(503)
+    expect(await write.json()).toEqual({ error: 'writes_frozen' })
+    expect(write.headers.get(WRITES_FROZEN_HEADER)).toBe('1')
+    const read = await me(FAMILY, { WRITES_FROZEN: '1' })
+    expect(read.status).toBe(200)
+    expect(read.headers.get(WRITES_FROZEN_HEADER)).toBe('1')
   })
 })
 
-describe('§3.1 の 3 行: どれかの世帯の D1 が答えない → 見つかった数によらず 500', () => {
-  it('母の世帯の D1 が誤りなら、家族の世帯の人も 500(見つかった 1 つで通さない)', async () => {
+describe('HD6 世帯の DO に届かない・止まった → 500(体は internal。記録を残す)', () => {
+  it('stub の呼び出しが投げる', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const res = await me(FAMILY, { DB_MOTHER: brokenDb })
+    const down = { getByName: () => ({ fetch: () => Promise.reject(new Error('do_down')) }) } as unknown as Bindings['HOUSEHOLD']
+    const res = await me(FAMILY, { HOUSEHOLD: down })
     expect(res.status).toBe(500)
-    expect(await res.json()).toEqual({ error: 'household_lookup_failed' })
-    expect(log).toHaveBeenCalledWith('household_lookup_failed', 'mother', 'Error')
-  })
-  it(`母の世帯の D1 が ${LOOKUP_WAIT_MS} ms までに答えなければ、家族の世帯の人も 500(待ち続けない)`, async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const started = Date.now()
-    const res = await me(FAMILY, { DB_MOTHER: silentDb })
-    expect(res.status).toBe(500)
-    expect(await res.json()).toEqual({ error: 'household_lookup_failed' })
-    expect(Date.now() - started).toBeLessThan(LOOKUP_WAIT_MS + 2000)
-    expect(log).toHaveBeenCalledWith('household_lookup_failed', 'mother', 'timeout')
-  })
-  it(`家族の世帯の D1 が ${LOOKUP_WAIT_MS} ms までに答えなければ、どこにも無いメールも 403 でなく 500`, async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const started = Date.now()
-    const res = await me('stranger@example.com', { DB: silentDb })
-    expect(res.status).toBe(500)
-    expect(await res.json()).toEqual({ error: 'household_lookup_failed' })
-    expect(Date.now() - started).toBeLessThan(LOOKUP_WAIT_MS + 2000)
-    expect(log).toHaveBeenCalledWith('household_lookup_failed', 'family', 'timeout')
-  })
-  it('家族の世帯の D1 が誤りなら、どこにも無いメールも 403 でなく 500(引きの失敗が先)', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const res = await me('stranger@example.com', { DB: brokenDb })
-    expect(res.status).toBe(500)
-    expect(await res.json()).toEqual({ error: 'household_lookup_failed' })
-    expect(log).toHaveBeenCalledWith('household_lookup_failed', 'family', 'Error')
+    expect(await res.json()).toEqual({ error: 'internal' })
+    expect(log).toHaveBeenCalledWith('household_do_failed', 'family', 'Error')
   })
 })
 
-describe('§3.1 の 6 行: ちょうど 1 つの世帯で見つかったが、状態を変える要求で CSRF の検査に外れる → 403(どちらの世帯でも)', () => {
+describe('HD7 世帯の対応にあるが、その世帯の DO の利用者の表に無い(対応と users がずれた)→ 403', () => {
+  it('対応は母の世帯を指すが、母の DO に居ない', async () => {
+    const res = await me(FAMILY, { HOUSEHOLD_MAP: JSON.stringify({ [FAMILY]: 'mother' }) })
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual({ error: 'forbidden' })
+  })
+})
+
+describe('HD8 その世帯の DO の利用者の表にあるが、状態を変える要求で CSRF の検査に外れる → 403(どちらの世帯でも)', () => {
   for (const email of [FAMILY, MOTHER]) {
     it(`${email === FAMILY ? '家族' : '母'}の世帯の人の、よそのオリジンからのフォームの POST`, async () => {
       const res = await request('/api/expenses', {
@@ -194,11 +193,11 @@ describe('§3.1 の 6 行: ちょうど 1 つの世帯で見つかったが、�
         headers: { 'cf-access-jwt-assertion': await accessToken({ email }), 'content-type': 'application/x-www-form-urlencoded', origin: 'https://evil.example.com' },
         body: 'a=1',
       })
-      // 6 行の 403(Hono の csrf の断り)。4 行の 403(`{ error: 'forbidden' }` = 世帯で見つからない)と分ける
+      // HD8 の 403(Hono の csrf の断り)。HD4・HD7 の 403(`{ error: 'forbidden' }`)と分ける
       expect(res.status).toBe(403)
       expect(await res.text()).toBe('Forbidden')
     })
-    it(`${email === FAMILY ? '家族' : '母'}の世帯の人の、同じオリジンからのフォームの POST は入口を通る(7 行。体の誤りで 400)`, async () => {
+    it(`${email === FAMILY ? '家族' : '母'}の世帯の人の、同じオリジンからのフォームの POST は入口を通る(HD9。体の誤りで 400)`, async () => {
       const res = await request('/api/expenses', {
         method: 'POST',
         headers: { 'cf-access-jwt-assertion': await accessToken({ email }), 'content-type': 'application/x-www-form-urlencoded', origin: ORIGIN },
@@ -209,37 +208,25 @@ describe('§3.1 の 6 行: ちょうど 1 つの世帯で見つかったが、�
   }
 })
 
-describe('世帯の一覧(基盤 §3.3)', () => {
-  it('毎日の判定の時刻は世帯ごとに 1 つで、wrangler.jsonc の triggers.crons と同じ(D1 の呼び出しの上限を世帯ごとにする)', () => {
+describe('世帯の一覧(基盤 §9.3・表 DJ)', () => {
+  it('毎日の判定の時刻は世帯ごとに 1 つで、wrangler.jsonc の triggers.crons と同じ', () => {
     const crons = Object.values(HOUSEHOLDS).map((h) => h.cron)
     expect(new Set(crons).size).toBe(crons.length)
     const declared = (env as unknown as { TEST_CRONS: string[] }).TEST_CRONS
     // ほかに運用の操作の Cron が 1 つ(基盤 §9.5)
     expect([...declared].sort()).toEqual([...crons, OPS_CRON].sort())
   })
-  it('DO の世帯のキー(worker/domain/store.ts)は世帯の一覧の名前と同じ(片方だけに足すと、その世帯の DO が起きない)', () => {
-    expect([...HOUSEHOLD_KEYS].sort()).toEqual(Object.values(HOUSEHOLDS).map((h) => h.name).sort())
+  it('世帯の一覧のキーは DO の世帯のキー(worker/domain/store.ts)と同じ(片方だけに足すと、その世帯の DO が起きない)', () => {
+    expect([...HOUSEHOLD_KEYS].sort()).toEqual(Object.keys(HOUSEHOLDS).sort())
   })
-  it('lint の D1 の束縛の禁止(worker・run.ts・DO のクラス・テスト)は、どれも世帯の一覧の束縛を全部持つ', () => {
-    const restrictions = (env as unknown as { TEST_LINT_RESTRICTIONS: { files: string[]; properties: string[] }[] }).TEST_LINT_RESTRICTIONS
-    const bindings = Object.keys(HOUSEHOLDS).sort()
-    const scopes = [['worker/**/*.ts'], ['worker/db/run.ts'], ['worker/household-store.ts'], ['worker/ops-cron.ts'], ['test/**/*.ts']]
-    for (const files of scopes) {
-      const r = restrictions.find((x) => JSON.stringify(x.files) === JSON.stringify(files))
-      expect(r, files.join(',')).toBeDefined()
-      expect(r!.properties.filter((p) => p.startsWith('DB')).sort(), files.join(',')).toEqual(bindings)
-    }
-  })
-  it('毎日の判定の時刻から、その世帯の D1 を選ぶ。一覧に無い時刻は選ばない', () => {
-    const e = env as unknown as Bindings
-    const [family, mother] = households(e)
-    expect(householdForCron(e, '0 0 * * *')).toEqual(family)
-    expect(householdForCron(e, '5 0 * * *')).toEqual(mother)
-    expect(householdForCron(e, '0 1 * * *')).toBeUndefined()
+  it('毎日の判定の時刻から、その世帯のキーを選ぶ。一覧に無い時刻は選ばない', () => {
+    expect(householdForCron('0 0 * * *')).toBe('family')
+    expect(householdForCron('5 0 * * *')).toBe('mother')
+    expect(householdForCron('0 1 * * *')).toBeUndefined()
   })
 })
 
-describe('世帯の外の入口も、その世帯の D1 だけを使う(基盤 §3.3)', () => {
+describe('世帯の外の入口も、その世帯の DO だけを使う(表 DJ・基盤 §9.3)', () => {
   const recurring = { name: '家賃', itemCategoryId: 4, amount: 50000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 20 }
   const register = (email: string) =>
     atTime('2026-11-20T00:00:00Z', async () =>
@@ -255,7 +242,9 @@ describe('世帯の外の入口も、その世帯の D1 だけを使う(基盤 �
     const waits: Promise<unknown>[] = []
     const ctx = { waitUntil: (p: Promise<unknown>) => waits.push(p), passThroughOnException: () => {} } as unknown as ExecutionContext
     await worker.scheduled({ cron: '5 0 * * *', scheduledTime: Date.parse('2026-11-20T00:05:00Z'), noRetry: () => {} } as ScheduledController, env as unknown as Bindings, ctx)
-    await Promise.all(waits)
+    // テストの DO は VAPID の鍵を持たないので、在庫の通知の部分は投げる(表 DJ の DJ10。繰り返し入力の部分は流れる)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await Promise.allSettled(waits)
     expect(await countIn(MOTHER)).toBe(1)
     expect(await countIn(FAMILY)).toBe(0)
   })

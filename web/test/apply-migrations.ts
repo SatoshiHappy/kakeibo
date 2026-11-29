@@ -1,8 +1,13 @@
-import { applyD1Migrations, type D1Migration } from 'cloudflare:test'
-import { env } from 'cloudflare:workers'
-import { households } from '../worker/households'
-import type { Bindings } from '../worker/types'
+// 世帯の今の DO を取り込みから生まれさせる(表 IM: まっさらな DO は取り込みファイルからだけ生まれる)。行の無いファイル(blank)なので、
+// 最初の呼び出しで移行を全部当てる(本番の移行と同じ関数 = 基盤 §9.4)。テストのファイルごとに置き直す(DO が既にあればファイルは読まれない)
+import { env } from 'cloudflare:test'
+import { CURRENT_STORES, HOUSEHOLD_KEYS } from '../worker/domain/store'
 
-// 全部の世帯の D1 に当てる(基盤 §3.3。本番も全部の世帯に当ててから出す)
-const testEnv = env as unknown as Bindings & { TEST_MIGRATIONS: D1Migration[] }
-await Promise.all(households(testEnv).map((h) => applyD1Migrations(h.db, testEnv.TEST_MIGRATIONS)))
+await Promise.all(
+  HOUSEHOLD_KEYS.map((key) =>
+    env.OPS.put(
+      `imports/${CURRENT_STORES[key]}.json`,
+      JSON.stringify({ head: { format: 1, householdKey: key, migrations: [], sqliteSequence: [], source: 'blank', codeVersion: 'test', exportedAt: '2026-11-28T00:00:00.000Z', fingerprint: '' }, schema: [], tables: [] }),
+    ),
+  ),
+)

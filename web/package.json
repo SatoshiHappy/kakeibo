@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:setup": "wrangler d1 migrations apply kakeibo --local && wrangler d1 migrations apply kakeibo-mother --local && wrangler d1 execute kakeibo --local --command \"INSERT INTO users (email, display_name, created_at) VALUES ('dev@example.com', '開発', '2026-01-01T00:00:00Z') ON CONFLICT (email) DO NOTHING\"",
+    "dev:setup": "node scripts/dev-setup.mjs",
     "build": "tsc -b && vite build",
     "lint": "oxlint --deny-warnings",
     "preview": "vite preview",
@@ -19,7 +19,8 @@
     "mutation": "stryker run",
     "cf-typegen": "wrangler types",
     "check:migrate": "node scripts/migrate.check.mjs",
-    "check:rows": "vitest run -c vitest.rows.config.ts"
+    "check:rows": "vitest run -c vitest.rows.config.ts",
+    "household-map": "node scripts/household-map.mjs"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.105",

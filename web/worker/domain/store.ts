@@ -37,6 +37,28 @@ export function importRefusal(head: { householdKey: string; migrations: readonly
  */
 export const CURRENT_STORES: Readonly<Record<HouseholdKey, string>> = { family: 'family-1', mother: 'mother-1' }
 
+/**
+ * 世帯の対応(Worker の秘密の値 HOUSEHOLD_MAP。基盤 §9.3・表 HD の HD3)を読む: JSON の object で、キーは小文字のメール、値は世帯のキー。
+ * 無い・JSON でない・形が違う・値が世帯のキーでない・キーが小文字でない、のどれかなら null(HD3 = 500)
+ */
+export function parseHouseholdMap(raw: string | undefined): ReadonlyMap<string, HouseholdKey> | null {
+  if (raw === undefined) return null
+  let json: unknown
+  try {
+    json = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (typeof json !== 'object' || json === null || Array.isArray(json)) return null
+  const map = new Map<string, HouseholdKey>()
+  for (const [email, value] of Object.entries(json)) {
+    const key = HOUSEHOLD_KEYS.find((k) => k === value)
+    if (!key || email !== email.toLowerCase()) return null
+    map.set(email, key)
+  }
+  return map
+}
+
 /** 運用が呼べる DO の名前(§9.3): 世帯の一覧の名前と、同じ世帯のキーで一覧の番号より大きい番号の名前 */
 export function isCallableStore(name: string, current: Readonly<Record<HouseholdKey, string>> = CURRENT_STORES): boolean {
   const n = parseStoreName(name)

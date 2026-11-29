@@ -1,9 +1,8 @@
 // Claude Code からの入力の口(基盤 §5)。入口の判定(基盤 §3.1)が掛かること・範囲(M1)・画面の API と同じ規則が掛かることを通す
-import { env } from 'cloudflare:workers'
 import { assert, beforeEach, describe, expect, it } from 'vitest'
-import { app } from '../worker/app'
+import { front } from '../worker/front'
 import { jsonOrText } from '../worker/mcp'
-import { accessToken, ORIGIN, request, serveTestCerts, statementCsv } from './helpers'
+import { accessToken, ORIGIN, request, serveTestCerts, statementCsv, workerEnv } from './helpers'
 import { addUser, clearTables, countRows } from './db'
 
 let token: string
@@ -70,14 +69,14 @@ describe('入口の判定(基盤 §3.1 の表がそのまま掛かる)', () => {
     expect(res.status).toBe(403)
   })
   it('Origin の無い JSON の要求(Claude Code の形)は CSRF の検査の行で通る', async () => {
-    const res = await app.request(
+    const res = await front.request(
       `${ORIGIN}/api/mcp`,
       {
         method: 'POST',
         headers: { 'cf-access-jwt-assertion': token, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
       },
-      env,
+      workerEnv(),
     )
     expect(res.status).toBe(200)
   })

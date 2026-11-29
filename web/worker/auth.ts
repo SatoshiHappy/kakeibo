@@ -1,12 +1,10 @@
-// API の入口の判定。正本: docs/設計/基盤.md §3.1・§3.2
-// 結果の優先順: JWT の検証(401・500)→ 世帯の引きの失敗(500)→ 見つかった数(403・500)→ CSRF の検査(403)→ 通す
+// 入口の判定の部品。正本: docs/設計/基盤.md 表 HD(Worker の側 = worker/front.ts が JWT の検証を使う。DO の側 = storeEntry・opsEntry)
 import type { MiddlewareHandler } from 'hono'
 import { csrf } from 'hono/csrf'
 import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from 'jose'
 import { first, type StoreDb } from './db/run'
 import { userByEmail } from './db/users'
 import { STORE_USER_HEADER } from './http/via'
-import { lookupHousehold } from './households'
 import type { AppEnv } from './types'
 
 const jwksByTeamDomain = new Map<string, JWTVerifyGetKey>()
@@ -33,7 +31,7 @@ function jwksFor(teamDomain: string): JWTVerifyGetKey {
   return jwks
 }
 
-async function verifiedEmail(token: string | undefined, teamDomain: string, aud: string) {
+export async function verifiedEmail(token: string | undefined, teamDomain: string, aud: string) {
   if (!token) return null
   try {
     const { payload } = await jwtVerify(token, jwksFor(teamDomain), {
@@ -50,26 +48,6 @@ async function verifiedEmail(token: string | undefined, teamDomain: string, aud:
 }
 
 const csrfCheck = csrf()
-
-export const authenticate: MiddlewareHandler<AppEnv> = async (c, next) => {
-  const email = await verifiedEmail(
-    c.req.header('cf-access-jwt-assertion'),
-    c.env.ACCESS_TEAM_DOMAIN,
-    c.env.ACCESS_AUD,
-  )
-  if (!email) return c.json({ error: 'unauthenticated' }, 401)
-
-  // 3〜5 行(基盤 §3.3: ログインした人の世帯の D1 を選ぶ。口はこの D1 だけを使う)
-  const found = await lookupHousehold(c.env, email)
-  if (found.kind === 'failed') return c.json({ error: 'household_lookup_failed' }, 500)
-  if (found.kind === 'none') return c.json({ error: 'forbidden' }, 403)
-  if (found.kind === 'conflict') return c.json({ error: 'household_conflict' }, 500)
-
-  c.set('user', found.user)
-  c.set('db', found.household.db)
-  return csrfCheck(c, next)
-}
-
 
 /**
  * DO の入口(表 HD の HD7〜HD9 の DO の側): 見出しのメールで DO の users を引き、無ければ 403。あれば CSRF の検査へ

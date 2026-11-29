@@ -1,8 +1,8 @@
 import { Hono, type MiddlewareHandler } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { secureHeaders } from 'hono/secure-headers'
-import { CONTRACT_VERSION, CONTRACT_VERSION_HEADER, SCREEN_MARK, WRITES_FROZEN_HEADER, SCREEN_MARK_HEADER } from '../shared/contract-version'
-import { authenticate } from './auth'
+import { CONTRACT_VERSION, CONTRACT_VERSION_HEADER, SCREEN_MARK, SCREEN_MARK_HEADER } from '../shared/contract-version'
+import { withWritesFrozen } from './http/frozen'
 import { mcpHandler } from './mcp'
 import { expenses } from './routes/expenses'
 import { expenseForm } from './routes/expenseForm'
@@ -17,7 +17,7 @@ import { recurring } from './routes/recurring'
 import { contributions } from './routes/contributions'
 import { stock } from './routes/stock'
 import { ops } from './routes/ops'
-import { writesFrozen, type AppEnv } from './types'
+import type { AppEnv } from './types'
 
 /**
  * API の束ね(基盤 §9.1)。入口(ログインした人と DB を決める)だけを替えて、Worker の入口(Access の JWT と D1)・DO の入口(Worker が渡す見出しと DO のストレージ)・
@@ -43,11 +43,9 @@ export function buildApi(entry: MiddlewareHandler<AppEnv>, opts: { frozen: (env:
   // 読む口(GET)は通し、応答に見出しを付ける(画面はメンテナンスの画面を出す = 表 K の K9・K10)。外の AI の口(POST /api/mcp)は読みの道具も断る(止める間だけなので分けない)
   app.use('*', async (c, next) => {
     if (!opts.frozen(c.env)) return next()
-    if (c.req.method !== 'GET' && c.req.method !== 'HEAD') return c.json({ error: 'writes_frozen' }, 503, { [WRITES_FROZEN_HEADER]: '1' })
+    if (c.req.method !== 'GET' && c.req.method !== 'HEAD') return withWritesFrozen(c.json({ error: 'writes_frozen' }, 503))
     await next()
-    // 体を流す応答(画像)の見出しは変えられないことがあるので、作り直して付ける
-    c.res = new Response(c.res.body, c.res)
-    c.res.headers.set(WRITES_FROZEN_HEADER, '1')
+    c.res = withWritesFrozen(c.res)
   })
 
   app.get('/me', (c) => {
@@ -85,5 +83,3 @@ export function buildApi(entry: MiddlewareHandler<AppEnv>, opts: { frozen: (env:
   return app
 }
 
-/** Worker の API(S2.5b までの本番の入口)。凍結は Worker の版の値(規則 F) */
-export const app = buildApi(authenticate, { frozen: writesFrozen })

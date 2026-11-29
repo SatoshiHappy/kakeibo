@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { assert, describe, expect, it } from 'vitest'
 import { MIGRATIONS } from '../../worker/db/migration-files'
-import { bodyOf, fingerprintOf, readSnapshot, type Snapshot } from '../../worker/db/store'
+import { bodyOf, fingerprintOf, isBlank, readSnapshot, type Snapshot } from '../../worker/db/store'
 import type { TxDb } from '../../worker/db/run'
 import { FUTURE_SKEW_MS, applyMigrations, imagesOf, checkSnapshotSql, contentDigest, d1CopySnapshot, digestDifferences, inTx, INTERNAL_TABLES, isD1Only, isStale, openAsStore, openSnapshot, parseSnapshotFile, pendingMigrations, snapshotSql, STALE_AFTER_MS } from './local-store'
 
@@ -223,5 +223,15 @@ describe('手元の tx(inTx)は DO の tx と同じ約束', () => {
       }),
     ).toThrow('boom')
     expect(count(sqlite)).toBe(0)
+  })
+})
+
+describe('まっさらの判定(表 IM)が数えない物', () => {
+  it('手元の開発サーバー(miniflare)が名前で取った DO に作る表 __miniflare_do_name は数えず、書き出しにも入れない(数えると手元の DO が取り込みファイルを読まない)', () => {
+    const sqlite = new DatabaseSync(':memory:')
+    sqlite.exec('CREATE TABLE __miniflare_do_name (name TEXT)')
+    expect(inTx(sqlite, (db) => isBlank(db))).toBe(true)
+    expect(inTx(sqlite, (db) => readSnapshot(db)).schema.map((o) => o.name)).not.toContain('__miniflare_do_name')
+    sqlite.close()
   })
 })

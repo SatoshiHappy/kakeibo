@@ -14,6 +14,8 @@ import { z } from 'zod'
 import { buildApi } from './app'
 import { opsEntry, storeEntry } from './auth'
 import { STORE_USER_HEADER } from './http/via'
+import { runStockAlerts } from './notify'
+import { runRecurring } from './recurring'
 
 /** 名前ごとに残す書き出しの履歴の数(§9.5。最後の 1 つは消さない) */
 const HISTORY_KEEP = 30
@@ -80,7 +82,7 @@ function apiRequests(body: string) {
 /** 世帯の DO の stub を取る 1 つの関数(置き場所の希望を渡す。DO はできた後に動かない = 基盤 §9.3) */
 export const storeStub = (env: Bindings, name: string) => env.HOUSEHOLD.getByName(name, { locationHint: 'apac-ne' })
 
-// 公開するのは fetch・runOp・exportNow だけ(ほかは # = RPC で呼べない。TS の private は実行の時に効かない)
+// 公開するのは fetch・runOp・exportNow・runDaily だけ(ほかは # = RPC で呼べない。TS の private は実行の時に効かない)
 export class HouseholdStore extends DurableObject<Bindings> {
   readonly #name: string
   readonly #key: HouseholdKey
@@ -119,6 +121,31 @@ export class HouseholdStore extends DurableObject<Bindings> {
     } finally {
       this.#opInProgress = false
     }
+  }
+
+  /**
+   * 毎日の判定(表 DJ。呼ぶのは Worker の scheduled だけ)。一覧の名前でなければ投げる(DJ2)。凍結でなければ判定の部分を全部流し(投げた部分があっても残りを流す)、
+   * 書き出す(運用の操作を流している最中なら書き出さずに記録する = DJ3・DJ6・DJ9)。投げるのは、書き出しの誤り、無ければ最初に投げた部分の誤り
+   */
+  async runDaily(scheduledTime: number): Promise<void> {
+    await this.#ready() // DJ1(起きなければ投げる)
+    if (!isListedStore(this.#name)) throw new Error(`daily_not_listed: ${this.#name}`) // DJ2
+    const failures: unknown[] = []
+    if (!writesFrozen(this.env)) {
+      const now = new Date(scheduledTime)
+      const parts = await Promise.allSettled([runRecurring(this.env, this.#db, now), runStockAlerts(this.env, this.#db, now)])
+      for (const r of parts) {
+        if (r.status !== 'rejected') continue
+        console.error('daily_part_failed', this.#name, r.reason instanceof Error ? r.reason.message : 'unknown')
+        failures.push(r.reason)
+      }
+    }
+    const exported = await this.#exclusive(
+      () => 'busy' as const,
+      () => this.#writeExport(),
+    )
+    if (exported === 'busy') console.error('daily_export_busy', this.#name)
+    if (failures.length > 0) throw failures[0]
   }
 
   /** 書き出しを取って運用のバケットに置く(規則 W の export。テストと手順からも呼ぶ)。運用の操作と同じに 1 つずつ(並ぶと latest.json が古い中身で上書きされうる) */

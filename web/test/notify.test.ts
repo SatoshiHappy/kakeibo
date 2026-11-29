@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { alertLine, runStockAlerts } from '../worker/notify'
 import type { Bindings } from '../worker/types'
 import { accessToken, atTime, request, serveTestCerts } from './helpers'
-import { addUser, alertedAt, clearTables, householdDb, markAlerted, pushSubscriptions } from './db'
+import { addUser, alertedAt, clearTables, withHouseholdDb, markAlerted, pushSubscriptions } from './db'
 
 const NOW = new Date('2026-11-16T00:00:00Z') // 日本時間 11-16 9:00
 const AT = '2026-11-15T00:00:00Z'
@@ -78,7 +78,7 @@ describe('表 N', () => {
     await subscribe('https://push.example/a')
     await subscribe('https://push.example/b')
     const calls = pushService({})
-    const run = await runStockAlerts(vapidEnv, householdDb(), NOW)
+    const run = await withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))
     expect(run).toMatchObject({ alerted: [a, b], sent: 2 })
     expect(await alertedAt(a)).toBe('2026-11-16T00:00:00Z')
     expect(calls.map((c) => c.url)).toEqual(['https://push.example/a', 'https://push.example/b'])
@@ -91,7 +91,7 @@ describe('表 N', () => {
     const a = await item('soon', { alerted: true })
     await subscribe('https://push.example/a')
     const calls = pushService({})
-    expect(await runStockAlerts(vapidEnv, householdDb(), NOW)).toMatchObject({ alerted: [], cleared: [], sent: 0 })
+    expect(await withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))).toMatchObject({ alerted: [], cleared: [], sent: 0 })
     expect(await alertedAt(a)).toBe(AT)
     expect(calls).toHaveLength(0)
   })
@@ -99,14 +99,14 @@ describe('表 N', () => {
     const a = await item('ok', { alerted: true })
     await subscribe('https://push.example/a')
     const calls = pushService({})
-    expect(await runStockAlerts(vapidEnv, householdDb(), NOW)).toMatchObject({ alerted: [], cleared: [a] })
+    expect(await withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))).toMatchObject({ alerted: [], cleared: [a] })
     expect(await alertedAt(a)).toBeNull()
     expect(calls).toHaveLength(0)
   })
   it('N4: まだある・未送信 → 何もしない', async () => {
     const a = await item('ok')
     const calls = pushService({})
-    expect(await runStockAlerts(vapidEnv, householdDb(), NOW)).toMatchObject({ alerted: [], cleared: [] })
+    expect(await withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))).toMatchObject({ alerted: [], cleared: [] })
     expect(await alertedAt(a)).toBeNull()
     expect(calls).toHaveLength(0)
   })
@@ -114,7 +114,7 @@ describe('表 N', () => {
     const a = await item('soon', { retired: true })
     const b = await item('ok', { retired: true, alerted: true })
     pushService({})
-    expect(await runStockAlerts(vapidEnv, householdDb(), NOW)).toMatchObject({ alerted: [], cleared: [] })
+    expect(await withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))).toMatchObject({ alerted: [], cleared: [] })
     expect(await alertedAt(a)).toBeNull()
     expect(await alertedAt(b)).toBe(AT)
   })
@@ -122,14 +122,14 @@ describe('表 N', () => {
     await item('soon')
     await subscribe('https://push.example/a')
     const calls = pushService({})
-    await runStockAlerts(vapidEnv, householdDb(), NOW)
-    await runStockAlerts(vapidEnv, householdDb(), NOW)
+    await withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))
+    await withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))
     expect(calls).toHaveLength(1)
   })
   it('購読が 0 でも N1 は書く', async () => {
     const a = await item('soon')
     pushService({})
-    expect(await runStockAlerts(vapidEnv, householdDb(), NOW)).toMatchObject({ alerted: [a], sent: 0 })
+    expect(await withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))).toMatchObject({ alerted: [a], sent: 0 })
     expect(await alertedAt(a)).not.toBeNull()
   })
 })
@@ -147,12 +147,12 @@ describe('送った応答の扱い', () => {
         throw new TypeError('network')
       },
     })
-    expect(await runStockAlerts(vapidEnv, householdDb(), NOW)).toMatchObject({ sent: 1, removed: 2, failed: 2 })
+    expect(await withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))).toMatchObject({ sent: 1, removed: 2, failed: 2 })
     expect((await pushSubscriptions()).map((r) => r.endpoint)).toEqual(['https://push.example/ok', 'https://push.example/err500', 'https://push.example/throw'])
   })
   it('VAPID の鍵が無ければ何も書かずに止める', async () => {
     const a = await item('soon')
-    await expect(runStockAlerts({ ...vapidEnv, VAPID_PRIVATE_KEY: undefined }, householdDb(), NOW)).rejects.toThrow('vapid_not_configured')
+    await expect(withHouseholdDb((db) => runStockAlerts({ ...vapidEnv, VAPID_PRIVATE_KEY: undefined }, db, NOW))).rejects.toThrow('vapid_not_configured')
     expect(await alertedAt(a)).toBeNull()
   })
 })

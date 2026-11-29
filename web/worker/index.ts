@@ -1,38 +1,37 @@
-import { app } from './app'
-import { runStockAlerts } from './notify'
-import { runRecurring } from './recurring'
-import { householdForCron, type Household } from './households'
+import { CURRENT_STORES } from './domain/store'
+import { front } from './front'
+import { storeStub } from './household-store'
+import { householdForCron } from './households'
 import { OPS_CRON, runOpsCron } from './ops-cron'
 import { writesFrozen, type Bindings } from './types'
 
-// 世帯ごとの SQLite の DO(基盤 §9。S2.5b まで本番の要求は D1 のまま = ここからは誰も呼ばない)
+// 世帯ごとの SQLite の DO(基盤 §9)。要求は front.ts が世帯の今の DO に渡す
 export { HouseholdStore } from './household-store'
 
 export default {
-  fetch: app.fetch,
-  // 毎日の判定(Cron Trigger。世帯ごと)。毎月決まった支出を作る(データと照合の表 Q)のと在庫の通知の判定(基盤 §7)を、互いに独立に並べて走らせる。
-  // Access と §3.1 の判定を通らない入口は、HTTP の口を持たないここだけ
+  // Worker の入口(表 HD)。API の本体は DO の中のアプリ
+  fetch: front.fetch,
+  // Access と表 HD を通らない入口は、HTTP の口を持たないここだけ
   async scheduled(controller, env, ctx) {
     // 運用の操作(基盤 §9.5 の規則 W)。凍結の間も書き出しは流す(凍結が止める種類は ops-cron.ts が飛ばす = 規則 F)
     if (controller.cron === OPS_CRON) {
       ctx.waitUntil(runOpsCron(env, writesFrozen(env)))
       return
     }
-    // 本番の表を移す間は何もしない(止めた日の繰り返し入力は次の回に作られ、在庫の通知も alerted_at が NULL のまま次の回に送られる。基盤 §8.3 の段 6)
-    if (writesFrozen(env)) return
-    const now = new Date(controller.scheduledTime)
-    // 世帯ごとに別の時刻に呼ばれる(1 つの世帯の失敗でほかの世帯を止めない・D1 の呼び出しの上限を世帯ごとにする。基盤 §3.3)
-    const h = householdForCron(env, controller.cron)
-    if (!h) {
+    // 毎日の判定(表 DJ): 時刻の世帯の今の DO の runDaily を呼ぶ(凍結の間も呼ぶ = DO が判定を飛ばして書き出しだけをする)
+    const key = householdForCron(controller.cron)
+    if (!key) {
       console.error('scheduled_unknown_cron', controller.cron)
       return
     }
-    ctx.waitUntil(runDaily(env, h, now))
+    ctx.waitUntil(
+      storeStub(env, CURRENT_STORES[key])
+        .runDaily(controller.scheduledTime)
+        .catch((e: unknown) => {
+          // DJ1・DJ2 と、DO が投げた誤り。記録して投げ直す(Cron の失敗として残す。やり直さない)
+          console.error('daily_do_failed', key, e instanceof Error ? e.message : 'unknown')
+          throw e
+        }),
+    )
   },
 } satisfies ExportedHandler<Bindings>
-
-/** 1 つの世帯の毎日の判定。互いの失敗で止めない(在庫の通知は毎月決まった支出の失敗に関わらず送る) */
-async function runDaily(env: Bindings, h: Household, now: Date) {
-  const rs = await Promise.allSettled([runRecurring(env, h.db, now), runStockAlerts(env, h.db, now)])
-  for (const r of rs) if (r.status === 'rejected') console.error('scheduled job failed', h.name, r.reason)
-}

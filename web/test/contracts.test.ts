@@ -5,7 +5,7 @@ import { MockLanguageModelV4 } from 'ai/test'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { contracts, type ContractKey } from '../shared/contracts'
 import { models } from '../worker/ai/model'
-import { app } from '../worker/app'
+import { buildApi } from '../worker/app'
 import { jstDate } from '../shared/dates'
 import { addUser, clearTables, statementRowsInDb } from './db'
 import { accessToken, calledContracts, deletePathOf, request, serveTestCerts, statementCsv, uploadReceipt, versionOf } from './helpers'
@@ -57,8 +57,8 @@ beforeAll(async () => {
 describe('契約の対応表', () => {
   it('Worker のルート(中間の処理を除く)と対応表の鍵が一致する', () => {
     const routes = new Set(
-      app.routes
-        .filter((r) => r.method !== 'ALL')
+      buildApi(async (_c, next) => next(), { frozen: () => false })
+        .routes.filter((r) => r.method !== 'ALL')
         .map((r) => `${r.method} ${r.path.replace(/\{[^}]*\}/g, '')}`),
     )
     expect([...routes].sort()).toEqual(Object.keys(contracts).sort())

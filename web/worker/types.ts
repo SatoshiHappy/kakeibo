@@ -17,6 +17,8 @@ export type Bindings = Omit<Env, 'VAPID_PUBLIC_KEY'> & {
   VAPID_SUBJECT?: string
   // 本番の表を移す間だけ '1'(`wrangler deploy --var WRITES_FROZEN:1`)。書き込みの口と毎日の判定を止める
   WRITES_FROZEN?: string
+  // 世帯の対応(メール → 世帯のキーの JSON。基盤 §9.3・表 HD)。`wrangler secret` と `.dev.vars` だけに置く(メールをリポジトリに入れない)
+  HOUSEHOLD_MAP?: string
 }
 
 export const writesFrozen = (env: Pick<Bindings, 'WRITES_FROZEN'>) => env.WRITES_FROZEN === '1'

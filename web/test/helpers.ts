@@ -5,7 +5,8 @@ import { exportJWK, generateKeyPair, SignJWT, type CryptoKey } from 'jose'
 import { vi } from 'vitest'
 import { z } from 'zod'
 import { contracts, type ContractKey } from '../shared/contracts'
-import { app } from '../worker/app'
+import { front } from '../worker/front'
+import { registeredHouseholds } from './db'
 import type { Bindings } from '../worker/types'
 
 export const KID = 'test-key'
@@ -78,14 +79,18 @@ async function checkContract(key: ContractKey, res: Response) {
   calledContracts.add(key)
 }
 
+/** Worker の環境(世帯の対応 = 秘密の値 HOUSEHOLD_MAP は、テストで足した利用者から作る。vars で差し替えられる) */
+export const workerEnv = (vars: Partial<Bindings> = {}) => ({ ...env, HOUSEHOLD_MAP: JSON.stringify(Object.fromEntries(registeredHouseholds)), ...vars })
+
 /**
  * ブラウザと同じく、状態を変える要求には同じオリジンの Origin を付ける(テストで上書きできる)。
- * 成功の応答(2xx)は、契約の対応表(shared/contracts)の schema に通す。vars は環境の値を差し替える(書き込みを止めた版など)
+ * Worker の入口から世帯の今の DO に届く(本番と同じ道)。成功の応答(2xx)は、契約の対応表(shared/contracts)の schema に通す。
+ * vars は Worker の環境の値を差し替える(書き込みを止めた版など。DO の環境には届かない)
  */
 export async function request(path: string, init: RequestInit = {}, vars: Partial<Bindings> = {}) {
   const headers = new Headers(init.headers)
   if (!headers.has('origin')) headers.set('origin', ORIGIN)
-  const res = await app.request(`${ORIGIN}${path}`, { ...init, headers }, { ...env, ...vars })
+  const res = await front.request(`${ORIGIN}${path}`, { ...init, headers }, workerEnv(vars))
   const key = contractKeyOf((init.method ?? 'GET').toUpperCase(), path)
   if (key && res.ok) await checkContract(key, res)
   return res

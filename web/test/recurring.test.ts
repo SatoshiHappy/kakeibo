@@ -5,7 +5,7 @@ import { firstOn } from '../worker/domain/recurring'
 import { createOne, MAX_TOTAL_PER_RUN, runRecurring } from '../worker/recurring'
 import type { Bindings } from '../worker/types'
 import { accessToken, deletePathOf, request, serveTestCerts, statementCsv } from './helpers'
-import { addUser, clearTables, householdDb, deleteStatementPurchases, endRecurring, FAILING_ITEM_NAME, recurringExpenseCount, recurringMade, recurringNextOn, renameRecurring, seedRecurring, setRecurringItemCategory, setRecurringNextOn, unretireItemCategories, withFailingItems } from './db'
+import { addUser, clearTables, withHouseholdDb, deleteStatementPurchases, endRecurring, FAILING_ITEM_NAME, recurringExpenseCount, recurringMade, recurringNextOn, renameRecurring, seedRecurring, setRecurringItemCategory, setRecurringNextOn, unretireItemCategories, withFailingItems } from './db'
 
 let token: string
 let seq = 0
@@ -41,7 +41,7 @@ const nextOn = recurringNextOn
 describe('表 Q 毎月決まった支出を作るか', () => {
   it('Q1: next_on が今日なら作り、次の月へ進める(人の支出と同じ形・突き合わせも掛かる)', async () => {
     const id = await seed({ day: 27, nextOn: '2026-10-27' })
-    expect(await runRecurring(env as unknown as Bindings, householdDb(), at('2026-10-27'))).toEqual({ created: 1, skipped: 0, failed: 0 })
+    expect(await withHouseholdDb((db) => runRecurring(env as unknown as Bindings, db, at('2026-10-27')))).toEqual({ created: 1, skipped: 0, failed: 0 })
     expect(await made(id)).toEqual([
       { spent_on: '2026-10-27', store_name: '家賃', payment_method: 'bank_transfer', origin: 'person', category_id: 4, amount: 101500 },
     ])
@@ -51,21 +51,21 @@ describe('表 Q 毎月決まった支出を作るか', () => {
   it('Q1: 止まっていた日の分は続けて作り、1 回の判定の上限(全部の登録で 10 件)で止める(残りは次の判定)', async () => {
     const a = await seed({ day: 31, nextOn: '2024-01-31' })
     const b = await seed({ day: 1, nextOn: '2024-01-01' })
-    const run = await runRecurring(env as unknown as Bindings, householdDb(), at('2026-10-27'))
+    const run = await withHouseholdDb((db) => runRecurring(env as unknown as Bindings, db, at('2026-10-27')))
     expect(run.created).toBe(MAX_TOTAL_PER_RUN)
     // 日付の古い順に作る(どちらかの登録だけが進み続けない)
     expect((await made(b)).map((r) => r.spent_on)).toEqual(['2024-01-01', '2024-02-01', '2024-03-01', '2024-04-01', '2024-05-01'])
     expect((await made(a)).map((r) => r.spent_on)).toEqual(['2024-01-31', '2024-02-29', '2024-03-31', '2024-04-30', '2024-05-31'])
     expect(await nextOn(a)).toBe('2024-06-30')
-    const second = await runRecurring(env as unknown as Bindings, householdDb(), at('2026-10-27'))
+    const second = await withHouseholdDb((db) => runRecurring(env as unknown as Bindings, db, at('2026-10-27')))
     expect(second.created).toBe(MAX_TOTAL_PER_RUN)
   })
 
   it('Q1: 上限は作った数でなく試した数で数える(もうある日だけが続いても 10 回で止める)', async () => {
     const id = await seed({ day: 1, nextOn: '2024-01-01' })
-    await runRecurring(env as unknown as Bindings, householdDb(), at('2026-10-27'))
+    await withHouseholdDb((db) => runRecurring(env as unknown as Bindings, db, at('2026-10-27')))
     await setRecurringNextOn(id, '2024-01-01')
-    expect(await runRecurring(env as unknown as Bindings, householdDb(), at('2026-10-27'))).toEqual({ created: 0, skipped: MAX_TOTAL_PER_RUN, failed: 0 })
+    expect(await withHouseholdDb((db) => runRecurring(env as unknown as Bindings, db, at('2026-10-27')))).toEqual({ created: 0, skipped: MAX_TOTAL_PER_RUN, failed: 0 })
     expect(await nextOn(id)).toBe('2024-11-01')
   })
 
@@ -74,12 +74,12 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     const good = await seed({ day: 27, nextOn: '2026-10-27' })
     const row = { id: bad, name: '家賃', category_id: 99999, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-10-27', updated_at: '2026-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
     // 商品の商品カテゴリが無い(外部キー)= batch の 3 つ目で落ちる
-    await expect(createOne(env as unknown as Bindings, householdDb(), row, { on: '2026-10-27', updatedAt: '2026-01-01T00:00:00Z' }, at('2026-10-27'))).rejects.toThrow()
+    await expect(withHouseholdDb((db) => createOne(env as unknown as Bindings, db, row, { on: '2026-10-27', updatedAt: '2026-01-01T00:00:00Z' }, at('2026-10-27')))).rejects.toThrow()
     expect(await recurringExpenseCount(bad)).toBe(0)
     expect(await nextOn(bad)).toBe('2026-10-27')
     // 判定の中の失敗は数えて、ほかの登録は作る(商品の書き込みだけを落とすトリガーを試しの間だけ置く)
     await renameRecurring(bad, FAILING_ITEM_NAME)
-    await withFailingItems(async () => expect(await runRecurring(env as unknown as Bindings, householdDb(), at('2026-10-27'))).toEqual({ created: 1, skipped: 0, failed: 1 }))
+    await withFailingItems(async () => expect(await withHouseholdDb((db) => runRecurring(env as unknown as Bindings, db, at('2026-10-27')))).toEqual({ created: 1, skipped: 0, failed: 1 }))
     expect(await made(bad)).toEqual([])
     expect(await nextOn(bad)).toBe('2026-10-27')
     expect((await made(good)).map((r) => r.spent_on)).toEqual(['2026-10-27'])
@@ -87,9 +87,9 @@ describe('表 Q 毎月決まった支出を作るか', () => {
 
   it('Q1: その日の支出がもうある(次に作る日を作った日に戻した)ときは作り直さず、次の月へ進めて止まらない', async () => {
     const id = await seed({ day: 27, nextOn: '2026-09-27' })
-    await runRecurring(env as unknown as Bindings, householdDb(), at('2026-09-27'))
+    await withHouseholdDb((db) => runRecurring(env as unknown as Bindings, db, at('2026-09-27')))
     await setRecurringNextOn(id, '2026-09-27')
-    expect(await runRecurring(env as unknown as Bindings, householdDb(), at('2026-10-27'))).toEqual({ created: 1, skipped: 1, failed: 0 })
+    expect(await withHouseholdDb((db) => runRecurring(env as unknown as Bindings, db, at('2026-10-27')))).toEqual({ created: 1, skipped: 1, failed: 0 })
     expect((await made(id)).map((r) => r.spent_on)).toEqual(['2026-09-27', '2026-10-27'])
     expect(await nextOn(id)).toBe('2026-11-27')
   })
@@ -98,34 +98,34 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     const id = await seed({ day: 27, nextOn: '2026-10-27' })
     const row = { id, name: '家賃', category_id: 4, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-10-27', updated_at: '2000-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
     // 読んだ時の updated_at と違う = 読んだ後に直された
-    expect(await createOne(env as unknown as Bindings, householdDb(), row, { on: '2026-10-27', updatedAt: '2000-01-01T00:00:00Z' }, at('2026-10-27'))).toEqual({ kind: 'changed' })
+    expect(await withHouseholdDb((db) => createOne(env as unknown as Bindings, db, row, { on: '2026-10-27', updatedAt: '2000-01-01T00:00:00Z' }, at('2026-10-27')))).toEqual({ kind: 'changed' })
     // 止められた
     await endRecurring(id, '2026-10-26T00:00:00Z')
-    expect(await createOne(env as unknown as Bindings, householdDb(), row, { on: '2026-10-27', updatedAt: '2026-01-01T00:00:00Z' }, at('2026-10-27'))).toEqual({ kind: 'changed' })
+    expect(await withHouseholdDb((db) => createOne(env as unknown as Bindings, db, row, { on: '2026-10-27', updatedAt: '2026-01-01T00:00:00Z' }, at('2026-10-27')))).toEqual({ kind: 'changed' })
     expect(await made(id)).toEqual([])
     expect(await nextOn(id)).toBe('2026-10-27')
   })
 
   it('Q2: next_on が明日なら作らない(境: 今日の前日まで作り、今日の翌日は作らない)', async () => {
     const id = await seed({ day: 28, nextOn: '2026-10-28' })
-    expect(await runRecurring(env as unknown as Bindings, householdDb(), at('2026-10-27'))).toEqual({ created: 0, skipped: 0, failed: 0 })
+    expect(await withHouseholdDb((db) => runRecurring(env as unknown as Bindings, db, at('2026-10-27')))).toEqual({ created: 0, skipped: 0, failed: 0 })
     expect(await made(id)).toEqual([])
     expect(await nextOn(id)).toBe('2026-10-28')
   })
 
   it('Q3: 止めた登録は next_on が過ぎていても作らない', async () => {
     const id = await seed({ day: 1, nextOn: '2026-10-01', ended: true })
-    expect(await runRecurring(env as unknown as Bindings, householdDb(), at('2026-10-27'))).toEqual({ created: 0, skipped: 0, failed: 0 })
+    expect(await withHouseholdDb((db) => runRecurring(env as unknown as Bindings, db, at('2026-10-27')))).toEqual({ created: 0, skipped: 0, failed: 0 })
     expect(await made(id)).toEqual([])
   })
 
   it('同じ日に 2 回走っても 1 つだけ作る・作った支出を消しても作り直さない', async () => {
     const id = await seed({ day: 27, nextOn: '2026-10-27' })
-    await runRecurring(env as unknown as Bindings, householdDb(), at('2026-10-27'))
-    await runRecurring(env as unknown as Bindings, householdDb(), at('2026-10-27'))
+    await withHouseholdDb((db) => runRecurring(env as unknown as Bindings, db, at('2026-10-27')))
+    await withHouseholdDb((db) => runRecurring(env as unknown as Bindings, db, at('2026-10-27')))
     expect(await made(id)).toHaveLength(1)
     await deleteMade('2026-10')
-    await runRecurring(env as unknown as Bindings, householdDb(), at('2026-10-27'))
+    await withHouseholdDb((db) => runRecurring(env as unknown as Bindings, db, at('2026-10-27')))
     expect(await made(id)).toEqual([])
   })
 
@@ -133,10 +133,10 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     const id = await seed({ day: 27, nextOn: '2026-10-27' })
     const row = { id, name: '家賃', category_id: 4, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-10-27', updated_at: '2026-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
     const read = { on: '2026-10-27', updatedAt: '2026-01-01T00:00:00Z' }
-    expect((await createOne(env as unknown as Bindings, householdDb(), row, { ...read }, at('2026-10-27'))).kind).toBe('created')
+    expect((await withHouseholdDb((db) => createOne(env as unknown as Bindings, db, row, { ...read }, at('2026-10-27')))).kind).toBe('created')
     await deleteMade('2026-10')
     // 2 回目は同じ読んだ値・同じ時刻(scheduledTime)。進めた行(next_on・updated_at)が 1 回目と同じになっても作らない
-    expect(await createOne(env as unknown as Bindings, householdDb(), row, { ...read }, at('2026-10-27'))).toEqual({ kind: 'changed' })
+    expect(await withHouseholdDb((db) => createOne(env as unknown as Bindings, db, row, { ...read }, at('2026-10-27')))).toEqual({ kind: 'changed' })
     expect(await made(id)).toEqual([])
     expect(await nextOn(id)).toBe('2026-11-27')
   })
@@ -153,7 +153,7 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     // 取り込みが作った未登録の支出を消し、行を自由に戻す(人の支出だけを紐づける形にする)
     await deleteStatementPurchases()
     await seed({ day: 5, nextOn: prev, payment: 'rakuten_card', amount: 3980 })
-    await runRecurring(env as unknown as Bindings, householdDb(), at(prev))
+    await withHouseholdDb((db) => runRecurring(env as unknown as Bindings, db, at(prev)))
     // 登録から作った支出(beforeEach で登録を消すので 1 つだけ)に、3980 円の明細データの行がちょうど 1 つ紐づけられた
     const list = await (await get(`/api/expenses?month=${prev.slice(0, 7)}`)).json<{ expenses: { id: number; recurring: boolean }[] }>()
     const made = list.expenses.filter((e) => e.recurring)
@@ -173,7 +173,7 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     await deleteStatementPurchases()
     const { wallets } = await (await get('/api/expense-form')).json<{ wallets: { id: number }[] }>()
     await seed({ day: 6, nextOn: prev, payment: 'wallet', fromAssetId: wallets[0]!.id, amount: 2980 })
-    expect(await runRecurring(env as unknown as Bindings, householdDb(), at(prev))).toMatchObject({ created: 1, failed: 0 })
+    expect(await withHouseholdDb((db) => runRecurring(env as unknown as Bindings, db, at(prev)))).toMatchObject({ created: 1, failed: 0 })
     const list = await (await get(`/api/expenses?month=${prev.slice(0, 7)}`)).json<{ expenses: { id: number; recurring: boolean }[] }>()
     const made = list.expenses.filter((e) => e.recurring)
     expect(made).toHaveLength(1)
@@ -288,7 +288,7 @@ describe('毎月決まった支出の口(§4.12)', () => {
 
   it('一覧の口は自動で作った支出に recurring の印を付ける', async () => {
     const id = await seed({ day: 27, nextOn: '2026-10-27' })
-    await runRecurring(env as unknown as Bindings, householdDb(), at('2026-10-27'))
+    await withHouseholdDb((db) => runRecurring(env as unknown as Bindings, db, at('2026-10-27')))
     const list = await (await get('/api/expenses?month=2026-10')).json<{ expenses: { storeName: string; recurring: boolean }[] }>()
     expect(list.expenses.find((e) => e.storeName === '家賃')!.recurring).toBe(true)
     expect(id).toBeGreaterThan(0)

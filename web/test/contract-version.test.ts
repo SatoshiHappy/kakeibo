@@ -67,7 +67,8 @@ describe('表 KV 口の版の照合', () => {
     expect(await read.json()).toEqual({ error: 'contract_mismatch' })
     const write = expense('kv3', null)
     expect((await request('/api/expenses', { ...write, headers: { ...write.headers, ...XHR } })).status).toBe(401)
-    expect((await request('/api/expenses', { ...write, headers: { ...write.headers, ...XHR } }, { WRITES_FROZEN: '1' })).status).toBe(401)
+    // 凍結の間は Worker が版より先に 503 で断る(表 HD の優先順。凍結の間だけの代償。古い画面は次の読みで読み込み直す)
+    expect((await request('/api/expenses', { ...write, headers: { ...write.headers, ...XHR } }, { WRITES_FROZEN: '1' })).status).toBe(503)
     expect(await countRows('entries')).toBe(0)
   })
   it('KV の 4 行: 口と同じ版は通す(画面の印があっても無くても)', async () => {
@@ -83,9 +84,11 @@ describe('表 KV 口の版の照合', () => {
     expect((await request('/api/expenses', expense('kv5', OLD))).status).toBe(409)
     expect(await countRows('entries')).toBe(0)
   })
-  it('KV の 5 行: 入力の検査(400)と書き込みの停止(503)より先に断る(古い名前の体が入力の誤りで落ちる前に読み込み直させる)', async () => {
+  it('KV の 5 行: 入力の検査(400)より先に断る(古い名前の体が入力の誤りで落ちる前に読み込み直させる)。凍結の間は Worker が先に 503(表 HD の優先順)', async () => {
     expect((await request('/api/expenses', expense('kv5-bad', OLD, { occurredOn: 'not-a-date' }))).status).toBe(409)
     expect((await request('/api/expenses', expense('kv5-bad', CONTRACT_VERSION, { occurredOn: 'not-a-date' }))).status).toBe(400)
-    expect((await request('/api/expenses', expense('kv5-frozen', OLD), { WRITES_FROZEN: '1' })).status).toBe(409)
+    expect((await request('/api/expenses', expense('kv5-frozen', OLD), { WRITES_FROZEN: '1' })).status).toBe(503)
+    // 読む口は凍結の間も DO に届き、版の違いは 409(読み込み直す)
+    expect((await request('/api/me', { headers: { 'cf-access-jwt-assertion': token, [CONTRACT_VERSION_HEADER]: OLD } }, { WRITES_FROZEN: '1' })).status).toBe(409)
   })
 })

@@ -12,7 +12,7 @@ import { setItemCategory } from '../worker/db/items'
 import { updateRecurring } from '../worker/db/recurring_entries'
 import { linkKeyToPerson, linkToPerson, refuseStaleAutoLink, refuseUnlinked } from '../worker/db/statement_rows'
 import { accessToken, deletePathOf, request, serveTestCerts, statementCsv, versionOf } from './helpers'
-import { addUser, budgetRowCount, clearTables, householdDb, runWrites, statementRowKey, statementRowsInDb, withInterrupt } from './db'
+import { addUser, budgetRowCount, clearTables, withHouseholdDb, runWrites, statementRowKey, statementRowsInDb, withInterrupt } from './db'
 
 let token: string
 let seq = 0
@@ -176,7 +176,7 @@ describe('繰り返し入力を直す(表 VR の VR13〜VR16)', () => {
   it('VR15 書く時に読んだ版でなくなっていた → 書かない(0 行)。口は読み直して 409 changed', async () => {
     const id = await newRecurring()
     const opened = await versionOfRecurring(id)
-    const [res] = await run(householdDb(), updateRecurring(id, { ...body, amount: 1, nextOn: '2030-01-27', baseUpdatedAt: STALE }, '2030-01-01T00:00:00Z'))
+    const [res] = await withHouseholdDb((db) => run(db, updateRecurring(id, { ...body, amount: 1, nextOn: '2030-01-27', baseUpdatedAt: STALE }, '2030-01-01T00:00:00Z')))
     expect(res.changes).toBe(0)
     const api = await withInterrupt('BEFORE UPDATE ON recurring_entries BEGIN SELECT RAISE(IGNORE); END', () => put(id, { amount: 1, baseUpdatedAt: opened }))
     expect(await outcome(api)).toEqual({ status: 409, error: 'changed' })
@@ -214,7 +214,7 @@ describe('紐づける・別の買い物・どれでもない(表 VR の VR17〜
     const { row, p } = await rowAndExpense()
     expect((await request(await deletePathOf(p.id, token), json('DELETE'))).status).toBe(204)
     await expect(runWrites(linkToPerson(row.id, p.id, row.expense_id), refuseUnlinked(row.id, p.id))).rejects.toThrow(/FOREIGN KEY constraint failed/)
-    expect(await all(householdDb(), personExpense(p.id))).toEqual([]) // 口の読み直しでは無い = 404
+    expect(await withHouseholdDb((db) => all(db, personExpense(p.id)))).toEqual([]) // 口の読み直しでは無い = 404
     expect((await statementRowsInDb())[0]).toMatchObject({ expense_id: row.expense_id })
   })
   it('VR19 読んだときのまま → 紐づける(200)。断る文は明細データの行を変えない', async () => {
@@ -228,8 +228,8 @@ describe('紐づける・別の買い物・どれでもない(表 VR の VR17〜
     const other = await saveExpense(day(8), 802)
     expect((await request(await deletePathOf(p.id, token), json('DELETE'))).status).toBe(204)
     await expect(runWrites(insertRejection(row.id, p.id, 1, '2030-01-01T00:00:00Z'))).rejects.toThrow(/FOREIGN KEY constraint failed/)
-    expect(await all(householdDb(), personExpense(p.id))).toEqual([]) // 別の買い物の読み直しでは無い = 404
-    expect(await all(householdDb(), personExpense(other.id))).toHaveLength(1) // どれでもないが読み直す明細データ・ほかの支出はある = 409
+    expect(await withHouseholdDb((db) => all(db, personExpense(p.id)))).toEqual([]) // 別の買い物の読み直しでは無い = 404
+    expect(await withHouseholdDb((db) => all(db, personExpense(other.id)))).toHaveLength(1) // どれでもないが読み直す明細データ・ほかの支出はある = 409
   })
 })
 

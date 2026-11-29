@@ -1,8 +1,8 @@
-// 基盤 §3.1 の入口の判定のデシジョン表を行ごとに通す。
-import { env } from 'cloudflare:workers'
+// 入口の判定(基盤の表 HD)を行ごとに通す。世帯をまたぐ行(HD3〜HD7)は test/households.test.ts
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { app } from '../worker/app'
-import { accessToken, ORIGIN, request, serveTestCerts } from './helpers'
+import { front } from '../worker/front'
+import type { Bindings } from '../worker/types'
+import { accessToken, ORIGIN, request, serveTestCerts, workerEnv } from './helpers'
 import { addUser } from './db'
 import { contracts } from '../shared/contracts'
 
@@ -17,7 +17,7 @@ async function withToken(token: string | undefined, init: RequestInit = {}) {
   return request('/api/me', { ...init, headers })
 }
 
-describe('§3.1 の 1 行: JWT の検証に失敗 → 401(世帯の引き・CSRF はどれでも)', () => {
+describe('HD1 JWT の検証に失敗 → 401(世帯の対応・CSRF はどれでも)', () => {
   it('ヘッダーが無い', async () => {
     expect((await withToken(undefined)).status).toBe(401)
   })
@@ -54,7 +54,7 @@ describe('§3.1 の 1 行: JWT の検証に失敗 → 401(世帯の引き・CSRF
   })
 })
 
-describe('§3.1 の 4 行: JWT は正しいがどの世帯の利用者の表にも無い → 403', () => {
+describe('HD4 JWT は正しいが世帯の対応に無い → 403', () => {
   it('知らないメール', async () => {
     const res = await withToken(await accessToken({ email: 'stranger@example.com' }))
     expect(res.status).toBe(403)
@@ -74,7 +74,7 @@ describe('§3.1 の 4 行: JWT は正しいがどの世帯の利用者の表に�
   })
 })
 
-describe('§3.1 の 6 行: 世帯の利用者の表にあるが、状態を変える要求で CSRF の検査に外れる → 403', () => {
+describe('HD8 世帯の DO の利用者の表にあるが、状態を変える要求で CSRF の検査に外れる → 403', () => {
   it('よそのオリジンからのフォームの POST', async () => {
     const res = await request('/api/me', {
       method: 'POST',
@@ -90,7 +90,7 @@ describe('§3.1 の 6 行: 世帯の利用者の表にあるが、状態を変�
   })
 })
 
-describe('§3.1 の 7 行: 世帯の利用者の表にあり、CSRF に合う(または読むだけ)→ 通す', () => {
+describe('HD9 世帯の DO の利用者の表にあり、CSRF に合う(または読むだけ)→ 通す', () => {
   it('GET はその利用者として扱われる', async () => {
     const res = await withToken(await accessToken())
     expect(res.status).toBe(200)
@@ -123,12 +123,12 @@ describe('応答の見出し', () => {
   })
 })
 
-describe('§3.1 の 2 行: 公開鍵を取れない', () => {
+describe('HD2 公開鍵を取れない', () => {
   // 鍵の控えはチームのドメインごとなので、まだ控えの無いドメインで確かめる
   const down = 'https://down.cloudflareaccess.example'
   const call = async () => {
     const headers = new Headers({ 'cf-access-jwt-assertion': await accessToken({ iss: down }), origin: ORIGIN })
-    return app.request(`${ORIGIN}/api/me`, { headers }, { ...env, ACCESS_TEAM_DOMAIN: down })
+    return front.request(`${ORIGIN}/api/me`, { headers }, workerEnv({ ACCESS_TEAM_DOMAIN: down } as unknown as Partial<Bindings>))
   }
   it('certs の口が 5xx なら 401 でなく 500(ログインし直しても直らないため)', async () => {
     const realFetch = globalThis.fetch

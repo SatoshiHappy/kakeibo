@@ -3,8 +3,18 @@
 // 口が今日より前を断る過去の状態・読む口の無い値(通知済み・購読・読み取りの回など)・表のトリガーと制約の確かめ。
 // 表を作り変える段(段 6)では、ここの関数の中身を新しい表に合わせ、返す形は保つ(テストの本体を変えない)。
 // ほかに表を直接触るのは、移行を当てる準備(apply-migrations.ts)・制約のテスト(schema.test.ts)だけ。口では起こせない書く前の割り込みは、層の文をここの runWrites で流す
-import { env } from 'cloudflare:workers'
 import { run, type Write } from '../worker/db/run'
+import type { HouseholdKey } from '../worker/domain/store'
+import { storeD1, withHouseholdDb } from './store-db'
+
+export { withHouseholdDb }
+
+/** 世帯の今の DO(テストは家族の世帯で走らせる。母は世帯をまたぐ振り分けのテストだけ) */
+const DB = storeD1('family')
+const DB_MOTHER = storeD1('mother')
+
+/** テストで足した利用者の世帯(Worker の世帯の対応 = 秘密の値 HOUSEHOLD_MAP を、ここから作って渡す。test/helpers.ts の request) */
+export const registeredHouseholds = new Map<string, HouseholdKey>()
 
 /** テストの間に消す表。消す順(外部キーで指す側 = 子が先)。clearTables はこの順に並べ直して消す */
 const CLEAR_ORDER = [
@@ -34,12 +44,13 @@ type Table = (typeof CLEAR_ORDER)[number]
 /** 表の行を全部消す(1 つの batch で。順は渡した順でなく CLEAR_ORDER) */
 export async function clearTables(...tables: Table[]) {
   const set = new Set(tables)
-  await env.DB.batch(CLEAR_ORDER.filter((t) => set.has(t)).map((t) => env.DB.prepare(`DELETE FROM ${t}`)))
+  await DB.batch(CLEAR_ORDER.filter((t) => set.has(t)).map((t) => DB.prepare(`DELETE FROM ${t}`)))
 }
 
 /** 利用者を入れる(利用者は Access の許可と D1 の行で決まり、入れる口は無い) */
 export async function addUser(email: string, displayName = email) {
-  await env.DB.prepare(
+  registeredHouseholds.set(email.toLowerCase(), 'family')
+  await DB.prepare(
     "INSERT INTO users (email, display_name, created_at) VALUES (?, ?, '2026-11-15T00:00:00Z') ON CONFLICT (email) DO NOTHING",
   )
     .bind(email, displayName)
@@ -48,19 +59,19 @@ export async function addUser(email: string, displayName = email) {
 
 /** 種類の参照の表(item_category_kinds)の code。並べて返す(表 M との一致を確かめる。読む口は無い) */
 export async function kindCodes() {
-  const { results } = await env.DB.prepare('SELECT code FROM item_category_kinds ORDER BY code').all<{ code: string }>()
+  const { results } = await DB.prepare('SELECT code FROM item_category_kinds ORDER BY code').all<{ code: string }>()
   return results.map((r) => r.code)
 }
 
 /** 読み取りの状態・失敗の種類の参照テーブルの code(読む API が無い値。test/reference-codes.test.ts) */
 export async function referenceCodes(table: 'ai_read_states' | 'ai_error_kinds' | 'entry_history_actions' | 'entry_history_vias') {
-  const { results } = await env.DB.prepare(`SELECT code FROM ${table} ORDER BY code`).all<{ code: string }>()
+  const { results } = await DB.prepare(`SELECT code FROM ${table} ORDER BY code`).all<{ code: string }>()
   return results.map((r) => r.code)
 }
 
 /** 決済方法の参照テーブル(読む API は選べるものと名前だけを返す) */
 export async function paymentMethodRows() {
-  const { results } = await env.DB.prepare('SELECT code, card_compatible, statement_expected, selectable FROM payment_methods ORDER BY code').all<{
+  const { results } = await DB.prepare('SELECT code, card_compatible, statement_expected, selectable FROM payment_methods ORDER BY code').all<{
     code: string
     card_compatible: number
     statement_expected: number
@@ -71,46 +82,46 @@ export async function paymentMethodRows() {
 
 /** 出所の参照の表(entry_origins)の code。並べて返す(shared/origins.ts との一致を確かめる。読む口は無い) */
 export async function originCodes() {
-  const { results } = await env.DB.prepare('SELECT code FROM entry_origins ORDER BY code').all<{ code: string }>()
+  const { results } = await DB.prepare('SELECT code FROM entry_origins ORDER BY code').all<{ code: string }>()
   return results.map((r) => r.code)
 }
 
 /** 品物を通知済みにする(通知済みは cron の送信だけが書き、書く口は無い) */
 export async function markAlerted(stockItemId: number, at: string) {
-  await env.DB.prepare('UPDATE stock_items SET alerted_at = ? WHERE id = ?').bind(at, stockItemId).run()
+  await DB.prepare('UPDATE stock_items SET alerted_at = ? WHERE id = ?').bind(at, stockItemId).run()
 }
 
 /** 品物の通知済みの時刻(読む口は無い) */
 export async function alertedAt(stockItemId: number) {
-  return (await env.DB.prepare('SELECT alerted_at FROM stock_items WHERE id = ?').bind(stockItemId).first<{ alerted_at: string | null }>())!.alerted_at
+  return (await DB.prepare('SELECT alerted_at FROM stock_items WHERE id = ?').bind(stockItemId).first<{ alerted_at: string | null }>())!.alerted_at
 }
 
 /** 通知の購読(登録の順。読む口は無い) */
 export async function pushSubscriptions() {
-  const { results } = await env.DB.prepare('SELECT endpoint, p256dh FROM push_subscriptions ORDER BY id').all<{ endpoint: string; p256dh: string }>()
+  const { results } = await DB.prepare('SELECT endpoint, p256dh FROM push_subscriptions ORDER BY id').all<{ endpoint: string; p256dh: string }>()
   return results
 }
 
 /** レシートの読み取りの回・状態・結果(回と状態の値は読む口に出ない) */
 export async function receiptAi(receiptId: number) {
-  const r = (await env.DB.prepare('SELECT ai_attempt, ai_status, ai_result FROM receipts WHERE id = ?').bind(receiptId).first<{ ai_attempt: number; ai_status: string; ai_result: string | null }>())!
+  const r = (await DB.prepare('SELECT ai_attempt, ai_status, ai_result FROM receipts WHERE id = ?').bind(receiptId).first<{ ai_attempt: number; ai_status: string; ai_result: string | null }>())!
   return { attempt: r.ai_attempt, status: r.ai_status, result: r.ai_result }
 }
 
 /** レシートの読み取りの回を進める(読み取りの途中にほかの人が読み直した状態。口では同時に起こせない) */
 export async function setReceiptAttempt(receiptId: number, attempt: number) {
-  await env.DB.prepare('UPDATE receipts SET ai_attempt = ? WHERE id = ?').bind(attempt, receiptId).run()
+  await DB.prepare('UPDATE receipts SET ai_attempt = ? WHERE id = ?').bind(attempt, receiptId).run()
 }
 
 /** レシートの写真の置き場(R2)の鍵(写真の位置の順。読む口に出ない) */
 export async function receiptImageKeys(receiptId: number) {
-  const { results } = await env.DB.prepare('SELECT r2_key FROM receipt_images WHERE receipt_id = ? ORDER BY position').bind(receiptId).all<{ r2_key: string }>()
+  const { results } = await DB.prepare('SELECT r2_key FROM receipt_images WHERE receipt_id = ? ORDER BY position').bind(receiptId).all<{ r2_key: string }>()
   return results.map((r) => r.r2_key)
 }
 
 /** 表の行の数(「何も書かない」を表の全体で確かめる。月をまたいで数える口は無い) */
 export async function countRows(table: Table) {
-  return (await env.DB.prepare(`SELECT count(*) AS n FROM ${table}`).first<{ n: number }>())!.n
+  return (await DB.prepare(`SELECT count(*) AS n FROM ${table}`).first<{ n: number }>())!.n
 }
 
 /**
@@ -118,7 +129,7 @@ export async function countRows(table: Table) {
  * 形は今の列の名前のまま返す(段 6 で表が変わっても、ここで同じ形に直してテストの本体を変えない)
  */
 export async function statementRowsInDb() {
-  const { results } = await env.DB.prepare('SELECT id, occurred_on AS used_on, amount, fee, entry_id AS expense_id, entry_origin AS expense_origin FROM statement_rows ORDER BY id').all<{
+  const { results } = await DB.prepare('SELECT id, occurred_on AS used_on, amount, fee, entry_id AS expense_id, entry_origin AS expense_origin FROM statement_rows ORDER BY id').all<{
     id: number
     used_on: string
     amount: number | null
@@ -131,13 +142,13 @@ export async function statementRowsInDb() {
 
 /** 明細データの楽天カードだけの列のうち、今は読む口の無いもの(id の順) */
 export async function statementRawCells() {
-  const { results } = await env.DB.prepare('SELECT month_payment_cell, billed_cell FROM statement_rows ORDER BY id').all<{ month_payment_cell: string | null; billed_cell: string | null }>()
+  const { results } = await DB.prepare('SELECT month_payment_cell, billed_cell FROM statement_rows ORDER BY id').all<{ month_payment_cell: string | null; billed_cell: string | null }>()
   return results
 }
 
 /** 支出の全部(id の順。月をまたいで読む口は無い)。amount = 支出の額(商品の額の和)。形は statementRowsInDb と同じく今の列の名前 */
 export async function expenseRows() {
-  const { results } = await env.DB.prepare(
+  const { results } = await DB.prepare(
     'SELECT id, origin, occurred_on AS spent_on, (SELECT SUM(amount) FROM items WHERE entry_id = e.id) AS amount FROM entries e ORDER BY id',
   ).all<{ id: number; origin: string; spent_on: string; amount: number }>()
   return results
@@ -151,10 +162,10 @@ export async function seedNonExpense(kind: 'income' | 'transfer', occurredOn: st
   let from: number | null = null
   if (kind === 'transfer') {
     // 名義が世帯の財布は家計の口座 1 つだけ(索引 assets_household_account)なので、貯蓄の資産にする
-    await env.DB.prepare("INSERT INTO assets (name, kind, sort_order, created_at) VALUES (?, 'savings', 1, '2026-01-01T00:00:00Z') ON CONFLICT DO NOTHING").bind('E7 の貯蓄').run()
-    from = (await env.DB.prepare('SELECT id FROM assets WHERE name = ?').bind('E7 の貯蓄').first<{ id: number }>())!.id
+    await DB.prepare("INSERT INTO assets (name, kind, sort_order, created_at) VALUES (?, 'savings', 1, '2026-01-01T00:00:00Z') ON CONFLICT DO NOTHING").bind('E7 の貯蓄').run()
+    from = (await DB.prepare('SELECT id FROM assets WHERE name = ?').bind('E7 の貯蓄').first<{ id: number }>())!.id
   }
-  const inserted = await env.DB.prepare(
+  const inserted = await DB.prepare(
     `INSERT INTO entries (kind, origin, client_request_id, occurred_on, from_asset_id, amount, registered_by, created_at, updated_at)
      VALUES (?, 'person', ?, ?, ?, ?, (SELECT MIN(id) FROM users), '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
   )
@@ -165,36 +176,36 @@ export async function seedNonExpense(kind: 'income' | 'transfer', occurredOn: st
 
 /** やめた商品カテゴリを全部戻す(テストの間の後始末。全部を戻す口は無い) */
 export async function unretireItemCategories() {
-  await env.DB.prepare('UPDATE item_categories SET retired_at = NULL').run()
+  await DB.prepare('UPDATE item_categories SET retired_at = NULL').run()
 }
 
 /** 支出の版を書き換える(口の確かめの後・書く前に、ほかの人の直しが入った状態。口では同時に起こせない) */
 export async function setExpenseVersion(expenseId: number, updatedAt: string) {
-  await env.DB.prepare('UPDATE entries SET updated_at = ? WHERE id = ?').bind(updatedAt, expenseId).run()
+  await DB.prepare('UPDATE entries SET updated_at = ? WHERE id = ?').bind(updatedAt, expenseId).run()
 }
 
 /** 支出を作った時刻(読む口に出ない) */
 export async function createdAtOf(expenseId: number) {
-  return (await env.DB.prepare('SELECT created_at FROM entries WHERE id = ?').bind(expenseId).first<{ created_at: string }>())!.created_at
+  return (await DB.prepare('SELECT created_at FROM entries WHERE id = ?').bind(expenseId).first<{ created_at: string }>())!.created_at
 }
 
 /** 毎月決まった支出の登録を直接入れる(次に作る日を過去にするため。口は今日より前を断る)。登録者は email の利用者(先に addUser する)。id を返す */
 export async function seedRecurring(o: { day: number; nextOn: string; ended?: boolean; amount?: number; payment?: string; fromAssetId?: number; itemCategory?: number; key: string; email?: string }) {
   const email = o.email ?? 'alice@example.com'
-  const user = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first<{ id: number }>()
+  const user = await DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first<{ id: number }>()
   if (!user) throw new Error(`seedRecurring: 利用者 ${email} がいない(先に addUser する)`)
-  await env.DB.prepare(
+  await DB.prepare(
     `INSERT INTO recurring_entries (client_request_id, kind, name, category_id, amount, payment_method, from_asset_id, day_of_month, next_on, ended_at, created_by, created_at, updated_at)
      VALUES (?, 'expense', '家賃', ?, ?, ?, ?, ?, ?, ?, ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
   )
     .bind(o.key, o.itemCategory ?? 4, o.amount ?? 101500, o.payment ?? 'bank_transfer', o.fromAssetId ?? null, o.day, o.nextOn, o.ended ? '2026-01-02T00:00:00Z' : null, user.id)
     .run()
-  return (await env.DB.prepare('SELECT id FROM recurring_entries WHERE client_request_id = ?').bind(o.key).first<{ id: number }>())!.id
+  return (await DB.prepare('SELECT id FROM recurring_entries WHERE client_request_id = ?').bind(o.key).first<{ id: number }>())!.id
 }
 
 /** 登録から作った支出と商品(日付の順)。形は今の列の名前(statementRowsInDb と同じ考え) */
 export async function recurringMade(recurringId: number) {
-  const { results } = await env.DB.prepare(
+  const { results } = await DB.prepare(
     `SELECT e.occurred_on AS spent_on, e.store_name, e.payment_method, e.origin, i.category_id, i.amount FROM entries e JOIN items i ON i.entry_id = e.id
      WHERE e.recurring_id = ? ORDER BY e.occurred_on`,
   )
@@ -205,48 +216,48 @@ export async function recurringMade(recurringId: number) {
 
 /** 登録から作った支出の数(商品の有無によらない) */
 export async function recurringExpenseCount(recurringId: number) {
-  return (await env.DB.prepare('SELECT COUNT(*) AS n FROM entries WHERE recurring_id = ?').bind(recurringId).first<{ n: number }>())!.n
+  return (await DB.prepare('SELECT COUNT(*) AS n FROM entries WHERE recurring_id = ?').bind(recurringId).first<{ n: number }>())!.n
 }
 
 /** 登録の次に作る日(止めた登録も読む。読む口は止めていない登録だけ) */
 export async function recurringNextOn(recurringId: number) {
-  return (await env.DB.prepare('SELECT next_on FROM recurring_entries WHERE id = ?').bind(recurringId).first<{ next_on: string }>())!.next_on
+  return (await DB.prepare('SELECT next_on FROM recurring_entries WHERE id = ?').bind(recurringId).first<{ next_on: string }>())!.next_on
 }
 
 /** 登録の次に作る日を書き換える(Cron が進めた・作った日に戻した状態。口は今日より前を断る) */
 export async function setRecurringNextOn(recurringId: number, nextOn: string, updatedAt?: string) {
-  await env.DB.prepare('UPDATE recurring_entries SET next_on = ?, updated_at = COALESCE(?, updated_at) WHERE id = ?').bind(nextOn, updatedAt ?? null, recurringId).run()
+  await DB.prepare('UPDATE recurring_entries SET next_on = ?, updated_at = COALESCE(?, updated_at) WHERE id = ?').bind(nextOn, updatedAt ?? null, recurringId).run()
 }
 
 /** 登録を止めた時刻を書く(Cron が読んだ後に止められた状態。口では同時に起こせない) */
 export async function endRecurring(recurringId: number, endedAt: string) {
-  await env.DB.prepare('UPDATE recurring_entries SET ended_at = ? WHERE id = ?').bind(endedAt, recurringId).run()
+  await DB.prepare('UPDATE recurring_entries SET ended_at = ? WHERE id = ?').bind(endedAt, recurringId).run()
 }
 
 /** 登録の名前を書き換える(下の失敗のトリガーに当てるため) */
 export async function renameRecurring(recurringId: number, name: string) {
-  await env.DB.prepare('UPDATE recurring_entries SET name = ? WHERE id = ?').bind(name, recurringId).run()
+  await DB.prepare('UPDATE recurring_entries SET name = ? WHERE id = ?').bind(name, recurringId).run()
 }
 
 /** 登録の商品カテゴリを書き換える(口を通さずに、表のトリガーが断るかを確かめる) */
 export async function setRecurringItemCategory(recurringId: number, itemCategoryId: number) {
-  await env.DB.prepare('UPDATE recurring_entries SET category_id = ? WHERE id = ?').bind(itemCategoryId, recurringId).run()
+  await DB.prepare('UPDATE recurring_entries SET category_id = ? WHERE id = ?').bind(itemCategoryId, recurringId).run()
 }
 
 /** 名前が FAILING_ITEM_NAME の商品を書くと失敗するトリガーを、fn の間だけ置く(途中の書き込みの失敗を起こす) */
 export const FAILING_ITEM_NAME = 'こわれる'
 export async function withFailingItems<T>(fn: () => Promise<T>) {
-  await env.DB.prepare(`CREATE TRIGGER test_items_fail BEFORE INSERT ON items WHEN NEW.name = '${FAILING_ITEM_NAME}' BEGIN SELECT RAISE(ABORT, 'boom'); END`).run()
+  await DB.prepare(`CREATE TRIGGER test_items_fail BEFORE INSERT ON items WHEN NEW.name = '${FAILING_ITEM_NAME}' BEGIN SELECT RAISE(ABORT, 'boom'); END`).run()
   try {
     return await fn()
   } finally {
-    await env.DB.prepare('DROP TRIGGER test_items_fail').run()
+    await DB.prepare('DROP TRIGGER test_items_fail').run()
   }
 }
 
 /** 明細の取り込みが作った支出を消し、明細データの行を自由に戻す(口は明細データから作った支出を消させない) */
 export async function deleteStatementPurchases() {
-  await env.DB.prepare("DELETE FROM entries WHERE origin = 'statement_purchase'").run()
+  await DB.prepare("DELETE FROM entries WHERE origin = 'statement_purchase'").run()
 }
 
 /**
@@ -254,39 +265,39 @@ export async function deleteStatementPurchases() {
  * トリガーは外す前の本文(sqlite_master)で作り直す(移行の本文を写さない)
  */
 export async function withoutUncategorized<T>(fn: () => Promise<T>) {
-  const row = (await env.DB.prepare("SELECT category_id FROM system_categories WHERE role = 'uncategorized'").first<{ category_id: number }>())!
-  const trigger = (await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'system_categories_no_delete'").first<{ sql: string }>())!
+  const row = (await DB.prepare("SELECT category_id FROM system_categories WHERE role = 'uncategorized'").first<{ category_id: number }>())!
+  const trigger = (await DB.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'system_categories_no_delete'").first<{ sql: string }>())!
   try {
-    await env.DB.prepare('DROP TRIGGER system_categories_no_delete').run()
-    await env.DB.prepare("DELETE FROM system_categories WHERE role = 'uncategorized'").run()
+    await DB.prepare('DROP TRIGGER system_categories_no_delete').run()
+    await DB.prepare("DELETE FROM system_categories WHERE role = 'uncategorized'").run()
     return await fn()
   } finally {
     // 消した行が無いときだけ戻す(消す前に失敗した = 行が残っている)。ほかの理由で入らなければ投げる
-    const left = await env.DB.prepare("SELECT 1 FROM system_categories WHERE role = 'uncategorized'").first()
-    if (!left) await env.DB.prepare("INSERT INTO system_categories (role, category_id) VALUES ('uncategorized', ?)").bind(row.category_id).run()
-    await env.DB.prepare('DROP TRIGGER IF EXISTS system_categories_no_delete').run()
-    await env.DB.prepare(trigger.sql).run()
+    const left = await DB.prepare("SELECT 1 FROM system_categories WHERE role = 'uncategorized'").first()
+    if (!left) await DB.prepare("INSERT INTO system_categories (role, category_id) VALUES ('uncategorized', ?)").bind(row.category_id).run()
+    await DB.prepare('DROP TRIGGER IF EXISTS system_categories_no_delete').run()
+    await DB.prepare(trigger.sql).run()
   }
 }
 
 /** 「未分類」の役の行を消す(トリガーが断るかを確かめる) */
 export async function deleteUncategorizedRole() {
-  await env.DB.prepare("DELETE FROM system_categories WHERE role = 'uncategorized'").run()
+  await DB.prepare("DELETE FROM system_categories WHERE role = 'uncategorized'").run()
 }
 
 /** 整合の確かめ: どの明細データからも指されない未登録の支出の数と、商品の無い支出の数(どちらも 0 のはず) */
 export async function integrityCounts() {
-  const orphan = await env.DB.prepare(
+  const orphan = await DB.prepare(
     "SELECT count(*) AS n FROM entries e WHERE e.origin = 'statement_purchase' AND NOT EXISTS (SELECT 1 FROM statement_rows c WHERE c.entry_id = e.id)",
   ).first<{ n: number }>()
-  const noItems = await env.DB.prepare("SELECT count(*) AS n FROM entries e WHERE e.kind = 'expense' AND NOT EXISTS (SELECT 1 FROM items i WHERE i.entry_id = e.id)").first<{ n: number }>()
+  const noItems = await DB.prepare("SELECT count(*) AS n FROM entries e WHERE e.kind = 'expense' AND NOT EXISTS (SELECT 1 FROM items i WHERE i.entry_id = e.id)").first<{ n: number }>()
   return { orphanStatementPurchases: orphan!.n, expensesWithoutItems: noItems!.n }
 }
 
 /** 商品カテゴリと月の予算の行の数(額が NULL の行も数える。予算の読む口は NULL の行と行の無いことを分けない) */
 export async function budgetRowCount(itemCategoryIds: number[], fromMonth: string) {
   return (
-    await env.DB.prepare('SELECT count(*) AS n FROM budgets WHERE category_id IN (SELECT value FROM json_each(?)) AND from_month = ?')
+    await DB.prepare('SELECT count(*) AS n FROM budgets WHERE category_id IN (SELECT value FROM json_each(?)) AND from_month = ?')
       .bind(JSON.stringify(itemCategoryIds), fromMonth)
       .first<{ n: number }>()
   )!.n
@@ -296,7 +307,7 @@ export async function budgetRowCount(itemCategoryIds: number[], fromMonth: strin
 export async function explainError(sql: string): Promise<string | null> {
   const params = sql.split('?').length - 1
   try {
-    await env.DB.prepare(`EXPLAIN ${sql}`)
+    await DB.prepare(`EXPLAIN ${sql}`)
       .bind(...Array<null>(params).fill(null))
       .all()
     return null
@@ -307,13 +318,13 @@ export async function explainError(sql: string): Promise<string | null> {
 
 /** 層の書く文を 1 つの batch で流す(口では書く前の割り込みを起こせないとき。読んだ後・書く前に別の口を呼んでから流す) */
 export async function runWrites(...writes: Write[]) {
-  await run(env.DB, ...writes)
+  await withHouseholdDb((db) => run(db, ...writes))
 }
 
 /** 文の問い合わせの計画(EXPLAIN QUERY PLAN の detail の並び)。`?` の数だけ NULL を渡す */
 export async function queryPlan(sql: string): Promise<string[]> {
   const params = sql.split('?').length - 1
-  const { results } = await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`)
+  const { results } = await DB.prepare(`EXPLAIN QUERY PLAN ${sql}`)
     .bind(...Array<null>(params).fill(null))
     .all<{ detail: string }>()
   return results.map((r) => r.detail)
@@ -321,15 +332,14 @@ export async function queryPlan(sql: string): Promise<string[]> {
 
 /** レシートに読み取りの結果をそのまま置く(段 7 の前の名前で保存した結果を作る。今の口は今の名前でしか書かない) */
 export async function setStoredAiResult(receiptId: number, result: unknown) {
-  await env.DB.prepare("UPDATE receipts SET ai_status = 'read', ai_result = ?, ai_model = 'test' WHERE id = ?").bind(JSON.stringify(result), receiptId).run()
+  await DB.prepare("UPDATE receipts SET ai_status = 'read', ai_result = ?, ai_model = 'test' WHERE id = ?").bind(JSON.stringify(result), receiptId).run()
 }
 
-/** 世帯の D1(テストは家族の世帯 1 つで走らせる)。口を通さず層の関数(毎日の判定・突き合わせ)を呼ぶテストが渡す */
-export const householdDb = () => env.DB
 
 /** 母の世帯の D1 に利用者を入れる(基盤 §3.3。世帯をまたぐ振り分けのテストだけが使う) */
 export async function addMotherUser(email: string, displayName = email) {
-  await env.DB_MOTHER.prepare(
+  registeredHouseholds.set(email.toLowerCase(), 'mother')
+  await DB_MOTHER.prepare(
     "INSERT INTO users (email, display_name, created_at) VALUES (?, ?, '2026-11-15T00:00:00Z') ON CONFLICT (email) DO NOTHING",
   )
     .bind(email, displayName)
@@ -338,12 +348,12 @@ export async function addMotherUser(email: string, displayName = email) {
 
 /** 母の世帯の D1 を空にする(CLEAR_ORDER の表と利用者。子の表が先。CLEAR_ORDER の外の表に行を作るテストでは使えない) */
 export async function clearMotherHousehold() {
-  await env.DB_MOTHER.batch([...CLEAR_ORDER, 'assets', 'users'].map((t) => env.DB_MOTHER.prepare(`DELETE FROM ${t}`)))
+  await DB_MOTHER.batch([...CLEAR_ORDER, 'assets', 'users'].map((t) => DB_MOTHER.prepare(`DELETE FROM ${t}`)))
 }
 
 /** 明細データの自然な鍵(取り込み先と行の鍵。読む口に出ない。層の書く文を runWrites で直接流すテストが使う) */
 export async function statementRowKey(statementRowId: number) {
-  const r = (await env.DB.prepare('SELECT source, row_key FROM statement_rows WHERE id = ?').bind(statementRowId).first<{ source: string; row_key: string }>())!
+  const r = (await DB.prepare('SELECT source, row_key FROM statement_rows WHERE id = ?').bind(statementRowId).first<{ source: string; row_key: string }>())!
   return { source: r.source, rowKey: r.row_key }
 }
 
@@ -352,17 +362,17 @@ export async function statementRowKey(statementRowId: number) {
  * fn の後に必ず外す(口では書く前の割り込みを起こせない。データと照合の表 VR の書く時の照らしを口から通すため)
  */
 export async function withInterrupt<T>(trigger: string, fn: () => Promise<T>): Promise<T> {
-  await env.DB.prepare(`CREATE TRIGGER test_interrupt ${trigger}`).run()
+  await DB.prepare(`CREATE TRIGGER test_interrupt ${trigger}`).run()
   try {
     return await fn()
   } finally {
-    await env.DB.prepare('DROP TRIGGER IF EXISTS test_interrupt').run()
+    await DB.prepare('DROP TRIGGER IF EXISTS test_interrupt').run()
   }
 }
 
 /** 消した・直した支出の前の内容(表 EH。読む API は無い = 戻すのは手順)。古い順 */
 export async function entryHistoryRows() {
-  const { results } = await env.DB.prepare('SELECT entry_id, action, via, done_by, done_at, snapshot FROM entry_history ORDER BY id').all<{
+  const { results } = await DB.prepare('SELECT entry_id, action, via, done_by, done_at, snapshot FROM entry_history ORDER BY id').all<{
     entry_id: number
     action: string
     via: string
@@ -375,7 +385,7 @@ export async function entryHistoryRows() {
 
 /** 内訳の無い家計の口座の残高の行を 1 つ入れる(移行 0015 の前に入れた行。今の口は内訳と一緒にしか入れない = 表 AB の AB1) */
 export async function seedBareHouseholdBalance(recordedOn: string, amount: number) {
-  await env.DB.prepare(
+  await DB.prepare(
     `INSERT INTO asset_balances (asset_id, recorded_on, amount, registered_by, created_at)
      VALUES ((SELECT id FROM assets WHERE kind = 'wallet' AND owner_id IS NULL), ?, ?, (SELECT MIN(id) FROM users), '2026-11-26T00:00:00Z')`,
   )
@@ -385,12 +395,12 @@ export async function seedBareHouseholdBalance(recordedOn: string, amount: numbe
 
 /** 特別費を振込の外で精算済みにする(口は無い。Claude が本番の手順で入れる = 表 TS) */
 export async function seedExtraSettlement(entryId: number, settledOn: string) {
-  await env.DB.prepare("INSERT INTO extra_settlements (entry_id, settled_on, created_at) VALUES (?, ?, '2026-11-27T00:00:00Z')").bind(entryId, settledOn).run()
+  await DB.prepare("INSERT INTO extra_settlements (entry_id, settled_on, created_at) VALUES (?, ?, '2026-11-27T00:00:00Z')").bind(entryId, settledOn).run()
 }
 
 /** 精算済みの印の付いた支出の id(読む口が無い = 表 TS) */
 export async function extraSettlementIds() {
-  const { results } = await env.DB.prepare('SELECT entry_id FROM extra_settlements ORDER BY entry_id').all<{ entry_id: number }>()
+  const { results } = await DB.prepare('SELECT entry_id FROM extra_settlements ORDER BY entry_id').all<{ entry_id: number }>()
   return results.map((r) => r.entry_id)
 }
 
@@ -399,7 +409,7 @@ export async function extraSettlementIds() {
  * DO の起動(取り込み・移行)の後に流れる(起動が失敗しても流れる = 何も作らないことの確かめに使う)
  */
 export async function inStore(name: string, ...statements: string[]): Promise<Record<string, unknown>[]> {
-  const { runInDurableObject } = await import('cloudflare:test')
+  const { env, runInDurableObject } = await import('cloudflare:test')
   const { tx } = await import('../worker/db/run')
   const { checkForeignKeys } = await import('../worker/db/store')
   // API の外で SQL を流すので、出る前に外部キーを確かめる(基盤 §9.2 の R4。違反が残ると DO は黙って前の状態へ戻す)

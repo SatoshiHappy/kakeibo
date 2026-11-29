@@ -1,6 +1,6 @@
 // 世帯の DO の名前と移行の段取り(worker/domain/store.ts。基盤 §9.3・§9.4・表 IM)
 import { describe, expect, it } from 'vitest'
-import { CURRENT_STORES, importRefusal, isCallableStore, isListedStore, migrationPlan, parseOpFile, parseStoreName, writesRecords } from '../worker/domain/store'
+import { CURRENT_STORES, importRefusal, isCallableStore, isListedStore, migrationPlan, parseHouseholdMap, parseOpFile, parseStoreName, writesRecords } from '../worker/domain/store'
 
 describe('DO の名前', () => {
   it('<世帯のキー>-<1 から始まる番号> を読み、形が違う・知らないキーなら null', () => {
@@ -74,5 +74,20 @@ describe('操作のファイルの名前(表 OW の OW3)', () => {
 describe('世帯のキー → 今の DO の名前(基盤 §9.3)', () => {
   it('今の名前を固める(名前はデータの宛先。変えるのは戻しの手順 = §8.3 のときだけ、このテストも意図して直す)', () => {
     expect(CURRENT_STORES).toEqual({ family: 'family-1', mother: 'mother-1' })
+  })
+})
+
+describe('世帯の対応(表 HD の HD3・HD4 の読み)', () => {
+  it('JSON の object で、キーが小文字のメール・値が世帯のキーなら読める', () => {
+    const map = parseHouseholdMap(JSON.stringify({ 'a@example.com': 'family', 'b@example.com': 'mother' }))
+    expect(map && [...map]).toEqual([
+      ['a@example.com', 'family'],
+      ['b@example.com', 'mother'],
+    ])
+    expect(parseHouseholdMap('{}')?.size).toBe(0)
+  })
+  it('HD3 無い・JSON でない・object でない(配列・null・文字)・値が世帯のキーでない・キーが小文字でない → null', () => {
+    for (const raw of [undefined, 'not json', '[]', 'null', '"family"', JSON.stringify({ 'a@example.com': 'other' }), JSON.stringify({ 'a@example.com': 1 }), JSON.stringify({ 'A@example.com': 'family' })])
+      expect(parseHouseholdMap(raw), String(raw)).toBeNull()
   })
 })
