@@ -111,3 +111,60 @@ test('手で入力している途中に読み取りが終わっても入力は�
   await swap.click()
   await expect(page.getByLabel('店')).toHaveValue('AI の店')
 })
+
+test('V1 「読み取った結果に戻す」: 直した入力と端末に残した入力を捨てて、AI の結果に戻す(AI は呼ばない)', async ({ page }) => {
+  await page.goto('/capture')
+  const receipt = {
+    id: 999011,
+    uploadedAt: '2026-11-16T00:00:00Z',
+    read: 'read',
+    result: {
+      storeName: 'AI の店',
+      purchasedOn: '2026-11-15',
+      paymentMethod: 'household_other',
+      fromAssetId: null,
+      items: [{ name: '牛乳', baseAmount: 238, taxRate: 8, itemCategoryId: 1, stockItemId: null, stockQuantity: null }],
+      adjustments: [],
+      printedTotal: 238,
+    },
+    expenseId: null,
+    images: [{ position: 1, stored: true }],
+  }
+  // 1 回だけ 401 を返す(表 K の K2 = 入力を端末に残してから読み込み直す)
+  let unauthorized = false
+  await page.route('**/api/expense-form?receipt=999011', async (route) => {
+    if (unauthorized) {
+      unauthorized = false
+      return route.fulfill({ status: 401, json: { error: 'unauthenticated' } })
+    }
+    const real = (await (await route.fetch({ url: route.request().url().replace(/\?.*$/, '') })).json()) as Record<string, unknown>
+    await route.fulfill({ json: { ...real, receipt } })
+  })
+  await page.route('**/api/receipts/999011/images/*', (route) => route.fulfill({ status: 404, json: { error: 'not_found' } }))
+  const reads: string[] = []
+  page.on('request', (r) => {
+    if (r.url().includes('/api/receipts/999011/read')) reads.push(r.url())
+  })
+  await page.goto('/receipts/999011')
+  await expect(page.getByLabel('店')).toHaveValue('AI の店')
+  await page.getByLabel('店').fill('直した店')
+  // 直した入力が端末に残った状態を作る: 読み込みが 401 → 入力を残して読み込み直す → 残した入力から始める
+  unauthorized = true
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+    window.dispatchEvent(new Event('visibilitychange'))
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+    window.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect(page.getByText('前に入れていた内容を戻しました。')).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByLabel('店')).toHaveValue('直した店')
+  await page.getByRole('button', { name: '読み取った結果に戻す' }).click()
+  await expect(page.getByLabel('店')).toHaveValue('AI の店')
+  await expect(page.getByText('前に入れていた内容を戻しました。')).toHaveCount(0)
+  // 端末に残した入力も消えている(開き直しても直した店に戻らない)
+  await page.reload()
+  await expect(page.getByLabel('店')).toHaveValue('AI の店')
+  await expect(page.getByText('前に入れていた内容を戻しました。')).toHaveCount(0)
+  expect(reads).toEqual([])
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})

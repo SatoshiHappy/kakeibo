@@ -111,6 +111,8 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
   // 読めなかった・手で入力する(V3)で入力を始めた後に読み取りが終わっても、入力を置き換えない。入れ替えるかは人が選ぶ
   const [held, setHeld] = useState(false)
   const [replaced, setReplaced] = useState(false)
+  // 「読み取った結果に戻す」(V1)を押した回数。入力を作り直すために Editor の key に入れる
+  const [resets, setResets] = useState(0)
   // 行が変わった描画のうちに直す(React の「前の描画の値を覚える」形。effect で直すと 1 回古い形で描く)
   const [seenRow, setSeenRow] = useState<string | undefined>(undefined)
   if (start?.row !== seenRow) {
@@ -156,12 +158,22 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
   const usable = replaced ? null : usableStored(start.row, stored, data.expense, data.paidFrom)
   return (
     <Editor
-      key={`${storeKey(mode)}:${row}`}
+      key={`${storeKey(mode)}:${row}:${resets}`}
       mode={mode}
       data={data}
       row={row}
       initial={usable ?? start.draft}
       restored={usable !== null}
+      onReset={
+        row === 'V1'
+          ? () => {
+              // 直した入力と端末に残した入力を捨て、V1 の初めの値(AI の結果)で入れ直す。AI は呼ばない(2026-11-30 ユーザー回答)
+              setReplaced(true)
+              setResets((n) => n + 1)
+              void del(storeKey(mode)).catch((e: unknown) => console.warn('draft delete failed', e))
+            }
+          : undefined
+      }
       onUseAi={
         keepV3
           ? () => {
@@ -222,6 +234,8 @@ function Editor(props: {
   restored: boolean
   /** V3 で入力中に読み取りが終わった。押すと AI の結果で入れ直す */
   onUseAi?: () => void
+  /** V1 の「読み取った結果に戻す」。押すと直した入力を捨てて AI の結果で入れ直す */
+  onReset?: () => void
   title: string
   back: Back
 }) {
@@ -357,6 +371,11 @@ function Editor(props: {
                 : undefined
           }
         >
+          {props.onReset && (
+            <button className="sbtn" type="button" disabled={busy} onClick={props.onReset}>
+              読み取った結果に戻す
+            </button>
+          )}
           {row === 'V3' && (
             <button className="sbtn" type="button" disabled={busy} onClick={() => reread.mutate()}>
               {reread.isPending ? '読み直しています…' : '読み直す'}
