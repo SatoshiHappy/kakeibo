@@ -114,6 +114,8 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
   // 「読み取った結果に戻す」(V1)を押した回数。入力を作り直すために Editor の key に入れる
   const [resets, setResets] = useState(0)
   const [resetFailed, setResetFailed] = useState(false)
+  // 何回目の押しの削除か(前の押しの削除が遅れて落ちても、後の押しの結果を上書きしない)
+  const resetSeq = useRef(0)
   // 行が変わった描画のうちに直す(React の「前の描画の値を覚える」形。effect で直すと 1 回古い形で描く)
   const [seenRow, setSeenRow] = useState<string | undefined>(undefined)
   if (start?.row !== seenRow) {
@@ -174,9 +176,10 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
               setReplaced(true)
               setResets((n) => n + 1)
               setResetFailed(false)
+              const n = ++resetSeq.current
               del(storeKey(mode)).catch((e: unknown) => {
                 console.warn('draft delete failed', e)
-                setResetFailed(true)
+                if (resetSeq.current === n) setResetFailed(true)
               })
             }
           : undefined
@@ -394,7 +397,7 @@ function Editor(props: {
       )}
       {props.restored && <p className="note">前に入れていた内容を戻しました。</p>}
       {props.resetFailed && (
-        <p className="note" role="alert">
+        <p className="errline" role="alert">
           端末に残した前の入力を消せませんでした。保存せずに閉じると、次に開いたとき前の入力が戻ることがあります。
         </p>
       )}

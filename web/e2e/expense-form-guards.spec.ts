@@ -187,8 +187,9 @@ test('V1 「読み取った結果に戻す」: 直した入力と端末に残し
       ),
     )
     .toBe(true)
-  // 消し終えるまでの間も口に頼んでいない
+  // 消し終えるまでの間も口に頼んでいない。消せたので知らせは出ない
   expect(asked).toEqual([])
+  await expect(page.getByRole('alert')).toHaveCount(0)
   await page.reload()
   await expect(page.getByLabel('店')).toHaveValue('AI の店')
   await expect(page.getByText('前に入れていた内容を戻しました。')).toHaveCount(0)
@@ -197,10 +198,12 @@ test('V1 「読み取った結果に戻す」: 直した入力と端末に残し
 })
 
 test('V1 「読み取った結果に戻す」で端末の入力を消せなかったら、AI の結果に戻したうえで、前の入力が戻りうることを知らせる', async ({ page }) => {
-  // 端末の置き場の削除だけを落とす(idb-keyval の del は IDBObjectStore の delete を使う)
+  // この画面の下書きの削除だけを落とす(idb-keyval の del は IDBObjectStore の delete を使う。ほかの鍵はそのまま消す)
   await page.addInitScript(() => {
-    IDBObjectStore.prototype.delete = function () {
-      throw new DOMException('fail', 'UnknownError')
+    const original = IDBObjectStore.prototype.delete
+    IDBObjectStore.prototype.delete = function (this: IDBObjectStore, key: IDBValidKey | IDBKeyRange) {
+      if (key === 'kakeibo-form:receipt-999012') throw new DOMException('fail', 'UnknownError')
+      return original.call(this, key)
     }
   })
   await page.goto('/capture')
@@ -227,10 +230,11 @@ test('V1 「読み取った結果に戻す」で端末の入力を消せなか�
   await page.route('**/api/receipts/999012/images/*', (route) => route.fulfill({ status: 404, json: { error: 'not_found' } }))
   await page.goto('/receipts/999012')
   await page.getByLabel('店').fill('直した店')
+  await expect(page.getByRole('alert')).toHaveCount(0)
   await page.getByRole('button', { name: '読み取った結果に戻す' }).click()
   await expect(page.getByRole('alert')).toHaveText('端末に残した前の入力を消せませんでした。保存せずに閉じると、次に開いたとき前の入力が戻ることがあります。')
   await expect(page.getByLabel('店')).toHaveValue('AI の店')
-  // もう一度押せる(押すたびに消し直す)
+  // もう一度押せる
   await expect(page.getByRole('button', { name: '読み取った結果に戻す' })).toBeEnabled()
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
