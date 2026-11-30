@@ -405,7 +405,7 @@ async function drain() {
     void refetchDrafts()
     // 読み取りは裏で進める。失敗は口が下書きに残し(表 R)、一覧に「読めなかった」と出る
     api
-      .request('POST /api/receipts/:id/read', { id }, { reread: false })
+      .request('POST /api/receipts/:id/read', { id })
       .catch((e: unknown) => console.error('receipt_read_failed', id, e))
       .finally(() => void refetchDrafts())
   }

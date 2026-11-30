@@ -9,7 +9,6 @@ export function presentReceipt(row: ReceiptRow, images: { position: number; stor
     id: row.id,
     uploadedAt: row.uploaded_at,
     read: readDisplay(row.ai_status, row.ai_requested_at, now),
-    attempt: row.ai_attempt,
     errorKind: row.ai_error_kind,
     result: row.ai_result ? aiResultOf(row.ai_result) : null,
     model: row.ai_model,

@@ -87,8 +87,6 @@ describe('表 D 送信待ちのレシートを送った結果', () => {
     await store.idle()
     expect(posts()).toBe(2)
     expect(request.mock.calls.filter(([k]) => k === 'POST /api/receipts/:id/read').map(([, p]) => (p as { id: number }).id)).toEqual([11, 12])
-    // 送った後の読みは自動の頼み方(読めたものは読み直さない = 表 RR の RR6)
-    expect(request.mock.calls.filter(([k]) => k === 'POST /api/receipts/:id/read').map(([, , b]) => b)).toEqual([{ reread: false }, { reread: false }])
     expect(left()).toEqual([])
   })
 

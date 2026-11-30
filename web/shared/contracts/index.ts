@@ -299,7 +299,7 @@ export const contracts = {
   },
   'GET /api/receipts/:id': { response: json(receiptDetail) },
   'GET /api/receipts/:id/images/:position': { response: { kind: 'body', contentType: 'image/jpeg' } },
-  'POST /api/receipts/:id/read': { body: input.readReceiptBody, response: json(receiptDetail) },
+  'POST /api/receipts/:id/read': { response: json(receiptDetail) },
   'DELETE /api/receipts/:id': { response: empty },
 
   'POST /api/statements': {
