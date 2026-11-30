@@ -247,12 +247,22 @@ function Editor(props: {
   const [adjOpen, setAdjOpen] = useState(false)
   const [errors, setErrors] = useState<string[]>([])
   // 「読み取った結果に戻す」: 通れば画面の側が入力を作り直す(この Editor は外れる)。端末の入力を消せなければ、入力はそのままで知らせる
+  // (押し直しても直らないので、手で直してもらう = 下の leave と同じ見方)。消す間は押せなくし(続けて押しても 1 回だけ)、
+  // 401 の前に入力を残す関数も止める(消した後に直した入力を書き戻さない)
+  const [resetting, setResetting] = useState(false)
+  const resettingRef = useRef(false)
   const reset = async (onReset: () => Promise<void>) => {
+    if (resettingRef.current) return
+    resettingRef.current = true
+    setResetting(true)
+    setErrors([])
     try {
       await onReset()
     } catch (e) {
       console.warn('draft delete failed', e)
-      setErrors(['読み取った結果に戻せませんでした。もう一度押してください。'])
+      resettingRef.current = false
+      setResetting(false)
+      setErrors(['端末に残した入力を消せないので、読み取った結果に戻せませんでした。違う所は手で直してください。'])
     }
   }
   const [confirm, setConfirm] = useState<'discard' | 'delete' | null>(null)
@@ -264,7 +274,7 @@ function Editor(props: {
     latest.current = draft
   }, [draft])
   useEffect(() => {
-    const off = api.registerDraftSaver(() => set(key, latest.current))
+    const off = api.registerDraftSaver(() => (resettingRef.current ? Promise.resolve() : set(key, latest.current)))
     return () => void off()
   }, [key])
 
@@ -356,7 +366,7 @@ function Editor(props: {
   const line = totalLine(t.total, printed)
   const catName = new Map(data.itemCategories.map((c) => [c.id, c.name]))
   const stockName = new Map(data.stockItems.map((s) => [s.id, s.name]))
-  const busy = save.isPending || remove.isPending || reread.isPending || unlink.isPending
+  const busy = save.isPending || remove.isPending || reread.isPending || unlink.isPending || resetting
 
   const right =
     mode.kind === 'receipt' ? (

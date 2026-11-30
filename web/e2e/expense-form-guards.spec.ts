@@ -172,6 +172,9 @@ test('V1 「読み取った結果に戻す」: 直した入力と端末に残し
   await expect(page.getByRole('heading', { name: /^商品\(1\)/ })).toBeVisible()
   expect(asked).toEqual([])
   await expect(page.getByText('前に入れていた内容を戻しました。')).toHaveCount(0)
+  // 落ち着いた後も口に頼んでいない
+  await page.waitForLoadState('networkidle')
+  expect(asked).toEqual([])
   // 端末に残した入力も消えている(開き直しても直した店に戻らない。消し終えてから入れ直すので、入れ直した直後に開き直してよい)
   await page.reload()
   await expect(page.getByLabel('店')).toHaveValue('AI の店')
