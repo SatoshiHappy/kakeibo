@@ -215,7 +215,7 @@ export type ReadFields = Pick<ExpenseDraft, 'storeName' | 'occurredOn' | 'items'
  */
 export function readFieldsOf(data: Pick<FormResponse, 'receipt' | 'itemCategories' | 'stockItems'>): ReadFields | null {
   const r = data.receipt
-  if (!r || r.read !== 'read' || r.result === null) return null
+  if (!r || !isRead(r) || r.result === null) return null
   const ai = r.result
   const cats = data.itemCategories
   const usable = new Set(cats.filter((c) => !c.retired).map((c) => c.id))
@@ -242,10 +242,13 @@ export function readFieldsOf(data: Pick<FormResponse, 'receipt' | 'itemCategorie
  * 「読み取った結果に戻す」を出すか(データと照合の表 RB)。出すのは、読めたレシートの確かめて保存(V1)と、
  * 読めたレシートのある支出を直す(V6)だけ。V3(読めなかった・手で入力する・入力中に読み終えて守っている間)には出さない
  */
-export function canResetToRead(row: 'V1' | 'V3' | 'V5' | 'V6', data: Pick<FormResponse, 'receipt' | 'itemCategories' | 'stockItems'>): boolean {
-  // 読めたかの判定は readFieldsOf の 1 か所(押しても何も起きないボタンを出さない)
-  return (row === 'V1' || row === 'V6') && readFieldsOf(data) !== null
+export function canResetToRead(row: 'V1' | 'V3' | 'V5' | 'V6', receipt: FormResponse['receipt']): boolean {
+  // 読めたかの判定は readFieldsOf と同じ isRead(押しても何も起きないボタンを出さない)
+  return (row === 'V1' || row === 'V6') && receipt !== null && isRead(receipt)
 }
+
+/** レシートが読めて、入力に使う AI の結果がある(readFieldsOf と canResetToRead の判定の 1 か所) */
+const isRead = (r: NonNullable<FormResponse['receipt']>) => r.read === 'read' && r.result !== null
 
 const MINUS = /^\s*[-−ー–]/
 
