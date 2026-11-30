@@ -142,7 +142,7 @@ function recordApi(page: Page) {
   return asked
 }
 
-test('RB1 確かめて保存(V1)の「読み取った結果に戻す」: 店・日付・商品・値引き外税を AI の結果に戻し、支払元は今のまま(AI は呼ばない)', async ({ page }) => {
+test('RB1 確かめて保存(V1)の「自動読み取り結果に戻す」: 店・日付・商品・値引き外税を AI の結果に戻し、支払元は今のまま(AI は呼ばない)', async ({ page }) => {
   await page.goto('/capture')
   await page.route('**/api/expense-form?receipt=999011', async (route) => {
     const real = (await (await route.fetch({ url: route.request().url().replace(/\?.*$/, '') })).json()) as Record<string, unknown>
@@ -157,7 +157,7 @@ test('RB1 確かめて保存(V1)の「読み取った結果に戻す」: 店・�
   await page.getByRole('button', { name: '商品を足す' }).click()
   await expect(page.getByRole('heading', { name: /^商品\(2\)/ })).toBeVisible()
   const asked = recordApi(page)
-  await page.getByRole('button', { name: '読み取った結果に戻す' }).click()
+  await page.getByRole('button', { name: '自動読み取り結果に戻す' }).click()
   await expect(page.getByLabel('店')).toHaveValue('AI の店')
   await expect(page.getByLabel('日付')).toHaveValue('2026-11-15')
   await expect(page.getByRole('heading', { name: /^商品\(1\)/ })).toBeVisible()
@@ -167,7 +167,7 @@ test('RB1 確かめて保存(V1)の「読み取った結果に戻す」: 店・�
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
-test('RB1 端末に残した入力から始めていても、「読み取った結果に戻す」で AI の結果に戻し、「前に入れていた内容を戻しました」を消す', async ({ page }) => {
+test('RB1 端末に残した入力から始めていても、「自動読み取り結果に戻す」で AI の結果に戻し、「前に入れていた内容を戻しました」を消す', async ({ page }) => {
   await page.goto('/capture')
   // 1 回だけ 401 を返す(表 K の K2 = 入力を端末に残してから読み込み直す)
   let unauthorized = false
@@ -191,13 +191,13 @@ test('RB1 端末に残した入力から始めていても、「読み取った�
   })
   await expect(page.getByText('前に入れていた内容を戻しました。')).toBeVisible({ timeout: 15_000 })
   await expect(page.getByLabel('店')).toHaveValue('直した店')
-  await page.getByRole('button', { name: '読み取った結果に戻す' }).click()
+  await page.getByRole('button', { name: '自動読み取り結果に戻す' }).click()
   await expect(page.getByLabel('店')).toHaveValue('AI の店')
   await expect(page.getByText('前に入れていた内容を戻しました。')).toHaveCount(0)
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
-test('RB2 支出を直す(V6)で読めたレシートがあれば「読み取った結果に戻す」で AI の結果に戻し、保存すると支出に入る', async ({ page }) => {
+test('RB2 支出を直す(V6)で読めたレシートがあれば「自動読み取り結果に戻す」で AI の結果に戻し、保存すると支出に入る', async ({ page }) => {
   await page.goto('/list')
   const origin = originOf(page)
   const created = await page.request.post('/api/expenses', {
@@ -223,7 +223,11 @@ test('RB2 支出を直す(V6)で読めたレシートがあれば「読み取っ
     await page.route('**/api/receipts/999013/images/*', (route) => route.fulfill({ status: 404, json: { error: 'not_found' } }))
     await page.goto(`/expenses/${id}`)
     await expect(page.getByLabel('店')).toHaveValue('E2E 直した店')
-    await page.getByRole('button', { name: '読み取った結果に戻す' }).click()
+    // 置き場は「削除」の下
+    const del = await page.getByRole('button', { name: '削除', exact: true }).boundingBox()
+    const reset = await page.getByRole('button', { name: '自動読み取り結果に戻す' }).boundingBox()
+    expect(reset && del && reset.y > del.y + del.height).toBe(true)
+    await page.getByRole('button', { name: '自動読み取り結果に戻す' }).click()
     await expect(page.getByLabel('店')).toHaveValue('AI の店')
     await expect(page.getByRole('button', { name: /^牛乳/ })).toBeVisible()
     await expect(page.getByLabel('支払元').locator('option:checked')).toHaveText('その他の家計')
@@ -237,7 +241,7 @@ test('RB2 支出を直す(V6)で読めたレシートがあれば「読み取っ
   }
 })
 
-test('RB3 支出を直す(V6)でレシートが無い・読めなかったなら「読み取った結果に戻す」を出さない', async ({ page }) => {
+test('RB3 支出を直す(V6)でレシートが無い・読めなかったなら「自動読み取り結果に戻す」を出さない', async ({ page }) => {
   await page.goto('/list')
   const origin = originOf(page)
   const created = await page.request.post('/api/expenses', {
@@ -257,7 +261,7 @@ test('RB3 支出を直す(V6)でレシートが無い・読めなかったなら
   try {
     await page.goto(`/expenses/${id}`)
     await expect(page.getByLabel('店')).toHaveValue('E2E レシート無し')
-    await expect(page.getByRole('button', { name: '読み取った結果に戻す' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '自動読み取り結果に戻す' })).toHaveCount(0)
     // 読めなかったレシートがある
     await page.route(`**/api/expense-form?expense=${id}`, async (route) => {
       const real = (await (await route.fetch()).json()) as Record<string, unknown>
@@ -267,7 +271,7 @@ test('RB3 支出を直す(V6)でレシートが無い・読めなかったなら
     await page.reload()
     await expect(page.getByLabel('店')).toHaveValue('E2E レシート無し')
     await expect(page.locator('.photos')).toBeVisible()
-    await expect(page.getByRole('button', { name: '読み取った結果に戻す' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '自動読み取り結果に戻す' })).toHaveCount(0)
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' })
     await deleteExpense(page, id, origin)

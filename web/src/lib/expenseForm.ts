@@ -210,7 +210,7 @@ export function startOf(mode: Mode, data: FormResponse, now = new Date(), manual
 export type ReadFields = Pick<ExpenseDraft, 'storeName' | 'occurredOn' | 'items' | 'adjustments'>
 
 /**
- * レシートの AI の結果から、AI が読んだ欄の入力を作る(V1 の初めの値と「読み取った結果に戻す」)。読めていなければ null。
+ * レシートの AI の結果から、AI が読んだ欄の入力を作る(V1 の初めの値と「自動読み取り結果に戻す」)。読めていなければ null。
  * 日付が無い・あり得ない日なら撮った日(日本時間)、使えない商品カテゴリは未分類
  */
 export function readFieldsOf(data: Pick<FormResponse, 'receipt' | 'itemCategories' | 'stockItems'>): ReadFields | null {
@@ -239,7 +239,7 @@ export function readFieldsOf(data: Pick<FormResponse, 'receipt' | 'itemCategorie
 }
 
 /**
- * 「読み取った結果に戻す」を出すか(データと照合の表 RB)。出すのは、読めたレシートの確かめて保存(V1)と、
+ * 「自動読み取り結果に戻す」を出すか(データと照合の表 RB)。出すのは、読めたレシートの確かめて保存(V1)と、
  * 読めたレシートのある支出を直す(V6)だけ。V3(読めなかった・手で入力する・入力中に読み終えて守っている間)には出さない
  */
 export function canResetToRead(row: 'V1' | 'V3' | 'V5' | 'V6', receipt: FormResponse['receipt']): boolean {

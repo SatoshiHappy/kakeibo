@@ -174,7 +174,7 @@ describe('表 V 確かめて保存の画面の始まり', () => {
   })
 })
 
-describe('表 RB 「読み取った結果に戻す」を出すか', () => {
+describe('表 RB 「自動読み取り結果に戻す」を出すか', () => {
   it('RB1 確かめて保存(V1)で読めたレシート → 出す', () => {
     expect(canResetToRead('V1', receipt({}))).toBe(true)
   })
@@ -195,7 +195,7 @@ describe('表 RB 「読み取った結果に戻す」を出すか', () => {
   })
 })
 
-describe('AI が読んだ欄(V1 の初めの値と「読み取った結果に戻す」)', () => {
+describe('AI が読んだ欄(V1 の初めの値と「自動読み取り結果に戻す」)', () => {
   it('店・日付・商品・値引き外税だけを作り、支払元は持たない(AI が読んだ決済方法は使わない = 表 PF の脚注)。読めていなければ null', () => {
     const read = readFieldsOf(withReceipt(receipt({})))
     expect(read && Object.keys(read).sort()).toEqual(['adjustments', 'items', 'occurredOn', 'storeName'])

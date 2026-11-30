@@ -74,7 +74,7 @@ test('下書き(読めなかった)を手で入れて保存 → 支出を直す 
 
     // 消すと下書きに戻る
     await page.goto(`/expenses/${r.expenseId}`)
-    await page.getByRole('button', { name: 'この支出を消す' }).click()
+    await page.getByRole('button', { name: '削除', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'この支出を消しますか?' })
     await expect(dialog.getByRole('button', { name: 'やめる' })).toBeFocused()
     await dialog.getByRole('button', { name: '消す' }).click()

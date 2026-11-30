@@ -233,9 +233,9 @@ function Editor(props: {
   const [open, setOpen] = useState<string | null>(row === 'V3' || row === 'V5' ? (props.initial.items[0]?.key ?? null) : null)
   const [adjOpen, setAdjOpen] = useState(false)
   const [errors, setErrors] = useState<string[]>([])
-  // 「読み取った結果に戻す」を押した(もう端末に残した入力ではないので、その知らせを消す)
+  // 「自動読み取り結果に戻す」を押した(もう端末に残した入力ではないので、その知らせを消す)
   const [resetDone, setResetDone] = useState(false)
-  // 「読み取った結果に戻す」(表 RB): AI が読んだ欄(店・日付・商品・値引き外税)を AI の結果に戻す。AI は呼ばない(2026-11-30 ユーザー回答)。
+  // 「自動読み取り結果に戻す」(表 RB): AI が読んだ欄(店・日付・商品・値引き外税)を AI の結果に戻す。AI は呼ばない(2026-11-30 ユーザー回答)。
   // AI が読んだ決済方法は使わない(表 PF の脚注)ので、支払元は今の入力のまま。ほかの直しと同じく入力を変えるだけ(保存するまで支出は変わらない。
   // 誤りの知らせもほかの直しと同じく次に保存を押すまで残す)
   const resetToRead = () => {
@@ -371,11 +371,6 @@ function Editor(props: {
                 : undefined
           }
         >
-          {canResetToRead(row, data.receipt) && (
-            <button className="sbtn" type="button" disabled={busy} onClick={resetToRead}>
-              読み取った結果に戻す
-            </button>
-          )}
           {row === 'V3' && (
             <button className="sbtn" type="button" disabled={busy} onClick={() => reread.mutate()}>
               {reread.isPending ? '読み直しています…' : '読み直す'}
@@ -487,7 +482,13 @@ function Editor(props: {
       )}
       {mode.kind === 'expense' && (
         <button className="sbtn dangerbtn" type="button" disabled={busy} onClick={() => setConfirm('delete')}>
-          この支出を消す
+          削除
+        </button>
+      )}
+      {/* 削除の下(2026-11-30 ユーザー指示。確かめて保存には削除が無いので同じ所) */}
+      {canResetToRead(row, data.receipt) && (
+        <button className="sbtn" type="button" disabled={busy} onClick={resetToRead}>
+          自動読み取り結果に戻す
         </button>
       )}
 
