@@ -121,7 +121,8 @@ const readReceipt = (id: number, expenseId: number | null) => ({
   result: {
     storeName: 'AI の店',
     purchasedOn: '2026-11-15',
-    paymentMethod: 'household_other',
+    // 画面で選ぶ支払元(その他の家計)と違う決済方法を読んだことにする(戻しても支払元が変わらないことを見分ける)
+    paymentMethod: 'rakuten_card',
     fromAssetId: null,
     items: [{ name: '牛乳', baseAmount: 238, taxRate: 8, itemCategoryId: 1, stockItemId: null, stockQuantity: null }],
     adjustments: [],
@@ -166,6 +167,36 @@ test('RB1 確かめて保存(V1)の「読み取った結果に戻す」: 店・�
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
+test('RB1 端末に残した入力から始めていても、「読み取った結果に戻す」で AI の結果に戻し、「前に入れていた内容を戻しました」を消す', async ({ page }) => {
+  await page.goto('/capture')
+  // 1 回だけ 401 を返す(表 K の K2 = 入力を端末に残してから読み込み直す)
+  let unauthorized = false
+  await page.route('**/api/expense-form?receipt=999015', async (route) => {
+    if (unauthorized) {
+      unauthorized = false
+      return route.fulfill({ status: 401, json: { error: 'unauthenticated' } })
+    }
+    const real = (await (await route.fetch({ url: route.request().url().replace(/\?.*$/, '') })).json()) as Record<string, unknown>
+    await route.fulfill({ json: { ...real, receipt: readReceipt(999015, null) } })
+  })
+  await page.route('**/api/receipts/999015/images/*', (route) => route.fulfill({ status: 404, json: { error: 'not_found' } }))
+  await page.goto('/receipts/999015')
+  await page.getByLabel('店').fill('直した店')
+  unauthorized = true
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+    window.dispatchEvent(new Event('visibilitychange'))
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+    window.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect(page.getByText('前に入れていた内容を戻しました。')).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByLabel('店')).toHaveValue('直した店')
+  await page.getByRole('button', { name: '読み取った結果に戻す' }).click()
+  await expect(page.getByLabel('店')).toHaveValue('AI の店')
+  await expect(page.getByText('前に入れていた内容を戻しました。')).toHaveCount(0)
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
 test('RB2 支出を直す(V6)で読めたレシートがあれば「読み取った結果に戻す」で AI の結果に戻し、保存すると支出に入る', async ({ page }) => {
   await page.goto('/list')
   const origin = originOf(page)
@@ -206,7 +237,7 @@ test('RB2 支出を直す(V6)で読めたレシートがあれば「読み取っ
   }
 })
 
-test('RB3 支出を直す(V6)でレシートが無ければ「読み取った結果に戻す」を出さない', async ({ page }) => {
+test('RB3 支出を直す(V6)でレシートが無い・読めなかったなら「読み取った結果に戻す」を出さない', async ({ page }) => {
   await page.goto('/list')
   const origin = originOf(page)
   const created = await page.request.post('/api/expenses', {
@@ -227,7 +258,18 @@ test('RB3 支出を直す(V6)でレシートが無ければ「読み取った結
     await page.goto(`/expenses/${id}`)
     await expect(page.getByLabel('店')).toHaveValue('E2E レシート無し')
     await expect(page.getByRole('button', { name: '読み取った結果に戻す' })).toHaveCount(0)
+    // 読めなかったレシートがある
+    await page.route(`**/api/expense-form?expense=${id}`, async (route) => {
+      const real = (await (await route.fetch()).json()) as Record<string, unknown>
+      await route.fulfill({ json: { ...real, receipt: { ...readReceipt(999014, id), read: 'failed', errorKind: 'other', result: null } } })
+    })
+    await page.route('**/api/receipts/999014/images/*', (route) => route.fulfill({ status: 404, json: { error: 'not_found' } }))
+    await page.reload()
+    await expect(page.getByLabel('店')).toHaveValue('E2E レシート無し')
+    await expect(page.locator('.photos')).toBeVisible()
+    await expect(page.getByRole('button', { name: '読み取った結果に戻す' })).toHaveCount(0)
   } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
     await deleteExpense(page, id, origin)
   }
 })

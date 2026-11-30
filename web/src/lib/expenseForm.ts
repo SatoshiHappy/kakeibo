@@ -206,7 +206,7 @@ export function startOf(mode: Mode, data: FormResponse, now = new Date(), manual
   }
 }
 
-/** AI が読んだ欄(店・日付・商品・値引き外税)。支払元は AI が読まない(表 PF の脚注) */
+/** AI が読んだ欄のうち入力に使うもの(店・日付・商品・値引き外税)。AI が読んだ決済方法は使わない(表 PF の脚注)ので支払元は含めない */
 export type ReadFields = Pick<ExpenseDraft, 'storeName' | 'occurredOn' | 'items' | 'adjustments'>
 
 /**
@@ -242,8 +242,9 @@ export function readFieldsOf(data: Pick<FormResponse, 'receipt' | 'itemCategorie
  * 「読み取った結果に戻す」を出すか(データと照合の表 RB)。出すのは、読めたレシートの確かめて保存(V1)と、
  * 読めたレシートのある支出を直す(V6)だけ。V3(読めなかった・手で入力する・入力中に読み終えて守っている間)には出さない
  */
-export function canResetToRead(row: 'V1' | 'V3' | 'V5' | 'V6', receipt: FormResponse['receipt']): boolean {
-  return (row === 'V1' || row === 'V6') && receipt !== null && receipt.read === 'read' && receipt.result !== null
+export function canResetToRead(row: 'V1' | 'V3' | 'V5' | 'V6', data: Pick<FormResponse, 'receipt' | 'itemCategories' | 'stockItems'>): boolean {
+  // 読めたかの判定は readFieldsOf の 1 か所(押しても何も起きないボタンを出さない)
+  return (row === 'V1' || row === 'V6') && readFieldsOf(data) !== null
 }
 
 const MINUS = /^\s*[-−ー–]/
