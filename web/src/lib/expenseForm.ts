@@ -167,7 +167,6 @@ function aiStock(i: AiRead['items'][number], stock: StockChoice[]): Pick<ItemDra
 
 /** 表 V(V8 を除く)。manual = 読み取り中に「待たずに手で入力する」を押した */
 export function startOf(mode: Mode, data: FormResponse, now = new Date(), manual = false): Start {
-  const cats = data.itemCategories
   if (mode.kind === 'new') return { row: 'V5', draft: blank(jstDate(now), data) }
   if (mode.kind === 'expense') {
     const e = must(data.expense, '支出の画面の応答は支出を持つ')
@@ -198,32 +197,53 @@ export function startOf(mode: Mode, data: FormResponse, now = new Date(), manual
   if (r.expenseId !== null) return { row: 'V4', to: `/expenses/${r.expenseId}` }
   const uploadedOn = jstDate(new Date(r.uploadedAt))
   if (r.read === 'reading' && !manual) return { row: 'V2' }
-  if (r.read !== 'read' || r.result === null) return { row: 'V3', draft: blank(uploadedOn, data) }
+  const read = readFieldsOf(data)
+  if (read === null) return { row: 'V3', draft: blank(uploadedOn, data) }
+  return {
+    row: 'V1',
+    // AI が読んだ決済方法は使わない(表 PF の脚注: 新しい支出はいつも楽天カード)
+    draft: { clientRequestId: newKey(), ...defaultPaidFrom(data.paidFrom), ...read },
+  }
+}
+
+/** AI が読んだ欄(店・日付・商品・値引き外税)。支払元は AI が読まない(表 PF の脚注) */
+export type ReadFields = Pick<ExpenseDraft, 'storeName' | 'occurredOn' | 'items' | 'adjustments'>
+
+/**
+ * レシートの AI の結果から、AI が読んだ欄の入力を作る(V1 の初めの値と「読み取った結果に戻す」)。読めていなければ null。
+ * 日付が無い・あり得ない日なら撮った日(日本時間)、使えない商品カテゴリは未分類
+ */
+export function readFieldsOf(data: Pick<FormResponse, 'receipt' | 'itemCategories' | 'stockItems'>): ReadFields | null {
+  const r = data.receipt
+  if (!r || r.read !== 'read' || r.result === null) return null
   const ai = r.result
+  const cats = data.itemCategories
   const usable = new Set(cats.filter((c) => !c.retired).map((c) => c.id))
   const fallback = uncategorizedId(cats)
   return {
-    row: 'V1',
-    draft: {
-      clientRequestId: newKey(),
-      storeName: ai.storeName,
-      occurredOn: ai.purchasedOn !== null && isRealDate(ai.purchasedOn) ? ai.purchasedOn : uploadedOn,
-      // AI が読んだ決済方法は使わない(表 PF の脚注: 新しい支出はいつも楽天カード)
-      ...defaultPaidFrom(data.paidFrom),
-      items:
-        ai.items.length === 0
-          ? [blankItem(fallback)]
-          : ai.items.map((i) => ({
-              key: newKey(),
-              name: i.name,
-              itemCategoryId: usable.has(i.itemCategoryId) ? i.itemCategoryId : fallback,
-              taxRate: i.taxRate,
-              baseAmount: String(i.baseAmount),
-              ...aiStock(i, data.stockItems),
-            })),
-      adjustments: ai.adjustments.map((a) => ({ key: newKey(), kind: a.kind, taxRate: a.taxRate, amount: String(a.amount) })),
-    },
+    storeName: ai.storeName,
+    occurredOn: ai.purchasedOn !== null && isRealDate(ai.purchasedOn) ? ai.purchasedOn : jstDate(new Date(r.uploadedAt)),
+    items:
+      ai.items.length === 0
+        ? [blankItem(fallback)]
+        : ai.items.map((i) => ({
+            key: newKey(),
+            name: i.name,
+            itemCategoryId: usable.has(i.itemCategoryId) ? i.itemCategoryId : fallback,
+            taxRate: i.taxRate,
+            baseAmount: String(i.baseAmount),
+            ...aiStock(i, data.stockItems),
+          })),
+    adjustments: ai.adjustments.map((a) => ({ key: newKey(), kind: a.kind, taxRate: a.taxRate, amount: String(a.amount) })),
   }
+}
+
+/**
+ * 「読み取った結果に戻す」を出すか(データと照合の表 RB)。出すのは、読めたレシートの確かめて保存(V1)と、
+ * 読めたレシートのある支出を直す(V6)だけ。V3(読めなかった・手で入力する・入力中に読み終えて守っている間)には出さない
+ */
+export function canResetToRead(row: 'V1' | 'V3' | 'V5' | 'V6', receipt: FormResponse['receipt']): boolean {
+  return (row === 'V1' || row === 'V6') && receipt !== null && receipt.read === 'read' && receipt.result !== null
 }
 
 const MINUS = /^\s*[-−ー–]/

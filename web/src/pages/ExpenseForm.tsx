@@ -13,6 +13,8 @@ import { Screen, TopBar } from '../components/Shell'
 import { ApiError, BAR_ERROR_TEXT, shownInBar, pathOf } from '../lib/api'
 import {
   adjustmentSummary,
+  canResetToRead,
+  readFieldsOf,
   blankItem,
   flipSign,
   isNegativeYen,
@@ -111,11 +113,6 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
   // 読めなかった・手で入力する(V3)で入力を始めた後に読み取りが終わっても、入力を置き換えない。入れ替えるかは人が選ぶ
   const [held, setHeld] = useState(false)
   const [replaced, setReplaced] = useState(false)
-  // 「読み取った結果に戻す」(V1)を押した回数。入力を作り直すために Editor の key に入れる
-  const [resets, setResets] = useState(0)
-  const [resetFailed, setResetFailed] = useState(false)
-  // 何回目の押しの削除か(前の押しの削除が遅れて落ちても、後の押しの結果を上書きしない)
-  const resetSeq = useRef(0)
   // 行が変わった描画のうちに直す(React の「前の描画の値を覚える」形。effect で直すと 1 回古い形で描く)
   const [seenRow, setSeenRow] = useState<string | undefined>(undefined)
   if (start?.row !== seenRow) {
@@ -161,29 +158,12 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
   const usable = replaced ? null : usableStored(start.row, stored, data.expense, data.paidFrom)
   return (
     <Editor
-      key={`${storeKey(mode)}:${row}:${resets}`}
+      key={`${storeKey(mode)}:${row}`}
       mode={mode}
       data={data}
       row={row}
       initial={usable ?? start.draft}
       restored={usable !== null}
-      resetFailed={resetFailed}
-      onReset={
-        row === 'V1'
-          ? () => {
-              // 直した入力を捨て、V1 の初めの値(AI の結果)ですぐ入れ直し、端末に残した入力を裏で消す。AI は呼ばない(2026-11-30 ユーザー回答)。
-              // 消す途中に 401 で入力を残しても、残すのは入れ直した値なので食い違わない。消せなければ知らせる(保存・捨てるでも消える)
-              setReplaced(true)
-              setResets((n) => n + 1)
-              setResetFailed(false)
-              const n = ++resetSeq.current
-              del(storeKey(mode)).catch((e: unknown) => {
-                console.warn('draft delete failed', e)
-                if (resetSeq.current === n) setResetFailed(true)
-              })
-            }
-          : undefined
-      }
       onUseAi={
         keepV3
           ? () => {
@@ -244,10 +224,6 @@ function Editor(props: {
   restored: boolean
   /** V3 で入力中に読み取りが終わった。押すと AI の結果で入れ直す */
   onUseAi?: () => void
-  /** V1 の「読み取った結果に戻す」。押すと直した入力を捨てて AI の結果で入れ直す */
-  onReset?: () => void
-  /** 端末に残した前の入力を消せなかった(「読み取った結果に戻す」の後) */
-  resetFailed: boolean
   title: string
   back: Back
 }) {
@@ -257,6 +233,14 @@ function Editor(props: {
   const [open, setOpen] = useState<string | null>(row === 'V3' || row === 'V5' ? (props.initial.items[0]?.key ?? null) : null)
   const [adjOpen, setAdjOpen] = useState(false)
   const [errors, setErrors] = useState<string[]>([])
+  // 「読み取った結果に戻す」(表 RB): AI が読んだ欄(店・日付・商品・値引き外税)を AI の結果に戻す。AI は呼ばない(2026-11-30 ユーザー回答)。
+  // 支払元は AI が読まないので今の入力のまま。ほかの直しと同じく入力を変えるだけ(保存するまで支出は変わらない)
+  const resetToRead = () => {
+    const read = readFieldsOf(data)
+    if (!read) return
+    setDraft((d) => ({ ...d, ...read }))
+    setOpen(null)
+  }
   const [confirm, setConfirm] = useState<'discard' | 'delete' | null>(null)
   const key = storeKey(mode)
 
@@ -383,8 +367,8 @@ function Editor(props: {
                 : undefined
           }
         >
-          {props.onReset && (
-            <button className="sbtn" type="button" disabled={busy} onClick={props.onReset}>
+          {canResetToRead(row, data.receipt) && (
+            <button className="sbtn" type="button" disabled={busy} onClick={resetToRead}>
               読み取った結果に戻す
             </button>
           )}
@@ -396,11 +380,6 @@ function Editor(props: {
         </Photos>
       )}
       {props.restored && <p className="note">前に入れていた内容を戻しました。</p>}
-      {props.resetFailed && (
-        <p className="errline" role="alert">
-          端末に残した前の入力を消せませんでした。保存せずに閉じると、次に開いたとき前の入力が戻ることがあります。
-        </p>
-      )}
       {props.onUseAi && (
         <p className="note" role="status">
           AI の読み取りが終わりました。入力はそのままです。{' '}

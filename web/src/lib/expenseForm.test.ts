@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   adjustmentSummary,
+  canResetToRead,
+  readFieldsOf,
   flipSign,
   isNegativeYen,
   parseYen,
@@ -169,6 +171,42 @@ describe('表 V 確かめて保存の画面の始まり', () => {
   it('V7: 明細データから作った支出(未登録の支出と手数料の支出)は入力を出さない(商品カテゴリだけ直す画面)', () => {
     const expense = { id: 9, origin: 'statement_purchase' as const, statementRows: [], receiptId: null, occurredOn: '2026-11-02', storeName: 'x', paymentMethod: 'rakuten_card', fromAssetId: null, items: [], adjustments: [], amount: 0, updatedAt: '2026-11-02T00:00:00Z' }
     expect(startOf({ kind: 'expense', expenseId: 9 }, { ...base, expense }, NOW).row).toBe('V7')
+  })
+})
+
+describe('表 RB 「読み取った結果に戻す」を出すか', () => {
+  it('RB1 確かめて保存(V1)で読めたレシート → 出す', () => {
+    expect(canResetToRead('V1', receipt({}))).toBe(true)
+  })
+  it('RB2 支出を直す(V6)で読めたレシートがある → 出す', () => {
+    expect(canResetToRead('V6', receipt({ expenseId: 9 }))).toBe(true)
+  })
+  it('RB3 支出を直す(V6)でレシートが無い・読めていない(読めなかった・時間切れ・読み取り中・結果が無い)→ 出さない', () => {
+    expect(canResetToRead('V6', null)).toBe(false)
+    for (const read of ['failed', 'timed_out', 'reading'] as const) expect(canResetToRead('V6', receipt({ read, result: null }))).toBe(false)
+    expect(canResetToRead('V6', receipt({ result: null }))).toBe(false)
+  })
+  it('RB4 V3(読めなかった・手で入力する・入力中に読み終えて守っている間)→ 出さない(読めた結果があっても)', () => {
+    expect(canResetToRead('V3', receipt({}))).toBe(false)
+    expect(canResetToRead('V3', receipt({ read: 'failed', result: null }))).toBe(false)
+  })
+  it('RB5 手入力(V5)→ 出さない', () => {
+    expect(canResetToRead('V5', null)).toBe(false)
+  })
+})
+
+describe('AI が読んだ欄(V1 の初めの値と「読み取った結果に戻す」)', () => {
+  it('店・日付・商品・値引き外税だけを作り、支払元は持たない(AI が読まない)。読めていなければ null', () => {
+    const read = readFieldsOf(withReceipt(receipt({})))
+    expect(read && Object.keys(read).sort()).toEqual(['adjustments', 'items', 'occurredOn', 'storeName'])
+    expect(read?.storeName).toBe('まるや')
+    expect(read?.items.map((i) => [i.name, i.itemCategoryId])).toEqual([
+      ['牛乳', 1],
+      ['ランチ', 19],
+      ['謎', 19],
+    ])
+    expect(readFieldsOf(base)).toBeNull()
+    expect(readFieldsOf(withReceipt(receipt({ read: 'failed', result: null })))).toBeNull()
   })
 })
 
