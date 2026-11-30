@@ -148,6 +148,8 @@ test('V1 「読み取った結果に戻す」: 直した入力と端末に残し
   await page.goto('/receipts/999011')
   await expect(page.getByLabel('店')).toHaveValue('AI の店')
   await page.getByLabel('店').fill('直した店')
+  await page.getByRole('button', { name: '商品を足す' }).click()
+  await expect(page.getByRole('heading', { name: /^商品\(2\)/ })).toBeVisible()
   // 直した入力が端末に残った状態を作る: 読み込みが 401 → 入力を残して読み込み直す → 残した入力から始める
   unauthorized = true
   await page.evaluate(() => {
@@ -158,13 +160,59 @@ test('V1 「読み取った結果に戻す」: 直した入力と端末に残し
   })
   await expect(page.getByText('前に入れていた内容を戻しました。')).toBeVisible({ timeout: 15_000 })
   await expect(page.getByLabel('店')).toHaveValue('直した店')
+  await expect(page.getByRole('heading', { name: /^商品\(2\)/ })).toBeVisible()
+  // 押した後は口に頼まない(AI を呼ばない・読み込み直さない。入れ直した入力が写真を描き直すのは除く)
+  const asked: string[] = []
+  page.on('request', (r) => {
+    const path = new URL(r.url()).pathname
+    if (path.startsWith('/api/') && !path.includes('/images/')) asked.push(`${r.method()} ${path}`)
+  })
   await page.getByRole('button', { name: '読み取った結果に戻す' }).click()
   await expect(page.getByLabel('店')).toHaveValue('AI の店')
+  await expect(page.getByRole('heading', { name: /^商品\(1\)/ })).toBeVisible()
+  expect(asked).toEqual([])
   await expect(page.getByText('前に入れていた内容を戻しました。')).toHaveCount(0)
-  // 端末に残した入力も消えている(開き直しても直した店に戻らない)
+  // 端末に残した入力も消えている(開き直しても直した店に戻らない。消し終えてから入れ直すので、入れ直した直後に開き直してよい)
   await page.reload()
   await expect(page.getByLabel('店')).toHaveValue('AI の店')
   await expect(page.getByText('前に入れていた内容を戻しました。')).toHaveCount(0)
   expect(reads).toEqual([])
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
+test('V1 「読み取った結果に戻す」で端末の入力を消せなかったら、入力はそのままで知らせる', async ({ page }) => {
+  // 端末の置き場の削除だけを落とす(idb-keyval の del は IDBObjectStore の delete を使う)
+  await page.addInitScript(() => {
+    IDBObjectStore.prototype.delete = function () {
+      throw new DOMException('fail', 'UnknownError')
+    }
+  })
+  await page.goto('/capture')
+  const receipt = {
+    id: 999012,
+    uploadedAt: '2026-11-16T00:00:00Z',
+    read: 'read',
+    result: {
+      storeName: 'AI の店',
+      purchasedOn: '2026-11-15',
+      paymentMethod: 'household_other',
+      fromAssetId: null,
+      items: [{ name: '牛乳', baseAmount: 238, taxRate: 8, itemCategoryId: 1, stockItemId: null, stockQuantity: null }],
+      adjustments: [],
+      printedTotal: 238,
+    },
+    expenseId: null,
+    images: [{ position: 1, stored: true }],
+  }
+  await page.route('**/api/expense-form?receipt=999012', async (route) => {
+    const real = (await (await route.fetch({ url: route.request().url().replace(/\?.*$/, '') })).json()) as Record<string, unknown>
+    await route.fulfill({ json: { ...real, receipt } })
+  })
+  await page.route('**/api/receipts/999012/images/*', (route) => route.fulfill({ status: 404, json: { error: 'not_found' } }))
+  await page.goto('/receipts/999012')
+  await page.getByLabel('店').fill('直した店')
+  await page.getByRole('button', { name: '読み取った結果に戻す' }).click()
+  await expect(page.getByRole('alert')).toContainText('読み取った結果に戻せませんでした')
+  await expect(page.getByLabel('店')).toHaveValue('直した店')
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })

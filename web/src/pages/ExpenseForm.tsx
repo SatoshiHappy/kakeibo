@@ -166,11 +166,12 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
       restored={usable !== null}
       onReset={
         row === 'V1'
-          ? () => {
-              // 直した入力と端末に残した入力を捨て、V1 の初めの値(AI の結果)で入れ直す。AI は呼ばない(2026-11-30 ユーザー回答)
+          ? async () => {
+              // 直した入力と端末に残した入力を捨て、V1 の初めの値(AI の結果)で入れ直す。AI は呼ばない(2026-11-30 ユーザー回答)。
+              // 端末の入力を消し終えてから入れ直す(消す前に閉じると、次に開いたとき直した入力が戻る)。消せなければ入力はそのままで、Editor が知らせる
+              await del(storeKey(mode))
               setReplaced(true)
               setResets((n) => n + 1)
-              void del(storeKey(mode)).catch((e: unknown) => console.warn('draft delete failed', e))
             }
           : undefined
       }
@@ -234,8 +235,8 @@ function Editor(props: {
   restored: boolean
   /** V3 で入力中に読み取りが終わった。押すと AI の結果で入れ直す */
   onUseAi?: () => void
-  /** V1 の「読み取った結果に戻す」。押すと直した入力を捨てて AI の結果で入れ直す */
-  onReset?: () => void
+  /** V1 の「読み取った結果に戻す」。押すと直した入力を捨てて AI の結果で入れ直す(端末の入力を消せなければ reject) */
+  onReset?: () => Promise<void>
   title: string
   back: Back
 }) {
@@ -245,6 +246,15 @@ function Editor(props: {
   const [open, setOpen] = useState<string | null>(row === 'V3' || row === 'V5' ? (props.initial.items[0]?.key ?? null) : null)
   const [adjOpen, setAdjOpen] = useState(false)
   const [errors, setErrors] = useState<string[]>([])
+  // 「読み取った結果に戻す」: 通れば画面の側が入力を作り直す(この Editor は外れる)。端末の入力を消せなければ、入力はそのままで知らせる
+  const reset = async (onReset: () => Promise<void>) => {
+    try {
+      await onReset()
+    } catch (e) {
+      console.warn('draft delete failed', e)
+      setErrors(['読み取った結果に戻せませんでした。もう一度押してください。'])
+    }
+  }
   const [confirm, setConfirm] = useState<'discard' | 'delete' | null>(null)
   const key = storeKey(mode)
 
@@ -372,7 +382,7 @@ function Editor(props: {
           }
         >
           {props.onReset && (
-            <button className="sbtn" type="button" disabled={busy} onClick={props.onReset}>
+            <button className="sbtn" type="button" disabled={busy} onClick={() => void reset(must(props.onReset, '押せるのは onReset があるときだけ'))}>
               読み取った結果に戻す
             </button>
           )}
