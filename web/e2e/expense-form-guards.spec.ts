@@ -172,10 +172,23 @@ test('V1 「読み取った結果に戻す」: 直した入力と端末に残し
   await expect(page.getByRole('heading', { name: /^商品\(1\)/ })).toBeVisible()
   expect(asked).toEqual([])
   await expect(page.getByText('前に入れていた内容を戻しました。')).toHaveCount(0)
-  // 落ち着いた後も口に頼んでいない
-  await page.waitForLoadState('networkidle')
+  // 端末に残した入力も裏で消える(消え終わるのを待ってから開き直す。開き直しても直した店に戻らない)
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            const open = indexedDB.open('keyval-store')
+            open.onsuccess = () => {
+              const get = open.result.transaction('keyval').objectStore('keyval').get('kakeibo-form:receipt-999011')
+              get.onsuccess = () => resolve(get.result === undefined)
+            }
+          }),
+      ),
+    )
+    .toBe(true)
+  // 消し終えるまでの間も口に頼んでいない
   expect(asked).toEqual([])
-  // 端末に残した入力も消えている(開き直しても直した店に戻らない。消し終えてから入れ直すので、入れ直した直後に開き直してよい)
   await page.reload()
   await expect(page.getByLabel('店')).toHaveValue('AI の店')
   await expect(page.getByText('前に入れていた内容を戻しました。')).toHaveCount(0)
@@ -183,7 +196,7 @@ test('V1 「読み取った結果に戻す」: 直した入力と端末に残し
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
-test('V1 「読み取った結果に戻す」で端末の入力を消せなかったら、入力はそのままで知らせる', async ({ page }) => {
+test('V1 「読み取った結果に戻す」で端末の入力を消せなかったら、AI の結果に戻したうえで、前の入力が戻りうることを知らせる', async ({ page }) => {
   // 端末の置き場の削除だけを落とす(idb-keyval の del は IDBObjectStore の delete を使う)
   await page.addInitScript(() => {
     IDBObjectStore.prototype.delete = function () {
@@ -215,7 +228,9 @@ test('V1 「読み取った結果に戻す」で端末の入力を消せなか�
   await page.goto('/receipts/999012')
   await page.getByLabel('店').fill('直した店')
   await page.getByRole('button', { name: '読み取った結果に戻す' }).click()
-  await expect(page.getByRole('alert')).toContainText('読み取った結果に戻せませんでした')
-  await expect(page.getByLabel('店')).toHaveValue('直した店')
+  await expect(page.getByRole('alert')).toHaveText('端末に残した前の入力を消せませんでした。保存せずに閉じると、次に開いたとき前の入力が戻ることがあります。')
+  await expect(page.getByLabel('店')).toHaveValue('AI の店')
+  // もう一度押せる(押すたびに消し直す)
+  await expect(page.getByRole('button', { name: '読み取った結果に戻す' })).toBeEnabled()
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })

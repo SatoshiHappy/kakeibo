@@ -113,6 +113,7 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
   const [replaced, setReplaced] = useState(false)
   // 「読み取った結果に戻す」(V1)を押した回数。入力を作り直すために Editor の key に入れる
   const [resets, setResets] = useState(0)
+  const [resetFailed, setResetFailed] = useState(false)
   // 行が変わった描画のうちに直す(React の「前の描画の値を覚える」形。effect で直すと 1 回古い形で描く)
   const [seenRow, setSeenRow] = useState<string | undefined>(undefined)
   if (start?.row !== seenRow) {
@@ -164,14 +165,19 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
       row={row}
       initial={usable ?? start.draft}
       restored={usable !== null}
+      resetFailed={resetFailed}
       onReset={
         row === 'V1'
-          ? async () => {
-              // 直した入力と端末に残した入力を捨て、V1 の初めの値(AI の結果)で入れ直す。AI は呼ばない(2026-11-30 ユーザー回答)。
-              // 端末の入力を消し終えてから入れ直す(消す前に閉じると、次に開いたとき直した入力が戻る)。消せなければ入力はそのままで、Editor が知らせる
-              await del(storeKey(mode))
+          ? () => {
+              // 直した入力を捨て、V1 の初めの値(AI の結果)ですぐ入れ直し、端末に残した入力を裏で消す。AI は呼ばない(2026-11-30 ユーザー回答)。
+              // 消す途中に 401 で入力を残しても、残すのは入れ直した値なので食い違わない。消せなければ知らせる(保存・捨てるでも消える)
               setReplaced(true)
               setResets((n) => n + 1)
+              setResetFailed(false)
+              del(storeKey(mode)).catch((e: unknown) => {
+                console.warn('draft delete failed', e)
+                setResetFailed(true)
+              })
             }
           : undefined
       }
@@ -235,8 +241,10 @@ function Editor(props: {
   restored: boolean
   /** V3 で入力中に読み取りが終わった。押すと AI の結果で入れ直す */
   onUseAi?: () => void
-  /** V1 の「読み取った結果に戻す」。押すと直した入力を捨てて AI の結果で入れ直す(端末の入力を消せなければ reject) */
-  onReset?: () => Promise<void>
+  /** V1 の「読み取った結果に戻す」。押すと直した入力を捨てて AI の結果で入れ直す */
+  onReset?: () => void
+  /** 端末に残した前の入力を消せなかった(「読み取った結果に戻す」の後) */
+  resetFailed: boolean
   title: string
   back: Back
 }) {
@@ -246,25 +254,6 @@ function Editor(props: {
   const [open, setOpen] = useState<string | null>(row === 'V3' || row === 'V5' ? (props.initial.items[0]?.key ?? null) : null)
   const [adjOpen, setAdjOpen] = useState(false)
   const [errors, setErrors] = useState<string[]>([])
-  // 「読み取った結果に戻す」: 通れば画面の側が入力を作り直す(この Editor は外れる)。端末の入力を消せなければ、入力はそのままで知らせる
-  // (押し直しても直らないので、手で直してもらう = 下の leave と同じ見方)。消す間は押せなくし(続けて押しても 1 回だけ)、
-  // 401 の前に入力を残す関数も止める(消した後に直した入力を書き戻さない)
-  const [resetting, setResetting] = useState(false)
-  const resettingRef = useRef(false)
-  const reset = async (onReset: () => Promise<void>) => {
-    if (resettingRef.current) return
-    resettingRef.current = true
-    setResetting(true)
-    setErrors([])
-    try {
-      await onReset()
-    } catch (e) {
-      console.warn('draft delete failed', e)
-      resettingRef.current = false
-      setResetting(false)
-      setErrors(['端末に残した入力を消せないので、読み取った結果に戻せませんでした。違う所は手で直してください。'])
-    }
-  }
   const [confirm, setConfirm] = useState<'discard' | 'delete' | null>(null)
   const key = storeKey(mode)
 
@@ -274,7 +263,7 @@ function Editor(props: {
     latest.current = draft
   }, [draft])
   useEffect(() => {
-    const off = api.registerDraftSaver(() => (resettingRef.current ? Promise.resolve() : set(key, latest.current)))
+    const off = api.registerDraftSaver(() => set(key, latest.current))
     return () => void off()
   }, [key])
 
@@ -366,7 +355,7 @@ function Editor(props: {
   const line = totalLine(t.total, printed)
   const catName = new Map(data.itemCategories.map((c) => [c.id, c.name]))
   const stockName = new Map(data.stockItems.map((s) => [s.id, s.name]))
-  const busy = save.isPending || remove.isPending || reread.isPending || unlink.isPending || resetting
+  const busy = save.isPending || remove.isPending || reread.isPending || unlink.isPending
 
   const right =
     mode.kind === 'receipt' ? (
@@ -392,7 +381,7 @@ function Editor(props: {
           }
         >
           {props.onReset && (
-            <button className="sbtn" type="button" disabled={busy} onClick={() => void reset(must(props.onReset, '押せるのは onReset があるときだけ'))}>
+            <button className="sbtn" type="button" disabled={busy} onClick={props.onReset}>
               読み取った結果に戻す
             </button>
           )}
@@ -404,6 +393,11 @@ function Editor(props: {
         </Photos>
       )}
       {props.restored && <p className="note">前に入れていた内容を戻しました。</p>}
+      {props.resetFailed && (
+        <p className="note" role="alert">
+          端末に残した前の入力を消せませんでした。保存せずに閉じると、次に開いたとき前の入力が戻ることがあります。
+        </p>
+      )}
       {props.onUseAi && (
         <p className="note" role="status">
           AI の読み取りが終わりました。入力はそのままです。{' '}
