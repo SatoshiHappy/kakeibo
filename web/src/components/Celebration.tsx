@@ -4,15 +4,16 @@
 // 動きを減らす設定の端末では、揺れ・光の点滅・ハート・キラキラを出さず、絵と文字だけを出す(styles.css の .celebrate)
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { pathOf } from '../lib/api'
+import { must } from '../../shared/must'
 
 export const CELEBRATION_TEXT = '目指せ！けっこん貯金！！'
 /** 出している時間。CSS の全体の出入りの長さも、この値を --life で受ける */
 const LIFE_MS = 3600
 const PHOTO = pathOf('GET /api/celebration/photo', {})
 
-const pick = <T,>(xs: readonly [T, ...T[]], i: number): T => xs[i % xs.length] ?? xs[0]
 const HEART_COLORS = ['var(--party-roof)', 'var(--party-roof-dark)', 'var(--party-pink)', 'var(--party-orange)', 'var(--party-glass)'] as const
 const ms = (n: number) => `${n}ms`
+const heartColor = (i: number) => must(HEART_COLORS[i % HEART_COLORS.length], '剰余は色の数より小さい')
 
 /** 下から昇るハート(位置・大きさ・遅れは番号から決める = 描くたびに変わらない) */
 const FLOAT = Array.from({ length: 30 }, (_, i) => ({
@@ -21,7 +22,7 @@ const FLOAT = Array.from({ length: 30 }, (_, i) => ({
   '--sway': `${((i % 5) - 2) * 14}px`,
   '--dur': ms(2600 + (i % 4) * 250),
   '--delay': ms((i % 10) * 110),
-  '--color': pick(HEART_COLORS, i),
+  '--color': heartColor(i),
 }))
 /** 2 人のところから 2 回はじけるハート(文字と写真を叩きつけた時) */
 const BURST = [
@@ -31,7 +32,7 @@ const BURST = [
   Array.from({ length: n }, (_, i) => {
     const a = (i / n) * 2 * Math.PI
     const d = 130 + (i % 3) * 35
-    return { '--dx': `${Math.round(Math.cos(a) * d)}px`, '--dy': `${Math.round(Math.sin(a) * d)}px`, '--delay': ms(delay), '--color': pick(HEART_COLORS, i) }
+    return { '--dx': `${Math.round(Math.cos(a) * d)}px`, '--dy': `${Math.round(Math.sin(a) * d)}px`, '--delay': ms(delay), '--color': heartColor(i) }
   }),
 )
 /** 玉ボケ(ゆっくりまたたく) */
@@ -107,10 +108,7 @@ export function Celebration({ count }: { count: number }) {
     if (count === 0 || !el) return
     if (!el.matches(':popover-open')) el.showPopover()
     setShown(true)
-    const t = setTimeout(() => {
-      if (el.matches(':popover-open')) el.hidePopover()
-      setShown(false)
-    }, LIFE_MS)
+    const t = setTimeout(hide, LIFE_MS)
     return () => clearTimeout(t)
   }, [count])
   return (
@@ -154,12 +152,12 @@ export function Celebration({ count }: { count: number }) {
             </div>
           </div>
           {BURST.map((v, i) => (
-            <span key={`b${i}`} className="heart burst" style={vars(v)}>
+            <span key={i} className="heart burst" style={vars(v)}>
               ♥
             </span>
           ))}
           {FLOAT.map((v, i) => (
-            <span key={`f${i}`} className="heart float" style={vars(v)}>
+            <span key={i} className="heart float" style={vars(v)}>
               ♥
             </span>
           ))}

@@ -14,6 +14,7 @@ import { activeStockItems } from '../db/stock_items'
 import { readDisplay } from '../domain/receipts'
 import { presentReceipt, receiptDetail } from '../services/receipts'
 import { readForm } from '../http/form'
+import { serveR2Image } from '../http/r2'
 import { must } from '../../shared/must'
 
 const MAX_IMAGES = 10
@@ -92,13 +93,8 @@ receipts.get('/:id{[0-9]+}/images/:position{[0-9]+}', async (c) => {
   // 鍵を tx 1 回で読み、画像は tx の外で R2 から読む(外を待つのは tx の後)
   const img = transactOk(c.var.db, (t) => t.first(storedImageKey(id, position)))
   if (!img) return c.json({ error: 'not_found' }, 404)
-  // URL だけで端末に控えさせず、毎回 R2 の ETag で聞き直させる(同じ写真なら 304 で中身を送らない)。id は使い回さない(移行 0010)が、
-  // 写しから戻して番号の続きを失ったときにも前のレシートの写真を出さない(データと照合 §1.7)
-  const obj = await c.env.RECEIPTS.get(img.r2_key, { onlyIf: c.req.raw.headers })
-  if (!obj) return c.json({ error: 'not_found' }, 404)
-  const headers = { 'content-type': 'image/jpeg', 'cache-control': 'private, no-cache', etag: obj.httpEtag }
-  if (!('body' in obj)) return new Response(null, { status: 304, headers })
-  return new Response(obj.body, { headers })
+  // 毎回 ETag で聞き直させる(serveR2Image)。id は使い回さない(移行 0010)が、写しから戻して番号の続きを失ったときにも前のレシートの写真を出さない(データと照合 §1.7)
+  return serveR2Image(c, img.r2_key, 'image/jpeg')
 })
 
 // 読み取り(R3): 読み取り待ちならその回を読む。読めなかった(時間切れを含む)なら回を 1 増やして読み直す(§2.1)。

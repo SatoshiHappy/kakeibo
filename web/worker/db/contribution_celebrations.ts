@@ -1,10 +1,10 @@
 // 振込のお祝いを出した印(contribution_celebrations)。正本: docs/設計/データと照合.md §1.27・表 CB
 import { z } from 'zod'
-import { int } from './columns'
+import { flag } from './columns'
 import { read, write } from './run'
 
 /** その人のその月分の印があるか(あれば 1 行) */
-export const celebrationOf = read('SELECT 1 AS found FROM contribution_celebrations WHERE user_id = ? AND month = ?', z.strictObject({ found: int }), (userId: number, month: string) => [
+export const celebrationOf = read('SELECT 1 AS ok FROM contribution_celebrations WHERE user_id = ? AND month = ?', z.strictObject({ ok: flag }), (userId: number, month: string) => [
   userId,
   month,
 ])
