@@ -14,6 +14,8 @@
   --party-sky1: light-dark(#FFF8DC, #FFF8DC); --party-sky2: light-dark(#FFD6E6, #FFD6E6); --party-sky3: light-dark(#F49AC1, #F49AC1); --party-shine: light-dark(#FFFFFF, #FFFFFF);
   --party-wall: light-dark(#FFFDF8, #FFFDF8); --party-roof: light-dark(#F28DB2, #F28DB2); --party-roof-dark: light-dark(#D9668F, #D9668F); --party-line: light-dark(#B98A9C, #B98A9C);
   --party-gold: light-dark(#F2B92E, #F2B92E); --party-glass: light-dark(#FBD3E3, #FBD3E3); --party-shade: light-dark(#6B4A58, #6B4A58);
+  --party-orange: light-dark(#EB6834, #EB6834); --party-pink: light-dark(#E87BA4, #E87BA4); --party-shadow: light-dark(#202522, #202522);
+  --font-party: 'Mochiy Pop One', var(--font); /* お祝いの文字(@fontsource/mochiy-pop-one。src/main.tsx) */
 
   /* 表 Y: この端末の設定(index.html の meta を theme.ts が書き換える)で端末の明暗より優先する */
   &:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
@@ -442,7 +444,7 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
    閉じた popover は UA の display: none のまま(display は開いている時だけ上書きする)。全体は不透明度だけで出入りする(動きを減らす設定でも出す)。
    揺れ・叩きつけ・最初の白い光・衝撃の輪・集中線・ハート・玉ボケ・キラキラは、動きを減らす設定でない端末だけ(手引き motion: 既定は止めた姿、no-preference で動きを足す)。
    点滅は最初の 1 回だけ(1 秒に 3 回より速く光らせない)。色は明暗で同じ絵なので --party-* のトークン(明暗で同じ値) */
-.celebrate { position: fixed; inset: 0; inline-size: 100%; block-size: 100%; max-inline-size: none; max-block-size: none; margin: 0; padding: 0; border: 0; background: transparent; color: var(--fg); overflow: hidden; pointer-events: none; }
+.celebrate { position: fixed; inset: 0; inline-size: 100%; block-size: 100%; max-inline-size: none; max-block-size: none; margin: 0; padding: 0; border: 0; background: transparent; color: var(--party-shadow); overflow: hidden; pointer-events: none; }
 .celebrate:popover-open { display: block; }
 .celebrate-stage { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; animation: party-life var(--life) ease-in-out both; }
 .celebrate .board { position: relative; inline-size: 100%; block-size: 82%; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; }
@@ -455,15 +457,15 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 /* 押して閉じられるのは文字と絵だけ(溶けた縁の上は下の画面を押せる) */
 .celebrate .party-center { pointer-events: auto; cursor: pointer; position: relative; display: flex; flex-direction: column; align-items: center; inline-size: 100%; }
 /* 背景の大きな文字(ポップ体)。白い太フチ + ピンクの影の層の上に、金→オレンジ→ピンクのグラデの層を重ねる */
-.celebrate .title { position: relative; display: grid; justify-items: center; margin-bottom: -6px; font-family: 'Mochiy Pop One', var(--font); line-height: 1.05; text-align: center; white-space: nowrap; }
+.celebrate .title { position: relative; display: grid; justify-items: center; margin-bottom: -6px; font-family: var(--font-party); line-height: 1.05; text-align: center; white-space: nowrap; }
 .celebrate .title > span { grid-area: 1 / 1; display: flex; flex-direction: column; align-items: center; }
 .celebrate .title .l1 { font-size: 46px; rotate: -4deg; }
 .celebrate .title .l2 { font-size: 34px; rotate: -4deg; }
-.celebrate .title .back { color: var(--party-shine); text-shadow: 6px 0px 0 var(--party-shine), -6px 0px 0 var(--party-shine), 0px 6px 0 var(--party-shine), 0px -6px 0 var(--party-shine), 4px 4px 0 var(--party-shine), -4px 4px 0 var(--party-shine), 4px -4px 0 var(--party-shine), -4px -4px 0 var(--party-shine), 5px 2px 0 var(--party-shine), -5px 2px 0 var(--party-shine), 5px -2px 0 var(--party-shine), -5px -2px 0 var(--party-shine), 2px 5px 0 var(--party-shine), -2px 5px 0 var(--party-shine), 2px -5px 0 var(--party-shine), -2px -5px 0 var(--party-shine), 0 9px 0 var(--party-roof-dark), 0 10px 16px color-mix(in srgb, var(--fg) 30%, transparent); }
-.celebrate .title .front, .celebrate .title .front > span { background: linear-gradient(180deg, var(--party-gold) 5%, var(--c2) 50%, var(--party-roof-dark) 95%); background-clip: text; color: transparent; }
+.celebrate .title .back { color: var(--party-shine); text-shadow: 6px 0px 0 var(--party-shine), -6px 0px 0 var(--party-shine), 0px 6px 0 var(--party-shine), 0px -6px 0 var(--party-shine), 4px 4px 0 var(--party-shine), -4px 4px 0 var(--party-shine), 4px -4px 0 var(--party-shine), -4px -4px 0 var(--party-shine), 5px 2px 0 var(--party-shine), -5px 2px 0 var(--party-shine), 5px -2px 0 var(--party-shine), -5px -2px 0 var(--party-shine), 2px 5px 0 var(--party-shine), -2px 5px 0 var(--party-shine), 2px -5px 0 var(--party-shine), -2px -5px 0 var(--party-shine), 0 9px 0 var(--party-roof-dark), 0 10px 16px color-mix(in srgb, var(--party-shadow) 30%, transparent); }
+.celebrate .title .front, .celebrate .title .front > span { background: linear-gradient(180deg, var(--party-gold) 5%, var(--party-orange) 50%, var(--party-roof-dark) 95%); background-clip: text; color: transparent; }
 .celebrate .scene { position: relative; inline-size: 300px; max-inline-size: 94%; display: grid; justify-items: center; }
-.celebrate .church { inline-size: 140px; block-size: auto; display: block; position: relative; filter: drop-shadow(0 6px 14px color-mix(in srgb, var(--fg) 22%, transparent)); }
-.celebrate .couple { inline-size: 100%; block-size: auto; display: block; margin-top: -92px; position: relative; filter: drop-shadow(0 8px 18px color-mix(in srgb, var(--fg) 30%, transparent)); }
+.celebrate .church { inline-size: 140px; block-size: auto; display: block; position: relative; filter: drop-shadow(0 6px 14px color-mix(in srgb, var(--party-shadow) 22%, transparent)); }
+.celebrate .couple { inline-size: 100%; block-size: auto; display: block; margin-top: -92px; position: relative; filter: drop-shadow(0 8px 18px color-mix(in srgb, var(--party-shadow) 30%, transparent)); }
 .celebrate .bell { transform-box: fill-box; transform-origin: 50% 0; }
 .celebrate .heart { position: absolute; display: none; line-height: 1; color: var(--color);
   text-shadow: 1.5px 0 0 var(--party-shine), -1.5px 0 0 var(--party-shine), 0 1.5px 0 var(--party-shine), 0 -1.5px 0 var(--party-shine), 0 0 10px var(--party-shine); }

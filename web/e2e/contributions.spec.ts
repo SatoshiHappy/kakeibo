@@ -18,10 +18,14 @@ test('財布を選んだ支出は振込の画面で負担額から引かれ、�
   // 手元の D1 に前に入れた負担額があれば、なしにしてから始める(履歴の行は消せない = データと照合 §1.20)
   type Start = { members: { userId: number; amounts: { fromMonth: string; amount: number | null }[]; payments: { month: string; createdAt: string }[] }[] }
   const start = (await (await page.request.get('/api/contributions')).json()) as Start
-  const mine = start.members.find((m) => m.userId === me.id)!
+  const mine = start.members.find((m) => m.userId === me.id)
+  expect(mine).toBeDefined()
+  if (!mine) return
   // 前の回が途中で止まって残した振込の記録は、新しい月から取り消す(取り消せるのは最後の月だけ = 表 TD の TD7)
-  for (const p of mine.payments)
-    await page.request.delete(`/api/contributions/${me.id}/payments/${p.month}?${new URLSearchParams({ createdAt: p.createdAt })}`, { headers: { origin } })
+  for (const p of mine.payments) {
+    const res = await page.request.delete(`/api/contributions/${me.id}/payments/${p.month}?${new URLSearchParams({ createdAt: p.createdAt })}`, { headers: { origin } })
+    expect(res.status(), `前の回の ${p.month} 分の記録を取り消す`).toBe(204)
+  }
   for (const a of mine.amounts) if (a.amount !== null) await putAmount(a.fromMonth, null)
   try {
     // 手入力: 支払元は楽天カードから始まり、自分の財布を選べる

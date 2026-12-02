@@ -7,6 +7,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { contracts, type ContractKey } from '../shared/contracts'
 import { models } from '../worker/ai/model'
 import { buildApi } from '../worker/app'
+import { CELEBRATION_PHOTO_KEY } from '../worker/routes/celebration'
 import { jstDate } from '../shared/dates'
 import { addUser, clearTables, statementRowsInDb } from './db'
 import { accessToken, calledContracts, deletePathOf, request, serveTestCerts, statementCsv, uploadReceipt, versionOf } from './helpers'
@@ -200,9 +201,12 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
     await send('GET', `/api/receipts/${id}`)
     await send('GET', `/api/receipts/${id}/images/1`)
     // 振込のお祝いの写真(R2 に置いたときだけ 200)
-    await env.RECEIPTS.put('celebration/couple.webp', new Uint8Array([1, 2, 3]))
-    await send('GET', '/api/celebration/photo')
-    await env.RECEIPTS.delete('celebration/couple.webp')
+    await env.RECEIPTS.put(CELEBRATION_PHOTO_KEY, new Uint8Array([1, 2, 3]))
+    try {
+      await send('GET', '/api/celebration/photo')
+    } finally {
+      await env.RECEIPTS.delete(CELEBRATION_PHOTO_KEY)
+    }
     await send('POST', `/api/receipts/${id}/read`)
     await send('DELETE', `/api/receipts/${id}`)
   })

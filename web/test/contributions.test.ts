@@ -2,6 +2,7 @@
 import { env } from 'cloudflare:test'
 import { assert, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { addUser, clearTables, countRows, seedExtraSettlement } from './db'
+import { CELEBRATION_PHOTO_KEY } from '../worker/routes/celebration'
 import { addMonths, jstDate } from '../shared/dates'
 import { accessToken, atTime, request, serveTestCerts, statementCsv, versionOf } from './helpers'
 
@@ -297,7 +298,9 @@ describe('表 TR・表 TD 振込', () => {
     const b = (await me(bob)).id
     await send(alice, 'PUT', `/api/contributions/${a}`, { fromMonth: START, contribution: 1000 })
     await send(alice, 'PUT', `/api/contributions/${b}`, { fromMonth: START, contribution: 1000 })
-    const month = (await memberOf(a)).next!.month
+    const next = (await memberOf(a)).next
+    assert(next)
+    const month = next.month
     const post = (id: number, minutes: number, m = month) => atTime(later(minutes), () => send(alice, 'POST', `/api/contributions/${id}/payments`, { month: m, paid: 1000 }))
     // CB1: 断られた記録(次の月でない)はお祝いを出さず、印も入れない
     expect(await (await post(a, 5, addMonths(month, 1))).json()).toEqual({ error: 'month_mismatch' })
@@ -306,14 +309,15 @@ describe('表 TR・表 TD 振込', () => {
     expect(await (await post(b, 10)).json()).toEqual({ ok: true, firstRecord: true })
     // CB3: 取り消して入れ直した同じ月分は出さない(ほかの人が入れ直しても同じ)
     const [p] = (await memberOf(a)).payments
-    expect((await send(alice, 'DELETE', `/api/contributions/${a}/payments/${month}?createdAt=${encodeURIComponent(p!.createdAt)}`)).status).toBe(204)
+    assert(p)
+    expect((await send(alice, 'DELETE', `/api/contributions/${a}/payments/${month}?createdAt=${encodeURIComponent(p.createdAt)}`)).status).toBe(204)
     expect(await (await atTime(later(20), () => send(bob, 'POST', `/api/contributions/${a}/payments`, { month, paid: 900 }))).json()).toEqual({ ok: true, firstRecord: false })
     // 次の月分はまた初めて
     expect(await (await post(a, 30, addMonths(month, 1))).json()).toEqual({ ok: true, firstRecord: true })
   })
   it('表 CB の写真: R2 に無ければ 404、置けばログインした人に webp で配り、同じ写真なら 304', async () => {
     expect((await send(alice, 'GET', '/api/celebration/photo')).status).toBe(404)
-    await env.RECEIPTS.put('celebration/couple.webp', new Uint8Array([1, 2, 3]))
+    await env.RECEIPTS.put(CELEBRATION_PHOTO_KEY, new Uint8Array([1, 2, 3]))
     try {
       const res = await send(alice, 'GET', '/api/celebration/photo')
       expect(res.status).toBe(200)
@@ -325,7 +329,7 @@ describe('表 TR・表 TD 振込', () => {
       expect(again.status).toBe(304)
       expect((await request('/api/celebration/photo')).status).toBe(401)
     } finally {
-      await env.RECEIPTS.delete('celebration/couple.webp')
+      await env.RECEIPTS.delete(CELEBRATION_PHOTO_KEY)
     }
   })
   it('TD5・TD6・TD7・TD8: 取り消せるのは最後の月の、見た版の記録だけ(無い 404・入れ直した別の記録は changed・最後でない 409)', async () => {
