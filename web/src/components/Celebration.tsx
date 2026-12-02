@@ -9,8 +9,6 @@ export const CELEBRATION_TEXT = '目指せ！けっこん貯金！！'
 /** 出している時間。CSS の全体の出入りの長さも、この値を --life で受ける */
 const LIFE_MS = 3600
 const PHOTO = pathOf('GET /api/celebration/photo', {})
-/** 文字の字体(styles.css の --font-party と同じ名前。先に読むために JS でも名前を持つ) */
-const PARTY_FONT = "'Mochiy Pop One'"
 
 const pick = <T,>(xs: readonly [T, ...T[]], i: number): T => xs[i % xs.length] ?? xs[0]
 const HEART_COLORS = ['var(--party-roof)', 'var(--party-roof-dark)', 'var(--party-pink)', 'var(--party-orange)', 'var(--party-glass)'] as const
@@ -92,13 +90,13 @@ const lines = (
 export function Celebration({ count }: { count: number }) {
   const ref = useRef<HTMLDivElement>(null)
   const [shown, setShown] = useState(false)
-  // 写真が無い(R2 に置いていない・通信が無い)ときは写真を除いて出す(出すたびに読み直す = 通信が戻れば次は出る)
-  const [photoOk, setPhotoOk] = useState(true)
-  // ポップ体と写真は画面を開いたときに読んでおく(出した瞬間に読み始めると、叩きつけの途中で字体が替わり・写真が遅れて出る)。
-  // 読めなくてもお祝いは出す(字体は var(--font)・写真は除く)ので、失敗は知らせない
+  // 写真が無い(R2 に置いていない・通信が無い)ときは、その回だけ写真を除いて出す(次の回は読み直す = 通信が戻れば出る)
+  const [photoFailedAt, setPhotoFailedAt] = useState<number | null>(null)
+  // ポップ体は画面を開いたときに読んでおく(出した瞬間に読み始めると、叩きつけの途中で字体が替わる)。字体の名前は styles.css の --font-party だけに持つ。
+  // 写真は閉じている間も下の img が読む。読めなくてもお祝いは出す(字体は var(--font))ので、失敗は知らせない
   useEffect(() => {
-    document.fonts.load(`46px ${PARTY_FONT}`, CELEBRATION_TEXT).catch(() => undefined)
-    new Image().src = PHOTO
+    const family = getComputedStyle(document.documentElement).getPropertyValue('--font-party')
+    document.fonts.load(`46px ${family}`, CELEBRATION_TEXT).catch(() => undefined)
   }, [])
   const hide = () => {
     if (ref.current?.matches(':popover-open')) ref.current.hidePopover()
@@ -109,7 +107,6 @@ export function Celebration({ count }: { count: number }) {
     if (count === 0 || !el) return
     if (!el.matches(':popover-open')) el.showPopover()
     setShown(true)
-    setPhotoOk(true)
     const t = setTimeout(() => {
       if (el.matches(':popover-open')) el.hidePopover()
       setShown(false)
@@ -152,7 +149,7 @@ export function Celebration({ count }: { count: number }) {
               </div>
               <div className="scene">
                 <Church />
-                {photoOk && <img className="couple" src={PHOTO} alt="" onError={() => setPhotoOk(false)} />}
+                {photoFailedAt !== count && <img className="couple" src={PHOTO} alt="" onError={() => setPhotoFailedAt(count)} />}
               </div>
             </div>
           </div>

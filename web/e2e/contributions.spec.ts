@@ -19,8 +19,7 @@ test('財布を選んだ支出は振込の画面で負担額から引かれ、�
   type Start = { members: { userId: number; amounts: { fromMonth: string; amount: number | null }[]; payments: { month: string; createdAt: string }[] }[] }
   const start = (await (await page.request.get('/api/contributions')).json()) as Start
   const mine = start.members.find((m) => m.userId === me.id)
-  expect(mine).toBeDefined()
-  if (!mine) return
+  if (!mine) throw new Error('開発の利用者が振込の画面の応答に無い')
   // 前の回が途中で止まって残した振込の記録は、新しい月から取り消す(取り消せるのは最後の月だけ = 表 TD の TD7)
   for (const p of mine.payments) {
     const res = await page.request.delete(`/api/contributions/${me.id}/payments/${p.month}?${new URLSearchParams({ createdAt: p.createdAt })}`, { headers: { origin } })
