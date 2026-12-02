@@ -13,6 +13,7 @@ import './lib/theme' // 表 Y: 残した明暗を当て直し、ほかのタブ�
 import '@fontsource/noto-sans-jp/400.css'
 import '@fontsource/noto-sans-jp/500.css'
 import '@fontsource/noto-sans-jp/700.css'
+import '@fontsource/mochiy-pop-one/400.css' // 振込のお祝いの文字(components/Celebration.tsx)。使う字の分の unicode-range だけを読む
 import '@fontsource/inter/latin-400.css'
 import '@fontsource/inter/latin-500.css'
 import '@fontsource/inter/latin-700.css'

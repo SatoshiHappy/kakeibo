@@ -2,6 +2,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
+import { Celebration } from '../components/Celebration'
 import { Confirm } from '../components/Confirm'
 import { Icon } from '../components/Icon'
 import { InfoTip } from '../components/InfoTip'
@@ -54,6 +55,9 @@ export function Contributions() {
   const base = useMonthParam({ home: fixedHome ?? live, latest: q.data ? latestMonth(q.data.members, thisMonth) : undefined })
   const nav = { ...base, go: (m: string) => (freeze(), base.go(m)) }
   const { month } = nav
+  // お祝いを出す回数(表 CB の CB2 の記録ごとに 1 増やす。増えるたびに出す = §4.15)
+  const [celebrations, setCelebrations] = useState(0)
+  const celebrate = () => setCelebrations((n) => n + 1)
 
   return (
     <Screen
@@ -77,16 +81,17 @@ export function Contributions() {
     >
       {q.data ? (
         // 月ごとに作り直す(取り消しの誤り・立て替えの開閉を別の月へ持ち越さない)
-        q.data.members.map((m) => <MemberCard key={`${m.userId}:${month}`} m={m} month={month} go={nav.go} onAction={freeze} />)
+        q.data.members.map((m) => <MemberCard key={`${m.userId}:${month}`} m={m} month={month} go={nav.go} onAction={freeze} onRecorded={celebrate} />)
       ) : (
         <p className="note">{q.isError ? '読み込めませんでした。通信のある所で開き直してください。' : '読み込み中…'}</p>
       )}
+      <Celebration count={celebrations} />
     </Screen>
   )
 }
 
 /** 表 TM の 1 人分のカード */
-function MemberCard({ m, month, go, onAction }: { m: Member; month: string; go: (month: string) => void; onAction: () => void }) {
+function MemberCard({ m, month, go, onAction, onRecorded }: { m: Member; month: string; go: (month: string) => void; onAction: () => void; onRecorded: () => void }) {
   const titleId = useId()
   const [recording, setRecording] = useState(false)
   const [undoing, setUndoing] = useState<{ month: string; createdAt: string } | null>(null)
@@ -195,7 +200,7 @@ function MemberCard({ m, month, go, onAction }: { m: Member; month: string; go: 
           </p>
         )}
       </section>
-      {card.kind === 'due' && <RecordDialog open={recording} m={m} month={card.next.month} initialPaid={nextView(card.next).initialPaid} onClose={() => setRecording(false)} />}
+      {card.kind === 'due' && <RecordDialog open={recording} m={m} month={card.next.month} initialPaid={nextView(card.next).initialPaid} onClose={() => setRecording(false)} onRecorded={onRecorded} />}
       <Confirm
         danger
         open={undoing !== null}
@@ -284,7 +289,7 @@ function ListRow({ title, amount, listLabel, rows }: { title: string; amount: nu
 }
 
 /** 振り込んだ額を記録する小窓。口が断る誤り(ほかの端末の記録)を中に出すので、応答を待って閉じる */
-function RecordDialog({ open, m, month, initialPaid, onClose }: { open: boolean; m: Member; month: string; initialPaid: number; onClose: () => void }) {
+function RecordDialog({ open, m, month, initialPaid, onClose, onRecorded }: { open: boolean; m: Member; month: string; initialPaid: number; onClose: () => void; onRecorded: () => void }) {
   const ref = useModal(open)
   const titleId = useId()
   const amountRef = useRef<HTMLInputElement>(null)
@@ -296,7 +301,11 @@ function RecordDialog({ open, m, month, initialPaid, onClose }: { open: boolean;
   }
   const save = useMutation({
     mutationFn: (paid: number) => api.request('POST /api/contributions/:userId/payments', { userId: m.userId }, { month, paid }),
-    onSuccess: close,
+    // 表 CB: その人のその月分の初めての記録だけお祝いを出す(取り消して入れ直した記録では口が false を返す)
+    onSuccess: (res) => {
+      close()
+      if (res.firstRecord) onRecorded()
+    },
     onError: (e) => setError(errorText(e)),
     onSettled: refetch,
   })

@@ -4,6 +4,7 @@ import type { z } from 'zod'
 import { contributionBody, contributionPaymentBody, contributionPaymentDeleteQuery, emergencyFundBody, month as monthSchema, weddingFundBody } from '../../shared/contracts/inputs'
 import { upsertContributionAmount } from '../db/contribution_amounts'
 import { contributionPayments, deleteContributionPayment, insertContributionPayment } from '../db/contribution_payments'
+import { celebrationOf, insertCelebration } from '../db/contribution_celebrations'
 import { contributionsView as view } from '../services/contributions'
 import { upsertWeddingFundAmount, weddingFundAmounts } from '../db/wedding_fund_amounts'
 import { emergencyFund, upsertEmergencyFund } from '../db/emergency_fund'
@@ -70,10 +71,13 @@ contributions.post('/:userId{[0-9]+}/payments', async (c) => {
     if (parsed.data.month !== member.next.month) return t.refuse('month_mismatch') // TD3
     // due = その月(次の月)に効く負担額 = 表 TR の負担額(§1.20)
     t.run(insertContributionPayment(userId, parsed.data.month, member.contribution, parsed.data.paid, found.extrasTotal, by, now))
-    return ok(null)
+    // 表 CB: その人のその月分の初めての記録なら印を入れてお祝いを出させる(取り消しても印は残る = 入れ直しでは出さない)
+    const firstRecord = t.first(celebrationOf(userId, parsed.data.month)) === null
+    if (firstRecord) t.run(insertCelebration(userId, parsed.data.month, now))
+    return ok(firstRecord)
   })
   if (!r.ok) return c.json({ error: r.error }, r.error === 'not_found' ? 404 : 409)
-  return c.json({ ok: true as const })
+  return c.json({ ok: true as const, firstRecord: r.value })
 })
 
 // 表 TD の 5〜8

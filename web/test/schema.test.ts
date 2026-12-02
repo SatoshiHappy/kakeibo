@@ -533,6 +533,14 @@ describe('人の財布と支払元(§1.18・表 PF の「起きない」)', () =
     await expect(insert('2030-13', 1)).rejects.toThrow(/CHECK constraint failed/)
     await db.prepare('DELETE FROM contribution_payments WHERE user_id = ?').bind(userId).run()
   })
+  it('振込のお祝いの印は人ごと・月ごとに 1 つ。月は本当の月・人は利用者(§1.27)', async () => {
+    const insert = (user: number, month: string) => db.prepare('INSERT INTO contribution_celebrations (user_id, month, created_at) VALUES (?, ?, ?)').bind(user, month, now).run()
+    await insert(userId, '2030-01')
+    await expect(insert(userId, '2030-01')).rejects.toThrow(/UNIQUE constraint failed/)
+    await expect(insert(userId, '2030-13')).rejects.toThrow(/CHECK constraint failed/)
+    await expect(insert(999999, '2030-02')).rejects.toThrow(/FOREIGN KEY constraint failed/)
+    await db.prepare('DELETE FROM contribution_celebrations WHERE user_id = ?').bind(userId).run()
+  })
   it('負担額の履歴は人ごと・月ごとに 1 つ。額は 0 以上か NULL・月は本当の月・人は利用者', async () => {
     const insert = (user: number, month: string, amount: number | null) =>
       db.prepare('INSERT INTO contribution_amounts (user_id, from_month, amount) VALUES (?, ?, ?)').bind(user, month, amount).run()

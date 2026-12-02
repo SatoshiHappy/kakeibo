@@ -10,6 +10,10 @@
   --num: 'Inter', 'Noto Sans JP', system-ui, sans-serif;
   --r: 10px; --r-card: 12px; --r-sm: 8px; --r-xs: 4px; --r-pill: 999px; /* 角丸(基盤 §2.2)。pill は丸い端の押す所・印 */
   --target-size: 44px; /* 押す所(基盤 §2.1) */
+  /* 振込のお祝いの絵(components/Celebration.tsx)。光る空・教会・文字の縁。明暗で同じ絵にする(暗い画面でも明るく光らせる) */
+  --party-sky1: light-dark(#FFF8DC, #FFF8DC); --party-sky2: light-dark(#FFD6E6, #FFD6E6); --party-sky3: light-dark(#F49AC1, #F49AC1); --party-shine: light-dark(#FFFFFF, #FFFFFF);
+  --party-wall: light-dark(#FFFDF8, #FFFDF8); --party-roof: light-dark(#F28DB2, #F28DB2); --party-roof-dark: light-dark(#D9668F, #D9668F); --party-line: light-dark(#B98A9C, #B98A9C);
+  --party-gold: light-dark(#F2B92E, #F2B92E); --party-glass: light-dark(#FBD3E3, #FBD3E3); --party-shade: light-dark(#6B4A58, #6B4A58);
 
   /* 表 Y: この端末の設定(index.html の meta を theme.ts が書き換える)で端末の明暗より優先する */
   &:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
@@ -434,6 +438,77 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 @media (prefers-reduced-motion: no-preference) { .paycard details > summary .chev { transition: rotate .2s; } }
 .paycard details .mi { gap: 4px; }
 .paycard details ul .lrow { padding-left: 32px; }
+/* 振込のお祝い(components/Celebration.tsx。データと照合 §4.15・表 CB)。画面いっぱいの popover の真ん中に出し、背景の光(.glowbox)だけを楕円のグラデーションで下の画面へ溶かす。
+   閉じた popover は UA の display: none のまま(display は開いている時だけ上書きする)。全体は不透明度だけで出入りする(動きを減らす設定でも出す)。
+   揺れ・叩きつけ・最初の白い光・衝撃の輪・集中線・ハート・玉ボケ・キラキラは、動きを減らす設定でない端末だけ(手引き motion: 既定は止めた姿、no-preference で動きを足す)。
+   点滅は最初の 1 回だけ(1 秒に 3 回より速く光らせない)。色は明暗で同じ絵なので --party-* のトークン(明暗で同じ値) */
+.celebrate { position: fixed; inset: 0; inline-size: 100%; block-size: 100%; max-inline-size: none; max-block-size: none; margin: 0; padding: 0; border: 0; background: transparent; color: var(--fg); overflow: hidden; pointer-events: none; }
+.celebrate:popover-open { display: block; }
+.celebrate-stage { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; animation: party-life var(--life) ease-in-out both; }
+.celebrate .board { position: relative; inline-size: 100%; block-size: 82%; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; }
+.celebrate .glowbox { position: absolute; inset: 0 -4%; overflow: hidden; --fade: radial-gradient(closest-side, black 0, black 66%, transparent 100%); mask-image: var(--fade); }
+.celebrate .sky { position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 50% 42%, var(--party-sky1) 0%, var(--party-sky2) 42%, var(--party-sky3) 100%); }
+.celebrate .rays { position: absolute; inline-size: 1100px; block-size: 1100px; left: 50%; top: 42%; margin: -550px 0 0 -550px;
+  background: repeating-conic-gradient(color-mix(in srgb, var(--party-shine) 55%, transparent) 0 7deg, transparent 7deg 18deg); mask-image: radial-gradient(circle, black 0, black 18%, transparent 55%); }
+.celebrate .halo { position: absolute; inline-size: 420px; block-size: 420px; left: 50%; top: 42%; margin: -210px 0 0 -210px; border-radius: 50%;
+  background: radial-gradient(circle, var(--party-shine) 0%, color-mix(in srgb, var(--party-shine) 70%, transparent) 30%, transparent 70%); }
+/* 押して閉じられるのは文字と絵だけ(溶けた縁の上は下の画面を押せる) */
+.celebrate .party-center { pointer-events: auto; cursor: pointer; position: relative; display: flex; flex-direction: column; align-items: center; inline-size: 100%; }
+/* 背景の大きな文字(ポップ体)。白い太フチ + ピンクの影の層の上に、金→オレンジ→ピンクのグラデの層を重ねる */
+.celebrate .title { position: relative; display: grid; justify-items: center; margin-bottom: -6px; font-family: 'Mochiy Pop One', var(--font); line-height: 1.05; text-align: center; white-space: nowrap; }
+.celebrate .title > span { grid-area: 1 / 1; display: flex; flex-direction: column; align-items: center; }
+.celebrate .title .l1 { font-size: 46px; rotate: -4deg; }
+.celebrate .title .l2 { font-size: 34px; rotate: -4deg; }
+.celebrate .title .back { color: var(--party-shine); text-shadow: 6px 0px 0 var(--party-shine), -6px 0px 0 var(--party-shine), 0px 6px 0 var(--party-shine), 0px -6px 0 var(--party-shine), 4px 4px 0 var(--party-shine), -4px 4px 0 var(--party-shine), 4px -4px 0 var(--party-shine), -4px -4px 0 var(--party-shine), 5px 2px 0 var(--party-shine), -5px 2px 0 var(--party-shine), 5px -2px 0 var(--party-shine), -5px -2px 0 var(--party-shine), 2px 5px 0 var(--party-shine), -2px 5px 0 var(--party-shine), 2px -5px 0 var(--party-shine), -2px -5px 0 var(--party-shine), 0 9px 0 var(--party-roof-dark), 0 10px 16px color-mix(in srgb, var(--fg) 30%, transparent); }
+.celebrate .title .front, .celebrate .title .front > span { background: linear-gradient(180deg, var(--party-gold) 5%, var(--c2) 50%, var(--party-roof-dark) 95%); background-clip: text; color: transparent; }
+.celebrate .scene { position: relative; inline-size: 300px; max-inline-size: 94%; display: grid; justify-items: center; }
+.celebrate .church { inline-size: 140px; block-size: auto; display: block; position: relative; filter: drop-shadow(0 6px 14px color-mix(in srgb, var(--fg) 22%, transparent)); }
+.celebrate .couple { inline-size: 100%; block-size: auto; display: block; margin-top: -92px; position: relative; filter: drop-shadow(0 8px 18px color-mix(in srgb, var(--fg) 30%, transparent)); }
+.celebrate .bell { transform-box: fill-box; transform-origin: 50% 0; }
+.celebrate .heart { position: absolute; display: none; line-height: 1; color: var(--color);
+  text-shadow: 1.5px 0 0 var(--party-shine), -1.5px 0 0 var(--party-shine), 0 1.5px 0 var(--party-shine), 0 -1.5px 0 var(--party-shine), 0 0 10px var(--party-shine); }
+.celebrate .bokeh, .celebrate .spark, .celebrate .flash, .celebrate .wave, .celebrate .speed { display: none; position: absolute; }
+@media (prefers-reduced-motion: no-preference) {
+  .celebrate .heart, .celebrate .bokeh, .celebrate .spark, .celebrate .flash, .celebrate .wave, .celebrate .speed { display: block; }
+  /* ババーン: 0.25 秒で文字を叩きつけ(ドン)、0.5 秒で 2 人と教会を叩きつける(ドン)。叩きつけるたびに揺れ、衝撃の輪と集中線が出る */
+  .celebrate .board { animation: party-board-in .22s cubic-bezier(.2, 1.5, .4, 1) both, party-shake .32s linear .25s, party-shake .28s linear .5s; }
+  .celebrate .rays { animation: party-burst-in .35s cubic-bezier(.2, 1.3, .4, 1) .2s both, party-spin 14s linear .2s; }
+  .celebrate .halo { animation: party-burst-in .35s cubic-bezier(.2, 1.3, .4, 1) .2s both, party-breathe 1.6s ease-in-out .6s infinite alternate; }
+  .celebrate .title { animation: party-slam .3s cubic-bezier(.5, 0, .75, 0) both, party-thud .25s ease-out .3s, party-beat 1s ease-in-out 1.3s 2; }
+  .celebrate .scene { animation: party-slam-up .28s cubic-bezier(.5, 0, .75, 0) .22s both, party-thud .25s ease-out .5s; }
+  .celebrate .bell { animation: party-ring .5s ease-in-out .7s 5 alternate both; }
+  .celebrate .flash { inset: 0; background: var(--party-shine); animation: party-flash .45s ease-out both; }
+  .celebrate .wave { left: 50%; top: 42%; inline-size: 120px; block-size: 120px; margin: -60px 0 0 -60px; border-radius: 50%; border: 10px solid var(--party-shine); box-shadow: 0 0 24px var(--party-gold);
+    animation: party-wave .6s cubic-bezier(.1, .7, .3, 1) var(--at) both; }
+  /* 集中線(漫画の「ババーン」の線)。真ん中を空け、外側だけに出す */
+  .celebrate .speed { inline-size: 1200px; block-size: 1200px; left: 50%; top: 42%; margin: -600px 0 0 -600px;
+    background: repeating-conic-gradient(color-mix(in srgb, var(--party-roof-dark) 70%, transparent) 0 .7deg, transparent .7deg 5deg);
+    mask-image: radial-gradient(circle, transparent 0, transparent 26%, black 40%); animation: party-speed .7s ease-out .25s both; }
+  .celebrate .bokeh { left: var(--x); top: var(--y); inline-size: var(--size); block-size: var(--size); border-radius: 50%;
+    background: radial-gradient(circle, color-mix(in srgb, var(--party-shine) 90%, transparent), transparent 70%); animation: party-bokeh var(--dur) ease-in-out var(--delay) 3 alternate both; }
+  .celebrate .spark { left: var(--x); top: var(--y); font-size: var(--size); line-height: 1; color: var(--party-shine); text-shadow: 0 0 8px var(--party-gold), 0 0 2px var(--party-gold);
+    animation: party-spark var(--dur) ease-in-out var(--delay) 2 both; }
+  .celebrate .burst { left: calc(50% - 10px); top: calc(58% - 12px); font-size: 22px; animation: party-heart-burst 1.2s cubic-bezier(.15, .8, .3, 1) var(--delay) both; }
+  .celebrate .float { left: var(--x); bottom: -30px; font-size: var(--size); animation: party-float var(--dur) ease-out var(--delay) both; }
+}
+@keyframes party-life { from { opacity: 0; } 1.5% { opacity: 1; } 88% { opacity: 1; } to { opacity: 0; } }
+@keyframes party-board-in { from { scale: .2; } to { scale: 1; } }
+@keyframes party-shake { 0%, 100% { translate: 0 0; } 15% { translate: -10px 6px; } 30% { translate: 9px -7px; } 45% { translate: -7px -4px; } 60% { translate: 6px 5px; } 80% { translate: -3px 2px; } }
+@keyframes party-burst-in { from { scale: 0; } to { scale: 1; } }
+@keyframes party-spin { to { rotate: 1turn; } }
+@keyframes party-breathe { from { scale: .9; opacity: .75; } to { scale: 1.1; opacity: 1; } }
+@keyframes party-slam { from { scale: 5; opacity: 0; } 40% { opacity: 1; } to { scale: 1; } }
+@keyframes party-slam-up { from { scale: 3; translate: 0 120px; opacity: 0; } 40% { opacity: 1; } to { scale: 1; translate: 0 0; } }
+@keyframes party-thud { 0% { scale: 1.12 .88; } 50% { scale: .96 1.04; } 100% { scale: 1; } }
+@keyframes party-beat { 0%, 100% { scale: 1; } 30% { scale: 1.08; } 60% { scale: .98; } }
+@keyframes party-ring { from { rotate: -18deg; } to { rotate: 18deg; } }
+@keyframes party-flash { from { opacity: .95; } to { opacity: 0; } }
+@keyframes party-wave { from { scale: .3; opacity: 1; } to { scale: 6; opacity: 0; } }
+@keyframes party-speed { from { opacity: 0; scale: 1.3; } 20% { opacity: 1; scale: 1; } 70% { opacity: .8; } to { opacity: 0; } }
+@keyframes party-bokeh { from { opacity: .15; translate: 0 0; } to { opacity: .8; translate: 0 var(--rise); } }
+@keyframes party-spark { from { scale: 0; rotate: 0deg; opacity: 0; } 50% { scale: 1; rotate: 45deg; opacity: 1; } to { scale: 0; rotate: 90deg; opacity: 0; } }
+@keyframes party-heart-burst { from { translate: 0 0; scale: .2; opacity: 0; } 20% { opacity: 1; } to { translate: var(--dx) var(--dy); scale: 1.3; opacity: 0; } }
+@keyframes party-float { from { translate: 0 0; opacity: 0; } 12% { opacity: 1; } 50% { translate: var(--sway) -55dvh; } to { translate: calc(var(--sway) * -1) -110dvh; opacity: 0; } }
 /* 負担額の画面の月の切り替え(題の帯の下。§4.16) */
 .monthsw { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .monthsw b { font-size: 17px; }

@@ -16,8 +16,13 @@ test('財布を選んだ支出は振込の画面で負担額から引かれ、�
   const putAmount = (fromMonth: string, contribution: number | null) =>
     page.request.put(`/api/contributions/${me.id}`, { headers: { origin, 'content-type': 'application/json' }, data: { fromMonth, contribution } })
   // 手元の D1 に前に入れた負担額があれば、なしにしてから始める(履歴の行は消せない = データと照合 §1.20)
-  const start = (await (await page.request.get('/api/contributions')).json()) as { members: { userId: number; amounts: { fromMonth: string; amount: number | null }[] }[] }
-  for (const a of start.members.find((m) => m.userId === me.id)!.amounts) if (a.amount !== null) await putAmount(a.fromMonth, null)
+  type Start = { members: { userId: number; amounts: { fromMonth: string; amount: number | null }[]; payments: { month: string; createdAt: string }[] }[] }
+  const start = (await (await page.request.get('/api/contributions')).json()) as Start
+  const mine = start.members.find((m) => m.userId === me.id)!
+  // 前の回が途中で止まって残した振込の記録は、新しい月から取り消す(取り消せるのは最後の月だけ = 表 TD の TD7)
+  for (const p of mine.payments)
+    await page.request.delete(`/api/contributions/${me.id}/payments/${p.month}?${new URLSearchParams({ createdAt: p.createdAt })}`, { headers: { origin } })
+  for (const a of mine.amounts) if (a.amount !== null) await putAmount(a.fromMonth, null)
   try {
     // 手入力: 支払元は楽天カードから始まり、自分の財布を選べる
     await page.goto('/expenses/new')
@@ -83,8 +88,24 @@ test('財布を選んだ支出は振込の画面で負担額から引かれ、�
     const dialog = page.getByRole('dialog', { name: /月分の振込/ })
     await expect(dialog.getByLabel('振り込んだ額(円)')).toHaveValue(Math.max(amount, 0).toLocaleString('en-US'))
     await dialog.getByLabel('振り込んだ額(円)').fill('700')
+    // 表 CB: 初めての記録か(firstRecord)は口が決める(結合テスト)。手元の DO には前の回の印が残るので、ここでは応答の値を決めて画面の出し分けを確かめる
+    const celebration = page.locator('.celebrate')
+    const announced = page.getByRole('status').filter({ hasText: '目指せ！けっこん貯金！！' })
+    const firstRecordIs = (value: boolean) =>
+      page.route('**/api/contributions/*/payments', async (route) => {
+        const res = await route.fetch()
+        await route.fulfill({ response: res, json: { ...(await res.json()), firstRecord: value } })
+      })
+    await firstRecordIs(true)
     await dialog.getByRole('button', { name: '記録する' }).click()
     await expect(dialog).toBeHidden()
+    // CB2: お祝いを出し(読み上げもする)、少しして自分で消える(§4.15)
+    await expect(celebration).toBeVisible()
+    await expect(celebration.locator('.front')).toHaveText('目指せ！けっこん貯金！！')
+    await expect(announced).toHaveCount(1)
+    await expect(celebration).toBeHidden({ timeout: 6000 })
+    await expect(announced).toHaveCount(0)
+    await page.unroute('**/api/contributions/*/payments')
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(`${yearMonth}分`)
     await expect(panel.getByText(/振込済み/)).toBeVisible()
     await expect(panel.getByText('振り込んだ額', { exact: true })).toBeVisible()
@@ -99,6 +120,28 @@ test('財布を選んだ支出は振込の画面で負担額から引かれ、�
     await page.getByRole('dialog', { name: /振込の記録を取り消しますか/ }).getByRole('button', { name: '取り消す' }).click()
     await expect(panel.getByRole('button', { name: '振り込んだ' })).toBeVisible()
     await expect(panel.getByText(/振込済み/)).toHaveCount(0)
+
+    // CB3: 取り消して入れ直した同じ月分(口が firstRecord: false)では出さない。お祝いは真ん中を押しても閉じる(CB2 をもう一度)
+    await firstRecordIs(false)
+    await panel.getByRole('button', { name: '振り込んだ' }).click()
+    await dialog.getByRole('button', { name: '記録する' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(panel.getByText(/振込済み/)).toBeVisible()
+    await expect(celebration).toBeHidden()
+    await expect(announced).toHaveCount(0)
+    await page.unroute('**/api/contributions/*/payments')
+    await panel.getByRole('button', { name: '取り消す' }).click()
+    await page.getByRole('dialog', { name: /振込の記録を取り消しますか/ }).getByRole('button', { name: '取り消す' }).click()
+    await firstRecordIs(true)
+    await panel.getByRole('button', { name: '振り込んだ' }).click()
+    await dialog.getByRole('button', { name: '記録する' }).click()
+    await expect(celebration).toBeVisible()
+    await celebration.locator('.title').dispatchEvent('click') // 動いている間も押せる(止まるのを待たない)
+    await expect(celebration).toBeHidden()
+    await page.unroute('**/api/contributions/*/payments')
+    await panel.getByRole('button', { name: '取り消す' }).click()
+    await page.getByRole('dialog', { name: /振込の記録を取り消しますか/ }).getByRole('button', { name: '取り消す' }).click()
+    await expect(panel.getByRole('button', { name: '振り込んだ' })).toBeVisible()
   } finally {
     if (expenseId !== null) await deleteExpense(page, expenseId, origin)
     if (thisMonth !== null) await putAmount(thisMonth, null)

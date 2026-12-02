@@ -31,6 +31,7 @@ const CLEAR_ORDER = [
   'stock_items',
   'recurring_entries',
   'budgets',
+  'contribution_celebrations',
   'contribution_payments',
   'contribution_amounts',
   'wedding_fund_amounts',

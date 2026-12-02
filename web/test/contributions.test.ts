@@ -1,5 +1,6 @@
 // 支払元(表 PF)・振込の画面(表 TR)・振込の記録の口(表 TD)を口で確かめる。正本: docs/設計/データと照合.md
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { env } from 'cloudflare:test'
+import { assert, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { addUser, clearTables, countRows, seedExtraSettlement } from './db'
 import { addMonths, jstDate } from '../shared/dates'
 import { accessToken, atTime, request, serveTestCerts, statementCsv, versionOf } from './helpers'
@@ -87,7 +88,7 @@ beforeAll(async () => {
   bob = await accessToken({ email: 'bob@example.com' })
 })
 beforeEach(async () => {
-  await clearTables('match_rejections', 'entries', 'statement_rows', 'statement_imports', 'receipt_images', 'receipts', 'recurring_entries', 'contribution_payments', 'contribution_amounts', 'wedding_fund_amounts', 'extra_settlements', 'emergency_fund')
+  await clearTables('match_rejections', 'entries', 'statement_rows', 'statement_imports', 'receipt_images', 'receipts', 'recurring_entries', 'contribution_celebrations', 'contribution_payments', 'contribution_amounts', 'wedding_fund_amounts', 'extra_settlements', 'emergency_fund')
 })
 
 describe('表 PF 支出の支払元(口)', () => {
@@ -290,6 +291,42 @@ describe('表 TR・表 TD 振込', () => {
     expect((await send(alice, 'POST', `/api/contributions/${id}/payments`, { month, paid: -1 })).status).toBe(400)
     expect((await send(alice, 'POST', `/api/contributions/${id}/payments`, { month, paid: 0 })).status).toBe(200)
     expect(await (await send(alice, 'POST', `/api/contributions/${id}/payments`, { month, paid: 0 })).json()).toEqual({ error: 'month_mismatch' })
+  })
+  it('CB1・CB2・CB3: お祝い(firstRecord)は人ごとにその月分の初めての記録だけ。断られた記録では印を入れず、取り消して入れ直しても出さない', async () => {
+    const a = (await me(alice)).id
+    const b = (await me(bob)).id
+    await send(alice, 'PUT', `/api/contributions/${a}`, { fromMonth: START, contribution: 1000 })
+    await send(alice, 'PUT', `/api/contributions/${b}`, { fromMonth: START, contribution: 1000 })
+    const month = (await memberOf(a)).next!.month
+    const post = (id: number, minutes: number, m = month) => atTime(later(minutes), () => send(alice, 'POST', `/api/contributions/${id}/payments`, { month: m, paid: 1000 }))
+    // CB1: 断られた記録(次の月でない)はお祝いを出さず、印も入れない
+    expect(await (await post(a, 5, addMonths(month, 1))).json()).toEqual({ error: 'month_mismatch' })
+    // CB2: 初めての記録。相手の同じ月分も、その人の初めてなので出す(人ごと)
+    expect(await (await post(a, 10)).json()).toEqual({ ok: true, firstRecord: true })
+    expect(await (await post(b, 10)).json()).toEqual({ ok: true, firstRecord: true })
+    // CB3: 取り消して入れ直した同じ月分は出さない(ほかの人が入れ直しても同じ)
+    const [p] = (await memberOf(a)).payments
+    expect((await send(alice, 'DELETE', `/api/contributions/${a}/payments/${month}?createdAt=${encodeURIComponent(p!.createdAt)}`)).status).toBe(204)
+    expect(await (await atTime(later(20), () => send(bob, 'POST', `/api/contributions/${a}/payments`, { month, paid: 900 }))).json()).toEqual({ ok: true, firstRecord: false })
+    // 次の月分はまた初めて
+    expect(await (await post(a, 30, addMonths(month, 1))).json()).toEqual({ ok: true, firstRecord: true })
+  })
+  it('表 CB の写真: R2 に無ければ 404、置けばログインした人に webp で配り、同じ写真なら 304', async () => {
+    expect((await send(alice, 'GET', '/api/celebration/photo')).status).toBe(404)
+    await env.RECEIPTS.put('celebration/couple.webp', new Uint8Array([1, 2, 3]))
+    try {
+      const res = await send(alice, 'GET', '/api/celebration/photo')
+      expect(res.status).toBe(200)
+      expect(res.headers.get('content-type')).toBe('image/webp')
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]))
+      const etag = res.headers.get('etag')
+      assert(etag)
+      const again = await request('/api/celebration/photo', { headers: { 'cf-access-jwt-assertion': alice, 'if-none-match': etag } })
+      expect(again.status).toBe(304)
+      expect((await request('/api/celebration/photo')).status).toBe(401)
+    } finally {
+      await env.RECEIPTS.delete('celebration/couple.webp')
+    }
   })
   it('TD5・TD6・TD7・TD8: 取り消せるのは最後の月の、見た版の記録だけ(無い 404・入れ直した別の記録は changed・最後でない 409)', async () => {
     const id = (await me(alice)).id

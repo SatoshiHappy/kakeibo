@@ -361,7 +361,8 @@ describe('収入・資金移動を入れても支出の読みは変わらない(
       'GET /api/receipts/:id': [`/api/receipts/${receipt}`],
       'GET /api/statements': ['/api/statements'],
     }
-    const getKeys = Object.keys(contracts).filter((k) => k.startsWith('GET ') && k !== 'GET /api/receipts/:id/images/:position')
+    // 画像を返す口(レシートの写真・お祝いの写真)は支出を読まないので除く
+    const getKeys = (Object.keys(contracts) as (keyof typeof contracts)[]).filter((k) => k.startsWith('GET ') && contracts[k].response.kind !== 'body')
     expect(Object.keys(paths).sort()).toEqual(getKeys.sort())
     const read = async () =>
       Promise.all(

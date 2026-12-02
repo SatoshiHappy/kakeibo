@@ -249,7 +249,10 @@ export const contracts = {
   // 結婚資金の月の額(世帯で 1 つ。§1.22。負担額の画面で入れる)
   'PUT /api/contributions/wedding-fund': { body: input.weddingFundBody, response: json(ok) },
   'PUT /api/contributions/emergency-fund': { body: input.emergencyFundBody, response: json(ok) },
-  'POST /api/contributions/:userId/payments': { body: input.contributionPaymentBody, response: json(ok) },
+  // firstRecord = その人のその月分の初めての記録(表 CB。画面がお祝いを出す)
+  'POST /api/contributions/:userId/payments': { body: input.contributionPaymentBody, response: json(z.strictObject({ ok: z.literal(true), firstRecord: z.boolean() })) },
+  // 振込のお祝いの写真(表 CB。R2 に無ければ 404)
+  'GET /api/celebration/photo': { response: { kind: 'body', contentType: 'image/webp' } },
   'DELETE /api/contributions/:userId/payments/:month': { query: input.contributionPaymentDeleteQuery, response: empty },
 
   'GET /api/review': {

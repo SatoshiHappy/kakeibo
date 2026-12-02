@@ -163,6 +163,7 @@ const EXPECTED: Record<ContractKey, Expected> = {
   },
   'DELETE /api/recurring/:id': { body: 1, call: async () => send('DELETE', `/api/recurring/${(await newRecurring()).id}`) },
   'GET /api/contributions': { body: 1, call: () => get('/api/contributions') },
+  'GET /api/celebration/photo': { body: 0, call: () => get('/api/celebration/photo'), status: 404 },
   'PUT /api/contributions/:userId': { body: 1, call: async () => send('PUT', `/api/contributions/${(await myContribution()).id}`, { fromMonth: '2026-12', contribution: 1000 }) },
   'PUT /api/contributions/wedding-fund': { body: 1, call: () => send('PUT', '/api/contributions/wedding-fund', { fromMonth: '2026-11', amount: 1000 }) },
   'PUT /api/contributions/emergency-fund': { body: 1, call: () => send('PUT', '/api/contributions/emergency-fund', { amount: 1000 }) },
