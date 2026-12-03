@@ -265,7 +265,7 @@ function TodoSheet({ state, ...props }: TodoFormProps & { state: { editing: Todo
     ref.current?.setAttribute('autofocus', '')
   }, [ref])
   return (
-    <dialog ref={ref} className="tsheet" style={drag.style} aria-labelledby={titleId} onClose={props.onClose} onClick={(e) => e.target === e.currentTarget && isBackdropPoint(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect()) && props.onClose()}>
+    <dialog ref={ref} className="tsheet" style={drag.style} aria-labelledby={titleId} onClose={props.onClose} onClick={(e) => !drag.clickAfterDrag() && e.target === e.currentTarget && isBackdropPoint(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect()) && props.onClose()}>
       {state && <TodoForm key={state.editing?.id ?? 'new'} {...props} editing={state.editing} titleId={titleId} drag={drag.handle} />}
     </dialog>
   )

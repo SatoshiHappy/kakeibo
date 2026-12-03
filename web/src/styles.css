@@ -619,7 +619,7 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 .home dialog.tsheet::backdrop { background: color-mix(in srgb, var(--fg) 35%, transparent); }
 .home dialog.tsheet[open] { animation: sheet-up .25s ease-out; }
 @keyframes sheet-up { from { translate: 0 40px; opacity: .6; } }
-.home .sheet-head { margin: -10px -16px 0; padding: 10px 16px 0; touch-action: none; cursor: grab; } /* 引いて閉じる所(シートの上の余白から見出しまで) */
+.home .sheet-head { margin: -10px -16px 0; padding: 10px 16px 0; touch-action: none; cursor: grab; } /* つまみと題(つかむ所)。下へ引いて閉じる */
 .home .grab { inline-size: 40px; block-size: 5px; border-radius: var(--r-pill); background: var(--line); margin: 0 auto 10px; }
 .home .tsheet h2 { margin: 0 0 12px; font-size: 16px; }
 .home .tfield { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }

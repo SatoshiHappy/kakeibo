@@ -149,7 +149,12 @@ test('ToDo のシートは開いても入力欄に合わせない(キーボー�
   await expect(sheet.getByLabel('やること')).not.toBeFocused()
   expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('DIALOG')
   const head = sheet.locator('.sheet-head')
+  // シートの動き(開く・戻る)が終わってから位置を測る・押す
+  const settle = () => sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)).then(() => undefined))
+  // 離したのが画面に届いて(つかむのが外れて)から次へ進む(負荷が高いと届くのが遅れ、次の押しが離しとして扱われる)
+  const released = () => expect.poll(async () => (await head.count()) > 0 && (await head.evaluate((el) => el.hasPointerCapture(1)))).toBe(false)
   const pull = async (dy: number) => {
+    await settle()
     const box = await head.boundingBox()
     if (!box) throw new Error('つかむ所が無い')
     const x = box.x + box.width / 2
@@ -158,6 +163,7 @@ test('ToDo のシートは開いても入力欄に合わせない(キーボー�
     await page.mouse.down()
     await page.mouse.move(x, y + dy, { steps: 6 })
     await page.mouse.up()
+    await released()
   }
   await pull(40)
   await expect(sheet).toBeVisible()
@@ -177,6 +183,16 @@ test('ToDo のシートは開いても入力欄に合わせない(キーボー�
   await todoCard(page).getByRole('button', { name: '＋ ToDo を足す' }).click()
   await expect(sheet).toBeVisible()
   await expect(sheet).not.toHaveAttribute('style', /translate/)
+  // つかむ所で押して上へ引き、シートの外で離しても閉じない(引いた後のクリックを捨てる)
+  await settle()
+  const h1 = await head.boundingBox()
+  if (!h1) throw new Error('つかむ所が無い')
+  await page.mouse.move(h1.x + h1.width / 2, h1.y + 8)
+  await page.mouse.down()
+  await page.mouse.move(h1.x + h1.width / 2, Math.max(2, h1.y - 30), { steps: 4 })
+  await page.mouse.up()
+  await released()
+  await expect(sheet).toBeVisible()
   // シートの中の余白(左の端)を押しても閉じない。シートの外(上の暗い所)を押すと閉じる
   const s = await sheet.boundingBox()
   if (!s) throw new Error('シートが無い')
@@ -185,6 +201,19 @@ test('ToDo のシートは開いても入力欄に合わせない(キーボー�
   await expect(sheet).toBeVisible()
   await page.mouse.click(s.x + s.width / 2, Math.max(2, s.y - 20))
   await expect(sheet).toBeHidden()
+  // OS が引くのを取り消したら(pointercancel)、80px 以上引いていても閉じずに戻る(最後に置く: 作った取り消しの後は、本物の指の離しが画面に届かないことがある)
+  await todoCard(page).getByRole('button', { name: '＋ ToDo を足す' }).click()
+  await expect(sheet).toBeVisible()
+  await settle()
+  const h2 = await head.boundingBox()
+  if (!h2) throw new Error('つかむ所が無い')
+  await page.mouse.move(h2.x + h2.width / 2, h2.y + 8)
+  await page.mouse.down()
+  await page.mouse.move(h2.x + h2.width / 2, h2.y + 128, { steps: 4 })
+  await head.dispatchEvent('pointercancel', { pointerId: 1, clientX: h2.x + h2.width / 2, clientY: h2.y + 128, bubbles: true })
+  await expect(sheet).not.toHaveAttribute('style', /translate/)
+  await page.mouse.up()
+  await expect(sheet).toBeVisible()
 })
 
 test('足した直後で保存の返事が来るまでの行は、完了にも直すにも押せない(仮の id で送らない)', async ({ page }, info) => {
@@ -231,6 +260,11 @@ const FIXED_MEMBERS: HomeResponse['members'] = [
   { id: 1, name: '夫', isMe: false, canNotify: true },
   { id: 2, name: '妻', isMe: true, canNotify: true },
 ]
+// 決まった応答に差し替えた読みが、テストの終わりに閉じたページで走って落ちないように外す
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
 async function fixedTodos(page: Page) {
   await page.route('**/api/home?*', async (route) => {
     const res = await route.fetch()
