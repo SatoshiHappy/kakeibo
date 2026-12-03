@@ -1,5 +1,5 @@
 // 移行の前後の比べ(scripts/migrate.check.mjs が本番の写しに、scripts/lib/migrate-compare.test.ts が合成の写しに使う)。
-// 確かめの一覧(scripts/migrate.checks.mjs)の MIGRATIONS = 一緒に確かめる続きの移行(表の作り直しの「作って写す」と「古い表を落とす」の組など)より前の残りの移行を先に当ててから数え
+// 確かめの一覧(scripts/migrate.checks.mjs)の MIGRATIONS = 一緒に確かめる続きの移行(テーブルの作り直しの「作って写す」と「古いテーブルを落とす」の組など)より前の残りの移行を先に当ててから数え
 // (前の移行の変化を比べに混ぜない)、MIGRATIONS を当てて数え直し、確かめごとの行の並び・PRAGMA foreign_key_check・移行ごとの確かめ(EXTRA)を返す。
 
 /** 確かめの名前 → 行の並び(JSON の文字にして並べる。順によらず比べる) */
@@ -17,12 +17,14 @@ export function compareMigration(ls, db, pending, now, list) {
   const names = list.MIGRATIONS
   const at = pending.findIndex((m) => m.name === names[0])
   const remaining = pending.map((m) => m.name).join(', ') || '無し'
-  if (at < 0) return { stopped: `確かめの一覧は移行 ${names.join(', ')} のもので、写しは当て済み(残りの移行: ${remaining})。足す移行に合わせて一覧を書き直す` }
+  if (names.length === 0) return { stopped: '確かめの一覧の MIGRATIONS が空。確かめる移行を書く' }
+  const missing = names.filter((n) => !pending.some((m) => m.name === n))
+  if (missing.length > 0) return { stopped: `一覧の移行のうち ${missing.join(', ')} が写しの残りの移行に無い(当て済みか、移行のファイルが無い。残りの移行: ${remaining})。写しか一覧を確かめる` }
   const earlier = pending.slice(0, at)
   const target = pending.slice(at, at + names.length)
   const later = pending.slice(at + names.length)
   if (target.map((m) => m.name).join(',') !== names.join(',')) return { stopped: `一覧の移行 ${names.join(', ')} が写しの残りの移行(${remaining})の中で続いていない。一覧を書き直す` }
-  if (later.length > 0) return { stopped: `一覧が確かめない後の移行が残る: ${later.map((m) => m.name).join(', ')}。同じ版で出すなら一覧の MIGRATIONS に足して一緒に確かめる` }
+  if (later.length > 0) return { stopped: `一覧が確かめない後の移行が残る: ${later.map((m) => m.name).join(', ')}。同じバージョンで出すなら一覧の MIGRATIONS に足して一緒に確かめる` }
   ls.applyMigrations(db, earlier, now)
   const checks = list.checks(ls.INTERNAL_TABLES)
   const before = measure(db, 'before', checks)

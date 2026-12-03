@@ -71,7 +71,27 @@ describe('移行の前後の比べ(check:migrate)', () => {
     const result = compareMigration(ls, db, [...rest, later], NOW, both)
     assert('lines' in result)
     expect(result.lines).toContain(`比べた移行: ${list.MIGRATIONS[0]}, 9999_later`)
-    expect(result.problems).toEqual([expect.stringContaining('定義')])
+    expect(result.problems).toEqual([expect.stringMatching(/^定義:/)])
+    expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'later_table'").all()).toHaveLength(1)
+    db.close()
+  })
+
+  it('一覧の移行が残りの移行の中で続いていない・無い・一覧が空なら、前の残りの移行も当てずに止める', async () => {
+    const snap = await ls.d1CopySnapshot(fixture('ledger-before-0010.sql'), 'family', NOW)
+    const db = await ls.openSnapshot(snap, NOW)
+    const pending = ls.pendingMigrations(snap.head.migrations)
+    const migrated = () => db.prepare('SELECT name FROM _kakeibo_migrations ORDER BY name').all().map((r) => String(r.name))
+    const names = migrated()
+    const extra = { name: '9999_later', sql: 'CREATE TABLE later_table (id INTEGER PRIMARY KEY) STRICT;' }
+    const [first] = list.MIGRATIONS
+    assert(first)
+    const at = pending.findIndex((m) => m.name === first)
+    const gap = [...pending.slice(0, at), extra, ...pending.slice(at)]
+    expect(compareMigration(ls, db, gap, NOW, { ...list, MIGRATIONS: [first, extra.name] })).toEqual({ stopped: expect.stringContaining('続いていない') })
+    expect(compareMigration(ls, db, pending, NOW, { ...list, MIGRATIONS: [...list.MIGRATIONS, '9999_missing'] })).toEqual({ stopped: expect.stringContaining('9999_missing が写しの残りの移行に無い') })
+    expect(compareMigration(ls, db, pending, NOW, { ...list, MIGRATIONS: [] })).toEqual({ stopped: expect.stringContaining('空') })
+    expect(compareMigration(ls, db, [...pending, extra], NOW, list)).toEqual({ stopped: expect.stringContaining('一覧が確かめない後の移行が残る') })
+    expect(migrated()).toEqual(names)
     db.close()
   })
 
