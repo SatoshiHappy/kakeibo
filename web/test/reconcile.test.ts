@@ -2,6 +2,7 @@
 import { env } from 'cloudflare:workers'
 import { assert, beforeEach, describe, expect, it } from 'vitest'
 import { matchWindowDays, reconcileStatements } from '../worker/services/reconcile'
+import { addMonths } from '../shared/dates'
 import { transactOk } from '../worker/db/run'
 import { accessToken, deletePathOf, request, serveTestCerts, statementCsv, type StatementLine, versionOf } from './helpers'
 import { addUser, clearTables, withHouseholdDb, deleteUncategorizedRole, expenseRows, integrityCounts, runWrites, statementRowsInDb, withoutUncategorized, statementRawCells } from './db'
@@ -144,7 +145,7 @@ describe('取り込み(表 C)', () => {
     form.set('file', new File(['"x"\n'], 'a.csv'))
     const res = await request('/api/statements', { method: 'POST', headers: auth(), body: form })
     expect(res.status).toBe(422)
-    expect((await (await request('/api/statements', { headers: auth() })).json<{ imports: unknown[] }>()).imports).toEqual([])
+    expect((await (await request('/api/statements', { headers: auth() })).json<{ latest: unknown[] }>()).latest).toEqual([])
   })
 })
 
@@ -392,15 +393,17 @@ describe('取り込みの画面の結果と取り込み済みの一覧(データ
     ])
     expect(r.body).toMatchObject({ rowsNew: 2, linkedToPerson: 1, unregisteredExpenses: 1, reviewCount: 1 })
   })
-  it('請求月ごとに、行の数と最後に取り込んだ時刻を新しい月から返す', async () => {
+  it('取り込み先ごとに、取り込んだいちばん新しい請求月と最後に取り込んだ時刻を 1 行ずつ返す(前の請求月を後から取り込んでも新しい方)', async () => {
     await importCsv([{ date: day(10), amount: 1200 }])
-    await importCsv([
-      { date: day(10), amount: 1200 },
-      { date: day(12), amount: 300 },
-    ])
-    const body = await (await request('/api/statements', { headers: { 'cf-access-jwt-assertion': token } })).json<{ imports: { billingMonth: string; rows: number; lastImportedAt: string }[] }>()
-    expect(body.imports).toHaveLength(1)
-    expect(body.imports[0]).toMatchObject({ billingMonth: thisMonth, rows: 2 })
+    const form = new FormData()
+    form.set('file', new File([statementCsv([{ date: `${addMonths(prevMonth, -1)}-10`, amount: 700 }], prevMonth)], 'enavi.csv', { type: 'text/csv' }))
+    expect((await request('/api/statements', { method: 'POST', headers: auth(), body: form })).status).toBe(201)
+    type Latest = { latest: { source: string; billingMonth: string; lastImportedAt: string }[] }
+    const body = await (await request('/api/statements', { headers: auth() })).json<Latest>()
+    expect(body.latest).toEqual([{ source: 'rakuten_card', billingMonth: thisMonth, lastImportedAt: expect.any(String) }])
+    const first = body.latest[0]
+    assert(first)
+    expect(Date.now() - Date.parse(first.lastImportedAt)).toBeLessThan(60_000)
   })
 })
 

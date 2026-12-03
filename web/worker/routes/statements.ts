@@ -11,7 +11,7 @@ import { expectedSchema } from '../../shared/contracts/inputs'
 import { insertStatementRow, rowsOfBillingMonth } from '../db/statement_rows'
 import { insertExpense } from '../db/entries'
 import { insertItem } from '../db/items'
-import { importDestinations, importedMonths } from '../db/reads/statements'
+import { importDestinations, latestImports } from '../db/reads/statements'
 import { transactOk, type Write } from '../db/run'
 import { readForm } from '../http/form'
 import { insertImport } from '../db/statement_imports'
@@ -164,6 +164,7 @@ statements.post('/', async (c) => {
 
 // 取り込み済みの請求月(データと照合 §4.10)
 statements.get('/', async (c) => {
-  const results = transactOk(c.var.db, (t) => t.all(importedMonths()))
-  return c.json({ imports: results.map((r) => ({ billingMonth: r.billing_month, rows: r.rows, lastImportedAt: r.last })) })
+  // 取り込み先ごとに、取り込んだいちばん新しい請求月と最後に取り込んだ時刻(2026-12-03 利用者: 履歴は要らない。取り込み先が増えても 1 行ずつ)
+  const results = transactOk(c.var.db, (t) => t.all(latestImports()))
+  return c.json({ latest: results.map((r) => ({ source: r.source, billingMonth: r.billing_month, lastImportedAt: r.last })) })
 })

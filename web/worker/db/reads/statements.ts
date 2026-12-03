@@ -1,6 +1,6 @@
 // 金融機関の明細の取り込みの口の読み(2 つ以上の表に触れるもの)。正本: docs/設計/データと照合.md §4.10
 import { z } from 'zod'
-import { int, intOrNull, text } from '../columns'
+import { intOrNull, text } from '../columns'
 import { BY_PERSON_ORIGINS, IMPORT_BY_KEY, STANDS_FOR_ROW_ORIGINS } from '../parts'
 import { read } from '../run'
 
@@ -12,9 +12,9 @@ export const importDestinations = read(
   (importKey: string) => [importKey],
 )
 
-/** 取り込み済みの請求月(新しい順)と、最後に取り込んだ時刻・明細データの数 */
-export const importedMonths = read(
-  `SELECT s.billing_month, MAX(s.imported_at) AS last, (SELECT COUNT(*) FROM statement_rows ch WHERE ch.billing_month = s.billing_month) AS rows
-   FROM statement_imports s WHERE s.billing_month IS NOT NULL GROUP BY s.billing_month ORDER BY s.billing_month DESC`,
-  z.strictObject({ billing_month: text, last: text, rows: int }),
+/** 取り込み先ごとの、取り込んだいちばん新しい請求月と最後に取り込んだ時刻(取り込み先の code の順) */
+export const latestImports = read(
+  `SELECT source, MAX(billing_month) AS billing_month, MAX(imported_at) AS last
+   FROM statement_imports WHERE billing_month IS NOT NULL GROUP BY source ORDER BY source`,
+  z.strictObject({ source: text, billing_month: text, last: text }),
 )

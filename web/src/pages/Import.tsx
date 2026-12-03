@@ -11,6 +11,7 @@ import { shortDate } from '../lib/format'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import { formBody } from '../../shared/form'
 import { billingLabel, importErrorText, resultLines, type ImportResult } from '../lib/statementImport'
+import { sourceLabel } from '../lib/statementSources'
 
 const PATH = pathOf('GET /api/statements')
 
@@ -70,15 +71,15 @@ export function Import() {
           <span>取り込み済み</span>
         </h2>
         {history.data ? (
-          history.data.imports.length === 0 ? (
+          history.data.latest.length === 0 ? (
             <p className="note pad">まだありません。</p>
           ) : (
             <ul className="plain">
-              {history.data.imports.map((i) => (
-                <li key={i.billingMonth} className="lrow">
-                  <span>{billingLabel(i.billingMonth)}</span>
+              {history.data.latest.map((i) => (
+                <li key={i.source} className="lrow">
+                  <span>{sourceLabel(i.source)}</span>
                   <span className="faint num">
-                    {i.rows} 行 · {shortDate(jstDate(new Date(i.lastImportedAt)))}
+                    {billingLabel(i.billingMonth)}まで · {shortDate(jstDate(new Date(i.lastImportedAt)))}
                   </span>
                 </li>
               ))}

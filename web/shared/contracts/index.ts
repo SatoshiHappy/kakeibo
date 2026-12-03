@@ -320,7 +320,7 @@ export const contracts = {
       }),
     ),
   },
-  'GET /api/statements': { response: json(z.strictObject({ imports: z.array(z.strictObject({ billingMonth: isoMonth, rows: int, lastImportedAt: isoTime })) })) },
+  'GET /api/statements': { response: json(z.strictObject({ latest: z.array(z.strictObject({ source: z.string(), billingMonth: isoMonth, lastImportedAt: isoTime })) })) },
 } satisfies Record<string, Contract>
 
 export type ContractKey = keyof typeof contracts
