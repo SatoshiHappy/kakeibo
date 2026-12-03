@@ -6,7 +6,7 @@ import { Home } from './pages/Home'
 import { Import } from './pages/Import'
 import { List } from './pages/List'
 import { RecurringPage } from './pages/Recurring'
-import { Placeholder } from './pages/Placeholder'
+import { NotFound } from './pages/NotFound'
 import { ScreenError } from './pages/ScreenError'
 import { Prefs } from './pages/Prefs'
 import { Review } from './pages/Review'
@@ -42,7 +42,7 @@ export const createRouter = () =>
         { path: '/import', element: <Import /> },
         { path: '/prefs', element: <Prefs /> },
         { path: '/contribution-amounts', element: <ContributionAmounts /> },
-        { path: '*', element: <Placeholder title="見つかりません" tabs /> },
+        { path: '*', element: <NotFound /> },
       ],
     },
 ])
