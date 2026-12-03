@@ -5,11 +5,9 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" data-scheme="light" />
-    <meta name="theme-color" content="#1C221E" media="(prefers-color-scheme: dark)" data-scheme="dark" />
-    <!-- 表 Y: この端末で選んだ明暗を最初の描画の前に当てる(src/lib/theme.ts と同じ規則)。中身を変えたら public/_headers の CSP の sha256 も変える -->
-    <script>try{var v=localStorage.getItem('color-scheme');if(v==='light'||v==='dark'){document.querySelector('meta[name="color-scheme"]').content=v;document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.media=m.dataset.scheme===v?'all':'not all'})}}catch(e){}</script>
+    <!-- 明暗はライトに固定(見た目.md §2。2026-12-03 利用者回答) -->
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#FFFFFF" />
     <!-- 表 BF: 読み込みから 6 秒の時点と、その後に画面の箱か描いた印が変わるたびに、画面を描いた印(data-drawn = src/components/Shell.tsx の Screen)が無いか画面が空なら、開き直す道と誤りの名前を出す
          (真っ黒のまま止めない)。ログインし直すは _login=1 = src/lib/login.ts の LOGIN_PARAM(Service Worker を通らず網から読む = public/sw.js の SW1。login.test.ts が一致を確かめる)。
          中身を変えたら public/_headers の CSP の sha256 も変える -->

@@ -8,6 +8,7 @@ import type { Bindings } from '../worker/types'
 import { accessToken, atTime, request, serveTestCerts } from './helpers'
 import { addUser, clearTables } from './db'
 import { withStoreEnv } from './store-db'
+import { TEST_VAPID } from './push'
 
 const bindings = env as unknown as Bindings
 const FAMILY = 'alice@example.com'
@@ -15,14 +16,8 @@ const LATEST = `backups/${CURRENT_STORES.family}/latest.json`
 const AT = Date.parse('2026-11-20T00:00:00Z')
 let seq = 0
 
-const b64url = (buf: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-const vapidPair = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])) as CryptoKeyPair
-/** 在庫の通知が通る VAPID の鍵(テストのたびに作る。無ければ在庫の通知の部分が投げる = vapid_not_configured) */
-const vapid: Partial<Bindings> = {
-  VAPID_PUBLIC_KEY: b64url((await crypto.subtle.exportKey('raw', vapidPair.publicKey)) as ArrayBuffer),
-  VAPID_PRIVATE_KEY: ((await crypto.subtle.exportKey('jwk', vapidPair.privateKey)) as JsonWebKey).d,
-  VAPID_SUBJECT: 'mailto:test@example.com',
-}
+/** 在庫の通知が通る VAPID の鍵(無ければ在庫の通知の部分が投げる = vapid_not_configured) */
+const vapid: Partial<Bindings> = TEST_VAPID
 /** put だけを差し替えた運用のバケット(ほかのメソッドは本物。束縛はスプレッドで写すとメソッドが落ちる) */
 const opsWithPut = (put: R2Bucket['put']) =>
   new Proxy(bindings.OPS, {

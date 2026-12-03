@@ -1,6 +1,5 @@
 // 消耗品の在庫の口。正本: docs/設計/データと照合.md §1.14・§1.15・§2.5・表 S・表 U
-import { Hono, type Context } from 'hono'
-import { z } from 'zod'
+import { Hono } from 'hono'
 import { undoCutoff } from '../domain/stock'
 import { nowIso } from '../../shared/dates'
 import type { AppEnv } from '../types'
@@ -9,10 +8,7 @@ import { ok, transact, transactOk, type Tx } from '../db/run'
 import { insertStockItem, isDuplicateStockName, stockRetiredAt, updateStockItem } from '../db/stock_items'
 import { deleteUse, insertCount, insertFirstCount, insertUse, latestMoves, useMove } from '../db/stock_moves'
 import { stockOverview } from '../services/stock'
-
-async function body<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
-  return schema.safeParse(await c.req.json().catch(() => undefined))
-}
+import { jsonBody } from '../http/json'
 
 /** 書けなかったときの理由(表 U の優先順 U1 → U2)。どちらでもなければ null */
 function itemRefusal(t: Tx, id: number) {
@@ -45,7 +41,7 @@ stock.get('/', async (c) => {
 
 // 品物を登録する。最初の数は入れ直し(count)として同じ tx で書く(§2.5)
 stock.post('/', async (c) => {
-  const parsed = await body(c, createStockBody)
+  const parsed = await jsonBody(c, createStockBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const b = parsed.data
   const user = c.get('user').id
@@ -66,7 +62,7 @@ stock.post('/', async (c) => {
 
 // 名前・知らせる日数を直す・やめる/戻す(§1.14。やめていてもできる。数は変わらない)
 stock.patch('/:id{[0-9]+}', async (c) => {
-  const parsed = await body(c, updateStockBody)
+  const parsed = await jsonBody(c, updateStockBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const b = parsed.data
   const id = Number(c.req.param('id'))
@@ -100,7 +96,7 @@ stock.post('/:id{[0-9]+}/use', async (c) => {
 
 // 今の数を入れ直す(表 U の U1・U2・U5)。delta = c − n(s) を同じ文で数える(§2.5)
 stock.post('/:id{[0-9]+}/count', async (c) => {
-  const parsed = await body(c, stockCountBody)
+  const parsed = await jsonBody(c, stockCountBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const id = Number(c.req.param('id'))
   const count = parsed.data.count

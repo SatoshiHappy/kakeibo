@@ -19,7 +19,25 @@ export function devAccess(): Plugin {
   return {
     name: 'kakeibo-dev-access',
     apply: 'serve',
-    configureServer(server) {
+    async configureServer(server) {
+      const sign = async () =>
+        new SignJWT({ email: DEV_EMAIL })
+          .setProtectedHeader({ alg: 'RS256', kid: KID })
+          .setIssuer(DEV_TEAM_DOMAIN)
+          .setAudience(DEV_AUD)
+          .setIssuedAt()
+          .setExpirationTime('1h')
+          .sign((await keys).privateKey)
+      // 証明は 1 つを作っておき、30 分ごとに作り直す(有効は 1 時間)。待ち受けの前に最初の 1 つを作る(Vite は configureServer を待つ)。
+      // WebSocket の要求(GET /api/live)は middleware を通らず、Cloudflare のプラグインが upgrade で受けるので、そこでも同じ証明を同期で付ける
+      let token = await sign()
+      const timer = setInterval(() => void sign().then((t) => (token = t), (e: unknown) => console.error('dev_access_sign_failed', e)), 30 * 60 * 1000).unref()
+      server.httpServer?.once('close', () => clearInterval(timer))
+      const ownHosts = new Set([`127.0.0.1:${DEV_PORT}`, `localhost:${DEV_PORT}`])
+      server.httpServer?.prependListener('upgrade', (req: { url?: string; headers: Record<string, string | string[] | undefined> }) => {
+        // この開発サーバーの名前で来た要求だけ(ほかの名前 = DNS の差し替えで来たほかのサイトの頁には付けない)
+        if (req.url?.startsWith('/api/') && ownHosts.has(String(req.headers.host))) req.headers['cf-access-jwt-assertion'] = token
+      })
       // ほかの middleware(Cloudflare のプラグイン)より前に入る
       server.middlewares.use(async (req, res, next) => {
         try {
@@ -30,15 +48,7 @@ export function devAccess(): Plugin {
             res.end(JSON.stringify({ keys: [jwk] }))
             return
           }
-          if (url.startsWith('/api/')) {
-            req.headers['cf-access-jwt-assertion'] = await new SignJWT({ email: DEV_EMAIL })
-              .setProtectedHeader({ alg: 'RS256', kid: KID })
-              .setIssuer(DEV_TEAM_DOMAIN)
-              .setAudience(DEV_AUD)
-              .setIssuedAt()
-              .setExpirationTime('1h')
-              .sign((await keys).privateKey)
-          }
+          if (url.startsWith('/api/')) req.headers['cf-access-jwt-assertion'] = token
           next()
         } catch (e) {
           next(e)

@@ -127,7 +127,7 @@ master.put('/budgets', async (c) => {
   return c.json({ ok: true })
 })
 
-// 月の商品カテゴリ別の合計と予算(円グラフ・予算との比較。§4.2)
+// 月の商品カテゴリ別の合計と予算(予算との比較。§4.2)
 master.get('/summary', async (c) => {
   const m = month.safeParse(c.req.query('month'))
   if (!m.success) return c.json({ error: 'invalid_month' }, 400)

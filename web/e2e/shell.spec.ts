@@ -78,8 +78,13 @@ test('下のタブが無い画面は下の safe-area を空け、保存の帯の
   expect(await page.locator('.screen > main').evaluate((m) => getComputedStyle(m).paddingBottom)).toBe('0px')
 })
 
-test('アプリの題の行は出さず、上の帯がいちばん上に来る(2026-11-17 ユーザー指示)', async ({ page }) => {
-  for (const p of ['/', '/capture', '/list', '/contributions', '/settings']) {
+test('アプリの題の行は出さず、上の帯がいちばん上に来る(2026-11-17 ユーザー指示)。ホームは上の帯も無く、今月の面がいちばん上(見た目.md §6)', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('.hero')).toBeVisible()
+  expect((await page.locator('.hero').boundingBox())!.y).toBeLessThanOrEqual(1)
+  await expect(page.locator('.bar-top')).toHaveCount(0)
+  await expect(page.getByText('家計簿', { exact: true })).toHaveCount(0)
+  for (const p of ['/capture', '/list', '/contributions', '/settings']) {
     await page.goto(p)
     await expect(page.locator('.bar-top')).toBeVisible()
     expect((await page.locator('.bar-top').boundingBox())!.y).toBeLessThanOrEqual(1)
@@ -97,7 +102,8 @@ test('設定の画面は機能の種類の見出しで分かれ、よく使う�
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('消耗品の在庫')
   await page.getByRole('link', { name: '設定に戻る' }).click()
   await expect(page).toHaveURL(/\/settings$/)
-  await expect(page.getByRole('region', { name: 'この iPhone' }).getByRole('group', { name: '画面の明るさ' })).toBeVisible()
+  // 明暗はライトに固定したので、選びは出さない(見た目.md §2。2026-12-03 利用者回答)
+  await expect(page.getByRole('region', { name: 'この iPhone' }).getByRole('group', { name: '画面の明るさ' })).toHaveCount(0)
 })
 
 

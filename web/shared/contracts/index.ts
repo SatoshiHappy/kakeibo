@@ -28,13 +28,15 @@ import {
   systemRole,
 } from './common'
 import * as input from './inputs'
+import { TODO_CATEGORIES } from '../todos'
 
-/** 成功の応答の種類。json = 体を schema に通す / empty = 中身なし(204)/ body = JSON でない本体 / jsonRpc = 形は MCP の SDK が決める */
+/** 成功の応答の種類。json = 体を schema に通す / empty = 中身なし(204)/ body = JSON でない本体 / jsonRpc = 形は MCP の SDK が決める / websocket = 101 で WebSocket に切り替える */
 type ResponseSpec =
   | { kind: 'json'; schema: z.ZodType }
   | { kind: 'empty' }
   | { kind: 'body'; contentType: string }
   | { kind: 'jsonRpc' }
+  | { kind: 'websocket' }
 
 /**
  * FormData の欄の種類: text = 文字 1 つ / text? = 省ける文字 1 つ / file = ファイル 1 つ / files = ファイルの並び(同じ名前で足す)。
@@ -52,6 +54,19 @@ const empty = { kind: 'empty' } as const
 const contributionAdvance = z.strictObject({ expenseId: int, occurredOn: isoDate, storeName: z.string(), amount: int })
 // 特別費の上乗せ 1 件(表 TX。amount = 支出の特別費の額・share = その人の分)
 const contributionExtra = z.strictObject({ expenseId: int, occurredOn: isoDate, storeName: z.string(), amount: int, share: int })
+/** 家族の ToDo の 1 件(要求.md「家族の ToDo」)。notify = 通知の宛先・時刻・送ったか(通知しないなら null) */
+const todoRow = z.strictObject({
+  id: int,
+  title: z.string(),
+  category: z.enum(TODO_CATEGORIES),
+  dueOn: isoDate.nullable(),
+  priority: z.boolean(),
+  createdAt: isoTime,
+  doneAt: isoTime.nullable(),
+  notify: z.strictObject({ to: z.array(int), at: isoTime, sent: z.boolean() }).nullable(),
+})
+/** 家族の 1 人(ToDo の通知の宛先を選ぶ。canNotify = 通知を受け取れる端末がある) */
+const todoMember = z.strictObject({ id: int, name: z.string(), isMe: z.boolean(), canNotify: z.boolean() })
 const itemCategoryRow = z.strictObject({ id: int, name: z.string(), kind: z.string(), retired: z.boolean(), systemRole })
 
 export const contracts = {
@@ -69,9 +84,18 @@ export const contracts = {
         // 口座の内訳(表 AB)。今月を見ているときだけ。残高の更新が無ければ null(AB1)。今月でない月も null
         account: account.nullable(),
         stockSoon: z.array(z.strictObject({ id: int, name: z.string(), quantity: int, forecast: forecast.nullable() })),
+        // 家族の ToDo(まだのものと、完了から 24 時間未満のもの = 見た目.md 表 TF。並びは画面が表 TO で決める)と家族
+        todos: z.array(todoRow),
+        members: z.array(todoMember),
       }),
     ),
   },
+  // 開いている画面へ「ToDo が変わった」を送る WebSocket(101。送るのは文字 'todos' だけ = 画面はホームを読み直す)
+  'GET /api/live': { response: { kind: 'websocket' } },
+  'POST /api/todos': { body: input.createTodoBody, response: json(idOnly) },
+  'PATCH /api/todos/:id': { body: input.updateTodoBody, response: json(idOnly) },
+  'PUT /api/todos/:id/done': { body: input.todoDoneBody, response: json(idOnly) },
+  'DELETE /api/todos/:id': { response: empty },
   'POST /api/account/balance': { body: input.accountBalanceBody, response: json(ok) },
   'GET /api/expense-form': {
     query: input.expenseFormQuery,

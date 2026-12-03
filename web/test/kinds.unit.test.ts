@@ -5,7 +5,7 @@ import { KIND_CODES, KIND_RULES, kindRule, kindsWith } from '../shared/kinds'
 
 describe('表 M 商品カテゴリの種類ごとの扱い', () => {
   it('M1: variable は変動費に数える', () => {
-    expect(KIND_RULES.variable).toEqual({ label: '変動費', monthly: true, fixedLine: false, extraColumn: false, withdraw: false, topUp: false, selectable: true, totalsOrder: 2, help: 'ホームの合計と円グラフに出し、予算と比べます。' })
+    expect(KIND_RULES.variable).toEqual({ label: '変動費', monthly: true, fixedLine: false, extraColumn: false, withdraw: false, topUp: false, selectable: true, totalsOrder: 2, help: 'ホームの合計に出し、予算と比べます。' })
   })
   it('M2: fixed は固定費の 1 行に入れる', () => {
     expect(KIND_RULES.fixed).toEqual({ label: '固定費', monthly: false, fixedLine: true, extraColumn: false, withdraw: false, topUp: false, selectable: true, totalsOrder: 3, help: 'ホームの合計の下の 1 行に出します。' })

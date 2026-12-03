@@ -1,13 +1,9 @@
 // 設定(下のタブの 5 つ目。基盤 §2.2: たまに使う機能と設定をしまう。2026-11-17 ユーザーが上の帯の案 10 を採用)
-import { useId } from 'react'
 import { Link } from 'react-router'
 import { Icon } from '../components/Icon'
 import { Screen, TopBar } from '../components/Shell'
 import { useBadgeCounts } from '../lib/home'
 import { useApiQuery } from '../lib/query'
-import { saveSetting, useColorSetting, type ColorSetting } from '../lib/theme'
-
-const SCHEME_NAME = { light: 'ライト', dark: 'ダーク' } as const
 
 export function Settings() {
   const me = useApiQuery('GET /api/me', {})
@@ -61,7 +57,6 @@ export function Settings() {
         </section>
         <section className="panel" aria-labelledby="set-device">
           <h2 id="set-device">この iPhone</h2>
-          <ColorChoice />
           <div className="lrow">
             <span className="mi">ログイン中</span>
             <span className="sub">{me.data?.displayName ?? ''}</span>
@@ -69,32 +64,5 @@ export function Settings() {
         </section>
       </div>
     </Screen>
-  )
-}
-
-/** 画面の明るさ(表 Y)。この端末だけに残す。自動の選びには今の端末の明暗を添える */
-function ColorChoice() {
-  const { setting, system } = useColorSetting()
-  const titleId = useId()
-  const options: { value: ColorSetting; label: string; hint?: string }[] = [
-    { value: 'system', label: '自動', hint: `(今は${SCHEME_NAME[system]})` },
-    { value: 'light', label: 'ライト' },
-    { value: 'dark', label: 'ダーク' },
-  ]
-  return (
-    <div className="lrow scheme">
-      <span className="mi">
-        <Icon name="moon" />
-        <span id={titleId}>画面の明るさ</span>
-      </span>
-      <div className="seg" role="group" aria-labelledby={titleId}>
-        {options.map((o) => (
-          <button key={o.value} type="button" aria-pressed={setting === o.value} onClick={() => saveSetting(o.value)}>
-            {o.label}
-            {o.hint && <span className="visually-hidden">{o.hint}</span>}
-          </button>
-        ))}
-      </div>
-    </div>
   )
 }

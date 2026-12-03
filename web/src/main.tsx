@@ -8,7 +8,6 @@ import { withoutLoginParam } from './lib/login'
 import { CACHE_VERSION, PERSIST_MAX_AGE, persistable, persister, queryClient } from './lib/query'
 import { startSender } from './lib/trayStore'
 import { createRouter } from './router'
-import './lib/theme' // 表 Y: 残した明暗を当て直し、ほかのタブの変更を受ける
 // 字体は同梱する(別のオリジンの字体の CSS を待って最初の描画が止まらないように。基盤 §2.3 の 1)。数字の Inter はラテン文字だけ
 import '@fontsource/noto-sans-jp/400.css'
 import '@fontsource/noto-sans-jp/500.css'

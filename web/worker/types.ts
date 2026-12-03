@@ -27,5 +27,6 @@ export const writesFrozen = (env: Pick<Bindings, 'WRITES_FROZEN'>) => env.WRITES
 export type AppEnv = {
   Bindings: Bindings
   // db = ログインした人の世帯の D1(auth.ts が選ぶ。基盤 §3.1)。口は env の D1 を直接使わない
-  Variables: { user: User; db: Db }
+  // afterTodosWrite = ToDo を書いた後に世帯の DO がすること(通知と画面への知らせ。buildApi の opts。運用のアプリは何もしない)
+  Variables: { user: User; db: Db; afterTodosWrite: (created: boolean) => Promise<void> }
 }

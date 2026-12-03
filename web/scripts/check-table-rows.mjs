@@ -1,4 +1,4 @@
-// 表の行の検査(基盤 §6): 設計の文書のデシジョン表の各行の番号が、どれかのテストの題(it・test・describe)に出るかを確かめる。
+// 表の行の検査(基盤 §6): 設計の文書と見た目の決まりのデシジョン表の各行の番号が、どれかのテストの題(it・test・describe)に出るかを確かめる。
 // 行の番号: 1 列目が英字 1〜2 字 + 数字(例: C13・L1・SW2)ならそれ。数字だけの表(表 A-1〜A-3)は「A-1 の 2 行」の形。
 // 走らせ方: `node scripts/check-table-rows.mjs`(npm test の前に走る)。漏れがあれば一覧を出して 1 で終わる。
 import { readdirSync, readFileSync } from 'node:fs'
@@ -6,6 +6,8 @@ import { join } from 'node:path'
 
 const root = new URL('..', import.meta.url).pathname
 const designDir = join(root, '../docs/設計')
+// 見た目の決まり(docs/仕様/見た目.md)の表(ホームの表 TO・表 TF・表 TP・表 TH)も数える
+const lookFile = join(root, '../docs/仕様/見た目.md')
 const testDirs = [join(root, 'test'), join(root, 'src'), join(root, 'scripts')] // scripts = 手元の写しの単体テスト(表 BK)
 // 画面の読み込みを通さないと確かめられない表だけは E2E の題で数える(npm test は E2E を走らせないので、ほかの表は単体・結合テストの題だけで数える)
 const e2eDirs = [join(root, 'e2e'), join(root, 'e2e-preview')]
@@ -18,10 +20,12 @@ const PENDING = {
 /** 設計の文書から { table, token } を集める */
 function tableRows() {
   const rows = []
-  for (const file of readdirSync(designDir).filter((f) => f.endsWith('.md'))) {
+  const files = [...readdirSync(designDir).filter((f) => f.endsWith('.md')).map((f) => join(designDir, f)), lookFile]
+  for (const path of files) {
+    const file = path.split('/').at(-1)
     let table = null
     let inBody = false
-    for (const line of readFileSync(join(designDir, file), 'utf8').split('\n')) {
+    for (const line of readFileSync(path, 'utf8').split('\n')) {
       const head = line.match(/^### 表 (\S+)/)
       if (head) {
         table = head[1]

@@ -361,8 +361,8 @@ describe('収入・資金移動を入れても支出の読みは変わらない(
       'GET /api/receipts/:id': [`/api/receipts/${receipt}`],
       'GET /api/statements': ['/api/statements'],
     }
-    // 支出を読まない画像の口(レシートの写真・振込のお祝いの写真)だけを名前で除く(口を足したら、ここに足すか paths に足すかを決める)
-    const notReadingEntries = ['GET /api/receipts/:id/images/:position', 'GET /api/celebration/photo']
+    // 支出を読まない口(レシートの写真・振込のお祝いの写真・開いている画面への知らせの WebSocket)だけを名前で除く(口を足したら、ここに足すか paths に足すかを決める)
+    const notReadingEntries = ['GET /api/receipts/:id/images/:position', 'GET /api/celebration/photo', 'GET /api/live']
     expect(notReadingEntries.filter((k) => !(k in contracts)), '除く口の名前が契約に無い').toEqual([])
     const getKeys = Object.keys(contracts).filter((k) => k.startsWith('GET ') && !notReadingEntries.includes(k))
     expect(Object.keys(paths).sort()).toEqual(getKeys.sort())

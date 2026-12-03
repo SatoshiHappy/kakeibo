@@ -1,5 +1,6 @@
 // 撮る(見本はモック 14 版の capture)。正本: データと照合 §2.1 の前置き・§4.6・表 R
 import { useRef, useState, type ChangeEvent } from 'react'
+import { addPicked, clearPhotoError, openCamera, usePhotoState } from '../lib/camera'
 import { Link } from 'react-router'
 import { Icon } from '../components/Icon'
 import { InfoTip } from '../components/InfoTip'
@@ -10,7 +11,7 @@ import { useApiQuery } from '../lib/query'
 import type { AiErrorKind } from '../../shared/contracts/common'
 import { readFailure } from '../lib/expenseForm'
 import { canContinue, failureLabel, groupPhotos, MAX_PHOTOS_PER_RECEIPT, type SendFailure, type PhotoGroup, type TrayPhoto } from '../lib/tray'
-import { addPhotos, dismissRejected, hasRejected, isStalled, photoUrl, removePhoto, resumeSending, sendTray, setContinued, TooManyPhotos, useTray } from '../lib/trayStore'
+import { dismissRejected, hasRejected, isStalled, photoUrl, removePhoto, resumeSending, sendTray, setContinued, TooManyPhotos, useTray } from '../lib/trayStore'
 import { must } from '../../shared/must'
 
 type Draft = {
@@ -24,26 +25,15 @@ type Draft = {
 }
 
 export function Capture() {
-  const camera = useRef<HTMLInputElement>(null)
   const library = useRef<HTMLInputElement>(null)
   const tray = useTray()
-  const [busy, setBusy] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  // 縮めている間と誤りは、カメラ(画面の外の入力欄 = lib/camera.ts)と「写真から選ぶ」で同じものを出す
+  const { busy, error } = usePhotoState()
 
-  const onPick = async (e: ChangeEvent<HTMLInputElement>) => {
+  const onPick = (e: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.currentTarget.files ?? [])
     e.currentTarget.value = '' // 同じ写真を続けて選んでも change が出るように
-    if (files.length === 0) return
-    setError(null)
-    setBusy('写真を縮めています…')
-    try {
-      await addPhotos(files)
-    } catch (err) {
-      console.error(err)
-      setError('写真を読み込めませんでした。撮り直すか、別の写真を選んでください。')
-    } finally {
-      setBusy(null)
-    }
+    void addPicked(files)
   }
 
   // 「送る」の誤り(写真の上限だけ。端末に読み書きできないときは投げずに知らせる = 表 DW)。送り終えて並びが空になったら出さない(並びの写真への注意なので)
@@ -68,9 +58,8 @@ export function Capture() {
 
   return (
     <Screen label="撮る" tabs top={<TopBar title="撮る" right={<CaptureInfo />} />}>
-      <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={onPick} />
       <input ref={library} type="file" accept="image/*" multiple hidden onChange={onPick} />
-      <button className="cta" type="button" disabled={busy !== null} onClick={() => camera.current?.click()}>
+      <button className="cta" type="button" disabled={busy !== null} onClick={openCamera}>
         <Icon name="camera" size={24} />
         <b>レシートを撮る</b>
       </button>
@@ -92,7 +81,7 @@ export function Capture() {
       {error && (
         <div className="errline" role="alert">
           <span>{error}</span>
-          <button className="textbtn" type="button" onClick={() => setError(null)}>
+          <button className="textbtn" type="button" onClick={clearPhotoError}>
             閉じる
           </button>
         </div>

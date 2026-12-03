@@ -7,13 +7,15 @@ import { useBadgeCounts } from '../lib/home'
 import { ApiError } from '../lib/api'
 import { api } from '../lib/query'
 import { hasRejected, isStalled, useTray } from '../lib/trayStore'
+import { openCamera } from '../lib/camera'
 import { Icon, type IconName } from './Icon'
 import type { MonthNav } from './useMonthParam'
 
 // 5 つ目の「設定」に、たまに使う機能と設定をしまう(基盤 §2.2。2026-11-17 ユーザーがモックの案 10 を採用。在庫は 2026-11-25 に設定へ移し、振込を置いた)
-const TABS: { to: string; icon: IconName; label: string }[] = [
+// 「撮る」は押すとすぐカメラを開き、撮る画面へ移る(lib/camera.ts。閉じれば撮る画面 = 下書き・手入力・写真から選ぶがある)
+const TABS: { to: string; icon: IconName; label: string; onClick?: () => void }[] = [
   { to: '/', icon: 'home', label: 'ホーム' },
-  { to: '/capture', icon: 'camera', label: '撮る' },
+  { to: '/capture', icon: 'camera', label: '撮る', onClick: openCamera },
   { to: '/list', icon: 'list', label: '一覧' },
   { to: '/contributions', icon: 'yen', label: '振込' },
   { to: '/settings', icon: 'gear', label: '設定' },
@@ -50,7 +52,7 @@ export function TabBar() {
         const b = badge[t.to]
         return (
           // NavLink は今いる画面に aria-current="page" を付ける
-          <NavLink key={t.to} to={t.to} end={t.to === '/'}>
+          <NavLink key={t.to} to={t.to} end={t.to === '/'} onClick={t.onClick}>
             <Icon name={t.icon} size={22} />
             <span>{t.label}</span>
             {(t.to === '/capture' && captureMark) || (b && <Badge {...b} />)}
@@ -104,31 +106,37 @@ export function MonthSwitch({
   }
   return (
     <div className="monthsw">
+      <MonthArrows month={month} latest={latest} go={go}>
+        <b>{monthLabel(month)}</b>
+      </MonthArrows>
+    </div>
+  )
+}
+
+/** 月の ‹ と ›(どの画面も同じ形)。› は進める最後の月(latest)で止まる。children は ‹ と › の間に並ぶ */
+export function MonthArrows({ month, latest, go, children }: Pick<MonthNav, 'month' | 'latest' | 'go'> & { children: ReactNode }) {
+  return (
+    <>
       <button className="iconbtn" type="button" aria-label="前の月" onClick={() => go(addMonths(month, -1))}>
         <Icon name="back" />
       </button>
-      <b>{monthLabel(month)}</b>
+      {children}
       <button className="iconbtn" type="button" aria-label="次の月" disabled={month >= latest} onClick={() => go(addMonths(month, 1))}>
         <Icon name="next" />
       </button>
-    </div>
+    </>
   )
 }
 
 /** 月を 1 か月ずつ送る上の帯。‹ と › は両端で、› は進める最後の月(nav.latest。ふつうは今月)で止まる。題と aside は ‹ と › の間に並ぶ(aside は › の手前)。
  *  layout = 題の形(center = 1 行で真ん中・twoLine = 左に寄せた 2 段) */
 export function MonthBar({ nav, title, layout, aside }: { nav: MonthNav; title: ReactNode; layout: 'center' | 'twoLine'; aside?: ReactNode }) {
-  const { month, latest, go } = nav
   return (
     <header className="bar-top">
-      <button className="iconbtn" type="button" aria-label="前の月" onClick={() => go(addMonths(month, -1))}>
-        <Icon name="back" />
-      </button>
-      <h1 className={layout === 'center' ? 'center' : 'mhead'}>{title}</h1>
-      {aside}
-      <button className="iconbtn" type="button" aria-label="次の月" disabled={month >= latest} onClick={() => go(addMonths(month, 1))}>
-        <Icon name="next" />
-      </button>
+      <MonthArrows {...nav}>
+        <h1 className={layout === 'center' ? 'center' : 'mhead'}>{title}</h1>
+        {aside}
+      </MonthArrows>
     </header>
   )
 }

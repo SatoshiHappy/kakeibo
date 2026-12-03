@@ -60,22 +60,6 @@ export function homeRows(cats: ItemCategoryAmount[]): HomeRows {
   }
 }
 
-export type Slice = { key: string; name: string; value: number; color: string }
-
-/** 表 G の円グラフ(その月)。商品カテゴリの決まった順・「ほか」は最後。負の額は 0 として描く(J10) */
-export function pieSlices(cats: ItemCategoryAmount[]): Slice[] {
-  const colors = budgetColors(cats)
-  const slices: Slice[] = []
-  let other = 0
-  for (const c of cats) {
-    if (!kindRule(c.kind).monthly) continue // G3・G4
-    if (c.budget !== null) slices.push({ key: `c${c.itemCategoryId}`, name: c.name, value: Math.max(c.amount, 0), color: must(colors.get(c.itemCategoryId), '予算のある商品カテゴリに色を振った') }) // G1
-    else other += c.amount // G2
-  }
-  slices.push({ key: 'other', name: 'ほか', value: Math.max(other, 0), color: OTHER_COLOR })
-  return slices
-}
-
 export type TrendPoint = { month: string; itemCategoryId: number; kind: string; amount: number }
 export type Trend = {
   months: string[]

@@ -1,6 +1,7 @@
 // 設計書 §1 の制約が世帯の DO の SQLite で期待どおり働くことを確かめる(§1.1 の最後の項・§1.6・§1.9・§1.13・表 AS)。
 import { beforeAll, describe, expect, it } from 'vitest'
 import { rowKeyOf } from '../worker/domain/statement-csv'
+import { TODO_CATEGORIES } from '../shared/todos'
 import { addUser } from './db'
 import { storeD1 } from './store-db'
 
@@ -644,5 +645,18 @@ describe('口座の内訳の表(移行 0014。データと照合 §1.3・§1.5�
     await expect(ins(id + 1000, 0)).rejects.toThrow(/FOREIGN KEY constraint failed/)
     await ins(id, 0)
     await db.prepare('DELETE FROM account_snapshots').run()
+  })
+})
+
+describe('ToDo のカテゴリ(§1.28)', () => {
+  const insertTodo = (category: string) =>
+    db
+      .prepare("INSERT INTO todos (title, category, priority, created_at, created_by, updated_at) VALUES ('t', ?, 0, ?, ?, ?)")
+      .bind(category, now, userId, now)
+      .run()
+  it('表の CHECK は TODO_CATEGORIES と同じ値', async () => {
+    for (const c of TODO_CATEGORIES) await insertTodo(c)
+    await expect(insertTodo('fun')).rejects.toThrow(/CHECK constraint failed/)
+    await db.prepare('DELETE FROM todos').run()
   })
 })

@@ -7,7 +7,7 @@ export type KindCode = 'variable' | 'fixed' | 'extra' | 'savings' | 'wedding'
 export type KindRule = {
   /** 画面に出す名前 */
   label: string
-  /** 変動費に数える: ホームの合計・予算を持つ・円グラフ・推移の帯・へそくり(表 G・表 H・表 P) */
+  /** 変動費に数える: ホームの合計・予算を持つ・推移の帯・へそくり(表 G・表 H・表 P) */
   monthly: boolean
   /** ホームの「固定費」の 1 行と、一覧の絞り込み「固定費」に入れる(表 H の H1・§4.8) */
   fixedLine: boolean
@@ -27,7 +27,7 @@ export type KindRule = {
 
 /** 並びは商品カテゴリの画面で種類を選ぶ順(最初が新しい商品カテゴリの既定) */
 export const KIND_RULES: Record<KindCode, KindRule> = {
-  variable: { label: '変動費', monthly: true, fixedLine: false, extraColumn: false, withdraw: false, topUp: false, selectable: true, totalsOrder: 2, help: 'ホームの合計と円グラフに出し、予算と比べます。' },
+  variable: { label: '変動費', monthly: true, fixedLine: false, extraColumn: false, withdraw: false, topUp: false, selectable: true, totalsOrder: 2, help: 'ホームの合計に出し、予算と比べます。' },
   fixed: { label: '固定費', monthly: false, fixedLine: true, extraColumn: false, withdraw: false, topUp: false, selectable: true, totalsOrder: 3, help: 'ホームの合計の下の 1 行に出します。' },
   extra: { label: '特別費', monthly: false, fixedLine: false, extraColumn: true, withdraw: false, topUp: true, selectable: true, totalsOrder: 1, help: '推移の表の特別費の列と、商品カテゴリごとの合計の画面に出します。次の振込に、負担額の比で上乗せします。' },
   // 結婚資金から払うことは無いので、選べなくし扱いの印も立てない(2026-11-28 ユーザー「結婚資金から支払うことはない」「なくす」。本番の商品カテゴリ「結婚」はやめた。code は参照の表に残る)

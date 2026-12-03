@@ -17,7 +17,6 @@ async function jpeg(page: Page, color: string) {
 
 test('並べた写真は読み込み直しても残り、「前の続き」で 1 枚のレシートにつないで送ると下書きになる', async ({ page }) => {
   await page.goto('/capture')
-  await expect(page.locator('input[type=file][capture=environment]')).toHaveCount(1)
   const files = [
     { name: 'a.jpg', mimeType: 'image/jpeg', buffer: await jpeg(page, '#c33') },
     { name: 'b.jpg', mimeType: 'image/jpeg', buffer: await jpeg(page, '#33c') },
@@ -209,4 +208,24 @@ test('開いた時に送る前の写真の並びを読めなければ「処理�
     ;(window as unknown as { failTrayRead: boolean }).failTrayRead = false
   })
   await expect(slow).toBeHidden({ timeout: 10_000 })
+})
+
+test('フッターの「撮る」とホームの「レシートを撮る」は、押すとすぐカメラを開いて撮る画面へ移る。撮った写真は送る前の並びに入る', async ({ page }) => {
+  await page.goto('/')
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('navigation', { name: '画面の切り替え' }).getByRole('link', { name: /撮る/ }).click()
+  const fc = await chooser
+  expect(await fc.element().getAttribute('capture')).toBe('environment')
+  await expect(page).toHaveURL(/\/capture$/)
+  await fc.setFiles([{ name: 'tab.jpg', mimeType: 'image/jpeg', buffer: await jpeg(page, '#c63') }])
+  const tray = page.getByRole('region', { name: /送る前の写真/ })
+  await expect(tray.getByRole('heading')).toContainText('送る前の写真(1)')
+  // 片付け(並びから消す)。ホームのボタンも同じにカメラを開く
+  await tray.getByRole('button', { name: '1 枚目の写真を消す' }).click()
+  await expect(tray).toHaveCount(0)
+  await page.goto('/')
+  const chooser2 = page.waitForEvent('filechooser')
+  await page.getByRole('link', { name: 'レシートを撮る' }).click()
+  await chooser2
+  await expect(page).toHaveURL(/\/capture$/)
 })

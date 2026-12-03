@@ -77,6 +77,8 @@ async function checkContract(key: ContractKey, res: Response) {
     if (res.status !== 204) throw new Error(`契約に外れた応答: ${key} は 204 のはずが ${res.status}`)
   } else if (spec.kind === 'body') {
     if (res.headers.get('content-type') !== spec.contentType) throw new Error(`契約に外れた応答: ${key} の Content-Type が ${res.headers.get('content-type')}`)
+  } else if (spec.kind === 'websocket') {
+    if (res.status !== 101 || !res.webSocket) throw new Error(`契約に外れた応答: ${key} は WebSocket の 101 のはずが ${res.status}`)
   }
   calledContracts.add(key)
 }
@@ -94,7 +96,7 @@ export async function request(path: string, init: RequestInit = {}, vars: Partia
   if (!headers.has('origin')) headers.set('origin', ORIGIN)
   const res = await front.request(`${ORIGIN}${path}`, { ...init, headers }, workerEnv(vars))
   const key = contractKeyOf((init.method ?? 'GET').toUpperCase(), path)
-  if (key && res.ok) await checkContract(key, res)
+  if (key && (res.ok || res.status === 101)) await checkContract(key, res)
   return res
 }
 

@@ -6,6 +6,7 @@ import { must } from '../shared/must'
 import type { Bindings } from '../worker/types'
 import { accessToken, atTime, request, serveTestCerts } from './helpers'
 import { addUser, alertedAt, clearTables, withHouseholdDb, markAlerted, pushSubscriptions } from './db'
+import { pushClientKeys, TEST_VAPID } from './push'
 
 const NOW = new Date('2026-11-16T00:00:00Z') // 日本時間 11-16 9:00
 const AT = '2026-11-15T00:00:00Z'
@@ -17,28 +18,10 @@ const json = (method: string, body: unknown) => ({
 })
 let seq = 0
 
-const b64url = (bytes: ArrayBuffer | Uint8Array) =>
-  btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-
-// テストのたびに作る鍵(リポジトリに鍵を置かない)
-const vapidPair = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])) as CryptoKeyPair
-const vapidEnv: Bindings = {
-  ...(env as Bindings),
-  VAPID_PUBLIC_KEY: b64url((await crypto.subtle.exportKey('raw', vapidPair.publicKey)) as ArrayBuffer),
-  VAPID_PRIVATE_KEY: ((await crypto.subtle.exportKey('jwk', vapidPair.privateKey)) as JsonWebKey).d!,
-  VAPID_SUBJECT: 'mailto:test@example.com',
-}
-
-async function clientKeys() {
-  const pair = (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])) as CryptoKeyPair
-  return {
-    p256dh: b64url((await crypto.subtle.exportKey('raw', pair.publicKey)) as ArrayBuffer),
-    auth: b64url(crypto.getRandomValues(new Uint8Array(16))),
-  }
-}
+const vapidEnv: Bindings = { ...(env as Bindings), ...TEST_VAPID }
 
 async function subscribe(endpoint: string) {
-  const res = await request('/api/push/subscriptions', json('PUT', { endpoint, keys: await clientKeys() }))
+  const res = await request('/api/push/subscriptions', json('PUT', { endpoint, keys: await pushClientKeys() }))
   expect(res.status).toBe(200)
 }
 
@@ -189,8 +172,8 @@ describe('送った応答の扱い', () => {
 
 describe('購読の口', () => {
   it('登録し、同じ送り先は鍵を書き換えて 1 行のまま。消すと無くなる', async () => {
-    const k1 = await clientKeys()
-    const k2 = await clientKeys()
+    const k1 = await pushClientKeys()
+    const k2 = await pushClientKeys()
     const endpoint = 'https://web.push.apple.com/abc'
     expect((await request('/api/push/subscriptions', json('PUT', { endpoint, keys: k1 }))).status).toBe(200)
     expect((await request('/api/push/subscriptions', json('PUT', { endpoint, keys: k2 }))).status).toBe(200)
@@ -199,7 +182,7 @@ describe('購読の口', () => {
     expect(await pushSubscriptions()).toEqual([])
   })
   it('https でない送り先・鍵が無いは 400', async () => {
-    const keys = await clientKeys()
+    const keys = await pushClientKeys()
     expect((await request('/api/push/subscriptions', json('PUT', { endpoint: 'http://x.example/a', keys }))).status).toBe(400)
     expect((await request('/api/push/subscriptions', json('PUT', { endpoint: 'https://x.example/a' }))).status).toBe(400)
   })

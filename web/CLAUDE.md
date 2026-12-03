@@ -1,9 +1,9 @@
 # web/ の実装の規約
 
-正本: `../docs/仕様/要求.md`・`../docs/設計/基盤.md`・`../docs/設計/データと照合.md`。画面の見本はモック 14 版(生成元 `../docs/work/2026111501_方針検討/outputs/モック_スマホ版_生成.py`)。
+正本: `../docs/仕様/要求.md`・`../docs/設計/基盤.md`・`../docs/設計/データと照合.md`・見た目は `../docs/仕様/見た目.md`(承認したモックが正。ずれた画面は不正)。見た目.md のモックがまだ無い画面の見本はモック 14 版(生成元 `../docs/work/2026111501_方針検討/outputs/モック_スマホ版_生成.py`)。
 
 ## 検査のコマンド(完了の前に全部走らせる)
-- `npm test` = 依存の向きの lint の見本(`scripts/check-lint-boundaries.mjs`)→ 表の行の検査 → Worker の結合テスト(`test/`)→ 画面の単体テスト(`src/**/*.test.ts`)
+- `npm test` = 依存の向きの lint の見本(`scripts/check-lint-boundaries.mjs`)→ 表の行の検査 → 見た目のずれの検査(`scripts/check-look.mjs` = 見た目.md §7)→ Worker の結合テスト(`test/`)→ 画面の単体テスト(`src/**/*.test.ts`)
 - `npm run typecheck`(`tsc -b`)・`npm run lint`(`oxlint`)
 - `npm run e2e` = 開発サーバーを相手にする E2E(`e2e/`。WebKit の 390px・402px)→ 本番のビルドを相手にする E2E(`e2e-preview/`。Service Worker と表 K)。WebKit は WSL に OS のライブラリが要る(入れ済み。入れ直すなら `sudo env "PATH=$PATH" npx playwright install-deps webkit`)
 
@@ -53,7 +53,8 @@
 - 外のもの(字体・画像・スクリプト)を読み込みに足すときは、`public/_headers` の CSP も直す(本番のビルドの E2E が CSP 付きで走る。基盤 §3.2)。
 - 対象のブラウザ: iPhone の Safari 26(ホーム画面に追加したアプリ)。Baseline でない機能は、modern-web-guidance の手引きの代わりの書き方に従う。
 - 画面の HTML・CSS・ブラウザ側の JS を書く前に、modern-web-guidance のスキルで手引きを引く。
-- 色・字・角丸は `src/styles.css` のトークン(`--bg`・`--fg`・`--c1` など)だけを使う。色を直書きしない。トークンは `light-dark()` で明暗の両方を持つ(明暗は表 Y = `src/lib/theme.ts`。index.html の明暗の script を変えたら `public/_headers` の CSP の sha256 も変える)。
+- 色・字・角丸は `src/styles.css` のトークン(`--bg`・`--fg`・`--c1` など)だけを使う。色を直書きしない(`scripts/check-look.mjs` が落とす)。明暗はライトに固定(見た目.md §2)。index.html の script を変えたら `public/_headers` の CSP の sha256 も変える。
+- 見た目.md のモックを承認した画面(今はホーム)は、モックの字の段・角・崩し(波・蛍光ペン・点線・ぷっくり)だけで組む。ずれは `scripts/check-look.mjs` と E2E の「ずれの検知」(押す所の 44px・ボタンの種類・波の数・承認した写真との比べ = `e2e/home.spec.ts-snapshots/`)が落とす。写真を書き換えるのは、利用者が新しいモックを承認したときだけ(コミットの説明に承認の日と言葉を書く)。
 - 入力欄の字は 16px、押す所は 44px 四方以上(`--target-size`)。アイコンだけの押す所には `aria-label`。
 - 画面は `src/components/Shell.tsx` の `Screen`・`TopBar`(月を送る帯は `MonthBar`)で組む。下のタブはホーム・撮る・一覧・振込・設定の 5 つ、たまに使うものは設定の画面(基盤 §2.2)。
 

@@ -11,8 +11,13 @@ import { writesFrozen, type Bindings } from './types'
 
 export const front = new Hono<{ Bindings: Bindings }>().basePath('/api')
 
-// 応答の見出し(Worker が作る断りの応答にも付ける。DO の応答は DO の中のアプリが付ける)
-front.use('*', secureHeaders())
+// 応答の見出し(Worker が作る断りの応答にも付ける。DO の応答は DO の中のアプリが付ける)。
+// WebSocket に切り替えた応答(GET /api/live の 101)には付けない(DO から受けた 101 の応答の見出しは書き換えられない = 書くと投げる)
+const headersOf = secureHeaders()
+front.use('*', async (c, next) => {
+  await next()
+  if (!c.res.webSocket) await headersOf(c, async () => {}) // 次へ進んだ後なので、見出しを付けるだけ
+})
 
 front.all('*', async (c) => {
   // HD1・HD2(公開鍵を取れないなどは投げて onError の 500)
@@ -41,6 +46,8 @@ front.all('*', async (c) => {
     console.error('household_do_failed', key, e instanceof Error ? e.name : 'unknown')
     return c.json({ error: 'internal' }, 500)
   }
+  // WebSocket(GET /api/live の 101)は作り直さずに返す(作り直すと WebSocket が落ちる。公式の例も DO の応答をそのまま返す)
+  if (res.webSocket) return res
   // HD7〜HD9 と DO の中の応答はそのまま返す(凍結の間は読む応答にも見出し = 表 K の K9)
   return frozen ? withWritesFrozen(res) : new Response(res.body, res)
 })

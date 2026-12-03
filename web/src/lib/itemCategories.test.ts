@@ -1,6 +1,6 @@
-// 表 H(ホームの商品カテゴリの行)・表 G(円グラフと推移)の各行。設計書 §4・§6 の J9・J10
+// 表 H(ホームの商品カテゴリの行)・表 G(推移)の各行。設計書 §4・§6 の J9・J10
 import { describe, expect, it } from 'vitest'
-import { homeRows, pieSlices, trend, type ItemCategoryAmount } from './itemCategories'
+import { homeRows, trend, type ItemCategoryAmount } from './itemCategories'
 
 const cat = (itemCategoryId: number, kind: string, amount: number, budget: number | null, name = `商品カテゴリ${itemCategoryId}`): ItemCategoryAmount => ({
   itemCategoryId,
@@ -25,7 +25,6 @@ describe('表 H ホームの商品カテゴリの行', () => {
   it('H2: へそくりからも出さない(合計にも入れない。へそくりの累計から引く = 表 Z)', () => {
     const r = homeRows([cat(20, 'savings', 30000, null)])
     expect(r).toMatchObject({ budgetRows: [], other: null, fixed: null, variableTotal: 0, budgetTotal: 0 })
-    expect(pieSlices([cat(20, 'savings', 30000, null)])).toEqual([{ key: 'other', name: 'ほか', value: 0, color: '--c7' }])
   })
   it('H3: 予算のある変動費の商品カテゴリは自分の行(予算 0 を含む)。色は並び順', () => {
     const r = homeRows([cat(1, 'variable', 48800, 65000, '食費'), cat(2, 'variable', 500, 0, '外食')])
@@ -48,23 +47,6 @@ describe('表 H ホームの商品カテゴリの行', () => {
   it('ホームの合計 = H3 と H4 の和(固定費・特別費は入れない)', () => {
     const r = homeRows([cat(1, 'variable', 1000, 5000), cat(8, 'variable', 200, null), cat(4, 'fixed', 9000, null), cat(14, 'extra', 7000, null)])
     expect(r.variableTotal).toBe(1200)
-  })
-})
-
-describe('表 G 円グラフ(その月)', () => {
-  it('G1: 予算のある変動費の商品カテゴリは自分の塊(予算 0 を含む)。G2: 予算なしは「ほか」に足して最後に', () => {
-    const s = pieSlices([cat(1, 'variable', 100, 50), cat(8, 'variable', 30, null), cat(2, 'variable', 20, 0), cat(19, 'variable', 5, null)])
-    expect(s.map((x) => [x.key, x.value, x.color])).toEqual([
-      ['c1', 100, '--c1'],
-      ['c2', 20, '--c2'],
-      ['other', 35, '--c7'],
-    ])
-  })
-  it('G3・G4: 固定費と特別費は塊を出さない', () => {
-    expect(pieSlices([cat(4, 'fixed', 100, null), cat(14, 'extra', 100, 10)])).toEqual([{ key: 'other', name: 'ほか', value: 0, color: '--c7' }])
-  })
-  it('負の額(返品が上回った月)は 0 として描く(J10)', () => {
-    expect(pieSlices([cat(1, 'variable', -50, 100)])[0]!.value).toBe(0)
   })
 })
 

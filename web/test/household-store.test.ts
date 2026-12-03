@@ -226,11 +226,11 @@ describe('表 IM DO が起きるときの取り込み', () => {
 
   it('IM1 表がある DO にまだ当てていない移行がある → 書き出してから(戻しの元)、1 ファイルずつ当てる', async () => {
     const last = codeMigrations.at(-1)
-    expect(last).toBe('0018_contribution_celebrations') // 下で手で戻す移行(表を足すだけ)
+    expect(last).toBe('0019_todos') // 下で手で戻す移行(表と索引を足すだけ)
     await putImport('family-12', blank('family'))
     await stub('family-12').exportNow()
     // 最後の移行の前の形に戻す(DO が古い版のまま止まっていて、新しい版を出した場面)
-    await inStore('family-12', 'DROP TABLE contribution_celebrations', `DELETE FROM _kakeibo_migrations WHERE name = '${last}'`)
+    await inStore('family-12', 'DROP TABLE todo_recipients', 'DROP TABLE todos', `DELETE FROM _kakeibo_migrations WHERE name = '${last}'`)
     // 起こし直すと、起動が当てる前に書き出す(戻した形 = 最後の前の一覧を持つ履歴は、この起動の書き出しだけが作る)
     await evictDurableObject(stub('family-12'))
     await stub('family-12').exportNow()

@@ -1,77 +1,75 @@
-// ホーム(基盤 §6 の主な流れ「ホームの合計」)。開発の D1 のデータによらず、画面の表示が同じ時点の API の応答と表 H に合うことを確かめる
-import { expect, test } from '@playwright/test'
+// ホーム(見た目.md §6。正のモック = docs/work/2026120302_ホームの見た目とToDo/outputs/モック_ホーム.html)と家族の ToDo(要求.md「家族の ToDo」)。
+// 表示は開発の DO のデータによらず、同じ時点の API の応答と表 H・表 TH に合うことを確かめる。ずれの検知(見た目.md §7)の写真の比べもここ
+import { expect, test, type Page } from '@playwright/test'
 import { homeRows } from '../src/lib/itemCategories'
-import { currentMonth, monthLabel, yen } from '../src/lib/format'
+import { currentMonth, yen } from '../src/lib/format'
+import { heroView } from '../src/lib/hero'
 import type { HomeResponse } from '../src/lib/home'
 import { accountRows } from '../src/lib/account'
 
-test('合計・予算の行・ほか・固定費・そろそろ買う・口座の内訳が、API の応答から表 H で出した値と合う', async ({ page }) => {
-  // 並んで走る E2E が同じ手元の D1 に支出を書くので、読んでから画面を出すまでに変わったら読み直してやり直す
+const ORIGIN = { origin: `http://127.0.0.1:${process.env.DEV_PORT ?? 5173}` }
+const thisMonthName = () => `${Number(currentMonth().slice(5, 7))}月`
+
+test('今月の面・予算の行・ほか・固定費・へそくり・在庫アラートが、API の応答から表 TH・表 H で出した値と合う', async ({ page }) => {
+  // 並んで走る E2E が同じ手元の DO に支出を書くので、読んでから画面を出すまでに変わったら読み直してやり直す
   await expect(async () => {
     const data = (await (await page.request.get(`/api/home?month=${currentMonth()}`)).json()) as HomeResponse
     const rows = homeRows(data.itemCategories)
+    const hero = heroView({ used: rows.variableTotal, budget: rows.budgetTotal, isCurrent: true, monthName: thisMonthName() })
     await page.goto('/')
-    const summary = page.getByRole('region', { name: '変動費' })
-    // 待ちは短くし、合わなければ読み直してやり直す
     const quick = { timeout: 5_000 }
-    await expect(summary.locator('.big')).toHaveText(yen(rows.variableTotal), quick)
-    await expect(summary.locator('.ccard .name')).toHaveText([...rows.budgetRows.map((r) => r.name), ...(rows.other ? ['ほか'] : [])], quick)
-    if (rows.fixed) await expect(summary.locator('.fixedline')).toContainText(yen(rows.fixed.amount), quick)
+    const top = page.getByRole('region', { name: '今月' })
+    await expect(top.locator('.httl')).toHaveText(hero.title, quick)
+    await expect(top.locator('.rest .num')).toHaveText(yen(hero.amount), quick)
+    const budget = page.getByRole('region', { name: '予算' })
+    await expect(budget.locator('.brow .name')).toHaveText([...rows.budgetRows.map((r) => r.name), ...(rows.other ? ['ほか'] : [])], quick)
+    if (rows.fixed) await expect(budget.locator('.fixed-row')).toContainText(yen(rows.fixed.amount), quick)
     const soon = page.getByRole('navigation', { name: '在庫アラート・要確認' })
-    await expect(soon.locator('.lsub .lname')).toHaveText(data.stockSoon.slice(0, 5).map((s) => s.name), quick)
-    // 口座の内訳(表 AB)
-    const card = page.getByRole('region', { name: '口座の内訳' })
+    await expect(soon.locator('.stock-row > span:first-child')).toHaveText(data.stockSoon.slice(0, 5).map((s) => s.name), quick)
+    const card = page.getByRole('region', { name: 'へそくり' })
     if (data.account === null) await expect(card.getByRole('button', { name: '残高を入れる' })).toBeVisible(quick)
     else {
-      await expect(card.locator('.savings-total')).toHaveText(yen(data.account.hesokuri), quick)
+      await expect(card.locator('.hes b')).toHaveText(yen(data.account.hesokuri), quick)
       await expect(card.locator('dd')).toHaveCount(accountRows(data.account).length, quick)
     }
   }).toPass({ timeout: 60_000 })
 })
 
-test('前の月へ移ると月が URL に入り、次の月へ戻ると今月(URL から消える)。今月より先へは進めない', async ({ page }) => {
+test('前の月へ移ると月が URL に入り、題は「{月}に残ったのは」で、へそくりを出さない。次の月へ戻ると今月。今月より先へは進めない', async ({ page }) => {
+  await page.route('**/api/home?*', async (route) => {
+    const res = await route.fetch()
+    const itemCategories = [{ itemCategoryId: 1, name: '食費', kind: 'variable', amount: 1000, budget: 5000 }]
+    await route.fulfill({ response: res, json: { ...(await res.json()), itemCategories } })
+  })
   await page.goto('/')
   const next = page.getByRole('button', { name: '次の月' })
   await expect(next).toBeDisabled()
   await page.getByRole('button', { name: '前の月' }).click()
   await expect(page).toHaveURL(/\?month=\d{4}-\d{2}$/)
-  // 前の月では口座の内訳を出さない(表 AB)
-  await expect(page.getByRole('region', { name: '変動費' })).toBeVisible()
-  await expect(page.getByRole('region', { name: '口座の内訳' })).toHaveCount(0)
+  await expect(page.locator('.httl')).toHaveText(/^\d{1,2}月に残ったのは$/)
+  await expect(page.getByRole('region', { name: 'へそくり' })).toHaveCount(0)
   await next.click()
   await expect(page).toHaveURL(/\/$/)
 })
 
 test('URL で先の月を渡しても今月を出す(画面の月は今月で止まる)', async ({ page }) => {
   await page.goto('/?month=2099-01')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(monthLabel(currentMonth()))
+  await expect(page.locator('.month-row b')).toHaveText(thisMonthName())
 })
 
-test('口座の内訳: へそくりが負なら赤、結婚資金に足りなければその額を出す(表 AB の AB3・AB4)。内訳はその場で開く', async ({ page }) => {
-  const account = {
-    balance: { recordedOn: '2026-11-20', amount: 50000 },
-    emergency: 0,
-    wedding: 75000,
-    fixed: 0,
-    cardUnbilled: 0,
-    receivable: 0,
-    reserved: 0,
-    budgetRest: 0,
-    hesokuri: -25000,
-    weddingShortage: 25000,
-  }
+test('へそくり: 負なら赤、結婚資金に足りなければその額を出す(表 AB の AB3・AB4)。内訳はその場で開く', async ({ page }) => {
+  const account = { balance: { recordedOn: '2026-11-20', amount: 50000 }, emergency: 0, wedding: 75000, fixed: 0, cardUnbilled: 0, receivable: 0, reserved: 0, budgetRest: 0, hesokuri: -25000, weddingShortage: 25000 }
   await page.route('**/api/home?*', async (route) => {
     const res = await route.fetch()
     await route.fulfill({ response: res, json: { ...(await res.json()), account } })
   })
   await page.goto('/')
-  const card = page.getByRole('region', { name: '口座の内訳' })
-  await expect(card.locator('.savings-total')).toHaveText(yen(-25000))
-  await expect(card.locator('.savings-total')).toHaveClass(/\bbad\b/)
+  const card = page.getByRole('region', { name: 'へそくり' })
+  await expect(card.locator('.hes b')).toHaveText(yen(-25000))
+  await expect(card.locator('.hes b')).toHaveClass(/\bbad\b/)
   await expect(card.getByText(`結婚資金に ${yen(25000)} 足りません`)).toBeVisible()
   await card.getByText('内訳', { exact: true }).click()
-  const rows = card.locator('dl.acct')
-  // 計算する行だけ i ボタンで計算式を出す(入れた額そのままの口座残高には出さない)。へそくりの i ボタンは全体の式
+  const rows = card.locator('dl')
   await expect(rows.getByText('口座残高')).toBeVisible()
   await expect(rows.getByRole('button', { name: '口座残高の計算式' })).toHaveCount(0)
   await rows.getByRole('button', { name: '固定費の計算式' }).click()
@@ -81,31 +79,223 @@ test('口座の内訳: へそくりが負なら赤、結婚資金に足りなけ
   await expect(page.getByRole('note', { name: 'へそくりの計算式' })).toContainText('へそくり = 口座残高 − もしもの時のお金')
 })
 
-test('口座の内訳: 残高を入れると、今日の残高からへそくりを出す(表 AD の AD1)', async ({ page }) => {
+test('へそくり: 残高を入れると、今日の残高からへそくりを出す(表 AD の AD1)', async ({ page }) => {
   await page.goto('/')
-  const card = page.getByRole('region', { name: '口座の内訳' })
+  const card = page.getByRole('region', { name: 'へそくり' })
   await card.getByRole('button', { name: '残高を入れる' }).click()
   const dialog = page.getByRole('dialog', { name: '今日の家計の口座の残高' })
   await dialog.getByLabel('残高(円)').fill('1,234,567')
   await dialog.getByRole('button', { name: '記録する' }).click()
   await expect(dialog).toBeHidden()
-  await expect(card.locator('.savings-total')).toBeVisible()
+  await expect(card.locator('.hes b')).toBeVisible()
   await expect(card.getByText(/の残高から/)).toBeVisible()
 })
 
-test('円グラフは押しても選ばれない(飾りの絵。読み上げは role="img" の 1 つの説明だけ)', async ({ page }) => {
-  // 手元の D1 に今月の支出が無くても円を出す
-  await page.route('**/api/home?*', async (route) => {
-    const res = await route.fetch()
-    const itemCategories = [1, 2].map((id) => ({ itemCategoryId: id, name: `商品カテゴリ${id}`, kind: 'variable', amount: id * 1000, budget: 5000 }))
-    await route.fulfill({ response: res, json: { ...(await res.json()), itemCategories } })
+// ---- 家族の ToDo ----
+
+const todoCard = (page: Page) => page.getByRole('region', { name: '家族の ToDo' })
+
+test('ToDo を足す(カテゴリ・優先)→ 優先は上に出る → 完了にすると取り消し線で「完了」へ → 戻す → 直す → 消す', async ({ page }, info) => {
+  const title = `E2E ${info.project.name} ${Date.now()}`
+  await page.goto('/')
+  const card = todoCard(page)
+  await expect(card.getByRole('button', { name: '買い物だけ出す' })).toHaveAttribute('aria-pressed', 'true')
+  await card.getByRole('button', { name: '＋ ToDo を足す' }).click()
+  const sheet = page.getByRole('dialog', { name: 'ToDo を足す' })
+  await sheet.getByLabel('やること').fill(title)
+  await sheet.getByText('家事', { exact: true }).click()
+  await sheet.getByRole('switch', { name: '優先' }).check()
+  await sheet.getByRole('button', { name: '足す', exact: true }).click()
+  await expect(sheet).toBeHidden()
+  // 表 TG の TG3: 買い物で絞り込んだまま家事を足すと、絞り込みを外す(足したものが隠れない)
+  await expect(card.getByRole('button', { name: '買い物だけ出す' })).toHaveAttribute('aria-pressed', 'false')
+  // 表 TO の 1: 優先の印があるものが先(開発のデータに優先の ToDo があっても、最初のページに出る)
+  const row = card.locator('.dashlist li').filter({ hasText: title })
+  await expect(row).toBeVisible()
+  await expect(row.locator('.pri')).toHaveText('優先')
+  await expect(row.locator('.cat')).toHaveAttribute('data-cat', 'chore')
+  // 完了にする: 取り消し線を見せてから「完了」へ移る
+  await row.getByRole('checkbox', { name: `${title}を完了` }).check()
+  await expect(row.locator('.ttext')).toHaveCSS('text-decoration-line', 'line-through')
+  await expect(card.locator('.dashlist:not(.donelist) li').filter({ hasText: title })).toHaveCount(0)
+  await card.getByRole('button', { name: /^完了 \d+ 件/ }).click()
+  const done = card.locator('.donelist li').filter({ hasText: title })
+  await expect(done.locator('.ttext')).toHaveCSS('text-decoration-line', 'line-through')
+  // 戻す
+  // 押した時点で一覧へ戻す(前の保存の読み直しと重なると一度ちらつくので、状態は最後の形で確かめる)
+  await done.getByRole('checkbox').click()
+  await expect(card.locator('.dashlist:not(.donelist) li').filter({ hasText: title })).toBeVisible()
+  // 直す(通知は出さない)
+  await card.getByRole('button', { name: `${title}を直す` }).click()
+  const edit = page.getByRole('dialog', { name: 'ToDo を直す' })
+  await expect(edit.getByRole('switch', { name: '通知する' })).toHaveCount(0)
+  await edit.getByLabel('やること').fill(`${title} 直した`)
+  await edit.getByRole('button', { name: '保存' }).click()
+  await expect(card.getByRole('button', { name: `${title} 直したを直す` })).toBeVisible()
+  // 消す(確かめずに消える)
+  await card.getByRole('button', { name: `${title} 直したを直す` }).click()
+  await page.getByRole('dialog', { name: 'ToDo を直す' }).getByRole('button', { name: 'この ToDo を消す' }).click()
+  await expect(card.getByText(`${title} 直した`)).toHaveCount(0)
+  await page.reload()
+  await expect(todoCard(page).getByText(`${title} 直した`)).toHaveCount(0)
+})
+
+test('足した直後で保存の返事が来るまでの行は、完了にも直すにも押せない(仮の id で送らない)', async ({ page }, info) => {
+  const title = `E2E 保存中 ${info.project.name} ${Date.now()}`
+  let release = () => {}
+  const held = new Promise<void>((r) => (release = r))
+  await page.route('**/api/todos', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    await held
+    await route.fallback()
   })
   await page.goto('/')
-  const donut = page.locator('.donut')
-  await expect(donut.locator('svg')).toBeVisible()
-  // 押せる・選べる所を持たない(Recharts の既定は svg と円の塊に tabindex="0" を付け、押すと枠が出る)
-  await expect(donut.locator('[tabindex]:not([tabindex="-1"])')).toHaveCount(0)
-  // 輪の上(中心 42・半径 24〜40 の真上)を押す
-  await donut.click({ position: { x: 42, y: 10 } })
-  expect(await donut.evaluate((el) => el.contains(document.activeElement))).toBe(false)
+  const card = todoCard(page)
+  await card.getByRole('button', { name: '＋ ToDo を足す' }).click()
+  const sheet = page.getByRole('dialog', { name: 'ToDo を足す' })
+  await sheet.getByLabel('やること').fill(title)
+  await sheet.getByRole('switch', { name: '優先' }).check()
+  await sheet.getByRole('button', { name: '足す', exact: true }).click()
+  const row = card.locator('.dashlist li').filter({ hasText: title })
+  await expect(row).toHaveAttribute('aria-busy', 'true')
+  await expect(row.getByRole('checkbox', { name: `${title}を完了` })).toBeDisabled()
+  await expect(row.getByRole('button', { name: `${title}を直す` })).toBeDisabled()
+  release()
+  await expect(row.getByRole('checkbox', { name: `${title}を完了` })).toBeEnabled()
+  await expect(row).not.toHaveAttribute('aria-busy')
+  // 後片付け
+  await row.getByRole('button', { name: `${title}を直す` }).click()
+  await page.getByRole('dialog', { name: 'ToDo を直す' }).getByRole('button', { name: 'この ToDo を消す' }).click()
+  await expect(card.getByText(title)).toHaveCount(0)
+})
+
+/** 決まった ToDo の応答(絞り込み・ページ・写真の比べ) */
+const FIXED_TODOS: HomeResponse['todos'] = [
+  { id: 1, title: '保険の書類を出す', category: 'paper', dueOn: '2026-12-02', priority: false, createdAt: '2026-11-28T01:00:00Z', doneAt: null, notify: null },
+  { id: 2, title: '年賀状の住所を集める', category: 'paper', dueOn: '2026-12-15', priority: false, createdAt: '2026-12-01T01:00:00Z', doneAt: null, notify: { to: [1, 2], at: '2026-12-13T11:00:00Z', sent: false } },
+  { id: 7, title: '車の点検を予約する', category: 'out', dueOn: '2026-12-15', priority: true, createdAt: '2026-12-02T01:00:00Z', doneAt: null, notify: null },
+  { id: 6, title: '牛乳も買ってきて', category: 'shop', dueOn: null, priority: true, createdAt: '2026-12-03T01:00:00Z', doneAt: null, notify: { to: [1], at: '2026-12-03T01:00:00Z', sent: true } },
+  { id: 3, title: 'エアコンのフィルターを掃除する', category: 'chore', dueOn: null, priority: false, createdAt: '2026-11-20T01:00:00Z', doneAt: null, notify: null },
+  { id: 8, title: '電気代の明細を見る', category: 'paper', dueOn: '2026-12-20', priority: false, createdAt: '2026-12-02T02:00:00Z', doneAt: null, notify: null },
+  { id: 9, title: '加湿器のフィルターを買う', category: 'shop', dueOn: null, priority: false, createdAt: '2026-12-01T02:00:00Z', doneAt: null, notify: null },
+  { id: 4, title: 'ゴミの日のカレンダーを貼る', category: 'chore', dueOn: null, priority: false, createdAt: '2026-11-15T01:00:00Z', doneAt: '2026-12-03T00:00:00Z', notify: null },
+]
+const FIXED_MEMBERS: HomeResponse['members'] = [
+  { id: 1, name: '夫', isMe: false, canNotify: true },
+  { id: 2, name: '妻', isMe: true, canNotify: true },
+]
+async function fixedTodos(page: Page) {
+  await page.route('**/api/home?*', async (route) => {
+    const res = await route.fetch()
+    await route.fulfill({ response: res, json: { ...(await res.json()), todos: FIXED_TODOS, members: FIXED_MEMBERS } })
+  })
+}
+
+test('表 TO・表 TP: 優先 → 期限 → 足した順に並び、6 件以上は 5 件ずつのページ。通知の行と期限の札を出す', async ({ page }) => {
+  await fixedTodos(page)
+  await page.clock.setFixedTime(new Date('2026-12-03T10:00:00+09:00'))
+  await page.goto('/')
+  const card = todoCard(page)
+  await card.getByRole('button', { name: '買い物だけ出す' }).click() // 開いたときの買い物の絞り込みを外す
+  const pages = card.locator('.pager > ul')
+  await expect(pages).toHaveCount(2)
+  await expect(pages.nth(0).locator('.ttext')).toHaveText(['車の点検を予約する', '牛乳も買ってきて', '保険の書類を出す', '年賀状の住所を集める', '電気代の明細を見る'])
+  await expect(pages.nth(1).locator('.ttext')).toHaveText(['エアコンのフィルターを掃除する', '加湿器のフィルターを買う'])
+  await expect(card.getByText('夫に送りました')).toBeVisible()
+  await expect(card.getByText('夫・妻に12/13(日) 20:00')).toBeVisible()
+  await expect(card.locator('.due.over')).toHaveText('12/2(水)')
+})
+
+test('表 TF: 開いたときは買い物で絞り込み、アイコンで 1 つだけ絞り込み、もう一度押すと外れる。絞り込み中に足すとそのカテゴリから始まる', async ({ page }) => {
+  await fixedTodos(page)
+  await page.goto('/')
+  const card = todoCard(page)
+  const shop = card.getByRole('button', { name: '買い物だけ出す' })
+  await expect(shop).toHaveAttribute('aria-pressed', 'true')
+  await expect(card.getByRole('button', { name: 'その他だけ出す' })).toHaveAttribute('aria-pressed', 'false')
+  await expect(card.locator('.dashlist:not(.donelist) .ttext')).toHaveText(['牛乳も買ってきて', '加湿器のフィルターを買う'])
+  await expect(card.getByRole('button', { name: /^完了/ })).toHaveCount(0)
+  await card.getByRole('button', { name: '＋ ToDo を足す' }).click()
+  await expect(page.getByRole('dialog', { name: 'ToDo を足す' }).getByRole('radio', { name: '買い物' })).toBeChecked()
+  await page.getByRole('dialog', { name: 'ToDo を足す' }).getByRole('button', { name: 'やめる' }).click()
+  await card.getByRole('button', { name: 'おでかけだけ出す' }).click()
+  await expect(card.locator('.empty')).toHaveCount(0)
+  await card.getByRole('button', { name: '家事だけ出す' }).click()
+  await expect(card.getByRole('button', { name: '完了 1 件 ﹀' })).toBeVisible()
+  await card.getByRole('button', { name: '家事だけ出す' }).click()
+  await expect(card.getByRole('button', { name: '家事だけ出す' })).toHaveAttribute('aria-pressed', 'false')
+  await expect(card.locator('.pager > ul')).toHaveCount(2)
+})
+
+test('ほかの家族が足した ToDo は、開いている画面に読み込み直さずに出る(リアルタイム)', async ({ page, request }, info) => {
+  const title = `E2E 別の端末 ${info.project.name} ${Date.now()}`
+  await page.goto('/')
+  await expect(todoCard(page)).toBeVisible()
+  // つながるのを待つ(知らせが来る前に足すと、見えたときの読み直しまで出ない)
+  await page.waitForTimeout(1500)
+  const res = await request.post('/api/todos', { headers: ORIGIN, data: { title, category: 'shop', dueOn: null, priority: true, notify: null } })
+  expect(res.status()).toBe(201)
+  const { id } = (await res.json()) as { id: number }
+  await expect(todoCard(page).getByText(title)).toBeVisible({ timeout: 10_000 })
+  await request.delete(`/api/todos/${id}`, { headers: ORIGIN })
+  await expect(todoCard(page).getByText(title)).toHaveCount(0, { timeout: 10_000 })
+})
+
+// ---- ずれの検知(見た目.md §7) ----
+
+/** 承認したモックと同じ例のデータ(写真の比べ) */
+const LOOK: HomeResponse = {
+  month: '2026-12',
+  itemCategories: [
+    { itemCategoryId: 1, name: '食費', kind: 'variable', amount: 28400, budget: 60000 },
+    { itemCategoryId: 2, name: '日用品', kind: 'variable', amount: 8120, budget: 15000 },
+    { itemCategoryId: 3, name: 'おやつ', kind: 'variable', amount: 4300, budget: 4000 },
+    { itemCategoryId: 4, name: '外食', kind: 'variable', amount: 7500, budget: 20000 },
+    { itemCategoryId: 5, name: '医療', kind: 'variable', amount: 2000, budget: null },
+    { itemCategoryId: 6, name: '未分類', kind: 'variable', amount: 1200, budget: null },
+    { itemCategoryId: 7, name: '家賃', kind: 'fixed', amount: 86400, budget: null },
+  ],
+  draftCount: 0,
+  reviewCount: 1,
+  account: { balance: { recordedOn: '2026-12-01', amount: 412000 }, emergency: 150000, wedding: 120000, fixed: 86400, cardUnbilled: 48320, receivable: 120000, reserved: 10000, budgetRest: 77680, hesokuri: 39600, weddingShortage: 0 },
+  stockSoon: [
+    { id: 1, name: 'トイレットペーパー', quantity: 1, forecast: { paceDays: 14, runOutOn: '2026-12-06', daysLeft: 3 } },
+    { id: 2, name: '食器用洗剤', quantity: 1, forecast: { paceDays: 30, runOutOn: '2026-12-08', daysLeft: 5 } },
+  ],
+  todos: FIXED_TODOS,
+  members: FIXED_MEMBERS,
+}
+
+test('ずれの検知: 押す所は 44px 以上・ボタンは 4 種(と行・絞り込み)・波は 1 つ・横にはみ出さない', async ({ page }) => {
+  await page.route('**/api/home?*', (route) => route.fulfill({ json: LOOK }))
+  await page.goto('/')
+  await expect(todoCard(page)).toBeVisible()
+  const small = await page.locator('.home').evaluate((root) =>
+    [...root.querySelectorAll<HTMLElement>('a, button, label.tcheck, .pchip, summary')]
+      .filter((e) => e.offsetParent !== null)
+      .map((e) => ({ name: e.getAttribute('aria-label') ?? e.textContent?.trim() ?? e.className, box: e.getBoundingClientRect() }))
+      .filter((x) => x.box.height < 44 || x.box.width < 44)
+      .map((x) => x.name),
+  )
+  expect(small).toEqual([])
+  // ボタンの種類(見た目.md §5: 主・控えめ・字・アイコン)と、ToDo の行・絞り込み・計算式の i
+  const kinds = ['main-btn', 'soft-btn', 'textbtn', 'iconbtn', 'tbody', 'fbtn', 'cancel', 'del-btn', 'infotip']
+  const odd = await page.locator('.home').evaluate(
+    (root, allowed) => [...root.querySelectorAll('button')].filter((b) => !allowed.some((k) => b.classList.contains(k))).map((b) => b.outerHTML.slice(0, 80)),
+    kinds,
+  )
+  expect(odd).toEqual([])
+  const waves = await page.evaluate(() => [...document.querySelectorAll('*')].filter((e) => /radial-gradient/.test(getComputedStyle(e).maskImage || getComputedStyle(e).webkitMaskImage)).length)
+  expect(waves).toBe(1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+})
+
+test('ずれの検知: ホームの写真が承認した写真と同じ(iPhone 17 の幅。写真を書き換えるのは利用者が新しいモックを承認したときだけ)', async ({ page }, info) => {
+  test.skip(info.project.name !== 'iphone-17-402', '写真は iPhone 17 の幅の 1 枚だけで比べる')
+  await page.route('**/api/home?*', (route) => route.fulfill({ json: LOOK }))
+  await page.clock.setFixedTime(new Date('2026-12-03T10:00:00+09:00'))
+  await page.goto('/')
+  await expect(todoCard(page).locator('.ttext').first()).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  await expect(page).toHaveScreenshot('home-402.png', { fullPage: true, animations: 'disabled', maxDiffPixelRatio: 0.002 })
 })

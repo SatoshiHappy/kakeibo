@@ -4,7 +4,10 @@
 // 表を作り変える段(段 6)では、ここの関数の中身を新しい表に合わせ、返す形は保つ(テストの本体を変えない)。
 // ほかに表を直接触るのは、移行を当てる準備(apply-migrations.ts)・制約のテスト(schema.test.ts)だけ。口では起こせない書く前の割り込みは、層の文をここの runWrites で流す
 import { transactOk, type Write } from '../worker/db/run'
-import type { HouseholdKey } from '../worker/domain/store'
+import { CURRENT_STORES, type HouseholdKey } from '../worker/domain/store'
+import { env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
+import { storeStub } from '../worker/household-store'
+import type { Bindings } from '../worker/types'
 import { storeD1, withHouseholdDb } from './store-db'
 
 export { withHouseholdDb }
@@ -18,6 +21,8 @@ export const registeredHouseholds = new Map<string, HouseholdKey>()
 
 /** テストの間に消す表。消す順(外部キーで指す側 = 子が先)。clearTables はこの順に並べ直して消す */
 const CLEAR_ORDER = [
+  'todo_recipients',
+  'todos',
   'entry_history',
   'match_rejections',
   'push_subscriptions',
@@ -103,6 +108,21 @@ export async function markAlerted(stockItemId: number, at: string) {
 /** 品物の通知済みの時刻(読む口は無い) */
 export async function alertedAt(stockItemId: number) {
   return (await DB.prepare('SELECT alerted_at FROM stock_items WHERE id = ?').bind(stockItemId).first<{ alerted_at: string | null }>())!.alerted_at
+}
+
+/** ToDo の通知の宛先の行の数(消した ToDo の宛先が残らないことを確かめる。読む口は無い) */
+export async function todoRecipientCount() {
+  return (await DB.prepare('SELECT count(*) AS n FROM todo_recipients').first<{ n: number }>())!.n
+}
+
+/** 家族の世帯の DO の Alarm を今すぐ走らせる(掛かっていなければ false) */
+export async function runHouseholdAlarm() {
+  return runDurableObjectAlarm(storeStub(env as unknown as Bindings, CURRENT_STORES.family))
+}
+
+/** 家族の世帯の DO の Alarm の時刻(無ければ null。読む口は無い) */
+export async function householdAlarm() {
+  return runInDurableObject(storeStub(env as unknown as Bindings, CURRENT_STORES.family), (_i, state) => state.storage.getAlarm())
 }
 
 /** 通知の購読(登録の順。読む口は無い) */

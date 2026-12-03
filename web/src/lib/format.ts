@@ -1,5 +1,5 @@
 // 表示の書き方(金額・月)。業務の日付は日本時間(設計 §1.1)
-import { addDays, JST_OFFSET_MS, jstDate } from '../../shared/dates'
+import { addDays, JST_OFFSET_MS, jstDate, weekdayOf } from '../../shared/dates'
 
 /** ¥48,800 / −¥300(モック 14 版の書き方) */
 export function yen(n: number): string {
@@ -17,8 +17,11 @@ export const shortDate = (date: string) => `${Number(date.slice(5, 7))}/${Number
 
 export const isMonth = (s: string | null): s is string => s !== null && /^\d{4}-(0[1-9]|1[0-2])$/.test(s)
 
+/** 曜日の 1 字(日〜土) */
+export const weekdayName = (date: string) => '日月火水木金土'[weekdayOf(date)] ?? ''
+
 /** 時刻の HH:MM(日本時間) */
-const jstTime = (d: Date) => new Date(d.getTime() + JST_OFFSET_MS).toISOString().slice(11, 16)
+export const jstTime = (d: Date) => new Date(d.getTime() + JST_OFFSET_MS).toISOString().slice(11, 16)
 
 /** 撮った時刻の書き方: 今日 18:42 / 昨日 12:10 / 11/12 18:42(モック 14 版の下書き) */
 export function whenLabel(iso: string, now = new Date()): string {

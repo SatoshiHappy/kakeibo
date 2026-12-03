@@ -5,7 +5,8 @@ import { BALANCE_MAX } from '../account'
 import { z } from 'zod'
 import { isRealDate } from '../dates'
 import { KIND_CODES, KIND_RULES } from '../kinds'
-import { adjustmentKind, clientRequestId, taxRate } from './common'
+import { adjustmentKind, clientRequestId, isoTime, taxRate } from './common'
+import { TODO_CATEGORIES, TODO_RECIPIENTS_MAX, TODO_TITLE_MAX } from '../todos'
 
 export const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).describe('YYYY-MM')
 
@@ -195,3 +196,22 @@ export const expectedFields = {
   expectedTotal: z.number().int().describe('利用金額の列(5 列目)の和。- の行は数えない。支払総額・当月請求額の列ではない'),
 }
 export const expectedSchema = z.strictObject(expectedFields)
+
+// ---- 家族の ToDo(要求.md「家族の ToDo」・見た目.md §6)
+
+const todoFields = {
+  title: z.string().trim().min(1).max(TODO_TITLE_MAX).describe('やること'),
+  category: z.enum(TODO_CATEGORIES).describe('カテゴリ(shop = 買い物・paper = 手続き・chore = 家事・out = おでかけ)'),
+  dueOn: realDate.nullable().describe('期限 YYYY-MM-DD(無ければ null)'),
+  priority: z.boolean().describe('優先の印'),
+}
+/** 通知する時刻(UTC の ISO 8601。秒まで)。過去なら足したときに送る */
+const notifyAt = isoTime.refine((v) => !Number.isNaN(Date.parse(v)), { message: '本当にある時刻' })
+export const createTodoBody = z.strictObject({
+  ...todoFields,
+  // 通知しないなら null。to = 宛先の利用者の id(1 人以上)、at = 日時を決めた通知の時刻(今すぐなら null)
+  notify: z.strictObject({ to: z.array(z.number().int()).min(1).max(TODO_RECIPIENTS_MAX), at: notifyAt.nullable() }).nullable(),
+})
+/** 直す(通知は変えない = 通知は足すときだけ) */
+export const updateTodoBody = z.strictObject(todoFields)
+export const todoDoneBody = z.strictObject({ done: z.boolean() })

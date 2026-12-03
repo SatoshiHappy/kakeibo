@@ -1,6 +1,5 @@
 // 毎月決まった支出の登録の口。正本: docs/設計/データと照合.md §1.17・§4.12
-import { Hono, type Context } from 'hono'
-import { z } from 'zod'
+import { Hono } from 'hono'
 import { firstOn } from '../domain/recurring'
 import { createRecurringBody as createBody, updateRecurringBody as updateBody } from '../../shared/contracts/inputs'
 import { jstDate, nowIso } from '../../shared/dates'
@@ -11,11 +10,7 @@ import { checkPaidFrom, paidFromCheckReads, paidFromChoices, paidFromReads } fro
 import type { PaidFrom } from '../domain/paidFrom'
 import { activeRecurring, endRecurring, insertRecurring, recurringIdByRequest, recurringState, updateRecurring } from '../db/recurring_entries'
 import { ok, transact, transactOk, type Tx } from '../db/run'
-
-async function body<T extends z.ZodType>(c: Context<AppEnv>, schema: T) {
-  const json = await c.req.json().catch(() => undefined)
-  return schema.safeParse(json)
-}
+import { jsonBody } from '../http/json'
 
 /** 結果の優先順(§4.12)の 3 つ目以降: やめた商品カテゴリ → 支払元(表 PF) → 今日より前の日(直すときは次に作る日を変えたときだけ) */
 function refusal(t: Tx, b: PaidFrom & { itemCategoryId: number; nextOn: string }, current: (PaidFrom & { nextOn: string }) | null, today: string) {
@@ -56,7 +51,7 @@ recurring.get('/', async (c) => {
 })
 
 recurring.post('/', async (c) => {
-  const parsed = await body(c, createBody)
+  const parsed = await jsonBody(c, createBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const b = parsed.data
   const user = c.get('user').id
@@ -77,7 +72,7 @@ recurring.post('/', async (c) => {
 
 // 直す: 次に作る支出から効く(作った支出は変えない。§1.17)
 recurring.put('/:id{[0-9]+}', async (c) => {
-  const parsed = await body(c, updateBody)
+  const parsed = await jsonBody(c, updateBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const b = parsed.data
   const id = Number(c.req.param('id'))

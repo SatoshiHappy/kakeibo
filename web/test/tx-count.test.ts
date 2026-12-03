@@ -1,5 +1,5 @@
 // 要求ごとの本体の tx の回数(基盤 §9.2 の確かめ方 1。S2.5c): 契約のキーごとに期待の値を並べ、本体の DB の仕事が tx 1 回(か 0 回)であることを確かめる。
-// 'R3' = 外を待つ API(tx → 待つ → tx。数えない。レシートの送信 = 行を入れる tx と置けた写真ごとの tx、読み取り = 回を決める tx と結果を書く tx)、'まだ' = 1 回の形に移していない API(移したら数と呼び方を書く。'まだ' が 0 件で S2.5c の完了)。
+// 'R3' = 外を待つ API(tx → 待つ → tx。数えない。レシートの送信 = 行を入れる tx と置けた写真ごとの tx、読み取り = 回を決める tx と結果を書く tx、ToDo を足す = 足す tx と通知を送る判定の tx)、'まだ' = 1 回の形に移していない API(移したら数と呼び方を書く。'まだ' が 0 件で S2.5c の完了)。
 // 入口(worker/auth.ts の storeEntry)が users を引く tx はちょうど 1 回で、本体の数から除く
 import { assert, beforeAll, describe, expect, it } from 'vitest'
 import type { ContractKey } from '../shared/contracts'
@@ -51,6 +51,10 @@ async function newExpense() {
 /** 在庫の品物を 1 つ作って id を返す(準備) */
 async function newStock(count = 2) {
   return (await (await request('/api/stock', json('POST', { name: `tx-count-s-${++seq}`, count }))).json<{ id: number }>()).id
+}
+/** ToDo を 1 つ作って id を返す(準備。通知しない) */
+async function newTodo() {
+  return (await (await request('/api/todos', json('POST', { title: `tx-count-t-${++seq}`, category: 'shop', dueOn: null, priority: false, notify: null }))).json<{ id: number }>()).id
 }
 /** 商品カテゴリを 1 つ作って id を返す(準備。変動費) */
 async function newItemCategory() {
@@ -230,6 +234,12 @@ const EXPECTED: Record<ContractKey, Expected> = {
     },
   },
   'GET /api/statements': { body: 1, call: () => get('/api/statements') },
+  // 足した後に DO が時刻の来た通知を送る(tx → 送る → tx = R3。worker/household-store.ts の #afterTodosWrite)
+  'GET /api/live': { body: 0, call: () => counted('/api/live', { headers: { ...auth(), upgrade: 'websocket' } }) },
+  'POST /api/todos': 'R3',
+  'PATCH /api/todos/:id': { body: 1, call: async () => send('PATCH', `/api/todos/${await newTodo()}`, { title: '直した', category: 'chore', dueOn: '2026-12-10', priority: true }) },
+  'PUT /api/todos/:id/done': { body: 1, call: async () => send('PUT', `/api/todos/${await newTodo()}/done`, { done: true }) },
+  'DELETE /api/todos/:id': { body: 1, call: async () => send('DELETE', `/api/todos/${await newTodo()}`) },
 }
 
 beforeAll(async () => {

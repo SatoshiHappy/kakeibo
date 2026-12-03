@@ -14,8 +14,14 @@ import { z } from 'zod'
 import { buildApi } from './app'
 import { opsEntry, storeEntry } from './auth'
 import { STORE_USER_HEADER } from './http/via'
-import { runStockAlerts } from './notify'
+import { deliverTodoNotices, runStockAlerts } from './notify'
+import { transactOk } from './db/run'
+import { nextTodoNoticeAt } from './db/todos'
 import { runRecurring } from './recurring'
+import { TODO_LIVE_MESSAGE } from '../shared/todos'
+
+/** ToDo の通知を送れなかった(鍵が無い・投げた)か凍結の間だったときに、次に見るまでの間(ミリ秒)。過ぎた時刻に掛けて投げ続けない */
+const TODO_ALARM_RETRY_MS = 15 * 60 * 1000
 
 /** 名前ごとに残す書き出しの履歴の数(§9.5。最後の 1 つは消さない) */
 const HISTORY_KEEP = 30
@@ -82,7 +88,7 @@ function apiRequests(body: string) {
 /** 世帯の DO の stub を取る 1 つの関数(置き場所の希望を渡す。DO はできた後に動かない = 基盤 §9.3) */
 export const storeStub = (env: Bindings, name: string) => env.HOUSEHOLD.getByName(name, { locationHint: 'apac-ne' })
 
-// 公開するのは fetch・runOp・exportNow・runDaily だけ(ほかは # = RPC で呼べない。TS の private は実行の時に効かない)
+// 公開するのは fetch・alarm・webSocketClose・runOp・exportNow・runDaily だけ(ほかは # = RPC で呼べない。TS の private は実行の時に効かない)
 export class HouseholdStore extends DurableObject<Bindings> {
   readonly #name: string
   readonly #key: HouseholdKey
@@ -104,7 +110,7 @@ export class HouseholdStore extends DurableObject<Bindings> {
 
   /** DO の中のアプリ(使う時に 1 回だけ作る。凍結は一覧の名前の DO だけ = 規則 F: 予行・戻し先は凍結の間も走る。一覧の名前でも Worker と runOp が先に止める) */
   get #api() {
-    return (this.#apiApp ??= buildApi(storeEntry(this.#db), { frozen: this.#frozen }))
+    return (this.#apiApp ??= buildApi(storeEntry(this.#db), { frozen: this.#frozen, live: () => this.#acceptLive(), afterTodosWrite: (created) => this.#afterTodosWrite(created) }))
   }
   get #opsApi() {
     return (this.#opsApiApp ??= buildApi(opsEntry(this.#db), { frozen: this.#frozen, ops: true }))
@@ -262,7 +268,87 @@ export class HouseholdStore extends DurableObject<Bindings> {
   /** Worker から渡される要求(表 HD の DO の側。S2.5b から本番が通る)。運用だけの API は入れない */
   async fetch(request: Request): Promise<Response> {
     await this.#ready()
-    return this.#api.fetch(request, this.env, this.ctx as unknown as ExecutionContext)
+    const res = await this.#api.fetch(request, this.env, this.ctx as unknown as ExecutionContext)
+    return res
+  }
+
+  /**
+   * ToDo を書いた後(要求.md「家族の ToDo」): 足したなら時刻の来た通知を送り(今すぐの通知もこの道)、Alarm を次の時刻に掛け直す。開いている画面へ知らせる。
+   * 送れなくても書いた ToDo は確定している(応答は変えない)ので、誤りは記録して進む(Alarm が次に拾う)
+   */
+  async #afterTodosWrite(created: boolean) {
+    if (created) {
+      try {
+        await this.#setTodoAlarm((await deliverTodoNotices(this.env, this.#db, new Date())).next)
+      } catch (e) {
+        // 送れなくても、間をおいて Alarm がやり直す(送った印は書いていない)
+        await this.#retryTodoAlarm(e)
+      }
+    }
+    this.#broadcast()
+  }
+
+  /** 送れなかった(鍵が無い・DO が起きられない・投げた)ときに記録し、TODO_ALARM_RETRY_MS 後に Alarm を掛ける。掛けるのに失敗しても投げない(書いた ToDo の応答を 500 にしない) */
+  async #retryTodoAlarm(e: unknown) {
+    console.error('todo_notice_failed', this.#name, messageOf(e))
+    try {
+      await this.ctx.storage.setAlarm(Date.now() + TODO_ALARM_RETRY_MS)
+    } catch (e2) {
+      console.error('todo_alarm_retry_failed', this.#name, messageOf(e2))
+    }
+  }
+
+  /** ToDo の通知の Alarm(この DO の Alarm は ToDo の通知だけに使う)。まだの通知が無ければ外す。時刻が過ぎていればすぐ走る */
+  async #setTodoAlarm(next: string | null) {
+    if (next === null) await this.ctx.storage.deleteAlarm()
+    else await this.ctx.storage.setAlarm(Date.parse(next))
+  }
+
+  /** 時刻の来た ToDo の通知を送る(Alarm)。凍結の間と送れなかったときは、間をおいて見直す(投げて Cloudflare のやり直しに任せると、回数が尽きたら Alarm が無くなる) */
+  async alarm(): Promise<void> {
+    let run
+    try {
+      await this.#ready()
+      if (writesFrozen(this.env) && isListedStore(this.#name)) {
+        await this.ctx.storage.setAlarm(Date.now() + TODO_ALARM_RETRY_MS)
+        return
+      }
+      run = await deliverTodoNotices(this.env, this.#db, new Date())
+      await this.#setTodoAlarm(run.next)
+    } catch (e) {
+      await this.#retryTodoAlarm(e)
+      return
+    }
+    if (run.notified.length + run.skipped.length > 0) this.#broadcast()
+  }
+
+  /** 開いている画面の WebSocket を受ける(休止つき = つないだまま休止でき、休止の間は時間の課金が無い)。入口(利用者の確かめ)はアプリの GET /api/live が先に通す */
+  #acceptLive(): Response {
+    const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket]
+    this.ctx.acceptWebSocket(server)
+    return new Response(null, { status: 101, webSocket: client })
+  }
+
+  /** つないでいる全部の画面へ知らせる(閉じかけのものは送れなくても飛ばす) */
+  #broadcast() {
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.send(TODO_LIVE_MESSAGE)
+      } catch {
+        // 閉じた画面(次に開いたときに読み直す)
+      }
+    }
+  }
+
+  /** 画面からは何も受けない(知らせは片道)。送ってきたら閉じる(受けるたびに DO が起きて時間の課金が掛かるため) */
+  webSocketMessage(ws: WebSocket): void {
+    ws.close(1003, 'unexpected_message')
+  }
+
+  /** 画面が閉じた: こちらも閉じる(公式の休止つきの例の形) */
+  async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+    if (code >= 1000 && code < 5000 && ![1004, 1005, 1006, 1015].includes(code)) ws.close(code, reason)
+    else ws.close()
   }
 
   /**
@@ -290,6 +376,8 @@ export class HouseholdStore extends DurableObject<Bindings> {
       console.error('store_boot_failed', this.#name, outcome.error)
       throw outcome.error
     }
+    // ToDo の通知の Alarm を掛け直す(取り込み・移行の後。Alarm は DO と一緒に残るが、取り込んだ記録の通知にはまだ掛かっていない)
+    await this.#setTodoAlarm(transactOk(this.#db, (t) => t.first(nextTodoNoticeAt()))?.at ?? null)
   }
 
   async #boot() {
