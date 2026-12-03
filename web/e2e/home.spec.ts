@@ -1,6 +1,6 @@
 // ホーム(見た目.md §6。正のモック = docs/work/2026120302_ホームの見た目とToDo/outputs/モック_ホーム.html)と家族の ToDo(要求.md「家族の ToDo」)。
 // 表示は開発の DO のデータによらず、同じ時点の API の応答と表 H・表 TH に合うことを確かめる。ずれの検知(見た目.md §7)の写真の比べもここ
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type WebSocketRoute } from '@playwright/test'
 import { homeRows } from '../src/lib/itemCategories'
 import { currentMonth, yen } from '../src/lib/format'
 import { heroView } from '../src/lib/hero'
@@ -239,6 +239,28 @@ test('ほかの家族が足した ToDo は、開いている画面に読み込�
   await expect(todoCard(page).getByText(title)).toBeVisible({ timeout: 10_000 })
   await request.delete(`/api/todos/${id}`, { headers: ORIGIN })
   await expect(todoCard(page).getByText(title)).toHaveCount(0, { timeout: 10_000 })
+})
+
+test('知らせの WebSocket が切れてつなぎ直したら読み直す(切れている間にほかの家族が足した ToDo も出る)', async ({ page, request }, info) => {
+  const title = `E2E 切れている間 ${info.project.name} ${Date.now()}`
+  const routes: WebSocketRoute[] = []
+  await page.routeWebSocket(/\/api\/live$/, (ws) => {
+    ws.connectToServer()
+    routes.push(ws)
+  })
+  await page.goto('/')
+  await expect(todoCard(page)).toBeVisible()
+  await expect.poll(() => routes.length).toBeGreaterThan(0)
+  await page.waitForTimeout(1500)
+  // 画面の側の今のつながり(開発は React の StrictMode で一度つなぎ直すので最後のもの)を切り、つなぎ直す前(1 秒後)に足す = この ToDo の知らせは画面に届かない
+  const before = routes.length
+  await routes[before - 1]!.close()
+  const res = await request.post('/api/todos', { headers: ORIGIN, data: { title, category: 'shop', dueOn: null, priority: true, notify: null } })
+  expect(res.status()).toBe(201)
+  const { id } = (await res.json()) as { id: number }
+  await expect.poll(() => routes.length, { timeout: 10_000 }).toBe(before + 1)
+  await expect(todoCard(page).getByText(title)).toBeVisible({ timeout: 10_000 })
+  await request.delete(`/api/todos/${id}`, { headers: ORIGIN })
 })
 
 // ---- ずれの検知(見た目.md §7) ----

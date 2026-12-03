@@ -230,24 +230,25 @@ describe('開いている画面への知らせ', () => {
     res?.webSocket?.accept()
     res?.webSocket?.close()
   })
-  it('つないでから 1 時間を過ぎた画面には知らせを送らずに閉じる(つなぎ直すと入口が確かめ直す)。1 時間ちょうどまでは送る', async () => {
-    const at = Date.now()
-    const open = async () => {
+  it('つないでから 1 時間ちょうどまでは知らせを送り、過ぎた画面は閉じる(画面はつなぎ直して読み直す = live.ts。入口が確かめ直す)', async () => {
+    const T0 = Date.parse('2026-12-10T00:00:00Z')
+    const iso = (ms: number) => new Date(T0 + ms).toISOString()
+    const live = await atTime(iso(0), async () => {
       const res = await request('/api/live', { headers: { ...auth(), upgrade: 'websocket' } })
       const ws = res.webSocket
       assert(ws)
       ws.accept()
-      const got: string[] = []
-      ws.addEventListener('message', (e) => got.push(String(e.data)))
-      const closed = new Promise<number>((r) => ws.addEventListener('close', (e) => r(e.code)))
-      return { ws, got, closed }
-    }
-    const live = await open()
-    await atTime(new Date(at + LIVE_MAX_MS - 1000).toISOString(), () => add())
-    await vi.waitFor(() => expect(live.got).toEqual(['todos']))
-    await atTime(new Date(at + LIVE_MAX_MS + 60_000).toISOString(), () => add())
-    expect(await live.closed).toBe(4001)
-    expect(live.got).toEqual(['todos'])
+      return ws
+    })
+    const got: string[] = []
+    live.addEventListener('message', (e) => got.push(String(e.data)))
+    const closed = new Promise<number>((r) => live.addEventListener('close', (e) => r(e.code)))
+    await atTime(iso(LIVE_MAX_MS - 1), () => add())
+    await vi.waitFor(() => expect(got).toEqual(['todos']))
+    await atTime(iso(LIVE_MAX_MS), () => add())
+    await vi.waitFor(() => expect(got).toEqual(['todos', 'todos']))
+    await atTime(iso(LIVE_MAX_MS + 1), () => add())
+    expect(await closed).toBe(4001)
   })
   it('画面から文字を送ると閉じる(知らせは片道)', async () => {
     const res = await request('/api/live', { headers: { ...auth(), upgrade: 'websocket' } })

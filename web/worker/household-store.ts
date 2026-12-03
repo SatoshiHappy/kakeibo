@@ -26,7 +26,7 @@ const TODO_ALARM_RETRY_MS = 15 * 60 * 1000
 export const LIVE_MAX_MS = 60 * 60 * 1000
 /** WebSocket に持たせる値(休止から起きても残る) */
 type LiveAttachment = { at: number }
-/** 長さを過ぎて閉じるときの番号(画面はどの番号でもつなぎ直す) */
+/** 長さを過ぎて閉じるときのコード(画面はどのコードでもつなぎ直し、つながったら読み直す) */
 const LIVE_EXPIRED_CODE = 4001
 
 /** 名前ごとに残す書き出しの履歴の数(§9.5。最後の 1 つは消さない) */
