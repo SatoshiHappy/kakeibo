@@ -278,7 +278,7 @@ function BalanceDialog({ open, onClose }: { open: boolean; onClose: () => void }
     save.mutate({ amount })
   }
   return (
-    <Sheet open={open} title="今日の家計の口座の残高" onClose={close}>
+    <Sheet open={open} title="残高を入れる" onClose={close}>
       <form onSubmit={submit}>
           <label className="fld">
             <span>残高(円)</span>
@@ -294,7 +294,7 @@ function BalanceDialog({ open, onClose }: { open: boolean; onClose: () => void }
               やめる
             </button>
             <button className="pbtn" type="submit" disabled={save.isPending}>
-              {save.isPending ? '保存中…' : '記録する'}
+              {save.isPending ? '保存中…' : '保存'}
             </button>
           </div>
       </form>

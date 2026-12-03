@@ -54,7 +54,7 @@ test('L3 のカード: 探す小窓で明細データが並び、「確認済み
     await expect(card.getByText('支払いは楽天カードですが、取り込んだ明細にありません。')).toBeVisible()
 
     await card.getByRole('button', { name: '明細データを探して足す' }).click()
-    const dialog = page.getByRole('dialog', { name: 'この支出に足す明細データを選ぶ' })
+    const dialog = page.getByRole('dialog', { name: 'この支出に紐づける明細データを選ぶ' })
     await expect(dialog.getByRole('button', { name: /テスト明細店 E2E/ }).filter({ hasText: amount.toLocaleString('ja-JP') })).toBeVisible()
     await dialog.getByRole('button', { name: 'やめる' }).click()
     await expect(dialog).toBeHidden()

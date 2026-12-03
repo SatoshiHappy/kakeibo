@@ -201,7 +201,7 @@ function ReviewCard({ card, onAction }: { card: Card; onAction: (a: Action) => v
 /** 探して足す(§4.9): 明細データからは人の支出を、人の支出からは明細データを選ぶ */
 function SearchDialog({ target, onClose, onPick }: { target: { card: Card; by: Search } | null; onClose: () => void; onPick: (statementRowId: number, expenseId: number) => void }) {
   return (
-    <Sheet open={target !== null} title={target && 'statementRow' in target.by ? 'この明細に紐づける支出を選ぶ' : 'この支出に足す明細データを選ぶ'} onClose={onClose}>
+    <Sheet open={target !== null} title={target && 'statementRow' in target.by ? 'この明細に紐づける支出を選ぶ' : 'この支出に紐づける明細データを選ぶ'} onClose={onClose}>
       {target && <SearchBody by={target.by} onPick={onPick} />}
       <div className="sheet-actions one">
         <button className="cancel" type="button" onClick={onClose}>

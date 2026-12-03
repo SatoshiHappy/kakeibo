@@ -151,7 +151,7 @@ function MemberCard({ m, month, go, onAction, onRecorded }: { m: Member; month: 
             </button>
           </div>
           <Breakdown name={m.name} due={m.contribution ?? 0} prevMonth={card.prevMonth} b={card.next} />
-          {view.carry !== null && <p className="note pad top">引く額が負担額より {yen(view.carry)} 多いので、0 円で「振り込んだ」を記録すると、次の振込から引きます。</p>}
+          {view.carry !== null && <p className="note pad top">引く額が負担額より {yen(view.carry)} 多いので、0 円で「振り込んだ」を保存すると、次の振込から引きます。</p>}
         </>
       )
       break
@@ -169,7 +169,7 @@ function MemberCard({ m, month, go, onAction, onRecorded }: { m: Member; month: 
             </span>
             {card.latest && (
               <button className="textbtn" type="button" onClick={() => (onAction(), setUndoError(null), setUndoing({ month: r.month, createdAt: r.createdAt }))}>
-                取り消す
+                記録を消す
               </button>
             )}
           </div>
@@ -204,9 +204,9 @@ function MemberCard({ m, month, go, onAction, onRecorded }: { m: Member; month: 
       <Confirm
         danger
         open={undoing !== null}
-        title={undoing ? `${monthNumber(undoing.month)}月分の振込の記録を取り消しますか?` : ''}
-        body="取り消すと、振り込む額はこの月分から出し直します。"
-        action="取り消す"
+        title={undoing ? `${monthNumber(undoing.month)}月分の振込の記録を消しますか?` : ''}
+        body="消すと、振り込む額はこの月分から出し直します。"
+        action="消す"
         busy={undo.isPending}
         onAction={() => undoing && undo.mutate(undoing)}
         onClose={() => setUndoing(null)}
@@ -330,7 +330,7 @@ function RecordDialog({ open, m, month, initialPaid, onClose, onRecorded }: { op
               やめる
             </button>
             <button className="pbtn" type="submit" disabled={save.isPending}>
-              {save.isPending ? '保存中…' : '記録する'}
+              {save.isPending ? '保存中…' : '保存'}
             </button>
           </div>
       </form>

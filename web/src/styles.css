@@ -241,13 +241,10 @@ progress.spinner:indeterminate {
 .irow .chip { grid-area: c; font-size: 11px; padding: 1px 8px; border-radius: var(--r-pill); background: var(--done-bg); color: var(--muted); white-space: nowrap; }
 .irow > b { grid-area: a; font-size: 14px; min-width: 4.5em; text-align: right; }
 .fld input, .fld select { min-height: var(--target-size); }
-.iacts { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
-.iacts .sbtn { padding: 0 16px; }
 /* 商品を足す・直す小窓の中身 */
 .itemsheet { display: flex; flex-direction: column; gap: 12px; }
-.iacts > :only-child { margin-left: auto; }
 .adj { display: flex; justify-content: space-between; gap: 8px; min-height: 36px; align-items: center; padding: 0 12px; border-top: 1.5px dashed var(--dash); font-size: 12px; color: var(--muted); }
-.adjedit { padding: 8px 12px; background: var(--hover); display: flex; flex-direction: column; gap: 8px; }
+.adjedit { display: flex; flex-direction: column; gap: 12px; }
 .adjrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 6px; align-items: end; }
 .ferrs { margin: 0; padding: 8px 12px 8px 28px; border-radius: var(--r); background: var(--ng-bg); color: var(--danger); font-size: 12px; }
 .dangerbtn { color: var(--danger); }
@@ -407,7 +404,7 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 .listtools { display: flex; align-items: center; gap: 4px; }
 .listtools .chips { flex: 1; min-width: 0; }
 .fldhead { display: flex; align-items: center; gap: 2px; }
-.adjhead { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 700; color: var(--muted); }
+.adjhead { display: flex; align-items: center; justify-content: flex-end; font-size: 12px; font-weight: 700; color: var(--muted); }
 .rowbtn .rowsub { display: block; font-size: 11px; line-height: 1.2; }
 /* 振込の画面(データと照合 §4.15・表 TM): 人ごとのカード。額を大きく、右に小さい「振り込んだ」、下に内訳。立て替えの一覧はその場で開く */
 .paycard .payhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 12px 0; }

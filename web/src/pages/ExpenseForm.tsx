@@ -139,7 +139,7 @@ function ExpenseFormPage({ mode }: { mode: Mode }) {
 
   if (q.isError) {
     const notFound = q.error instanceof ApiError && q.error.status === 404
-    return shell(<p className="note">{notFound ? '見つかりません。もう保存したか、捨てた下書きです。' : '読み込めませんでした。通信のある所で開き直してください。'}</p>)
+    return shell(<p className="note">{notFound ? '見つかりません。もう保存したか、消した下書きです。' : '読み込めませんでした。通信のある所で開き直してください。'}</p>)
   }
   if (!q.data || !start || stored === undefined) return shell(<p className="note">読み込み中…</p>)
   const data = q.data
@@ -232,7 +232,8 @@ function Editor(props: {
   // 商品を足す・直す小窓(下から出る。ほかの画面の追加・編集と同じ形 = 2026-12-03 利用者「追加とか編集の画面も他のuiに寄せて下から出てくるあのモーダルに」→ 問いの答え「商品の追加・編集だけ」)。
   // 小窓の中は写しを直し、「保存」で入力に入れる(「やめる」なら入れない)
   const [editing, setEditing] = useState<{ isNew: boolean; no: number; item: ItemDraft } | null>(null)
-  const [adjOpen, setAdjOpen] = useState(false)
+  // 値引き・外税を直す小窓(写しを直し、「保存」で入力に入れる。操作の決まり = 直すのは下から出る小窓)
+  const [adjEditing, setAdjEditing] = useState<AdjustmentDraft[] | null>(null)
   const [errors, setErrors] = useState<string[]>([])
   // 「自動読み取り結果に戻す」を押した(もう端末に残した入力ではないので、その知らせを消す)
   const [resetDone, setResetDone] = useState(false)
@@ -333,8 +334,6 @@ function Editor(props: {
     onError: (e) => setErrors([errorText(e)]),
   })
 
-  const setAdj = (k: string, patch: Partial<AdjustmentDraft>) =>
-    setDraft((d) => ({ ...d, adjustments: d.adjustments.map((a) => (a.key === k ? { ...a, ...patch } : a)) }))
   // minus = マイナスの支出の行(取り消し・返品・値引き)。額の字の頭の「-」で覚える
   const addItem = (minus = false) => {
     const blank = blankItem(uncategorizedId(data.itemCategories))
@@ -360,7 +359,7 @@ function Editor(props: {
   const right =
     mode.kind === 'receipt' ? (
       <button className="textbtn danger" type="button" disabled={busy} onClick={() => setConfirm('discard')}>
-        捨てる
+        下書きを消す
       </button>
     ) : undefined
 
@@ -439,19 +438,11 @@ function Editor(props: {
           </span>
           <span className="num">{draft.adjustments.length > 0 ? `${t.adjustmentsTotal >= 0 ? '+' : ''}${yen(t.adjustmentsTotal)}` : ''}</span>
         </div>
-        {adjOpen ? (
-          <Adjustments
-            items={draft.adjustments}
-            onChange={setAdj}
-            onRemove={(k) => setDraft((d) => ({ ...d, adjustments: d.adjustments.filter((a) => a.key !== k) }))}
-            onClose={() => setAdjOpen(false)}
-          />
-        ) : null}
         {/* 箱の下の帯: 左に(AI が読んだときだけ)値引き・外税を直す、右に「− 返金」と商品の「＋ 追加」を並べる(足すボタンの形 = 見た目.md §6b。
             返金 = マイナスの支出の行。2026-12-03 利用者「追加ボタンの隣に並べれば？」)。外税は税込みで打つので足す入り口は置かない(同「外税はプラスに入力する運用にするので不要」) */}
         <div className="cfoot">
-          {draft.adjustments.length > 0 && !adjOpen && (
-            <button className="textbtn" type="button" onClick={() => setAdjOpen(true)}>
+          {draft.adjustments.length > 0 && (
+            <button className="textbtn" type="button" onClick={() => setAdjEditing(draft.adjustments.map((a) => ({ ...a })))}>
               値引き・外税を直す
             </button>
           )}
@@ -460,6 +451,20 @@ function Editor(props: {
         </div>
       </section>
 
+      <Sheet open={adjEditing !== null} title="値引き・外税を直す" onClose={() => setAdjEditing(null)}>
+        {adjEditing && (
+          <Adjustments
+            items={adjEditing}
+            onChange={(k, p) => setAdjEditing((xs) => xs && xs.map((a) => (a.key === k ? { ...a, ...p } : a)))}
+            onRemove={(k) => setAdjEditing((xs) => xs && xs.filter((a) => a.key !== k))}
+            onCancel={() => setAdjEditing(null)}
+            onSave={() => {
+              setDraft((d) => ({ ...d, adjustments: adjEditing }))
+              setAdjEditing(null)
+            }}
+          />
+        )}
+      </Sheet>
       <Sheet
         open={editing !== null}
         title={editing === null ? '' : editing.isNew ? (isMinusAmount(editing.item.baseAmount) ? '返金を追加する' : '商品を追加する') : `「${editing.item.name || `商品 ${editing.no}`}」を直す`}
@@ -515,7 +520,7 @@ function Editor(props: {
       <Confirm
         danger
         open={confirm !== null}
-        title={confirm === 'delete' ? 'この支出を消しますか?' : 'この下書きを捨てますか?'}
+        title={confirm === 'delete' ? 'この支出を消しますか?' : 'この下書きを消しますか?'}
         body={
           confirm === 'delete'
             ? data.receipt
@@ -523,7 +528,7 @@ function Editor(props: {
               : '消した支出は戻せません。'
             : '写真も消え、戻せません。'
         }
-        action={confirm === 'delete' ? '消す' : '捨てる'}
+        action="消す"
         busy={remove.isPending}
         onAction={() => remove.mutate()}
         onClose={() => setConfirm(null)}
@@ -707,12 +712,12 @@ function Adjustments(props: {
   items: AdjustmentDraft[]
   onChange: (k: string, p: Partial<AdjustmentDraft>) => void
   onRemove: (k: string) => void
-  onClose: () => void
+  onCancel: () => void
+  onSave: () => void
 }) {
   return (
     <div className="adjedit" role="group" aria-label="値引き・外税">
       <div className="adjhead">
-        <span>値引き・外税</span>
         <InfoTip label="値引き・外税の説明">
           <p>レシートの最後にかかる値引き・外税を AI が読んだときだけ出ます。商品に額の比で配ります。</p>
           <p>手で入れるときは、商品の額を税込みで打ち、取り消し・返品・値引きは「− 返金」で入れます(変動費から差し引きます)。</p>
@@ -733,9 +738,12 @@ function Adjustments(props: {
           </button>
         </div>
       ))}
-      <div className="iacts">
-        <button className="sbtn" type="button" onClick={props.onClose}>
-          閉じる
+      <div className="sheet-actions">
+        <button className="cancel" type="button" onClick={props.onCancel}>
+          やめる
+        </button>
+        <button className="pbtn" type="button" onClick={props.onSave}>
+          保存
         </button>
       </div>
     </div>
