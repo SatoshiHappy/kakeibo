@@ -310,7 +310,7 @@ function TodoForm(props: TodoFormProps & { editing: Todo | null }) {
   }, [when, at])
   return (
     <form onSubmit={submit} noValidate>
-      <label className="fld">
+      <label className="tfield">
         <span>やること</span>
         <input name="title" type="text" maxLength={TODO_TITLE_MAX} defaultValue={editing?.title ?? ''} autoComplete="off" required />
       </label>
@@ -328,7 +328,7 @@ function TodoForm(props: TodoFormProps & { editing: Todo | null }) {
           </label>
         ))}
       </fieldset>
-      <label className="fld">
+      <label className="tfield">
         <span>期限(なくてもよい)</span>
         <input ref={dueRef} name="due" type="date" defaultValue={editing?.dueOn ?? ''} />
       </label>
@@ -377,7 +377,7 @@ function TodoForm(props: TodoFormProps & { editing: Todo | null }) {
                 </label>
               </fieldset>
               {when === 'at' && (
-                <label className="fld">
+                <label className="tfield">
                   <span>通知する日時</span>
                   <input type="datetime-local" value={at} onChange={(e) => setAt(e.currentTarget.value)} />
                 </label>

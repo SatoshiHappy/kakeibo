@@ -142,17 +142,7 @@ dialog.sheet:focus { outline: none; }
 .grab { inline-size: 40px; block-size: 5px; border-radius: var(--r-pill); background: var(--line); margin: 0 auto 10px; }
 dialog.sheet h2 { font-size: 16px; margin: 0 0 12px; }
 dialog.sheet form { display: flex; flex-direction: column; gap: 12px; }
-/* 小窓の欄は題と欄を 1 行に(題が左・欄が右。高さ 44・字 16 は守る)。続く欄は 1 つの面にまとめ、点線で区切る = 手で入力の上の箱(.frow)と同じ形
-   (2026-12-03 利用者「入力モーダルの入力欄がデカいような気がする」→ 問いの答え「題と欄を 1 行に」)。--sheet-gap = 欄を並べる入れ物の間(続く欄はこの分だけ詰める) */
-dialog.sheet { --sheet-gap: 12px; }
-dialog.sheet .fld { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 12px; min-height: var(--target-size); padding: 0 12px; background: var(--bg); border: 2px solid var(--line); border-radius: var(--r); box-shadow: 0 3px 0 var(--line); font-size: 12px; color: var(--muted); }
-dialog.sheet .fld:has(+ .fld) { border-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; box-shadow: none; }
-dialog.sheet .fld + .fld { margin-top: calc(-1 * var(--sheet-gap)); border-top: 1.5px dashed var(--dash); border-top-left-radius: 0; border-top-right-radius: 0; }
-dialog.sheet .fld > span, dialog.sheet .fld > label { white-space: nowrap; }
-dialog.sheet .fld input, dialog.sheet .fld select { border: 0; border-radius: 0; box-shadow: none; background-color: transparent; text-align: right; padding: 0; min-height: 40px; }
-dialog.sheet .fld select { padding-right: 20px; text-align-last: right; background-position: calc(100% - 10px) 50%, calc(100% - 5px) 50%; }
-/* 1 行の欄(小窓・手で入力の上の箱)は、欄の縁の代わりに行の地で選んだことを知らせる */
-dialog.sheet .fld:focus-within, .frow:focus-within { background: var(--hover); }
+dialog.sheet .fld { font-size: 12px; gap: 6px; }
 .ferr { margin: 0; color: var(--danger); font-size: 12px; }
 .sheet-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-top: 4px; }
 .fld { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); min-width: 0; }
@@ -255,7 +245,7 @@ progress.spinner:indeterminate {
 .itemsheet { display: flex; flex-direction: column; gap: 12px; }
 .adj { display: flex; justify-content: space-between; gap: 8px; min-height: 36px; align-items: center; padding: 0 12px; border-top: 1.5px dashed var(--dash); font-size: 12px; color: var(--muted); }
 .adjedit { display: flex; flex-direction: column; gap: 12px; }
-.adjrow { display: flex; flex-direction: column; gap: var(--sheet-gap); }
+.adjrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 6px; align-items: end; }
 .ferrs { margin: 0; padding: 8px 12px 8px 28px; border-radius: var(--r); background: var(--ng-bg); color: var(--danger); font-size: 12px; }
 .dangerbtn { color: var(--danger); }
 .pbtn.dangerfill { background: var(--danger); color: var(--bg); box-shadow: 0 4px 0 var(--danger-dark); }
@@ -632,8 +622,10 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 
 /* ToDo を追加する・直すシートの中身(シートそのものは全部の小窓と同じ dialog.sheet) */
 .home dialog.sheet form { gap: 0; }
-.home dialog.sheet { --sheet-gap: 0px; }
-.home dialog.sheet .fld:not(:has(+ .fld)) { margin-bottom: 14px; }
+.home .tfield { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.home .tfield > span { font-size: 12px; color: var(--muted); }
+.home .tfield input { min-height: var(--target-size); border-radius: 16px; border: 2px solid var(--line); box-shadow: 0 3px 0 var(--line); padding: 0 14px; }
+.home .tfield input:focus { border-color: var(--primary); outline: none; }
 .home .switch-row { display: flex; justify-content: space-between; align-items: center; min-height: 48px; margin-bottom: 10px; }
 .home .switch-row input { appearance: none; inline-size: 51px; block-size: 31px; min-height: 0; border-radius: var(--r-pill); border: 0; padding: 0; background: var(--line); position: relative; margin: 0; cursor: pointer; transition: background .2s; }
 .home .switch-row input::after { content: ""; position: absolute; inset: 2px auto 2px 2px; inline-size: 27px; border-radius: var(--r-pill); background: var(--bg); box-shadow: 0 2px 4px color-mix(in srgb, var(--fg) 20%, transparent); transition: translate .2s; }

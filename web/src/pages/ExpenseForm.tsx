@@ -733,8 +733,8 @@ function Adjustments(props: {
             </select>
           </label>
           <YenField label="額" value={a.amount} onChange={(v) => props.onChange(a.key, { amount: v })} />
-          <button className="del-btn" type="button" onClick={() => props.onRemove(a.key)}>
-            値引き・外税 {n + 1} を消す
+          <button className="iconbtn" type="button" aria-label={`値引き・外税 ${n + 1} を消す`} onClick={() => props.onRemove(a.key)}>
+            <Icon name="close" size={18} />
           </button>
         </div>
       ))}
