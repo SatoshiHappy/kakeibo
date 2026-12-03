@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { axisTicks, manYen, monthBreakdown, monthRows, periodMonths, savingsBreakdown, savingsLine, signedTicks, totalsByKind, type SavingsMonth } from './trend'
+import { axisTicks, manYen, monthBreakdown, monthRows, periodMonths, savingsBreakdown, savingsLine, signedTicks, totalsByKind, totalsSummary, type SavingsMonth } from './trend'
 
 const p = (month: string, itemCategoryId: number, kind: string, amount: number) => ({ month, itemCategoryId, kind, amount })
 
@@ -57,6 +57,30 @@ describe('商品カテゴリごとの総計', () => {
       ['変動費', 100, ['食費']],
       ['loan', 500, ['ローン']],
     ])
+  })
+})
+
+describe('合計の画面の箱', () => {
+  it('期間の合計・変動費＋固定費(特別費・へそくりから・結婚資金からは入れない)・種類ごとの小計(表 M の並び)', () => {
+    const s = totalsSummary([
+      { itemCategoryId: 1, name: '食費', kind: 'variable', amount: 100 },
+      { itemCategoryId: 4, name: '家賃', kind: 'fixed', amount: 9000 },
+      { itemCategoryId: 14, name: '旅行', kind: 'extra', amount: 5000 },
+      { itemCategoryId: 21, name: 'へそくりから', kind: 'savings', amount: 300 },
+      { itemCategoryId: 16, name: '結婚', kind: 'wedding', amount: 20 },
+      { itemCategoryId: 2, name: '外食', kind: 'variable', amount: -50 },
+    ])
+    expect(s).toEqual({
+      total: 14370,
+      living: 9050,
+      kinds: [
+        { kind: 'extra', label: '特別費', total: 5000 },
+        { kind: 'variable', label: '変動費', total: 50 },
+        { kind: 'fixed', label: '固定費', total: 9000 },
+        { kind: 'savings', label: 'へそくりから', total: 300 },
+        { kind: 'wedding', label: '結婚資金から', total: 20 },
+      ],
+    })
   })
 })
 

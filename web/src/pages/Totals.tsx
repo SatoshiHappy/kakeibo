@@ -5,7 +5,7 @@ import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
 import { currentMonth, monthLabel, yen } from '../lib/format'
 import { useApiQuery } from '../lib/query'
-import { totalsByKind } from '../lib/trend'
+import { totalsByKind, totalsSummary } from '../lib/trend'
 import { monthChoices, pickMonth, type MonthRange } from '../lib/totalsRange'
 
 export function Totals() {
@@ -14,6 +14,7 @@ export function Totals() {
   const [range, setRange] = useState<MonthRange>({ from: thisMonth, to: thisMonth })
   // 期間を切り替える間も前の応答を出しておく(前の選びが消えないように)
   const q = useApiQuery('GET /api/summary/totals', range, { placeholderData: keepPreviousData })
+  const summary = q.data ? totalsSummary(q.data.itemCategories) : null
   const months = monthChoices(q.data?.firstMonth ?? null, thisMonth)
   const picker = (side: keyof MonthRange, label: string) => (
     <label className="fld">
@@ -39,12 +40,24 @@ export function Totals() {
         {picker('from', '始めの月')}
         {picker('to', '終わりの月')}
       </div>
-      {q.data && (
+      {summary && (
         <section className="panel" aria-label="合計">
           <h2>
             <span>合計</span>
-            <span className="num">{yen(q.data.itemCategories.reduce((a, c) => a + c.amount, 0))}</span>
+            <span className="num">{yen(summary.total)}</span>
           </h2>
+          <ul className="plain bdown">
+            <li>
+              <b>変動費＋固定費</b>
+              <b className="num">{yen(summary.living)}</b>
+            </li>
+            {summary.kinds.map((k) => (
+              <li key={k.kind}>
+                <span>{k.label}</span>
+                <span className="num">{yen(k.total)}</span>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
       {q.data ? (

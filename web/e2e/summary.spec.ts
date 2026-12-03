@@ -67,6 +67,9 @@ test('総計: 種類ごとにまとめ、既定は今月の 1 か月。始めと
   let sum = 0
   for (const k of kinds) sum += await yenOf(k)
   expect(await yenOf('合計')).toBe(sum)
+  // 変動費＋固定費 = 2 つの種類の小計の和(2026-12-03 利用者「変動費＋固定費は別で出してほしい」)
+  const living = Number((await page.getByRole('region', { name: '合計', exact: true }).locator('li', { hasText: '変動費＋固定費' }).locator('.num').innerText()).replace(/[¥,]/g, ''))
+  expect(living).toBe((await yenOf('変動費')) + (await yenOf('固定費')))
   const thisMonth = currentMonth()
   const from = page.getByLabel('始めの月')
   const to = page.getByLabel('終わりの月')

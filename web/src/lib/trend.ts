@@ -97,3 +97,16 @@ export function savingsBreakdown(s: SavingsMonth | undefined) {
   if (saved === null && s.withdrawn === 0) return null // I8
   return { saved, withdrawn: s.withdrawn === 0 ? null : s.withdrawn } // I6・I7
 }
+
+/**
+ * 合計の画面のいちばん上の箱: 期間の合計・変動費＋固定費(毎月の暮らしの額 = 表 M の monthly か fixedLine の種類)・種類ごとの小計
+ * (2026-12-03 利用者「合計額の箱もあっていいと思った」→「各分類ごとの合計も出してほしい。あとは変動費＋固定費は別で出してほしい」)
+ */
+export function totalsSummary(cats: TotalItemCategory[]) {
+  const groups = totalsByKind(cats)
+  return {
+    total: cats.reduce((a, c) => a + c.amount, 0),
+    living: cats.filter((c) => kindRule(c.kind).monthly || kindRule(c.kind).fixedLine).reduce((a, c) => a + c.amount, 0),
+    kinds: groups.map((g) => ({ kind: g.kind, label: g.label, total: g.total })),
+  }
+}
