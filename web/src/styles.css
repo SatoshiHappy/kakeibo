@@ -615,10 +615,11 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 .home .hwarn { font-size: 12px; color: var(--warn-fg); margin: 4px 0 0; }
 
 /* ToDo を足す・直すシート(下から出る。上の角 28px・つまみ) */
-.home dialog.tsheet { position: fixed; inset: auto 0 0; margin: 0 auto; inline-size: 100%; max-inline-size: 440px; max-block-size: calc(100% - env(safe-area-inset-top, 0px) - 12px); box-sizing: border-box; border: 0; border-radius: 28px 28px 0 0; padding: 10px 16px calc(20px + env(safe-area-inset-bottom, 0px)); background: var(--bg); color: var(--fg); overscroll-behavior: contain; }
+.home dialog.tsheet { position: fixed; inset: auto 0 0; margin: 0 auto; inline-size: 100%; max-inline-size: 440px; max-block-size: calc(100% - env(safe-area-inset-top, 0px) - 12px); box-sizing: border-box; border: 0; border-radius: 28px 28px 0 0; padding: 10px 16px calc(20px + env(safe-area-inset-bottom, 0px)); background: var(--bg); color: var(--fg); overscroll-behavior: contain; transition: translate .2s ease-out; }
 .home dialog.tsheet::backdrop { background: color-mix(in srgb, var(--fg) 35%, transparent); }
 .home dialog.tsheet[open] { animation: sheet-up .25s ease-out; }
 @keyframes sheet-up { from { translate: 0 40px; opacity: .6; } }
+.home .sheet-head { margin: -10px -16px 0; padding: 10px 16px 0; touch-action: none; cursor: grab; } /* 引いて閉じる所(シートの上の余白から見出しまで) */
 .home .grab { inline-size: 40px; block-size: 5px; border-radius: var(--r-pill); background: var(--line); margin: 0 auto 10px; }
 .home .tsheet h2 { margin: 0 0 12px; font-size: 16px; }
 .home .tfield { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
@@ -644,7 +645,7 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 .home .srow > * { flex: 1; }
 .home .cancel { min-height: 50px; border-radius: 16px; color: var(--muted); font-weight: 700; text-align: center; }
 .home .del-btn { display: block; margin: 14px auto 0; min-height: var(--target-size); padding: 0 12px; color: var(--danger); font-size: 14px; font-weight: 700; }
-@media (prefers-reduced-motion: reduce) { .home .soft-btn:active, .home .main-btn:active { translate: none; } .home li.leaving, .home dialog.tsheet[open] { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .home .soft-btn:active, .home .main-btn:active { translate: none; } .home li.leaving, .home dialog.tsheet[open] { animation: none; } .home dialog.tsheet { transition: none; } }
 
 /* 下のタブ: 今いるタブはアイコンの後ろに薄緑の丸(見た目.md §5) */
 .tabbar a svg { padding: 3px; border-radius: var(--r-pill); }

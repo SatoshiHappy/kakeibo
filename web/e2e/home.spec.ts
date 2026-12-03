@@ -140,6 +140,32 @@ test('ToDo を足す(カテゴリ・優先)→ 優先は上に出る → 完了�
   await expect(todoCard(page).getByText(`${title} 直した`)).toHaveCount(0)
 })
 
+test('ToDo のシートは開いても入力欄に合わせない(キーボードを出さない)。上のつかむ所を 80px 以上引くと閉じ、短く引いたら戻る', async ({ page }) => {
+  await fixedTodos(page)
+  await page.goto('/')
+  await todoCard(page).getByRole('button', { name: '＋ ToDo を足す' }).click()
+  const sheet = page.getByRole('dialog', { name: 'ToDo を足す' })
+  await expect(sheet).toBeVisible()
+  await expect(sheet.getByLabel('やること')).not.toBeFocused()
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('DIALOG')
+  const head = sheet.locator('.sheet-head')
+  const pull = async (dy: number) => {
+    const box = await head.boundingBox()
+    if (!box) throw new Error('つかむ所が無い')
+    const x = box.x + box.width / 2
+    const y = box.y + 8
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x, y + dy, { steps: 6 })
+    await page.mouse.up()
+  }
+  await pull(40)
+  await expect(sheet).toBeVisible()
+  await expect(sheet).not.toHaveAttribute('style', /translate/)
+  await pull(150)
+  await expect(sheet).toBeHidden()
+})
+
 test('足した直後で保存の返事が来るまでの行は、完了にも直すにも押せない(仮の id で送らない)', async ({ page }, info) => {
   const title = `E2E 保存中 ${info.project.name} ${Date.now()}`
   let release = () => {}

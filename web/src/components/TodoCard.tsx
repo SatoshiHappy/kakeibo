@@ -1,11 +1,12 @@
 // ホームの家族の ToDo のカード(要求.md「家族の ToDo」・見た目.md §6 の表 TO・TF・TG・TP)。並び・絞り込み・文言の規則は lib/todos.ts、ここは表示と保存
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { jstDate, nowIso } from '../../shared/dates'
 import { TODO_CATEGORIES, TODO_CATEGORY_LABELS, TODO_TITLE_MAX, todoNotifyAt, type TodoCategory } from '../../shared/todos'
 import type { Body } from '../../shared/contracts'
 import { Icon, type IconName } from './Icon'
 import { useModal } from './useModal'
+import { useSheetDrag } from './useSheetDrag'
 import { homeQueries, refetchHome, type HomeResponse } from '../lib/home'
 import { dayLabel, emptyText, filterAfterSave, isOverdue, notifyAtOf, notifyText, TODO_FIRST_FILTER, todoPages, todoView, type Member, type Todo } from '../lib/todos'
 import { turnOnPush } from '../lib/push'
@@ -256,14 +257,20 @@ type TodoFormProps = {
 function TodoSheet({ state, ...props }: TodoFormProps & { state: { editing: Todo | null } | null }) {
   const ref = useModal(state !== null)
   const titleId = useId()
+  const drag = useSheetDrag(props.onClose)
+  // 開いたときはシートそのものに合わせる(入力欄に合わせると、開いた途端にキーボードが出て選ぶ所が隠れる)。
+  // <dialog> に autofocus があると showModal は中の入力欄でなく dialog に合わせる(HTML の dialog の focusing steps)。開く前に付けておく
+  useLayoutEffect(() => {
+    ref.current?.setAttribute('autofocus', '')
+  }, [ref])
   return (
-    <dialog ref={ref} className="tsheet" aria-labelledby={titleId} onClose={props.onClose} onClick={(e) => e.target === e.currentTarget && props.onClose()}>
-      {state && <TodoForm key={state.editing?.id ?? 'new'} {...props} editing={state.editing} titleId={titleId} />}
+    <dialog ref={ref} className="tsheet" style={drag.style} aria-labelledby={titleId} onClose={props.onClose} onClick={(e) => e.target === e.currentTarget && props.onClose()}>
+      {state && <TodoForm key={state.editing?.id ?? 'new'} {...props} editing={state.editing} titleId={titleId} drag={drag.handle} />}
     </dialog>
   )
 }
 
-function TodoForm(props: TodoFormProps & { editing: Todo | null; titleId: string }) {
+function TodoForm(props: TodoFormProps & { editing: Todo | null; titleId: string; drag: ReturnType<typeof useSheetDrag>['handle'] }) {
   const { editing, members } = props
   const me = members.find((m) => m.isMe)
   const [notify, setNotify] = useState(false)
@@ -313,8 +320,11 @@ function TodoForm(props: TodoFormProps & { editing: Todo | null; titleId: string
   }, [when, at])
   return (
     <form onSubmit={submit} noValidate>
-      <div className="grab" />
-      <h2 id={props.titleId}>{editing ? 'ToDo を直す' : 'ToDo を足す'}</h2>
+      {/* つかむ所(バーと見出し)を下へ引くと閉じる */}
+      <div className="sheet-head" {...props.drag}>
+        <div className="grab" />
+        <h2 id={props.titleId}>{editing ? 'ToDo を直す' : 'ToDo を足す'}</h2>
+      </div>
       <label className="tfield">
         <span>やること</span>
         <input name="title" type="text" maxLength={TODO_TITLE_MAX} defaultValue={editing?.title ?? ''} autoComplete="off" required />
