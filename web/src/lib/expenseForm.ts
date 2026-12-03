@@ -235,7 +235,7 @@ export function canResetToRead(row: 'V1' | 'V3' | 'V5' | 'V6', receipt: FormResp
 const isRead = (r: NonNullable<FormResponse['receipt']>) => r.read === 'read' && r.result !== null
 
 /**
- * マイナスの支出の行(取り消し・返品・値引き。2026-12-03 利用者「値引きという表現はせずマイナスの支出という感じの表現」)。
+ * 返金の行 = マイナスの支出(取り消し・返品・値引き。2026-12-03 利用者「マイナスの支出という感じの表現」→ 問いの答え「返金を追加」)。
  * 額の欄の字(baseAmount)の頭の「-」で表し、欄には符号を出さない(iPhone の数字のキーボードに「-」が無いので、入り口を「マイナスを追加」で分ける)
  */
 const MINUS_HEAD = /^\s*[-−ー–]/

@@ -457,7 +457,7 @@ function Editor(props: {
         <div className="cfoot">
           <span className="cfoot-left">
             <button className="textbtn" type="button" disabled={draft.items.length >= MAX_ITEMS} onClick={() => addItem(true)}>
-              マイナスを追加
+              返金を追加
             </button>
             {draft.adjustments.length > 0 && !adjOpen && (
               <button className="textbtn" type="button" onClick={() => setAdjOpen(true)}>
@@ -642,7 +642,7 @@ function ItemEditor(props: { no: number; item: ItemDraft; data: FormResponse; on
           <input value={item.name} maxLength={200} onChange={(e) => onChange({ name: e.currentTarget.value })} />
         </label>
         {/* マイナスの行は欄に符号を出さず、題で知らせる(打った額をマイナスに数える) */}
-        <YenField label={minus ? 'マイナスの額' : '額'} value={unsignedText(item.baseAmount)} onChange={(v) => onChange({ baseAmount: signedText(minus, v) })} />
+        <YenField label={minus ? '返金の額' : '額'} value={unsignedText(item.baseAmount)} onChange={(v) => onChange({ baseAmount: signedText(minus, v) })} />
         <label className="fld">
           <span>商品カテゴリ</span>
           <select value={item.itemCategoryId ?? ''} onChange={(e) => onChange({ itemCategoryId: e.currentTarget.value === '' ? null : Number(e.currentTarget.value) })}>
@@ -691,7 +691,7 @@ function Adjustments(props: {
         <span>値引き・外税</span>
         <InfoTip label="値引き・外税の説明">
           <p>レシートの最後にかかる値引き・外税を AI が読んだときだけ出ます。商品に額の比で配ります。</p>
-          <p>手で入れるときは、商品の額を税込みで打ち、取り消し・返品は「マイナスを追加」で入れます。</p>
+          <p>手で入れるときは、商品の額を税込みで打ち、取り消し・返品・値引きは「返金を追加」で入れます(変動費から差し引きます)。</p>
         </InfoTip>
       </div>
       {props.items.map((a, n) => (
