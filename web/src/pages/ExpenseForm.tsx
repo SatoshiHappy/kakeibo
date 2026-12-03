@@ -1,4 +1,5 @@
 // 確かめて保存(見本はモック 14 版の confirm)。下書きから・手入力・保存済みの支出を直す。正本: データと照合 §4.7・表 V・表 T・§5
+import { AddButton } from '../components/AddButton'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { del, get, set } from 'idb-keyval'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
@@ -412,9 +413,6 @@ function Editor(props: {
       <section className="panel" aria-labelledby="items-title">
         <h2 id="items-title">
           <span>商品({draft.items.length})</span>
-          <button className="textbtn" type="button" disabled={draft.items.length >= MAX_ITEMS} onClick={addItem} aria-label="商品を足す">
-            + 足す
-          </button>
         </h2>
         {draft.items.map((it, n) =>
           open === it.key ? (
@@ -459,11 +457,16 @@ function Editor(props: {
             onRemove={(k) => setDraft((d) => ({ ...d, adjustments: d.adjustments.filter((a) => a.key !== k) }))}
             onClose={() => setAdjOpen(false)}
           />
-        ) : (
-          <button className="textbtn adjbtn" type="button" onClick={() => setAdjOpen(true)}>
-            レシート全体の値引き・外税を直す
-          </button>
-        )}
+        ) : null}
+        {/* 箱の下の帯: 左にレシート全体の値引き・外税、右に商品の「＋ 追加」(足すボタンの形 = 見た目.md §6b。2026-12-03 利用者が承認) */}
+        <div className="cfoot">
+          {!adjOpen && (
+            <button className="textbtn" type="button" onClick={() => setAdjOpen(true)}>
+              レシート全体の値引き・外税を直す
+            </button>
+          )}
+          <AddButton what="商品" disabled={draft.items.length >= MAX_ITEMS} onClick={addItem} />
+        </div>
       </section>
 
       {errors.length > 0 && (
@@ -739,9 +742,7 @@ function Adjustments(props: {
         </div>
       ))}
       <div className="iacts">
-        <button className="textbtn" type="button" disabled={!props.canAdd} onClick={props.onAdd} aria-label="値引き・外税を足す">
-          + 足す
-        </button>
+        <AddButton what="値引き・外税" disabled={!props.canAdd} onClick={props.onAdd} />
         <button className="sbtn" type="button" onClick={props.onClose}>
           閉じる
         </button>

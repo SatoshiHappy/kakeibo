@@ -154,7 +154,7 @@ test('RB1 確かめて保存(V1)の「自動読み取り結果に戻す」: 店�
   await page.getByLabel('店').fill('直した店')
   await page.getByLabel('日付').fill('2020-01-02')
   await page.getByLabel('支払元').selectOption({ label: 'その他の家計' })
-  await page.getByRole('button', { name: '商品を足す' }).click()
+  await page.getByRole('button', { name: '商品を追加' }).click()
   await expect(page.getByRole('heading', { name: /^商品\(2\)/ })).toBeVisible()
   const asked = recordApi(page)
   await page.getByRole('button', { name: '自動読み取り結果に戻す' }).click()
