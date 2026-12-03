@@ -12,7 +12,7 @@ test('保存の応答が届かなかった後に額を直して押し直すと�
   const item = page.getByRole('group', { name: '商品 1' })
   await page.getByLabel('日付').fill('2020-03-10')
   await page.getByLabel('支払元').selectOption({ label: 'その他の家計' })
-  await item.getByLabel('額(値引のあと)').fill('300')
+  await item.getByLabel('額', { exact: true }).fill('300')
   // 1 回目: 口には届いて保存されるが、応答は画面に届かない
   let savedId: number | null = null
   await page.route('**/api/expenses', async (route) => {
@@ -27,7 +27,7 @@ test('保存の応答が届かなかった後に額を直して押し直すと�
   expect(savedId).not.toBeNull()
   try {
     // 直して押し直す(同じ送信の ID)
-    await item.getByLabel('額(値引のあと)').fill('280')
+    await item.getByLabel('額', { exact: true }).fill('280')
     await page.getByRole('button', { name: '保存', exact: true }).click()
     await expect(page).toHaveURL(/\/capture$/)
     const e = (await (await page.request.get(`/api/expenses/${savedId}`)).json()) as { amount: number }

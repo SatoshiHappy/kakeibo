@@ -234,6 +234,17 @@ export function canResetToRead(row: 'V1' | 'V3' | 'V5' | 'V6', receipt: FormResp
 /** レシートが読めて、入力に使う AI の結果がある(readFieldsOf と canResetToRead の判定の 1 か所) */
 const isRead = (r: NonNullable<FormResponse['receipt']>) => r.read === 'read' && r.result !== null
 
+/**
+ * マイナスの支出の行(取り消し・返品・値引き。2026-12-03 利用者「値引きという表現はせずマイナスの支出という感じの表現」)。
+ * 額の欄の字(baseAmount)の頭の「-」で表し、欄には符号を出さない(iPhone の数字のキーボードに「-」が無いので、入り口を「マイナスを追加」で分ける)
+ */
+const MINUS_HEAD = /^\s*[-−ー–]/
+export const isMinusAmount = (s: string) => MINUS_HEAD.test(s)
+/** 欄に出す字(符号を外す) */
+export const unsignedText = (s: string) => s.replace(MINUS_HEAD, '')
+/** 欄に打った字を、行の符号を付けて持つ(マイナスの行は、空でも「-」を残して行の種類を覚える) */
+export const signedText = (minus: boolean, typed: string) => (minus ? `-${unsignedText(typed)}` : unsignedText(typed))
+
 /** 値引き・外税の 1 行の符号つきの額: 値引きはマイナス、外税はプラス(打った額の符号は見ない)。読めなければ null */
 export function signedAdjustment(a: Pick<AdjustmentDraft, 'kind' | 'amount'>): number | null {
   const n = parseYen(a.amount)

@@ -4,6 +4,9 @@ import {
   canResetToRead,
   readFieldsOf,
   signedAdjustment,
+  isMinusAmount,
+  signedText,
+  unsignedText,
   parseYen,
   readFailure,
   startOf,
@@ -223,6 +226,16 @@ describe('額と合計', () => {
     expect(parseYen('')).toBeNull()
     expect(parseYen('-')).toBeNull()
     expect(parseYen('1.5')).toBeNull()
+  })
+  it('マイナスの支出の行: 頭の「-」で覚え、欄には符号を出さない(空でも「-」を残す)', () => {
+    expect(isMinusAmount('-')).toBe(true)
+    expect(isMinusAmount('−300')).toBe(true)
+    expect(isMinusAmount('300')).toBe(false)
+    expect(unsignedText('-1,200')).toBe('1,200')
+    expect(signedText(true, '')).toBe('-')
+    expect(signedText(true, '1,200')).toBe('-1,200')
+    expect(signedText(false, '-5')).toBe('5')
+    expect(parseYen(signedText(true, '1,200'))).toBe(-1200)
   })
   it('値引き・外税の符号は種類で決める(値引きはマイナス・外税はプラス。打った額の符号は見ない)', () => {
     expect(signedAdjustment({ kind: 'discount', amount: '100' })).toBe(-100)

@@ -17,6 +17,9 @@ import {
   canResetToRead,
   readFieldsOf,
   blankItem,
+  isMinusAmount,
+  signedText,
+  unsignedText,
   parseYen,
   readFailure,
   type ExpenseDetail,
@@ -39,7 +42,6 @@ import { must } from '../../shared/must'
 
 const POLL_MS = 5000
 const MAX_ITEMS = 200
-const MAX_ADJUSTMENTS = 20
 
 export function ReceiptForm() {
   const { id } = useParams()
@@ -331,8 +333,10 @@ function Editor(props: {
   const setItem = (k: string, patch: Partial<ItemDraft>) => setDraft((d) => ({ ...d, items: d.items.map((i) => (i.key === k ? { ...i, ...patch } : i)) }))
   const setAdj = (k: string, patch: Partial<AdjustmentDraft>) =>
     setDraft((d) => ({ ...d, adjustments: d.adjustments.map((a) => (a.key === k ? { ...a, ...patch } : a)) }))
-  const addItem = () => {
-    const item = blankItem(uncategorizedId(data.itemCategories))
+  // minus = マイナスの支出の行(取り消し・返品・値引き)。額の字の頭の「-」で覚える
+  const addItem = (minus = false) => {
+    const blank = blankItem(uncategorizedId(data.itemCategories))
+    const item = minus ? { ...blank, baseAmount: '-' } : blank
     setDraft((d) => ({ ...d, items: [...d.items, item] }))
     setOpen(item.key)
   }
@@ -429,7 +433,7 @@ function Editor(props: {
             <button key={it.key} className="irow" type="button" onClick={() => setOpen(it.key)}>
               <span className="iname">{it.name || `商品 ${n + 1}`}</span>
               <span className="chip">{it.itemCategoryId === null ? '商品カテゴリなし' : (catName.get(it.itemCategoryId) ?? '?')}</span>
-              <b className="num">{yenOrDash(parseYen(it.baseAmount))}</b>
+              <b className="num">{isMinusAmount(it.baseAmount) && unsignedText(it.baseAmount).trim() === '' ? '−' : yenOrDash(parseYen(it.baseAmount))}</b>
             </button>
           ),
         )}
@@ -444,22 +448,24 @@ function Editor(props: {
           <Adjustments
             items={draft.adjustments}
             onChange={setAdj}
-            onAdd={() =>
-              setDraft((d) => ({ ...d, adjustments: [...d.adjustments, { key: crypto.randomUUID(), kind: 'tax', taxRate: null, amount: '' }] }))
-            }
-            canAdd={draft.adjustments.length < MAX_ADJUSTMENTS}
             onRemove={(k) => setDraft((d) => ({ ...d, adjustments: d.adjustments.filter((a) => a.key !== k) }))}
             onClose={() => setAdjOpen(false)}
           />
         ) : null}
-        {/* 箱の下の帯: 左にレシート全体の値引き・外税、右に商品の「＋ 追加」(足すボタンの形 = 見た目.md §6b。2026-12-03 利用者が承認) */}
+        {/* 箱の下の帯: 左にマイナスの支出の入り口と(AI が読んだときだけ)値引き・外税を直す、右に商品の「＋ 追加」(足すボタンの形 = 見た目.md §6b)。
+            外税は税込みで打つので足す入り口は置かない(2026-12-03 利用者「外税はプラスに入力する運用にするので不要」) */}
         <div className="cfoot">
-          {!adjOpen && (
-            <button className="textbtn" type="button" onClick={() => setAdjOpen(true)}>
-              レシート全体の値引き・外税を直す
+          <span className="cfoot-left">
+            <button className="textbtn" type="button" disabled={draft.items.length >= MAX_ITEMS} onClick={() => addItem(true)}>
+              マイナスを追加
             </button>
-          )}
-          <AddButton what="商品" disabled={draft.items.length >= MAX_ITEMS} onClick={addItem} />
+            {draft.adjustments.length > 0 && !adjOpen && (
+              <button className="textbtn" type="button" onClick={() => setAdjOpen(true)}>
+                値引き・外税を直す
+              </button>
+            )}
+          </span>
+          <AddButton what="商品" disabled={draft.items.length >= MAX_ITEMS} onClick={() => addItem()} />
         </div>
       </section>
 
@@ -627,6 +633,7 @@ const yenOrDash = (n: number | null) => (n === null ? '—' : yen(n))
 
 function ItemEditor(props: { no: number; item: ItemDraft; data: FormResponse; onChange: (p: Partial<ItemDraft>) => void; onRemove: () => void; onClose: () => void }) {
   const { item, data, onChange } = props
+  const minus = isMinusAmount(item.baseAmount)
   return (
     <div className="irow open" role="group" aria-label={`商品 ${props.no}`}>
       <div className="iedit">
@@ -634,7 +641,8 @@ function ItemEditor(props: { no: number; item: ItemDraft; data: FormResponse; on
           <span>品名</span>
           <input value={item.name} maxLength={200} onChange={(e) => onChange({ name: e.currentTarget.value })} />
         </label>
-        <YenField label="額(値引のあと)" value={item.baseAmount} onChange={(v) => onChange({ baseAmount: v })} />
+        {/* マイナスの行は欄に符号を出さず、題で知らせる(打った額をマイナスに数える) */}
+        <YenField label={minus ? 'マイナスの額' : '額'} value={unsignedText(item.baseAmount)} onChange={(v) => onChange({ baseAmount: signedText(minus, v) })} />
         <label className="fld">
           <span>商品カテゴリ</span>
           <select value={item.itemCategoryId ?? ''} onChange={(e) => onChange({ itemCategoryId: e.currentTarget.value === '' ? null : Number(e.currentTarget.value) })}>
@@ -674,18 +682,16 @@ function YenField(props: { label: string; value: string; onChange: (v: string) =
 function Adjustments(props: {
   items: AdjustmentDraft[]
   onChange: (k: string, p: Partial<AdjustmentDraft>) => void
-  onAdd: () => void
-  canAdd: boolean
   onRemove: (k: string) => void
   onClose: () => void
 }) {
   return (
-    <div className="adjedit" role="group" aria-label="レシート全体の値引き・外税">
+    <div className="adjedit" role="group" aria-label="値引き・外税">
       <div className="adjhead">
-        <span>レシート全体の値引き・外税</span>
-        <InfoTip label="値引き・外税の入れ方">
-          <p>内税と、ポイントで払った分は入れません。</p>
-          <p>値引きは種類を「値引き」にして額を入れると、マイナスとして数えます。</p>
+        <span>値引き・外税</span>
+        <InfoTip label="値引き・外税の説明">
+          <p>レシートの最後にかかる値引き・外税を AI が読んだときだけ出ます。商品に額の比で配ります。</p>
+          <p>手で入れるときは、商品の額を税込みで打ち、取り消し・返品は「マイナスを追加」で入れます。</p>
         </InfoTip>
       </div>
       {props.items.map((a, n) => (
@@ -704,7 +710,6 @@ function Adjustments(props: {
         </div>
       ))}
       <div className="iacts">
-        <AddButton what="値引き・外税" disabled={!props.canAdd} onClick={props.onAdd} />
         <button className="sbtn" type="button" onClick={props.onClose}>
           閉じる
         </button>

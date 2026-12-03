@@ -33,7 +33,7 @@ test('財布を選んだ支出は振込の画面で負担額から引かれ、�
     await page.getByLabel('支払元').selectOption({ label: wallet })
     await page.getByLabel('店').fill(store)
     await page.getByLabel('日付').fill('2020-04-10')
-    await page.getByRole('group', { name: '商品 1' }).getByLabel('額(値引のあと)').fill('300')
+    await page.getByRole('group', { name: '商品 1' }).getByLabel('額', { exact: true }).fill('300')
     const posted = page.waitForResponse((r) => r.url().endsWith('/api/expenses') && r.request().method() === 'POST')
     await page.getByRole('button', { name: '保存', exact: true }).click()
     expenseId = ((await (await posted).json()) as { id: number }).id

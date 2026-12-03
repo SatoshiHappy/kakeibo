@@ -40,7 +40,7 @@ test('K10 → K1: 入力の途中で保存が 503 writes_frozen なら小窓を�
   await page.goto('/expenses/new')
   const item = page.getByRole('group', { name: '商品 1' })
   await page.getByLabel('店').fill('メンテの店')
-  await item.getByLabel('額(値引のあと)').fill('300')
+  await item.getByLabel('額', { exact: true }).fill('300')
   let frozen = true
   await freeze(page, () => frozen, 'refuse')
   await page.getByRole('button', { name: '保存', exact: true }).click()
@@ -50,6 +50,6 @@ test('K10 → K1: 入力の途中で保存が 503 writes_frozen なら小窓を�
   await expect(dialog).toBeHidden({ timeout: 40_000 })
   // 入力の値は残る(フォーカスは中身が inert になった時に外れる = 表 K のメンテナンス)
   await expect(page.getByLabel('店')).toHaveValue('メンテの店')
-  await expect(item.getByLabel('額(値引のあと)')).toHaveValue('300')
+  await expect(item.getByLabel('額', { exact: true })).toHaveValue('300')
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
