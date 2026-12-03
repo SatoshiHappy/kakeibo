@@ -452,19 +452,15 @@ function Editor(props: {
             onClose={() => setAdjOpen(false)}
           />
         ) : null}
-        {/* 箱の下の帯: 左にマイナスの支出の入り口と(AI が読んだときだけ)値引き・外税を直す、右に商品の「＋ 追加」(足すボタンの形 = 見た目.md §6b)。
-            外税は税込みで打つので足す入り口は置かない(2026-12-03 利用者「外税はプラスに入力する運用にするので不要」) */}
+        {/* 箱の下の帯: 左に(AI が読んだときだけ)値引き・外税を直す、右に「− 返金」と商品の「＋ 追加」を並べる(足すボタンの形 = 見た目.md §6b。
+            返金 = マイナスの支出の行。2026-12-03 利用者「追加ボタンの隣に並べれば？」)。外税は税込みで打つので足す入り口は置かない(同「外税はプラスに入力する運用にするので不要」) */}
         <div className="cfoot">
-          <span className="cfoot-left">
-            <button className="textbtn" type="button" disabled={draft.items.length >= MAX_ITEMS} onClick={() => addItem(true)}>
-              返金を追加
+          {draft.adjustments.length > 0 && !adjOpen && (
+            <button className="textbtn" type="button" onClick={() => setAdjOpen(true)}>
+              値引き・外税を直す
             </button>
-            {draft.adjustments.length > 0 && !adjOpen && (
-              <button className="textbtn" type="button" onClick={() => setAdjOpen(true)}>
-                値引き・外税を直す
-              </button>
-            )}
-          </span>
+          )}
+          <AddButton what="返金" label="− 返金" disabled={draft.items.length >= MAX_ITEMS} onClick={() => addItem(true)} />
           <AddButton what="商品" disabled={draft.items.length >= MAX_ITEMS} onClick={() => addItem()} />
         </div>
       </section>
@@ -691,7 +687,7 @@ function Adjustments(props: {
         <span>値引き・外税</span>
         <InfoTip label="値引き・外税の説明">
           <p>レシートの最後にかかる値引き・外税を AI が読んだときだけ出ます。商品に額の比で配ります。</p>
-          <p>手で入れるときは、商品の額を税込みで打ち、取り消し・返品・値引きは「返金を追加」で入れます(変動費から差し引きます)。</p>
+          <p>手で入れるときは、商品の額を税込みで打ち、取り消し・返品・値引きは「− 返金」で入れます(変動費から差し引きます)。</p>
         </InfoTip>
       </div>
       {props.items.map((a, n) => (

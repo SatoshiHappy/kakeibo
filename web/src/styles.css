@@ -68,6 +68,7 @@ b { font-weight: 700; }
 .cfoot { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 56px; border-top: 1.5px dashed var(--dash); }
 .panel > .cfoot { padding: 0 12px; }
 .cfoot .add { margin-left: auto; }
+.cfoot .add + .add { margin-left: 0; }
 .panel, .rcard, ul.plain.group { background: var(--bg); border-radius: var(--r-card); border: 2px solid var(--line); box-shadow: 0 3px 0 var(--line); }
 .lrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: var(--target-size); padding: 0 12px; border-top: 1.5px dashed var(--dash); color: var(--fg); }
 .panel > .lrow:first-child, .panel > h2 + .lrow { border-top: 0; }
@@ -245,7 +246,6 @@ progress.spinner:indeterminate {
 .iacts { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
 .iacts .sbtn { padding: 0 16px; }
 .iacts > :only-child { margin-left: auto; }
-.cfoot-left { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .adj { display: flex; justify-content: space-between; gap: 8px; min-height: 36px; align-items: center; padding: 0 12px; border-top: 1.5px dashed var(--dash); font-size: 12px; color: var(--muted); }
 .adjedit { padding: 8px 12px; background: var(--hover); display: flex; flex-direction: column; gap: 8px; }
 .adjrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 6px; align-items: end; }
