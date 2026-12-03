@@ -75,6 +75,7 @@ export type FormResponse = {
 
 /** 入力中の値。額は打ちかけ(「-」だけ等)を持てるよう文字で持つ */
 export type ItemDraft = { key: string; name: string; itemCategoryId: number | null; taxRate: Rate; baseAmount: string }
+/** 値引き・外税の 1 行。amount は符号なしで打った額(符号は種類で決める: 値引きはマイナス・外税はプラス。2026-12-03 利用者「入り口で分けよう」= 「−」のボタンを外した) */
 export type AdjustmentDraft = { key: string; kind: 'discount' | 'tax'; taxRate: Rate; amount: string }
 export type ExpenseDraft = {
   clientRequestId: string
@@ -173,7 +174,7 @@ export function startOf(mode: Mode, data: FormResponse, now = new Date(), manual
           taxRate: i.taxRate,
           baseAmount: String(i.baseAmount),
         })),
-        adjustments: e.adjustments.map((a) => ({ key: newKey(), kind: a.kind, taxRate: a.taxRate, amount: String(a.amount) })),
+        adjustments: e.adjustments.map((a) => ({ key: newKey(), kind: a.kind, taxRate: a.taxRate, amount: String(Math.abs(a.amount)) })),
       },
     }
   }
@@ -217,7 +218,7 @@ export function readFieldsOf(data: Pick<FormResponse, 'receipt' | 'itemCategorie
             taxRate: i.taxRate,
             baseAmount: String(i.baseAmount),
           })),
-    adjustments: ai.adjustments.map((a) => ({ key: newKey(), kind: a.kind, taxRate: a.taxRate, amount: String(a.amount) })),
+    adjustments: ai.adjustments.map((a) => ({ key: newKey(), kind: a.kind, taxRate: a.taxRate, amount: String(Math.abs(a.amount)) })),
   }
 }
 
@@ -233,13 +234,12 @@ export function canResetToRead(row: 'V1' | 'V3' | 'V5' | 'V6', receipt: FormResp
 /** レシートが読めて、入力に使う AI の結果がある(readFieldsOf と canResetToRead の判定の 1 か所) */
 const isRead = (r: NonNullable<FormResponse['receipt']>) => r.read === 'read' && r.result !== null
 
-const MINUS = /^\s*[-−ー–]/
-
-/** 額の欄の字がマイナスか(「−」のボタンの押された印) */
-export const isNegativeYen = (s: string) => MINUS.test(s)
-
-/** 額の欄の符号を変える(空なら「-」だけを置き、続けて数字を打てるようにする) */
-export const flipSign = (s: string) => (MINUS.test(s) ? s.replace(MINUS, '') : `-${s.trim()}`)
+/** 値引き・外税の 1 行の符号つきの額: 値引きはマイナス、外税はプラス(打った額の符号は見ない)。読めなければ null */
+export function signedAdjustment(a: Pick<AdjustmentDraft, 'kind' | 'amount'>): number | null {
+  const n = parseYen(a.amount)
+  if (n === null) return null
+  return a.kind === 'discount' ? -Math.abs(n) : Math.abs(n)
+}
 
 /** 打った額を整数に。「1,280」「−20」「-20」を読む。読めなければ null */
 export function parseYen(s: string): number | null {
@@ -250,7 +250,7 @@ export function parseYen(s: string): number | null {
 /** 合計 = 商品の値札の額の合計 + 値引き・外税の合計(§5 で配っても変わらない)。読めない額は 0 で数える */
 export function totals(d: ExpenseDraft) {
   const itemsTotal = d.items.reduce((a, i) => a + (parseYen(i.baseAmount) ?? 0), 0)
-  const adjustmentsTotal = d.adjustments.reduce((a, x) => a + (parseYen(x.amount) ?? 0), 0)
+  const adjustmentsTotal = d.adjustments.reduce((a, x) => a + (signedAdjustment(x) ?? 0), 0)
   return { itemsTotal, adjustmentsTotal, total: itemsTotal + adjustmentsTotal }
 }
 
@@ -261,14 +261,12 @@ export function totalLine(total: number, printedTotal: number | null): { row: 'T
   return { row: 'T3', text: `レシートの合計 ${yen(printedTotal)} と ${yen(Math.abs(total - printedTotal))} 違う`, ok: false }
 }
 
-const rateLabel = (r: Rate) => (r === null ? '' : `${r}% `)
-
-/** 値引き・外税の 1 行の説明: 「外税(8% ¥33 · 10% ¥157)· 値引き −¥100」 */
+/** 値引き・外税の 1 行の説明: 「外税(¥33 · ¥157)· 値引き(−¥100)」(税率は出さない = 2026-12-03 利用者「税率とかいう項目いらない」) */
 export function adjustmentSummary(adjs: AdjustmentDraft[]): string {
   const part = (kind: 'tax' | 'discount', label: string) => {
     const xs = adjs.filter((a) => a.kind === kind)
     if (xs.length === 0) return null
-    return `${label}(${xs.map((a) => `${rateLabel(a.taxRate)}${yen(parseYen(a.amount) ?? 0)}`).join(' · ')})`
+    return `${label}(${xs.map((a) => yen(signedAdjustment(a) ?? 0)).join(' · ')})`
   }
   return [part('tax', '外税'), part('discount', '値引き')].filter((x) => x !== null).join(' · ')
 }
@@ -302,9 +300,10 @@ export function toBody(d: ExpenseDraft, today = jstDate(new Date())): { ok: true
     }
   })
   const adjustments = d.adjustments.map((a, n) => {
-    const amount = parseYen(a.amount)
+    const amount = signedAdjustment(a)
     if (amount === null || amount === 0) errors.push(`値引き・外税 ${n + 1}: 0 でない額を数字で入れてください。`)
-    return { kind: a.kind, amount: amount ?? 0, taxRate: a.taxRate }
+    // 値引き・外税はいつも商品全部に額の比で配る(かかる商品の選びを外した。2026-12-03 利用者の問いの答え「一緒に消す」)
+    return { kind: a.kind, amount: amount ?? 0, taxRate: null }
   })
   if (errors.length > 0) return { ok: false, errors }
   return { ok: true, body: { occurredOn: d.occurredOn, storeName: d.storeName.trim(), paymentMethod: d.paymentMethod, fromAssetId: d.fromAssetId, items, adjustments } }

@@ -3,8 +3,7 @@ import {
   adjustmentSummary,
   canResetToRead,
   readFieldsOf,
-  flipSign,
-  isNegativeYen,
+  signedAdjustment,
   parseYen,
   readFailure,
   startOf,
@@ -137,7 +136,7 @@ describe('表 V 確かめて保存の画面の始まり', () => {
     if (s.row !== 'V6') throw new Error(s.row)
     expect(s.draft).toMatchObject({ storeName: '薬局', occurredOn: '2026-11-02', paymentMethod: 'cash' })
     expect(s.draft.items[0]).toMatchObject({ name: '', itemCategoryId: 2, baseAmount: '-50' })
-    expect(s.draft.adjustments[0]).toMatchObject({ kind: 'discount', amount: '-10' })
+    expect(s.draft.adjustments[0]).toMatchObject({ kind: 'discount', amount: '10' }) // 値引きの額は符号なしで出す(符号は種類で決める)
     expect(s.draft.baseUpdatedAt).toBe('2026-11-02T01:00:00Z')
     // 端末に残した入力: 同じ版から始めたものだけ戻す。残した後に支出が直されていたら使わない
     const stored = { ...s.draft, storeName: '直しかけ' }
@@ -225,30 +224,25 @@ describe('額と合計', () => {
     expect(parseYen('-')).toBeNull()
     expect(parseYen('1.5')).toBeNull()
   })
-  it('「−」のボタンは符号を変える(空なら「-」を置く。全角の「−」「ー」もマイナスと見る)', () => {
-    expect(flipSign('300')).toBe('-300')
-    expect(flipSign('-300')).toBe('300')
-    expect(flipSign('−300')).toBe('300')
-    expect(flipSign('ー300')).toBe('300')
-    expect(flipSign('')).toBe('-')
-    expect(flipSign('-')).toBe('')
-    expect(isNegativeYen('-300')).toBe(true)
-    expect(isNegativeYen('300')).toBe(false)
-    expect(isNegativeYen('')).toBe(false)
-    expect(parseYen(flipSign('1,280'))).toBe(-1280)
+  it('値引き・外税の符号は種類で決める(値引きはマイナス・外税はプラス。打った額の符号は見ない)', () => {
+    expect(signedAdjustment({ kind: 'discount', amount: '100' })).toBe(-100)
+    expect(signedAdjustment({ kind: 'discount', amount: '-100' })).toBe(-100)
+    expect(signedAdjustment({ kind: 'tax', amount: '1,280' })).toBe(1280)
+    expect(signedAdjustment({ kind: 'tax', amount: '-20' })).toBe(20)
+    expect(signedAdjustment({ kind: 'tax', amount: '' })).toBeNull()
   })
   it('合計 = 商品の額の合計 + 値引き・外税(読めない額は 0)', () => {
     expect(totals(draft())).toEqual({ itemsTotal: 1238, adjustmentsTotal: 19, total: 1257 })
     expect(totals(draft({ adjustments: [{ key: 'b', kind: 'discount', taxRate: null, amount: '-' }] })).total).toBe(1238)
   })
-  it('値引き・外税の説明は種類ごとに率と額を並べる', () => {
+  it('値引き・外税の説明は種類ごとに額を並べる(税率は出さない)', () => {
     expect(
       adjustmentSummary([
         { key: '1', kind: 'tax', taxRate: 8, amount: '33' },
         { key: '2', kind: 'tax', taxRate: 10, amount: '157' },
-        { key: '3', kind: 'discount', taxRate: null, amount: '-100' },
+        { key: '3', kind: 'discount', taxRate: null, amount: '100' },
       ]),
-    ).toBe('外税(8% ¥33 · 10% ¥157) · 値引き(−¥100)')
+    ).toBe('外税(¥33 · ¥157) · 値引き(−¥100)')
     expect(adjustmentSummary([])).toBe('')
   })
 })
@@ -264,7 +258,8 @@ describe('保存の体', () => {
         paymentMethod: 'cash',
         fromAssetId: null,
         items: [{ name: null, itemCategoryId: 1, taxRate: null, baseAmount: 100 }],
-        adjustments: [{ kind: 'tax', amount: 19, taxRate: 8 }],
+        // 値引き・外税はいつも商品全部に配る(かかる商品の選びを外した)
+        adjustments: [{ kind: 'tax', amount: 19, taxRate: null }],
       },
     })
   })

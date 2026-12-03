@@ -17,8 +17,6 @@ import {
   canResetToRead,
   readFieldsOf,
   blankItem,
-  flipSign,
-  isNegativeYen,
   parseYen,
   readFailure,
   type ExpenseDetail,
@@ -34,7 +32,6 @@ import {
   type FormResponse,
   type ItemDraft,
   type Mode,
-  type Rate,
 } from '../lib/expenseForm'
 import { shortDate, yen } from '../lib/format'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
@@ -432,9 +429,6 @@ function Editor(props: {
             <button key={it.key} className="irow" type="button" onClick={() => setOpen(it.key)}>
               <span className="iname">{it.name || `商品 ${n + 1}`}</span>
               <span className="chip">{it.itemCategoryId === null ? '商品カテゴリなし' : (catName.get(it.itemCategoryId) ?? '?')}</span>
-              <span className="irate">
-                {it.taxRate === null ? '税率不明' : `${it.taxRate}%`}
-              </span>
               <b className="num">{yenOrDash(parseYen(it.baseAmount))}</b>
             </button>
           ),
@@ -629,14 +623,6 @@ class FormErrors extends Error {
   }
 }
 
-const RATES: { value: string; label: string; rate: Rate }[] = [
-  { value: '', label: '不明', rate: null },
-  { value: '8', label: '8%', rate: 8 },
-  { value: '10', label: '10%', rate: 10 },
-  { value: '0', label: '0%', rate: 0 },
-]
-const rateValue = (r: Rate) => (r === null ? '' : String(r))
-const rateOf = (v: string) => must(RATES.find((x) => x.value === v), '選べる値は RATES の値だけ').rate
 const yenOrDash = (n: number | null) => (n === null ? '—' : yen(n))
 
 function ItemEditor(props: { no: number; item: ItemDraft; data: FormResponse; onChange: (p: Partial<ItemDraft>) => void; onRemove: () => void; onClose: () => void }) {
@@ -661,16 +647,6 @@ function ItemEditor(props: { no: number; item: ItemDraft; data: FormResponse; on
             ))}
           </select>
         </label>
-        <label className="fld">
-          <span>税率</span>
-          <select value={rateValue(item.taxRate)} onChange={(e) => onChange({ taxRate: rateOf(e.currentTarget.value) })}>
-            {RATES.map((r) => (
-              <option key={r.value} value={r.value}>
-                {r.label}
-              </option>
-            ))}
-          </select>
-        </label>
       </div>
       <div className="iacts">
         <button className="textbtn danger" type="button" onClick={props.onRemove}>
@@ -684,18 +660,13 @@ function ItemEditor(props: { no: number; item: ItemDraft; data: FormResponse; on
   )
 }
 
-/** 円の額の欄。iPhone の数字のキーボードには「-」が無いので、符号はボタンで変える(返品・値引き) */
+/** 円の額の欄(数字のキーボード)。符号のボタンは置かない: マイナスは値引きの入り口で入れる(2026-12-03 利用者「-ボタンもUIとして分かりにくい」「入り口で分けよう」) */
 function YenField(props: { label: string; value: string; onChange: (v: string) => void }) {
   const id = useId()
   return (
     <div className="fld">
       <label htmlFor={id}>{props.label}</label>
-      <div className="signed">
-        <input id={id} inputMode="numeric" value={props.value} onChange={(e) => props.onChange(e.currentTarget.value)} />
-        <button className="signbtn" type="button" aria-label="マイナス" aria-pressed={isNegativeYen(props.value)} onClick={() => props.onChange(flipSign(props.value))}>
-          −
-        </button>
-      </div>
+      <input id={id} inputMode="numeric" value={props.value} onChange={(e) => props.onChange(e.currentTarget.value)} />
     </div>
   )
 }
@@ -714,7 +685,7 @@ function Adjustments(props: {
         <span>レシート全体の値引き・外税</span>
         <InfoTip label="値引き・外税の入れ方">
           <p>内税と、ポイントで払った分は入れません。</p>
-          <p>値引きは「−」のボタンでマイナスにします(返品のレシートでは逆)。</p>
+          <p>値引きは種類を「値引き」にして額を入れると、マイナスとして数えます。</p>
         </InfoTip>
       </div>
       {props.items.map((a, n) => (
@@ -724,15 +695,6 @@ function Adjustments(props: {
             <select value={a.kind} onChange={(e) => props.onChange(a.key, { kind: e.currentTarget.value as 'tax' | 'discount' })}>
               <option value="tax">外税</option>
               <option value="discount">値引き</option>
-            </select>
-          </label>
-          <label className="fld">
-            <span>かかる商品</span>
-            <select value={rateValue(a.taxRate)} onChange={(e) => props.onChange(a.key, { taxRate: rateOf(e.currentTarget.value) })}>
-              <option value="">全部</option>
-              <option value="8">8% の商品</option>
-              <option value="10">10% の商品</option>
-              <option value="0">0% の商品</option>
             </select>
           </label>
           <YenField label="額" value={a.amount} onChange={(v) => props.onChange(a.key, { amount: v })} />

@@ -246,12 +246,7 @@ progress.spinner:indeterminate {
 .iacts .sbtn { padding: 0 16px; }
 .adj { display: flex; justify-content: space-between; gap: 8px; min-height: 36px; align-items: center; padding: 0 12px; border-top: 1.5px dashed var(--dash); font-size: 12px; color: var(--muted); }
 .adjedit { padding: 8px 12px; background: var(--hover); display: flex; flex-direction: column; gap: 8px; }
-.adjrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.4fr) auto; gap: 6px; align-items: end; }
-.signed { display: flex; gap: 4px; }
-.signed input { flex: 1; min-width: 0; }
-/* 選ぶ札(ぷっくり。選んだ札 = 薄緑の地・緑の字 = 見た目.md §5) */
-.signbtn { flex: none; display: grid; place-items: center; padding: 0; inline-size: var(--target-size); min-height: var(--target-size); border: 2px solid var(--line); box-shadow: 0 3px 0 var(--line); border-radius: var(--r-sm); background: var(--bg); color: var(--muted); font-size: 16px; font-weight: 700; }
-.signbtn[aria-pressed="true"] { background: var(--soft); color: var(--primary); border-color: var(--soft-edge); box-shadow: 0 3px 0 var(--soft-shadow); }
+.adjrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 6px; align-items: end; }
 .ferrs { margin: 0; padding: 8px 12px 8px 28px; border-radius: var(--r); background: var(--ng-bg); color: var(--danger); font-size: 12px; }
 .dangerbtn { color: var(--danger); }
 .pbtn.dangerfill { background: var(--danger); color: var(--bg); box-shadow: 0 4px 0 var(--danger-dark); }
