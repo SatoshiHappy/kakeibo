@@ -250,8 +250,12 @@ test('知らせの WebSocket が切れてつなぎ直したら読み直す(切�
   await page.routeWebSocket(/\/api\/live$/, (ws) => {
     connections += 1
     open.add(ws)
-    ws.onClose(() => open.delete(ws))
     const server = ws.connectToServer()
+    // onClose を置くと画面の側の閉じはサーバーへ渡らないので、自分で閉じる(DO につながりを残さない)
+    ws.onClose(() => {
+      open.delete(ws)
+      void server.close()
+    })
     server.onMessage((m) => {
       if (!drop) ws.send(m)
     })
