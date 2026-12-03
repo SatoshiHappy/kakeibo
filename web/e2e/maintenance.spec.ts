@@ -1,7 +1,6 @@
 // 表 K のメンテナンス(K9・K10。基盤 §3.2): 口が書き込みを止めている間(応答の見出し X-Writes-Frozen・503 writes_frozen)は、全画面の小窓で
 // 「メンテナンス中」だけを出し、止めるのをやめた後の読み(K1。30 秒おきに確かめる)で閉じる。中身は外さないので入力の途中の値は残る
 import { expect, test, type Page } from '@playwright/test'
-import { editItem } from './expenses'
 
 /** 口の応答に見出しを付ける(frozen() が true の間)。書く口を断るかは writes で決める */
 async function freeze(page: Page, frozen: () => boolean, writes: 'pass' | 'refuse') {
@@ -39,8 +38,9 @@ test('K9 → K1: 止めている間は「メンテナンス中」の小窓だけ
 test('K10 → K1: 入力の途中で保存が 503 writes_frozen なら小窓を出し、閉じた後も入力の値が残る', async ({ page }) => {
   test.setTimeout(90_000)
   await page.goto('/expenses/new')
+  const item = page.getByRole('group', { name: '商品 1' })
   await page.getByLabel('店').fill('メンテの店')
-  await editItem(page, /^商品 1/, (sheet) => sheet.getByLabel('額', { exact: true }).fill('300'))
+  await item.getByLabel('額', { exact: true }).fill('300')
   let frozen = true
   await freeze(page, () => frozen, 'refuse')
   await page.getByRole('button', { name: '保存', exact: true }).click()
@@ -50,6 +50,6 @@ test('K10 → K1: 入力の途中で保存が 503 writes_frozen なら小窓を�
   await expect(dialog).toBeHidden({ timeout: 40_000 })
   // 入力の値は残る(フォーカスは中身が inert になった時に外れる = 表 K のメンテナンス)
   await expect(page.getByLabel('店')).toHaveValue('メンテの店')
-  await expect(page.getByRole('button', { name: /^商品 1/ })).toContainText('¥300')
+  await expect(item.getByLabel('額', { exact: true })).toHaveValue('300')
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
