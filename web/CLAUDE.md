@@ -6,6 +6,7 @@
 - `npm test` = 依存の向きの lint の見本(`scripts/check-lint-boundaries.mjs`)→ 表の行の検査 → 見た目のずれの検査(`scripts/check-look.mjs` = 見た目.md §7)→ Worker の結合テスト(`test/`)→ 画面の単体テスト(`src/**/*.test.ts`)
 - `npm run typecheck`(`tsc -b`)・`npm run lint`(`oxlint`)
 - `npm run e2e` = 開発サーバーを相手にする E2E(`e2e/`。WebKit の 390px・402px)→ 本番のビルドを相手にする E2E(`e2e-preview/`。Service Worker と表 K)。WebKit は WSL に OS のライブラリが要る(入れ済み。入れ直すなら `sudo env "PATH=$PATH" npx playwright install-deps webkit`)
+- `npm run e2e:look` = 承認した写真との比べ(`e2e/home.spec.ts` の写真の比べ)だけを Playwright のコンテナ(`mcr.microsoft.com/playwright`。版は `@playwright/test` と同じ)で走らせる。字の描き方は環境で変わるので、写真は手元でも CI(`e2e-look`)でも同じコンテナで撮って比べ、`npm run e2e` では飛ばす(`LOOK_SNAPSHOT` が無いとき)。開発サーバーは手元のものを使う(`--network host`)。写真を撮り直すのは `npm run e2e:look -- --update-snapshots`。`@playwright/test` を上げたら、package.json の `e2e:look` と `.github/workflows/ci.yml` のコンテナの版も上げる
 
 ## 本番のミラー(2026-11-26 ユーザーの決定)
 - 家計簿の作業を始めるとき、`~/backups/kakeibo/<今の DO の名前>/` の最新の `do_*.sql`(`failed_` の名前のファイルは数えない = 基盤の表 BK)が 30 日より古い(か無い)世帯があれば、作業の前に `npm run backup:do`(引数なし = 全部の世帯の今の DO)を走らせて報告に書く(作り変えが終わっても取り続けるため)。

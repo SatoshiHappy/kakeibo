@@ -1,5 +1,5 @@
 # push と pull request のたびに、web/CLAUDE.md の「検査のコマンド」を全部走らせる(2026-11-16 ユーザー決定)。
-# 速くするため、仕事を並べて走らせる: テスト・型・lint の 1 つと、E2E を端末の幅 2 つ × 2 分割の 4 つと、本番のビルドの E2E の 1 つ。
+# 速くするため、仕事を並べて走らせる: テスト・型・lint の 1 つと、E2E を端末の幅 2 つ × 2 分割の 4 つと、本番のビルドの E2E の 1 つと、承認した写真の比べ(コンテナ)の 1 つ。
 # E2E の仕事はそれぞれ自分の手元の D1 を持つので、書き込みが互いを待たない。
 # 表の行の検査が設計の文書を読むので、テストの仕事だけ非公開の SatoshiHappy/kakeibo-docs を docs/ に読み込む
 # (読むだけのデプロイ鍵。秘密の半分は Actions の secret の DOCS_DEPLOY_KEY)。
@@ -88,6 +88,27 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: e2e-preview
+          path: web/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  e2e-look:
+    # 承認した写真との比べ(見た目.md §7)。字の描き方は環境で変わるので、手元の npm run e2e:look と同じ Playwright のコンテナで撮って比べる
+    # (コンテナの版は package.json の @playwright/test と同じにする)
+    runs-on: ubuntu-24.04
+    container: mcr.microsoft.com/playwright:v1.57.0-noble
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm ci
+      - run: npm run dev:setup
+      - run: npx playwright test e2e/home.spec.ts -g 写真 --project iphone-17-402
+        env:
+          LOOK_SNAPSHOT: '1'
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-look
           path: web/test-results/
           if-no-files-found: ignore
           retention-days: 7

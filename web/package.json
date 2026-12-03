@@ -19,7 +19,8 @@
     "cf-typegen": "wrangler types",
     "check:migrate": "node scripts/migrate.check.mjs",
     "check:rows": "vitest run -c vitest.rows.config.ts",
-    "household-map": "node scripts/household-map.mjs"
+    "household-map": "node scripts/household-map.mjs",
+    "e2e:look": "docker run --rm --network host --ipc=host --user $(id -u):$(id -g) -e HOME=/tmp -e LOOK_SNAPSHOT=1 -v \"$PWD\":/work -w /work mcr.microsoft.com/playwright:v1.57.0-noble npx playwright test e2e/home.spec.ts -g 写真 --project iphone-17-402"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.105",

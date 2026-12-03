@@ -329,6 +329,8 @@ test('ずれの検知: 押す所は 44px 以上・ボタンは 4 種(と行・�
 
 test('ずれの検知: ホームの写真が承認した写真と同じ(iPhone 17 の幅。写真を書き換えるのは利用者が新しいモックを承認したときだけ)', async ({ page }, info) => {
   test.skip(info.project.name !== 'iphone-17-402', '写真は iPhone 17 の幅の 1 枚だけで比べる')
+  // 字の描き方は環境で変わるので、撮るのも比べるのも決まったコンテナ(npm run e2e:look・CI の e2e-look)だけで行う(手元と CI の字の違いで偽の失敗を出さない)
+  test.skip(!process.env.LOOK_SNAPSHOT, '写真は npm run e2e:look(Playwright のコンテナ)で比べる')
   await page.route('**/api/home?*', (route) => route.fulfill({ json: LOOK }))
   await page.clock.setFixedTime(new Date('2026-12-03T10:00:00+09:00'))
   await page.goto('/')
