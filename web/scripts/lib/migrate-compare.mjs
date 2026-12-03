@@ -1,6 +1,6 @@
 // 移行の前後の比べ(scripts/migrate.check.mjs が本番の写しに、scripts/lib/migrate-compare.test.ts が合成の写しに使う)。
-// 確かめの一覧(scripts/migrate.checks.mjs)の対象の移行 MIGRATION より前の残りの移行を先に当ててから数え(前の移行の変化を比べに混ぜない)、
-// MIGRATION だけを当てて数え直し(後の移行は当てない = 後の移行の変化も混ぜない。後の移行が残っていれば誤りにする = 1 版に 1 つずつ出し、その移行の一覧で確かめる)、確かめごとの行の並び・PRAGMA foreign_key_check・移行ごとの確かめ(EXTRA)を返す。
+// 確かめの一覧(scripts/migrate.checks.mjs)の MIGRATIONS = 一緒に確かめる続きの移行(表の作り直しの「作って写す」と「古い表を落とす」の組など)より前の残りの移行を先に当ててから数え
+// (前の移行の変化を比べに混ぜない)、MIGRATIONS を当てて数え直し、確かめごとの行の並び・PRAGMA foreign_key_check・移行ごとの確かめ(EXTRA)を返す。
 
 /** 確かめの名前 → 行の並び(JSON の文字にして並べる。順によらず比べる) */
 function measure(db, side, list) {
@@ -11,14 +11,18 @@ function measure(db, side, list) {
 
 /**
  * ls = scripts/lib/local-store.ts(INTERNAL_TABLES・applyMigrations)、db = 写しを開いた SQLite、pending = まだ当てていない移行、list = 確かめの一覧のモジュール。
- * 対象の移行が pending に無ければ { stopped } を返し、何も当てない
+ * 比べられない写し(一覧の移行を当て済み・一覧の移行が pending の中で続いていない・一覧より後の移行が残る = 確かめない移行を通さない)は { stopped } を返し、何も当てない
  */
 export function compareMigration(ls, db, pending, now, list) {
-  const at = pending.findIndex((m) => m.name === list.MIGRATION)
-  if (at < 0) return { stopped: `確かめの一覧は移行 ${list.MIGRATION} のもので、写しは当て済み(残りの移行: ${pending.map((m) => m.name).join(', ') || '無し'})。足す移行に合わせて一覧を書き直す` }
+  const names = list.MIGRATIONS
+  const at = pending.findIndex((m) => m.name === names[0])
+  const remaining = pending.map((m) => m.name).join(', ') || '無し'
+  if (at < 0) return { stopped: `確かめの一覧は移行 ${names.join(', ')} のもので、写しは当て済み(残りの移行: ${remaining})。足す移行に合わせて一覧を書き直す` }
   const earlier = pending.slice(0, at)
-  const target = pending.slice(at, at + 1)
-  const later = pending.slice(at + 1)
+  const target = pending.slice(at, at + names.length)
+  const later = pending.slice(at + names.length)
+  if (target.map((m) => m.name).join(',') !== names.join(',')) return { stopped: `一覧の移行 ${names.join(', ')} が写しの残りの移行(${remaining})の中で続いていない。一覧を書き直す` }
+  if (later.length > 0) return { stopped: `一覧が確かめない後の移行が残る: ${later.map((m) => m.name).join(', ')}。同じ版で出すなら一覧の MIGRATIONS に足して一緒に確かめる` }
   ls.applyMigrations(db, earlier, now)
   const checks = list.checks(ls.INTERNAL_TABLES)
   const before = measure(db, 'before', checks)
@@ -28,7 +32,7 @@ export function compareMigration(ls, db, pending, now, list) {
   const fk = db.prepare('PRAGMA foreign_key_check').all()
   const extra = list.EXTRA.after(db, remembered)
 
-  const lines = [`先に当てた移行: ${earlier.map((m) => m.name).join(', ') || '無し'}`, `比べた移行: ${list.MIGRATION}`, `当てずに残した後の移行: ${later.map((m) => m.name).join(', ') || '無し'}`]
+  const lines = [`先に当てた移行: ${earlier.map((m) => m.name).join(', ') || '無し'}`, `比べた移行: ${names.join(', ')}`]
   const problems = []
   for (const c of checks) {
     const b = before[c.name]
@@ -37,8 +41,6 @@ export function compareMigration(ls, db, pending, now, list) {
     else lines.push(`${c.name}\t${b.length} 行が同じ`)
   }
   problems.push(...extra.problems)
-  // 一覧は 1 つの移行だけを確かめる。後の移行が残っていれば、それを確かめずに成功で終えない(表を作り直す移行は 1 版に 1 つずつ出す)
-  if (later.length > 0) problems.push(`対象より後の移行を確かめていない: ${later.map((m) => m.name).join(', ')}(1 版に 1 つずつ出し、その移行の一覧で確かめる)`)
   lines.push(...extra.lines)
   if (fk.length > 0) problems.push(`PRAGMA foreign_key_check: ${fk.length} 件 ${JSON.stringify(fk.slice(0, 5))}`)
   else lines.push('PRAGMA foreign_key_check\t0 件')

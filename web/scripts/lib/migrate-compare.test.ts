@@ -16,7 +16,7 @@ async function openBefore(): Promise<{ db: DatabaseSync; rest: MigrationFile[] }
   const snap = await ls.d1CopySnapshot(fixture('ledger-before-0010.sql'), 'family', NOW)
   const pending = ls.pendingMigrations(snap.head.migrations)
   const db = await ls.openSnapshot(snap, NOW)
-  const at = pending.findIndex((m) => m.name === list.MIGRATION)
+  const at = pending.findIndex((m) => m.name === list.MIGRATIONS[0])
   ls.applyMigrations(db, pending.slice(0, at), NOW)
   // AI の読みの商品に在庫の 2 つを持つレシート(本番の形)
   db.prepare('UPDATE receipts SET ai_result = ? WHERE id = 3').run(
@@ -25,7 +25,7 @@ async function openBefore(): Promise<{ db: DatabaseSync; rest: MigrationFile[] }
   return { db, rest: pending.slice(at) }
 }
 
-const withMigration = (rest: MigrationFile[], edit: (sql: string) => string) => rest.map((m) => (m.name === list.MIGRATION ? { ...m, sql: edit(m.sql) } : m))
+const withMigration = (rest: MigrationFile[], edit: (sql: string) => string) => rest.map((m) => (m.name === list.MIGRATIONS[0] ? { ...m, sql: edit(m.sql) } : m))
 
 describe('移行の前後の比べ(check:migrate)', () => {
   it('前の残りの移行を先に当て、正しい移行は全部の確かめを通る。JSON の在庫の 2 つは外れ、ほかの欄と並びは残る', async () => {
@@ -60,14 +60,18 @@ describe('移行の前後の比べ(check:migrate)', () => {
     db.close()
   })
 
-  it('対象の移行より後の移行は当てず、確かめていないことを誤りにする(後の移行が足す表は前後の比べに入らない)', async () => {
+  it('一覧に無い後の移行が残る写しは、何も当てずに止める(確かめない移行を通さない)。一覧に足せば一緒に当てて確かめる', async () => {
     const { db, rest } = await openBefore()
-    const later = { name: '9999_later', sql: 'CREATE TABLE later_table (id INTEGER PRIMARY KEY) STRICT; INSERT INTO later_table (id) VALUES (1);' }
-    const result = compareMigration(ls, db, [...rest, later], NOW, list)
-    assert('problems' in result)
-    expect(result.problems).toEqual([expect.stringContaining('対象より後の移行を確かめていない: 9999_later')])
-    expect(result.lines).toContain('当てずに残した後の移行: 9999_later')
-    expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'later_table'").all()).toEqual([])
+    const later = { name: '9999_later', sql: 'CREATE TABLE later_table (id INTEGER PRIMARY KEY) STRICT;' }
+    const migrated = () => db.prepare('SELECT name FROM _kakeibo_migrations ORDER BY name').all().map((r) => String(r.name))
+    const names = migrated()
+    expect(compareMigration(ls, db, [...rest, later], NOW, list)).toEqual({ stopped: expect.stringContaining('一覧が確かめない後の移行が残る: 9999_later') })
+    expect(migrated()).toEqual(names)
+    const both = { ...list, MIGRATIONS: [...list.MIGRATIONS, later.name] }
+    const result = compareMigration(ls, db, [...rest, later], NOW, both)
+    assert('lines' in result)
+    expect(result.lines).toContain(`比べた移行: ${list.MIGRATIONS[0]}, 9999_later`)
+    expect(result.problems).toEqual([expect.stringContaining('定義')])
     db.close()
   })
 
