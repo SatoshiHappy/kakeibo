@@ -2,6 +2,7 @@
 import type { Res } from '../../shared/contracts'
 import { KIND_CODES, kindRule, kindsWith } from '../../shared/kinds'
 import { parseYen } from './expenseForm'
+import { yen } from './format'
 
 export type PrefsResponse = Res<'GET /api/prefs'>
 export type PrefItemCategory = PrefsResponse['itemCategories'][number]
@@ -40,6 +41,12 @@ export function categoryGroups(cats: readonly PrefItemCategory[]): CategoryGroup
   return codes
     .map((kind) => ({ kind, label: kindRule(kind).label, addable: kindRule(kind).selectable, rows: live.filter((c) => c.kind === kind) }))
     .filter((g) => g.addable || g.rows.length > 0)
+}
+
+/** 商品カテゴリの画面の行の下の小さな字: 予算を持てるもの(budgetRows と同じ)は今月の予算か「予算なし」、繰り越すものは「繰り越す」 */
+export function categoryMeta(c: PrefItemCategory): string {
+  const budget = kindRule(c.kind).monthly && c.systemRole !== 'uncategorized' ? (c.budget === null ? '予算なし' : `予算 ${yen(c.budget)}`) : null
+  return [budget, c.carriesOver ? '繰り越す' : null].filter((x) => x !== null).join(' · ')
 }
 
 /**

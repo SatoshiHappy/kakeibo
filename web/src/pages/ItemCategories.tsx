@@ -1,19 +1,23 @@
 // 商品カテゴリの画面(設定から)。すべての商品カテゴリを種類ごとの箱に並べ、行を押すとその商品カテゴリを直す小窓を開く。正本: データと照合 §1.3・§4.11
 // 並びを変える機能は持たない(2026-12-03 利用者「今のところ並びを変える予定は無くなったので機能を削除してもいい」。箱の中は口の並びのまま)
 import { AddButton } from '../components/AddButton'
+import { CategoryName } from '../components/CategoryName'
 import { InfoTip } from '../components/InfoTip'
 import { ItemCategorySheet } from '../components/ItemCategorySheet'
 import { useItemCategorySheet } from '../components/useItemCategorySheet'
 import { Screen, TopBar } from '../components/Shell'
 import { currentMonth } from '../lib/format'
 import { fetchedOf } from '../lib/editView'
-import { categoryGroups } from '../lib/prefs'
+import { budgetColors, OTHER_COLOR } from '../lib/itemCategories'
+import { budgetRows, categoryGroups, categoryMeta } from '../lib/prefs'
 import { useApiQuery } from '../lib/query'
 
 export function ItemCategories() {
   // 予算の画面と同じ口(今月)。商品カテゴリの名前・種類・繰り越すを読む(やめたものは出さない)
   const q = useApiQuery('GET /api/prefs', { month: currentMonth() })
   const sheet = useItemCategorySheet(q.data?.itemCategories, fetchedOf(q))
+  // 点の色はホーム・推移・予算の画面と同じ(予算のある変動費に並び順で --c1〜。ほかは「ほか」の色)
+  const colors = budgetColors(budgetRows(q.data?.itemCategories ?? []).map((c) => ({ itemCategoryId: c.id, kind: c.kind, budget: c.budget })))
   return (
     <Screen
       label="商品カテゴリ"
@@ -36,16 +40,24 @@ export function ItemCategories() {
           <section key={g.kind} className="panel" aria-label={g.label}>
             <h2>
               <span>{g.label}</span>
+              <span className="faint">{g.rows.length} 個</span>
             </h2>
             {g.rows.length === 0 && <p className="note pad top">まだありません。</p>}
-            {g.rows.map((c) => (
-              <button key={c.id} type="button" className="lrow" aria-label={`${c.name}を直す`} onClick={() => sheet.openEdit(c.id)}>
-                <span>{c.name}</span>
-                <span className="sub">
-                  {c.carriesOver ? '繰り越す ' : ''}›
-                </span>
-              </button>
-            ))}
+            {g.rows.map((c) => {
+              const meta = categoryMeta(c)
+              // 行は一覧の行(.erow)と同じ形: [色の点][名前・下に予算や繰り越す][›]
+              return (
+                <button key={c.id} type="button" className="erow" aria-label={`${c.name}を直す`} onClick={() => sheet.openEdit(c.id)}>
+                  <span className="emain catgrid">
+                    <CategoryName name={c.name} color={colors.get(c.id) ?? OTHER_COLOR} />
+                    {meta && <span className="meta">{meta}</span>}
+                  </span>
+                  <span className="sub" aria-hidden="true">
+                    ›
+                  </span>
+                </button>
+              )
+            })}
             {g.addable && (
               <div className="cfoot">
                 <AddButton what={`${g.label}の商品カテゴリ`} onClick={() => sheet.openAdd(g.kind)} />

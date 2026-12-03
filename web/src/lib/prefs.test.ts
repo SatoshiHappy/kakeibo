@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { budgetRows, budgetTotal, categoryGroups, kindOptions, parseBudget, type PrefItemCategory } from './prefs'
+import { budgetRows, budgetTotal, categoryGroups, categoryMeta, kindOptions, parseBudget, type PrefItemCategory } from './prefs'
 
 const c = (id: number, kind: string, budget: number | null, retired = false): PrefItemCategory => ({ id, name: `c${id}`, kind, retired, systemRole: null, carriesOver: false, budget, budgetFrom: budget === null ? null : '2026-11' })
 
@@ -43,6 +43,16 @@ describe('商品カテゴリの画面の箱', () => {
   it('M0: 表 M に無い種類は、code の名前の足せない箱で最後に出す', () => {
     const groups = categoryGroups([c(30, 'loan', null), c(9, 'variable', null, true)])
     expect(groups.at(-1)).toMatchObject({ kind: 'loan', label: 'loan', addable: false })
+  })
+})
+
+describe('商品カテゴリの画面の行の下の字', () => {
+  it('予算を持てるものは予算か「予算なし」、繰り越すものは「繰り越す」を足す。未分類・予算を持たない種類は予算を出さない', () => {
+    expect(categoryMeta(c(1, 'variable', 60000))).toBe('予算 ¥60,000')
+    expect(categoryMeta(c(2, 'variable', null))).toBe('予算なし')
+    expect(categoryMeta({ ...c(5, 'variable', 25000), carriesOver: true })).toBe('予算 ¥25,000 · 繰り越す')
+    expect(categoryMeta({ ...c(19, 'variable', null), systemRole: 'uncategorized' })).toBe('')
+    expect(categoryMeta(c(4, 'fixed', null))).toBe('')
   })
 })
 

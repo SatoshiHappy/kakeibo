@@ -74,8 +74,13 @@ b { font-weight: 700; }
 .lrow.linked { flex-wrap: wrap; padding-block: 6px; }
 .lrow.linked .textbtn { margin-left: auto; }
 .lrow .mi { display: flex; align-items: center; gap: 10px; }
-/* 押す行(商品カテゴリの画面) */
-button.lrow { width: 100%; text-align: left; }
+/* 商品カテゴリの画面の行: 一覧の行(.erow)を押す行にし、[色の点][名前・下に予算]を 2 列に並べる */
+button.erow { width: 100%; text-align: left; }
+.panel > h2 + .erow { border-top: 0; }
+.emain.catgrid { display: grid; justify-items: start; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; }
+.catgrid .name { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.catgrid .meta { grid-column: 2; }
+.catgrid .dot { grid-row: span 2; }
 .note { color: var(--muted); font-size: 12px; margin: 0; }
 
 /* 下のタブ(基盤 §2.2: ホーム・撮る・一覧・振込・設定) */
