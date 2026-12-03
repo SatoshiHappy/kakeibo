@@ -1,4 +1,5 @@
 // 商品カテゴリと月の予算(見本はモック 14 版の prefs)。上の月の切り替えで月を選び、その月から効く予算を直す(負担額の画面と同じ形)。正本: データと照合 §1.3・§1.4・§4.11
+import { AddButton } from '../components/AddButton'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { CategoryName } from '../components/CategoryName'
@@ -170,13 +171,11 @@ export function Prefs() {
                 </li>
             ))}
           </ul>
-          <div className="row2 pad">
-            <button className="sbtn" type="button" onClick={() => setDialog('add')}>
-              + 商品カテゴリを足す
-            </button>
-            <button className="sbtn" type="button" onClick={() => setDialog('edit')}>
+          <div className="cfoot">
+            <button className="textbtn" type="button" onClick={() => setDialog('edit')}>
               商品カテゴリを直す
             </button>
+            <AddButton what="商品カテゴリ" onClick={() => setDialog('add')} />
           </div>
         </section>
       ) : (

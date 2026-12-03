@@ -28,7 +28,7 @@ test('予算を入れて離れると保存し、空にすると予算なし。�
     await expect(dialog).toBeHidden()
     await expect(page.getByLabel(`${name} E2E`, { exact: true })).toBeVisible()
 
-    await page.getByRole('button', { name: '+ 商品カテゴリを足す' }).click()
+    await page.getByRole('button', { name: '商品カテゴリを追加' }).click()
     await dialog.getByLabel('名前').fill('食費')
     await dialog.getByRole('button', { name: '保存' }).click()
     await expect(dialog.getByRole('alert')).toHaveText('同じ名前の商品カテゴリがあります。')

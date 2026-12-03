@@ -1,4 +1,5 @@
 // ホームの家族の ToDo のカード(要求.md「家族の ToDo」・見た目.md §6 の表 TO・TF・TG・TP)。並び・絞り込み・文言の規則は lib/todos.ts、ここは表示と保存
+import { AddButton } from './AddButton'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { jstDate, nowIso } from '../../shared/dates'
@@ -152,15 +153,13 @@ export function TodoCard({ todos, members, month }: { todos: Todo[]; members: Me
       ) : (
         <Pager pages={pages.pages.map((p) => p.map(row))} />
       )}
-      <div className="cfoot dashtop">
+      <div className="cfoot">
         {view.done.length > 0 && (
           <button className="textbtn" type="button" aria-expanded={showDone} onClick={() => setShowDone((v) => !v)}>
             完了 {view.done.length} 件 {showDone ? '︿' : '﹀'}
           </button>
         )}
-        <button className="softbtn add" type="button" onClick={() => setSheet({ editing: null })}>
-          ＋ ToDo を足す
-        </button>
+        <AddButton what="ToDo " onClick={() => setSheet({ editing: null })} />
       </div>
       {showDone && view.done.length > 0 && <ul className="dashlist donelist">{view.done.map(row)}</ul>}
       <TodoSheet

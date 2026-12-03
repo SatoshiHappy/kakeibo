@@ -1,4 +1,5 @@
 // 毎月決まった支出(家賃・ネット代など)。正本: データと照合 §1.17・表 Q・§4.12
+import { AddButton } from '../components/AddButton'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { jstDate } from '../../shared/dates'
 import { useRef, useState, type FormEvent } from 'react'
@@ -90,11 +91,9 @@ export function RecurringPage() {
               <b className="num">{yen(r.amount)}</b>
             </button>
           ))}
-          {/* 足すボタンは箱の下(予算の画面と同じ置き方。2026-12-03 利用者「足すボタンはヘッダーじゃなくて箱の下の方がいい」) */}
-          <div className="pad addrow">
-            <button className="sbtn" type="button" onClick={() => edit.open('new')}>
-              + 固定費入力を足す
-            </button>
+          {/* 足すボタンは箱の下の帯(ホームの ToDo と同じ。2026-12-03 利用者「足すボタンはヘッダーじゃなくて箱の下の方がいい」) */}
+          <div className="cfoot">
+            <AddButton what="固定費入力" onClick={() => edit.open('new')} />
           </div>
         </div>
       )}

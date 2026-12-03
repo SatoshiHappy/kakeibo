@@ -64,6 +64,10 @@ b { font-weight: 700; }
 .iconbtn { position: relative; inline-size: var(--target-size); block-size: var(--target-size); display: grid; place-items: center; border-radius: var(--r-pill); color: var(--fg); flex: none; }
 .textbtn { min-height: var(--target-size); display: flex; align-items: center; padding: 0 8px; font-size: 12px; font-weight: 700; color: var(--primary); }
 /* ぷっくりの面(縁 2px と下の影 3px。見た目.md §4 の 4) */
+/* 箱の下の帯: 一覧の箱の最後。左にほかの操作、右に「＋ 追加」(部品 AddButton。見た目.md §6b) */
+.cfoot { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 56px; border-top: 1.5px dashed var(--dash); }
+.panel > .cfoot { padding: 0 12px; }
+.cfoot .add { margin-left: auto; }
 .panel, .rcard, ul.plain.group { background: var(--bg); border-radius: var(--r-card); border: 2px solid var(--line); box-shadow: 0 3px 0 var(--line); }
 .lrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: var(--target-size); padding: 0 12px; border-top: 1.5px dashed var(--dash); color: var(--fg); }
 .panel > .lrow:first-child, .panel > h2 + .lrow { border-top: 0; }
@@ -325,7 +329,6 @@ dl.kv { margin: 0; padding: 4px 12px 10px; font-size: 12px; display: flex; flex-
 
 /* 費目と予算(モック 14 版の prefs) */
 .note.pad.top { padding-top: 10px; }
-.addrow { padding-top: 12px; display: grid; }
 ul.plain.sgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; padding: 0 12px 12px; }
 .scard { background: var(--ground); border-radius: var(--r-sm); padding: 4px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 /* 名前: 色の点と名前(ホームの予算の行と同じ形) */
@@ -582,8 +585,6 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 .home .dots i { inline-size: 6px; block-size: 6px; border-radius: var(--r-pill); background: var(--line); transition: inline-size .2s, background .2s; }
 .home .dots i.on { inline-size: 16px; background: var(--primary); }
 .home .empty { min-height: 46px; display: flex; align-items: center; color: var(--muted); font-size: 12px; margin: 0; }
-.home .cfoot { display: flex; justify-content: space-between; align-items: center; min-height: 56px; }
-.home .cfoot .add { margin-left: auto; }
 .home .textbtn { font-size: 12px; color: var(--muted); padding: 0; font-weight: 400; }
 .home .textbtn.green { color: var(--primary); font-weight: 700; }
 .home .donelist .todo { min-height: var(--target-size); font-size: 12px; }
