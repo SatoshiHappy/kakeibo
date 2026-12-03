@@ -241,7 +241,7 @@ function TodoRow(props: { todo: Todo; members: Member[]; today: string; checked:
   )
 }
 
-/** ToDo を足す・直すシート(下から出る)。直すときは通知を出さず、下に「この ToDo を消す」(確かめずに消す = 利用者の決定) */
+/** ToDo を追加する・直すシート(決定のボタンは「保存」で固定。2026-12-03 利用者「足すという表現は違和感なので保存するで固定しよう」「新規作成は「追加する」かな」)(下から出る)。直すときは通知を出さず、下に「この ToDo を消す」(確かめずに消す = 利用者の決定) */
 /** シートとその中の入力の共通の props */
 type TodoFormProps = {
   members: Member[]
@@ -254,7 +254,7 @@ type TodoFormProps = {
 
 function TodoSheet({ state, ...props }: TodoFormProps & { state: { editing: Todo | null } | null }) {
   return (
-    <Sheet open={state !== null} title={state?.editing ? 'ToDo を直す' : 'ToDo を足す'} onClose={props.onClose}>
+    <Sheet open={state !== null} title={state?.editing ? 'ToDo を直す' : 'ToDo を追加する'} onClose={props.onClose}>
       {state && <TodoForm key={state.editing?.id ?? 'new'} {...props} editing={state.editing} />}
     </Sheet>
   )
@@ -396,7 +396,7 @@ function TodoForm(props: TodoFormProps & { editing: Todo | null }) {
           やめる
         </button>
         <button className="pbtn" type="submit">
-          {editing ? '保存' : '足す'}
+          保存
         </button>
       </div>
       {editing && (

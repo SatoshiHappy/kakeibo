@@ -627,7 +627,7 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 .home .hacct dt, .home .hacct dd { margin: 0; }
 .home .hwarn { font-size: 12px; color: var(--warn-fg); margin: 4px 0 0; }
 
-/* ToDo を足す・直すシートの中身(シートそのものは全部の小窓と同じ dialog.sheet) */
+/* ToDo を追加する・直すシートの中身(シートそのものは全部の小窓と同じ dialog.sheet) */
 .home dialog.sheet form { gap: 0; }
 .home .tfield { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
 .home .tfield > span { font-size: 12px; color: var(--muted); }

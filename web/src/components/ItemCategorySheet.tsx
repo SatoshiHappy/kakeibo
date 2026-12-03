@@ -1,4 +1,4 @@
-// 商品カテゴリを足す・直す小窓(データと照合 §4.11)。商品カテゴリの画面の行と、予算の画面のカテゴリ名から開く。
+// 商品カテゴリを追加する・直す小窓(データと照合 §4.11)。商品カテゴリの画面の行と、予算の画面のカテゴリ名から開く。
 // 1 つの商品カテゴリを直すのに、ほかの商品カテゴリの一覧を通らない(2026-12-03 利用者「個別の編集と、全体の編集に依存関係がある必要はない」)。
 // やめる・消すは画面に置かない(2026-12-03 利用者「削除はレアケースなので機能にしなくて良い。したい時にAIに依頼してマイグレーション作ってもらう」)。種類の説明(i)も置かない(同「説明いらない」)
 import { useMutation } from '@tanstack/react-query'
@@ -33,7 +33,7 @@ export function ItemCategorySheet({ sheet }: { sheet: ReturnType<typeof useItemC
   // 入力を作った時の商品カテゴリ(表 E の E6)
   const target = view.kind === 'edit' ? view.item : null
   const waiting = view.kind === 'waiting' || view.kind === 'failed'
-  const title = waiting ? '商品カテゴリを直す' : target ? `「${target.name}」を直す` : '商品カテゴリを足す'
+  const title = waiting ? '商品カテゴリを直す' : target ? `「${target.name}」を直す` : '商品カテゴリを追加する'
   const initialKind = target?.kind ?? addKind
 
   const submit = (e: FormEvent<HTMLFormElement>) => {

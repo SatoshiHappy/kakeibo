@@ -177,7 +177,7 @@ function RecurringDialog({
   }
 
   return (
-    <Sheet open={open} title={view.kind === 'new' ? '固定費入力を足す' : '固定費入力を直す'} onClose={onClose}>
+    <Sheet open={open} title={view.kind === 'new' ? '固定費入力を追加する' : '固定費入力を直す'} onClose={onClose}>
       {(view.kind === 'waiting' || view.kind === 'failed') && <EditWaiting failed={view.kind === 'failed'} onClose={onClose} />}
       {ready && (
         <form key={item?.id ?? 'new'} onSubmit={submit}>

@@ -99,7 +99,7 @@ test('商品カテゴリの画面: 種類ごとの箱の行を押すと直す小
     await expect(fixed.getByRole('button', { name: `${name} E2Eを直す` })).toBeVisible()
 
     await page.getByRole('region', { name: '特別費' }).getByRole('button', { name: '特別費の商品カテゴリを追加' }).click()
-    await expect(dialog.getByRole('heading')).toHaveText('商品カテゴリを足す')
+    await expect(dialog.getByRole('heading')).toHaveText('商品カテゴリを追加する')
     await expect(dialog.getByLabel('種類')).toHaveValue('extra')
     await dialog.getByRole('button', { name: 'やめる' }).click()
     await expect(dialog).toBeHidden()

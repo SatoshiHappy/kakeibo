@@ -9,7 +9,7 @@ test('固定費入力を足して直し、止めると一覧から消える', as
   await expect(page.getByRole('heading', { name: '固定費入力' })).toBeVisible()
 
   await page.getByRole('button', { name: '固定費入力を追加' }).click()
-  const dialog = page.getByRole('dialog', { name: '固定費入力を足す' })
+  const dialog = page.getByRole('dialog', { name: '固定費入力を追加する' })
   await dialog.getByLabel('名前').fill(name)
   await dialog.getByLabel('額(円)').fill('101500')
   await dialog.getByLabel('商品カテゴリ').selectOption({ label: '家賃' })
@@ -71,7 +71,7 @@ test('直す小窓を開いている間にほかの人が直したら、保存�
 
 test('固定費入力のシートもホームの ToDo と同じシート: つまみと題を下へ引くと閉じ、短く引くと戻る。シートの外を押すと閉じる(components/Sheet.tsx・見た目.md §5)', async ({ page }) => {
   await page.goto('/recurring')
-  const sheet = page.getByRole('dialog', { name: '固定費入力を足す' })
+  const sheet = page.getByRole('dialog', { name: '固定費入力を追加する' })
   const { pull, settle } = sheetHand(page, sheet)
   await page.getByRole('button', { name: '固定費入力を追加' }).click()
   await expect(sheet).toBeFocused()
