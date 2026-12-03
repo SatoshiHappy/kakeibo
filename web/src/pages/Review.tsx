@@ -88,12 +88,13 @@ export function Review() {
   const cards = q.data ? q.data.items.map((i) => cardOf(i, q.data.paymentMethods)) : []
   const right = (
     <>
-      <InfoTip label="要確認の説明">
-        <p>楽天カードの明細とレシートを自動で紐づけられなかったもの。色の付いた所が食い違いです。</p>
-      </InfoTip>
+      {/* 説明の ⓘ はほかの画面と同じく右の端(ボタンの後) */}
       <Link className="textbtn" to="/import">
         明細の取り込み
       </Link>
+      <InfoTip label="要確認の説明">
+        <p>楽天カードの明細とレシートを自動で紐づけられなかったもの。色の付いた所が食い違いです。</p>
+      </InfoTip>
     </>
   )
   return (

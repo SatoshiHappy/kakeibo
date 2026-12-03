@@ -21,9 +21,12 @@ export function useSheetDrag(open: boolean, onClose: () => void) {
     setDy(0)
     setDragging(false)
   }
-  // 開くたびに「引いた後のクリック」の印を捨てる(引いて閉じたときはクリックが来ず印が残り、次に開いたシートの外を押しても閉じなくなる)
+  // 開くたびに前に開いていた間の ref を捨てる(state は上の描画の中で捨てる)。引いて閉じたときはクリックが来ず「引いた後のクリック」の印が残り、
+  // 次に開いたシートの外を押しても閉じなくなる。引いている途中に閉じたときは指の ref が残る
   useEffect(() => {
-    if (open) dragged.current = false
+    if (!open) return
+    pointer.current = null
+    dragged.current = false
   }, [open])
   // 引いているかは ref で見る(state は次の描画まで古いので、速い動きの最初のイベントを取りこぼす)
   const mine = (e: PointerEvent<HTMLElement>) => pointer.current !== null && e.pointerId === pointer.current
@@ -42,8 +45,8 @@ export function useSheetDrag(open: boolean, onClose: () => void) {
     },
     handle: {
       onPointerDown: (e: PointerEvent<HTMLElement>) => {
-        // 引いている途中のほかの指は無視する。閉じて state を捨てた後(dragging = false)に残った指の ref は上書きする
-        if (pointer.current !== null && dragging) return
+        // 引いている途中のほかの指は無視する
+        if (pointer.current !== null) return
         start.current = { x: e.clientX, y: e.clientY }
         pointer.current = e.pointerId
         dragged.current = false

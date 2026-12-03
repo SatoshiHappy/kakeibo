@@ -1,14 +1,19 @@
-// 移行の前後の比べ(scripts/lib/migrate-compare.mjs と、確かめの一覧 scripts/migrate.checks.mjs)を合成の写し(scripts/fixtures。家族の記録を使わない)で確かめる。
+// 移行の前後の比べ(scripts/lib/migrate-compare.ts と、確かめの一覧 scripts/lib/migrate-checks.ts)を合成の写し(scripts/fixtures。家族の記録を使わない)で確かめる。
 // 正しい移行は通り、作り直しの定義・JSON の書き換え・行を壊した移行は落ちることを確かめる(一覧が誤りを見逃さないか)
 import { readFileSync } from 'node:fs'
 import type { DatabaseSync } from 'node:sqlite'
 import { assert, describe, expect, it } from 'vitest'
-import * as list from '../migrate.checks.mjs'
 import type { MigrationFile } from '../../worker/db/migration-files'
+import { appliedMigrations } from '../../worker/db/store'
 import * as ls from './local-store'
-import { compareMigration } from './migrate-compare.mjs'
+import * as list from './migrate-checks'
+import { compareMigration } from './migrate-compare'
 
 const NOW = '2026-12-03T00:00:00.000Z'
+/** 写しに当て済みの移行(DO と同じ器の読み) */
+const migrated = (db: DatabaseSync) => ls.inTx(db, appliedMigrations)
+/** 一覧に無い後の移行の見本 */
+const LATER = { name: '9999_later', sql: 'CREATE TABLE later_table (id INTEGER PRIMARY KEY) STRICT;' }
 const fixture = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url).pathname, 'utf8')
 
 /** 合成の写しを開き、対象の移行の前まで当てる(在庫の欄を持つ JSON を足せるように) */
@@ -31,14 +36,14 @@ describe('移行の前後の比べ(check:migrate)', () => {
   it('前の残りの移行を先に当て、正しい移行は全部の確かめを通る。JSON の在庫の 2 つは外れ、ほかの欄と並びは残る', async () => {
     const snap = await ls.d1CopySnapshot(fixture('ledger-before-0010.sql'), 'family', NOW)
     const db = await ls.openSnapshot(snap, NOW)
-    const result = compareMigration(ls, db, ls.pendingMigrations(snap.head.migrations), NOW, list)
+    const result = compareMigration(db, ls.pendingMigrations(snap.head.migrations), NOW, list)
     expect(result).toMatchObject({ problems: [] })
     assert('lines' in result)
     expect(result.lines[0]).toContain('0010_ids_not_reused_create')
     db.close()
 
     const before = await openBefore()
-    expect(compareMigration(ls, before.db, before.rest, NOW, list)).toMatchObject({ problems: [] })
+    expect(compareMigration(before.db, before.rest, NOW, list)).toMatchObject({ problems: [] })
     const ai = before.db.prepare('SELECT ai_result FROM receipts WHERE id = 3').get()
     assert(typeof ai?.ai_result === 'string')
     expect(JSON.parse(ai.ai_result)).toEqual({ storeName: '店', items: [{ name: '洗剤', baseAmount: 300 }, { name: '牛乳', baseAmount: 200 }] })
@@ -54,7 +59,7 @@ describe('移行の前後の比べ(check:migrate)', () => {
     ['商品の額を写し間違える', (s: string) => s.replace('base_amount, amount FROM items', 'base_amount, base_amount FROM items'), 'items(残す列)'],
   ])('壊した移行は落ちる: %s', async (_, edit, name) => {
     const { db, rest } = await openBefore()
-    const result = compareMigration(ls, db, withMigration(rest, edit), NOW, list)
+    const result = compareMigration(db, withMigration(rest, edit), NOW, list)
     assert('problems' in result)
     expect(result.problems.some((p) => p.startsWith(name))).toBe(true)
     db.close()
@@ -62,13 +67,12 @@ describe('移行の前後の比べ(check:migrate)', () => {
 
   it('一覧に無い後の移行が残る写しは、何も当てずに止める(確かめない移行を通さない)。一覧に足せば一緒に当てて確かめる', async () => {
     const { db, rest } = await openBefore()
-    const later = { name: '9999_later', sql: 'CREATE TABLE later_table (id INTEGER PRIMARY KEY) STRICT;' }
-    const migrated = () => db.prepare('SELECT name FROM _kakeibo_migrations ORDER BY name').all().map((r) => String(r.name))
-    const names = migrated()
-    expect(compareMigration(ls, db, [...rest, later], NOW, list)).toEqual({ stopped: expect.stringContaining('一覧が確かめない後の移行が残る: 9999_later') })
-    expect(migrated()).toEqual(names)
+    const later = LATER
+    const names = migrated(db)
+    expect(compareMigration(db, [...rest, later], NOW, list)).toEqual({ stopped: expect.stringContaining('一覧が確かめない後の移行が残る: 9999_later') })
+    expect(migrated(db)).toEqual(names)
     const both = { ...list, MIGRATIONS: [...list.MIGRATIONS, later.name] }
-    const result = compareMigration(ls, db, [...rest, later], NOW, both)
+    const result = compareMigration(db, [...rest, later], NOW, both)
     assert('lines' in result)
     expect(result.lines).toContain(`比べた移行: ${list.MIGRATIONS[0]}, 9999_later`)
     expect(result.problems).toEqual([expect.stringMatching(/^定義:/)])
@@ -80,29 +84,27 @@ describe('移行の前後の比べ(check:migrate)', () => {
     const snap = await ls.d1CopySnapshot(fixture('ledger-before-0010.sql'), 'family', NOW)
     const db = await ls.openSnapshot(snap, NOW)
     const pending = ls.pendingMigrations(snap.head.migrations)
-    const migrated = () => db.prepare('SELECT name FROM _kakeibo_migrations ORDER BY name').all().map((r) => String(r.name))
-    const names = migrated()
-    const extra = { name: '9999_later', sql: 'CREATE TABLE later_table (id INTEGER PRIMARY KEY) STRICT;' }
+    const names = migrated(db)
+    const extra = LATER
     const [first] = list.MIGRATIONS
     assert(first)
     const at = pending.findIndex((m) => m.name === first)
     const gap = [...pending.slice(0, at), extra, ...pending.slice(at)]
-    expect(compareMigration(ls, db, gap, NOW, { ...list, MIGRATIONS: [first, extra.name] })).toEqual({ stopped: expect.stringContaining('続いていない') })
-    expect(compareMigration(ls, db, pending, NOW, { ...list, MIGRATIONS: [...list.MIGRATIONS, '9999_missing'] })).toEqual({ stopped: expect.stringContaining('9999_missing が写しの残りの移行に無い') })
-    expect(compareMigration(ls, db, pending, NOW, { ...list, MIGRATIONS: [] })).toEqual({ stopped: expect.stringContaining('空') })
-    expect(compareMigration(ls, db, [...pending, extra], NOW, list)).toEqual({ stopped: expect.stringContaining('一覧が確かめない後の移行が残る') })
-    expect(migrated()).toEqual(names)
+    expect(compareMigration(db, gap, NOW, { ...list, MIGRATIONS: [first, extra.name] })).toEqual({ stopped: expect.stringContaining('続いていない') })
+    expect(compareMigration(db, pending, NOW, { ...list, MIGRATIONS: [...list.MIGRATIONS, '9999_missing'] })).toEqual({ stopped: expect.stringContaining('9999_missing が写しの残りの移行に無い') })
+    expect(compareMigration(db, pending, NOW, { ...list, MIGRATIONS: [] })).toEqual({ stopped: expect.stringContaining('空') })
+    expect(compareMigration(db, [...pending, extra], NOW, list)).toEqual({ stopped: expect.stringContaining('一覧が確かめない後の移行が残る') })
+    expect(migrated(db)).toEqual(names)
     db.close()
   })
 
   it('対象の移行を当て済みの写しは比べずに止める(一覧を書き直す合図)', async () => {
     const { db, rest } = await openBefore()
     ls.applyMigrations(db, rest, NOW)
-    const applied = () => db.prepare('SELECT name FROM _kakeibo_migrations ORDER BY name').all().map((r) => String(r.name))
     const definitions = () => db.prepare('SELECT sql FROM sqlite_master ORDER BY name').all()
-    const [names, defs] = [applied(), definitions()]
-    expect(compareMigration(ls, db, ls.pendingMigrations(names), NOW, list)).toHaveProperty('stopped')
-    expect(applied()).toEqual(names)
+    const [names, defs] = [migrated(db), definitions()]
+    expect(compareMigration(db, ls.pendingMigrations(names), NOW, list)).toHaveProperty('stopped')
+    expect(migrated(db)).toEqual(names)
     expect(definitions()).toEqual(defs)
     db.close()
   })

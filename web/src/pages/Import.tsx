@@ -51,7 +51,7 @@ export function Import() {
   return (
     <Screen label="明細の取り込み" tabs={false} top={<TopBar title="明細の取り込み" left={{ to: '/settings', label: '設定に戻る' }} right={right} />}>
       <input ref={input} type="file" accept=".csv,text/csv" hidden onChange={onPick} />
-      <button className="drop" type="button" disabled={send.isPending} onClick={() => input.current?.click()}>
+      <button className="pbtn" type="button" disabled={send.isPending} onClick={() => input.current?.click()}>
         <Icon name="upload" />
         {send.isPending ? '取り込んでいます…' : 'CSV ファイルを選ぶ'}
       </button>

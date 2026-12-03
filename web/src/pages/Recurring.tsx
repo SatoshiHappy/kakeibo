@@ -55,14 +55,15 @@ export function RecurringPage() {
   const [error, setError] = useState<string | null>(null)
   const right = (
     <>
+      {/* 説明の ⓘ はほかの画面と同じく右の端(ボタンの後) */}
+      <button className="textbtn" type="button" onClick={() => edit.open('new')} aria-label="固定費入力を足す">
+        + 足す
+      </button>
       <InfoTip label="固定費入力の説明">
         <p>毎月その日の朝に支出を自動で作ります(一覧に「自動」の印)。その月に無い日は月末に作ります。額が変わった月は、作られた支出を一覧から開いて直してください。</p>
         <p>楽天カードで払うものは楽天カードの明細から入るので、その他の家計(口座振替など)や財布から払うものを登録します。</p>
         <p>最初に作る日を空にすると、今日以後で最初のその日に作ります。</p>
       </InfoTip>
-      <button className="textbtn" type="button" onClick={() => edit.open('new')} aria-label="固定費入力を足す">
-        + 足す
-      </button>
     </>
   )
   const data = q.data

@@ -1,6 +1,7 @@
 // ホーム(見た目.md §6。正のモック = docs/work/2026120302_ホームの見た目とToDo/outputs/モック_ホーム.html)と家族の ToDo(要求.md「家族の ToDo」)。
 // 表示は開発の DO のデータによらず、同じ時点の API の応答と表 H・表 TH に合うことを確かめる。ずれの検知(見た目.md §7)の写真の比べもここ
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test'
+import { sheetHand } from './sheet'
 import { homeRows } from '../src/lib/itemCategories'
 import { currentMonth, yen } from '../src/lib/format'
 import { heroView } from '../src/lib/hero'
@@ -147,23 +148,7 @@ test('ToDo のシートは開いても入力欄に合わせない(キーボー�
   await expect(sheet).toBeVisible()
   await expect(sheet.getByLabel('やること')).not.toBeFocused()
   expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('DIALOG')
-  const head = sheet.locator('.sheet-head')
-  // シートの動き(開く・戻る)が終わってから位置を測る・押す
-  const settle = () => sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)).then(() => undefined))
-  // 離したのが画面に届いて(つかむのが外れて)から次へ進む(負荷が高いと届くのが遅れ、次の押しが離しとして扱われる)
-  const released = () => expect.poll(async () => (await head.count()) > 0 && (await head.evaluate((el) => el.hasPointerCapture(1)))).toBe(false)
-  const pull = async (dy: number) => {
-    await settle()
-    const box = await head.boundingBox()
-    if (!box) throw new Error('つかむ所が無い')
-    const x = box.x + box.width / 2
-    const y = box.y + 8
-    await page.mouse.move(x, y)
-    await page.mouse.down()
-    await page.mouse.move(x, y + dy, { steps: 6 })
-    await page.mouse.up()
-    await released()
-  }
+  const { head, settle, released, pull } = sheetHand(page, sheet)
   await pull(40)
   await expect(sheet).toBeVisible()
   await expect(sheet).not.toHaveAttribute('style', /translate/)
@@ -392,7 +377,7 @@ test('ずれの検知: 押す所は 44px 以上・ボタンは 4 種(と行・�
   )
   expect(small).toEqual([])
   // ボタンの種類(見た目.md §5: 主・控えめ・字・アイコン)と、ToDo の行・絞り込み・計算式の i
-  const kinds = ['main-btn', 'soft-btn', 'textbtn', 'iconbtn', 'tbody', 'fbtn', 'cancel', 'del-btn', 'infotip']
+  const kinds = ['pbtn', 'softbtn', 'textbtn', 'iconbtn', 'tbody', 'fbtn', 'cancel', 'del-btn', 'infotip']
   const odd = await page.locator('.home').evaluate(
     (root, allowed) => [...root.querySelectorAll('button')].filter((b) => !allowed.some((k) => b.classList.contains(k))).map((b) => b.outerHTML.slice(0, 80)),
     kinds,

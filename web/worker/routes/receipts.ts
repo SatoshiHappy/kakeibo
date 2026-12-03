@@ -115,7 +115,7 @@ receipts.post('/:id{[0-9]+}/read', async (c) => {
       attempt += 1
     }
     // へそくりから引く種類は渡さない(へそくりから出すかは人が決める。表 Z)
-    const [itemCategories] = t.run(activeItemCategoriesExceptKinds(kindsWith('withdraw')))
+    const itemCategories = t.all(activeItemCategoriesExceptKinds(kindsWith('withdraw')))
     return ok({ ref, attempt, images, itemCategories })
   })
   if (!r.ok) return c.json({ error: r.error }, r.error === 'not_found' ? 404 : 409)

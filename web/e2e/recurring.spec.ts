@@ -1,5 +1,6 @@
 // 毎月決まった支出の画面(データと照合 §4.12)。足す → 一覧に出る → 直す → 止めると消える
 import { expect, test } from '@playwright/test'
+import { sheetHand } from './sheet'
 
 test('固定費入力を足して直し、止めると一覧から消える', async ({ page }, info) => {
   const name = `E2E 家賃 ${info.project.name} ${crypto.randomUUID().slice(0, 6)}`
@@ -71,19 +72,7 @@ test('直す小窓を開いている間にほかの人が直したら、保存�
 test('固定費入力のシートもホームの ToDo と同じシート: つまみと題を下へ引くと閉じ、短く引くと戻る。シートの外を押すと閉じる(components/Sheet.tsx・見た目.md §5)', async ({ page }) => {
   await page.goto('/recurring')
   const sheet = page.getByRole('dialog', { name: '固定費入力を足す' })
-  const head = sheet.locator('.sheet-head')
-  const settle = () => sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)).then(() => undefined))
-  const released = () => expect.poll(async () => (await head.count()) > 0 && (await head.evaluate((el) => el.hasPointerCapture(1)))).toBe(false)
-  const pull = async (dy: number) => {
-    await settle()
-    const box = await head.boundingBox()
-    if (!box) throw new Error('つかむ所が無い')
-    await page.mouse.move(box.x + box.width / 2, box.y + 8)
-    await page.mouse.down()
-    await page.mouse.move(box.x + box.width / 2, box.y + 8 + dy, { steps: 6 })
-    await page.mouse.up()
-    await released()
-  }
+  const { pull, settle } = sheetHand(page, sheet)
   await page.getByRole('button', { name: '固定費入力を足す' }).click()
   await expect(sheet).toBeFocused()
   await pull(40)

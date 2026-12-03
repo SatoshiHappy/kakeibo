@@ -59,7 +59,7 @@ function HomeBody({ data, nav, isCurrent }: { data: HomeResponse; nav: MonthNav;
       {isCurrent && <AccountPanel account={data.account} />}
       <ReviewCard data={data} />
       {/* 押すとすぐカメラを開き、撮る画面へ移る(フッターの「撮る」と同じ = lib/camera.ts) */}
-      <Link className="main-btn" to="/capture" onClick={openCamera}>
+      <Link className="pbtn" to="/capture" onClick={openCamera}>
         <Icon name="camera" />
         レシートを撮る
       </Link>

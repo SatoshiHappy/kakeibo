@@ -112,7 +112,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 
 /* 小見出し(撮る) */
 .sect { font-size: 16px; font-weight: 700; color: var(--fg); margin: 0 0 8px; padding: 4px 2px 0; display: flex; justify-content: space-between; align-items: center; }
-.sect > span:first-child { background: linear-gradient(transparent 58%, var(--soft) 58%); padding-inline: 2px; }
+/* 蛍光ペン(見出しだけ = 見た目.md §4 の 2) */
+.sect > span:first-child, .panel > h2 > :first-child, .paycard .payhead h2, .home .chead h2 { background: linear-gradient(transparent 58%, var(--soft) 58%); padding-inline: 2px; }
 .sect .faint { font-size: 12px; font-weight: 400; }
 
 /* シート(<dialog> を showModal で開く。components/Sheet.tsx)。下から出る・上の角 28px・つまみと題(つかむ所)を下へ引いて閉じる(見た目.md §5) */
@@ -126,7 +127,7 @@ dialog.sheet:focus { outline: none; }
 .sheet-head { margin: -10px -16px 0; padding: 10px 16px 0; touch-action: none; cursor: grab; }
 .grab { inline-size: 40px; block-size: 5px; border-radius: var(--r-pill); background: var(--line); margin: 0 auto 10px; }
 dialog.sheet h2 { font-size: 16px; margin: 0 0 12px; }
-dialog.sheet form, .sheet-body { display: flex; flex-direction: column; gap: 12px; }
+dialog.sheet form { display: flex; flex-direction: column; gap: 12px; }
 dialog.sheet .fld { font-size: 12px; gap: 6px; }
 .ferr { margin: 0; color: var(--danger); font-size: 12px; }
 .sheet-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-top: 4px; }
@@ -138,7 +139,6 @@ dialog.sheet .fld { font-size: 12px; gap: 6px; }
 .thumb-lg { display: block; width: 100%; height: auto; aspect-ratio: 3 / 4; object-fit: cover; border-radius: var(--r-sm); background: var(--ground); }
 /* 面の見出し = まとまりの見出し(16 太・蛍光ペン = 見た目.md §4 の 2) */
 .panel > h2 { font-size: 16px; font-weight: 700; color: var(--fg); margin: 0; padding: 12px 12px 4px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.panel > h2 > :first-child { background: linear-gradient(transparent 58%, var(--soft) 58%); padding-inline: 2px; }
 .panel > h2 .faint { font-size: 12px; font-weight: 400; background: none; }
 .tray { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; }
 .tray > .pbtn { margin: 4px 12px 0; }
@@ -313,9 +313,6 @@ ul.plain.picklist { max-height: 50vh; overflow-y: auto; overscroll-behavior: con
 .pickrow .pname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* 明細の取り込み(モック 14 版の import) */
-.drop { min-height: 50px; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: var(--r); background: var(--primary); color: var(--primary-fg); box-shadow: 0 4px 0 var(--pri-dark); font-weight: 700; font-size: 14px; }
-.drop:active:not(:disabled) { translate: 0 3px; box-shadow: 0 1px 0 var(--pri-dark); }
-.drop:disabled { opacity: .6; cursor: default; }
 .okline { display: flex; align-items: center; gap: 6px; color: var(--primary); font-weight: 700; padding: 10px 12px 2px; font-size: 14px; }
 dl.kv { margin: 0; padding: 4px 12px 10px; font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
 .kv > div { display: flex; justify-content: space-between; gap: 12px; }
@@ -402,7 +399,7 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 .rowbtn .rowsub { display: block; font-size: 11px; line-height: 1.2; }
 /* 振込の画面(データと照合 §4.15・表 TM): 人ごとのカード。額を大きく、右に小さい「振り込んだ」、下に内訳。立て替えの一覧はその場で開く */
 .paycard .payhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 12px 0; }
-.paycard .payhead h2 { margin: 0; font-size: 16px; background: linear-gradient(transparent 58%, var(--soft) 58%); padding-inline: 2px; }
+.paycard .payhead h2 { margin: 0; font-size: 16px; }
 .paycard .tag { font-size: 11px; font-weight: 700; padding: 1px 9px; border-radius: var(--r-pill); }
 .paycard .payamount { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; padding: 2px 12px 12px; }
 .paycard .payamount .amt { display: flex; flex-direction: column; }
@@ -538,11 +535,11 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 .home .card.pad { padding-bottom: 10px; }
 .home .chead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 /* 蛍光ペン(まとまりの見出しだけ) */
-.home .chead h2 { margin: 0; font-size: 16px; font-weight: 700; background: linear-gradient(transparent 58%, var(--soft) 58%); padding-inline: 2px; }
+.home .chead h2 { margin: 0; font-size: 16px; font-weight: 700; }
 .home .chead .sub { font-size: 11px; color: var(--muted); }
 /* 点線(一覧の区切りだけ) */
 .home .dashlist { list-style: none; margin: 6px 0 0; padding: 0; }
-.home .dashlist > li + li, .home .dashtop { border-top: 1.5px dashed color-mix(in srgb, var(--line) 50%, var(--muted)); }
+.home .dashlist > li + li, .home .dashtop { border-top: 1.5px dashed var(--dash); }
 
 /* カテゴリの色(見た目.md §2。アイコンの線と地) */
 [data-cat="shop"] { --c: var(--cat-shop); --cb: var(--cat-shop-bg); }
@@ -590,11 +587,6 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 .home .donelist .tbody, .home .donelist .tcheck { min-block-size: var(--target-size); }
 .home .errline { margin-bottom: 8px; }
 
-/* ボタンは 4 種(見た目.md §5): 主・控えめ・字・アイコン */
-.home .soft-btn { min-height: var(--target-size); padding: 0 14px; border-radius: 14px; background: var(--soft); color: var(--primary); font-size: 12px; font-weight: 700; border: 2px solid var(--soft-edge); box-shadow: 0 3px 0 var(--soft-shadow); }
-.home .soft-btn:active { translate: 0 3px; box-shadow: 0 0 0 transparent; }
-.home .main-btn { min-height: 50px; border-radius: 16px; background: var(--primary); color: var(--primary-fg); font-size: 14px; font-weight: 700; box-shadow: 0 4px 0 var(--pri-dark); display: flex; align-items: center; justify-content: center; gap: 8px; }
-.home .main-btn:active { translate: 0 3px; box-shadow: 0 1px 0 var(--pri-dark); }
 
 /* 予算(点は濃く・バーは淡いグラデーション。品目名を必ず並べる = 見た目.md §5) */
 .home .brow { padding: 10px 0; display: flex; flex-direction: column; gap: 5px; }
@@ -645,7 +637,7 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 .home .srow { display: flex; gap: 10px; }
 .home .srow > * { flex: 1; }
 .home .del-btn { display: block; margin: 14px auto 0; min-height: var(--target-size); padding: 0 12px; color: var(--danger); font-size: 14px; font-weight: 700; }
-@media (prefers-reduced-motion: reduce) { .home .soft-btn:active, .home .main-btn:active { translate: none; } .home li.leaving { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .home li.leaving { animation: none; } }
 
 /* 下のタブ: 今いるタブはアイコンの後ろに薄緑の丸(見た目.md §5) */
 .tabbar a svg { padding: 3px; border-radius: var(--r-pill); }

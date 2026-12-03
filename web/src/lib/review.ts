@@ -55,9 +55,9 @@ export function cardOf(item: ReviewItem, methods: { code: string; label: string 
       return {
         key: `merge:${expense.id}`,
         row: 'L2',
-        question: '未登録の支出に、レシートが来ました',
+        question: '明細に、レシートが来ました',
         records: [
-          ...statementRows.map((c) => statementRowRecord('未登録', c, { diffDate: c.occurredOn !== expense.occurredOn })),
+          ...statementRows.map((c) => statementRowRecord('明細', c, { diffDate: c.occurredOn !== expense.occurredOn })),
           expenseRecord('支出', expense, { diffDate: statementRows.some((c) => c.occurredOn !== expense.occurredOn) }),
         ],
         why: '1 つにまとめると、商品と商品カテゴリが付きます。',

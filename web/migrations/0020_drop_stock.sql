@@ -2,7 +2,7 @@
 -- 消すのは: 在庫の品物(stock_items)・在庫の動き(stock_moves)・商品の在庫の列(items.stock_item_id・stock_quantity)と、
 -- 残した JSON の中の在庫の 2 つ(AI の読み = receipts.ai_result の items[]、消した・直した支出の前の内容 = entry_history.snapshot の items[])。
 -- items は葉の表(指す子が無い)なので、データと照合 §1.1 の「葉の表は CHECK を使い、変えるときは作り直す」で作り直す(列に外部キーがあり DROP COLUMN できない)。
--- 行の id と値は全部保つ。確かめは scripts/migrate.checks.mjs(本番の写しで npm run check:migrate)
+-- 行の id と値は全部保つ。確かめは scripts/lib/migrate-checks.ts(本番の写しで npm run check:migrate)
 
 -- 1. items を作り直す(在庫の 2 つの列と、その索引・CHECK を外す)
 CREATE TABLE items_new (

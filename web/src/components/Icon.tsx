@@ -8,12 +8,6 @@ const PATHS = {
     </>
   ),
   list: <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />,
-  box: (
-    <>
-      <path d="M3 7l9-4 9 4v10l-9 4-9-4z" />
-      <path d="M3 7l9 4 9-4M12 11v10" />
-    </>
-  ),
   back: <path d="M15 18l-6-6 6-6" />,
   next: <path d="M9 18l6-6-6-6" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,

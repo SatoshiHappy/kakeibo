@@ -158,7 +158,7 @@ export function TodoCard({ todos, members, month }: { todos: Todo[]; members: Me
             完了 {view.done.length} 件 {showDone ? '︿' : '﹀'}
           </button>
         )}
-        <button className="soft-btn add" type="button" onClick={() => setSheet({ editing: null })}>
+        <button className="softbtn add" type="button" onClick={() => setSheet({ editing: null })}>
           ＋ ToDo を足す
         </button>
       </div>
@@ -396,7 +396,7 @@ function TodoForm(props: TodoFormProps & { editing: Todo | null }) {
         <button className="cancel" type="button" onClick={props.onClose}>
           やめる
         </button>
-        <button className="main-btn" type="submit">
+        <button className="pbtn" type="submit">
           {editing ? '保存' : '足す'}
         </button>
       </div>
