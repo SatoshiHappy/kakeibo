@@ -140,7 +140,7 @@ test('ToDo を足す(カテゴリ・優先)→ 優先は上に出る → 完了�
   await expect(todoCard(page).getByText(`${title} 直した`)).toHaveCount(0)
 })
 
-test('ToDo のシートは開いても入力欄に合わせない(キーボードを出さない)。上のつかむ所を 80px 以上引くと閉じ、短く引いたら戻る', async ({ page }) => {
+test('ToDo のシートは開いても入力欄に合わせない(キーボードを出さない)。つまみと題を 80px 以上引くと閉じ、短く引いたら戻る。引く途中に閉じても次はずれない。シートの余白を押しても閉じず、外を押すと閉じる', async ({ page }) => {
   await fixedTodos(page)
   await page.goto('/')
   await todoCard(page).getByRole('button', { name: '＋ ToDo を足す' }).click()
@@ -163,6 +163,27 @@ test('ToDo のシートは開いても入力欄に合わせない(キーボー�
   await expect(sheet).toBeVisible()
   await expect(sheet).not.toHaveAttribute('style', /translate/)
   await pull(150)
+  await expect(sheet).toBeHidden()
+  // 引いている途中に閉じても(Esc)、次に開いたシートはずれずに出る
+  await todoCard(page).getByRole('button', { name: '＋ ToDo を足す' }).click()
+  const box = await head.boundingBox()
+  if (!box) throw new Error('つかむ所が無い')
+  await page.mouse.move(box.x + box.width / 2, box.y + 8)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2, box.y + 58, { steps: 4 })
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect(sheet).toBeHidden()
+  await todoCard(page).getByRole('button', { name: '＋ ToDo を足す' }).click()
+  await expect(sheet).toBeVisible()
+  await expect(sheet).not.toHaveAttribute('style', /translate/)
+  // シートの中の余白(左の端)を押しても閉じない。シートの外(上の暗い所)を押すと閉じる
+  const s = await sheet.boundingBox()
+  if (!s) throw new Error('シートが無い')
+  expect(await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.tagName, [s.x + 4, s.y + s.height / 2])).toBe('DIALOG')
+  await page.mouse.click(s.x + 4, s.y + s.height / 2)
+  await expect(sheet).toBeVisible()
+  await page.mouse.click(s.x + s.width / 2, Math.max(2, s.y - 20))
   await expect(sheet).toBeHidden()
 })
 

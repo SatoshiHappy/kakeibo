@@ -7,6 +7,7 @@ import type { Body } from '../../shared/contracts'
 import { Icon, type IconName } from './Icon'
 import { useModal } from './useModal'
 import { useSheetDrag } from './useSheetDrag'
+import { isBackdropPoint } from '../lib/sheet'
 import { homeQueries, refetchHome, type HomeResponse } from '../lib/home'
 import { dayLabel, emptyText, filterAfterSave, isOverdue, notifyAtOf, notifyText, TODO_FIRST_FILTER, todoPages, todoView, type Member, type Todo } from '../lib/todos'
 import { turnOnPush } from '../lib/push'
@@ -257,14 +258,14 @@ type TodoFormProps = {
 function TodoSheet({ state, ...props }: TodoFormProps & { state: { editing: Todo | null } | null }) {
   const ref = useModal(state !== null)
   const titleId = useId()
-  const drag = useSheetDrag(props.onClose)
+  const drag = useSheetDrag(state !== null, props.onClose)
   // 開いたときはシートそのものに合わせる(入力欄に合わせると、開いた途端にキーボードが出て選ぶ所が隠れる)。
   // <dialog> に autofocus があると showModal は中の入力欄でなく dialog に合わせる(HTML の dialog の focusing steps)。開く前に付けておく
   useLayoutEffect(() => {
     ref.current?.setAttribute('autofocus', '')
   }, [ref])
   return (
-    <dialog ref={ref} className="tsheet" style={drag.style} aria-labelledby={titleId} onClose={props.onClose} onClick={(e) => e.target === e.currentTarget && props.onClose()}>
+    <dialog ref={ref} className="tsheet" style={drag.style} aria-labelledby={titleId} onClose={props.onClose} onClick={(e) => e.target === e.currentTarget && isBackdropPoint(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect()) && props.onClose()}>
       {state && <TodoForm key={state.editing?.id ?? 'new'} {...props} editing={state.editing} titleId={titleId} drag={drag.handle} />}
     </dialog>
   )
@@ -320,7 +321,7 @@ function TodoForm(props: TodoFormProps & { editing: Todo | null; titleId: string
   }, [when, at])
   return (
     <form onSubmit={submit} noValidate>
-      {/* つかむ所(バーと見出し)を下へ引くと閉じる */}
+      {/* つまみと題(つかむ所)を下へ引くと閉じる */}
       <div className="sheet-head" {...props.drag}>
         <div className="grab" />
         <h2 id={props.titleId}>{editing ? 'ToDo を直す' : 'ToDo を足す'}</h2>
