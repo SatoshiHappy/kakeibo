@@ -81,13 +81,14 @@ test('下のタブが無い画面は下の safe-area を空け、保存の帯の
 test('アプリの題の行は出さず、上の帯がいちばん上に来る(2026-11-17 ユーザー指示)。ホームは上の帯も無く、今月の面がいちばん上(見た目.md §6)', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('.hero')).toBeVisible()
-  expect((await page.locator('.hero').boundingBox())!.y).toBeLessThanOrEqual(1)
+  // 読み込みの間の面と読めた後の面は別の要素なので、測る間に入れ替わりうる(測り直す)
+  await expect.poll(async () => (await page.locator('.hero').boundingBox())?.y ?? Infinity).toBeLessThanOrEqual(1)
   await expect(page.locator('.bar-top')).toHaveCount(0)
   await expect(page.getByText('家計簿', { exact: true })).toHaveCount(0)
   for (const p of ['/capture', '/list', '/contributions', '/settings']) {
     await page.goto(p)
     await expect(page.locator('.bar-top')).toBeVisible()
-    expect((await page.locator('.bar-top').boundingBox())!.y).toBeLessThanOrEqual(1)
+    await expect.poll(async () => (await page.locator('.bar-top').boundingBox())?.y ?? Infinity).toBeLessThanOrEqual(1)
     await expect(page.getByText('家計簿', { exact: true })).toHaveCount(0)
   }
 })
