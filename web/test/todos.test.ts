@@ -249,6 +249,7 @@ describe('開いている画面への知らせ', () => {
     await vi.waitFor(() => expect(got).toEqual(['todos', 'todos']))
     await atTime(iso(LIVE_MAX_MS + 1), () => add())
     expect(await closed).toBe(4001)
+    expect(got).toEqual(['todos', 'todos']) // 過ぎた画面には送らずに閉じる(読み直しは画面がつなぎ直して行う)
   })
   it('画面から文字を送ると閉じる(知らせは片道)', async () => {
     const res = await request('/api/live', { headers: { ...auth(), upgrade: 'websocket' } })

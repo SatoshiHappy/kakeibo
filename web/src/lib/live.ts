@@ -1,15 +1,21 @@
 // 開いている画面へ ToDo の変わったことを知らせる WebSocket(要求.md「家族の ToDo」のリアルタイム。口 = GET /api/live)。
 // 知らせは中身を持たない('todos')。受けたら呼び手がホームを読み直す。画面が見えない間はつながず、見えたらつなぎ直す。
-// 見えている間に切れて(網が切れた・DO が 1 時間で閉じた)つなぎ直したときも読み直す(切れている間の知らせは届かないため)
+// 見えている間に切れて(ネットワークが切れた・DO が 1 時間で閉じた)つなぎ直したときも読み直す(切れている間の知らせは届かないため)
 import { useEffect, useRef } from 'react'
 import { pathOf } from './api'
 import { TODO_LIVE_MESSAGE } from '../../shared/todos'
 
-/** 切れたときにつなぎ直すまでの間(ミリ秒。回ごとに倍にし、上限で止める) */
+/** 切れたときにつなぎ直すまでの間(ミリ秒。回ごとに倍にし、上限の間でつなぎ直し続ける) */
 const RETRY_FIRST_MS = 1000
 const RETRY_MAX_MS = 30_000
-/** 一度もつながらずに続けて切れたら、見え直すまでつなぎ直さない回数(家族から外した人・ログインの切れた画面が、断られ続けるのを繰り返さない) */
-const RETRY_MAX_FAILURES = 5
+/** この長さより長くつながっていたら、切れたときの間を最初に戻す(受けてすぐ閉じられ続けるときは間を延ばし続ける) */
+const STABLE_MS = 10_000
+
+/** つなぎかけを閉じると Safari が誤りを出すので、つながってから閉じる */
+function closeSocket(socket: WebSocket) {
+  if (socket.readyState === WebSocket.CONNECTING) socket.onopen = () => socket.close()
+  else socket.close()
+}
 
 export function useLiveTodos(onChange: () => void) {
   const changed = useRef(onChange)
@@ -20,7 +26,6 @@ export function useLiveTodos(onChange: () => void) {
     let ws: WebSocket | null = null
     let timer: ReturnType<typeof setTimeout> | undefined
     let wait = RETRY_FIRST_MS
-    let failures = 0
     /** 見えている間に切れた(次につながったら読み直す) */
     let lost = false
     let stopped = false
@@ -30,11 +35,9 @@ export function useLiveTodos(onChange: () => void) {
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
       const socket = new WebSocket(url)
       ws = socket
-      let opened = false
+      let openedAt: number | null = null
       socket.onopen = () => {
-        opened = true
-        wait = RETRY_FIRST_MS
-        failures = 0
+        openedAt = Date.now()
         if (lost) {
           lost = false
           changed.current()
@@ -44,11 +47,12 @@ export function useLiveTodos(onChange: () => void) {
         if (e.data === TODO_LIVE_MESSAGE) changed.current()
       }
       socket.onclose = () => {
-        if (ws === socket) ws = null
+        // 見えなくなって閉じたもの・入れ替わった古いものは何もしない
+        if (ws !== socket) return
+        ws = null
         if (stopped || document.visibilityState !== 'visible') return
         lost = true
-        failures = opened ? 0 : failures + 1
-        if (failures >= RETRY_MAX_FAILURES) return
+        wait = openedAt !== null && Date.now() - openedAt >= STABLE_MS ? RETRY_FIRST_MS : wait
         timer = setTimeout(open, wait)
         wait = Math.min(wait * 2, RETRY_MAX_MS)
       }
@@ -57,13 +61,13 @@ export function useLiveTodos(onChange: () => void) {
       if (document.visibilityState === 'visible') {
         // 見えない間の変更は知らせが来ない。見えたときの読み直しは TanStack Query がする(refetchOnWindowFocus の既定 = 見えたら取り直す)ので、つなぐだけ
         lost = false
-        failures = 0
         wait = RETRY_FIRST_MS
         open()
       } else {
         clearTimeout(timer)
-        ws?.close()
+        const socket = ws
         ws = null
+        if (socket) closeSocket(socket)
       }
     }
     open()
@@ -72,9 +76,7 @@ export function useLiveTodos(onChange: () => void) {
       stopped = true
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', onVisible)
-      // つなぎかけを閉じると Safari が誤りを出すので、つながってから閉じる
-      if (ws?.readyState === WebSocket.CONNECTING) ws.onopen = () => ws?.close()
-      else ws?.close()
+      if (ws) closeSocket(ws)
     }
   }, [])
 }

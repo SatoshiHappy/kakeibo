@@ -243,22 +243,33 @@ test('ほかの家族が足した ToDo は、開いている画面に読み込�
 
 test('知らせの WebSocket が切れてつなぎ直したら読み直す(切れている間にほかの家族が足した ToDo も出る)', async ({ page, request }, info) => {
   const title = `E2E 切れている間 ${info.project.name} ${Date.now()}`
-  const routes: WebSocketRoute[] = []
+  // 画面の今のつながり(開発は React の StrictMode で一度つなぎ直すので、閉じていないもの)。drop の間はサーバーからの知らせを画面に渡さない
+  const open = new Set<WebSocketRoute>()
+  let drop = false
+  let connections = 0
   await page.routeWebSocket(/\/api\/live$/, (ws) => {
-    ws.connectToServer()
-    routes.push(ws)
+    connections += 1
+    open.add(ws)
+    ws.onClose(() => open.delete(ws))
+    const server = ws.connectToServer()
+    server.onMessage((m) => {
+      if (!drop) ws.send(m)
+    })
   })
   await page.goto('/')
   await expect(todoCard(page)).toBeVisible()
-  await expect.poll(() => routes.length).toBeGreaterThan(0)
-  await page.waitForTimeout(1500)
-  // 画面の側の今のつながり(開発は React の StrictMode で一度つなぎ直すので最後のもの)を切り、つなぎ直す前(1 秒後)に足す = この ToDo の知らせは画面に届かない
-  const before = routes.length
-  await routes[before - 1]!.close()
+  await expect.poll(() => open.size).toBe(1)
+  const [current] = [...open]
+  const before = connections
+  // 足した知らせを落とす(切れている間に足したのと同じ)→ 画面の側を切る → つなぎ直したら読み直して出る
+  drop = true
   const res = await request.post('/api/todos', { headers: ORIGIN, data: { title, category: 'shop', dueOn: null, priority: true, notify: null } })
   expect(res.status()).toBe(201)
   const { id } = (await res.json()) as { id: number }
-  await expect.poll(() => routes.length, { timeout: 10_000 }).toBe(before + 1)
+  await expect(todoCard(page).getByText(title)).toHaveCount(0)
+  await current!.close()
+  drop = false
+  await expect.poll(() => connections, { timeout: 10_000 }).toBe(before + 1)
   await expect(todoCard(page).getByText(title)).toBeVisible({ timeout: 10_000 })
   await request.delete(`/api/todos/${id}`, { headers: ORIGIN })
 })
