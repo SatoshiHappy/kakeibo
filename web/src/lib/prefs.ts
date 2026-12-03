@@ -1,6 +1,6 @@
 // 商品カテゴリと予算の画面の計算(データと照合 §4.11)
 import type { Res } from '../../shared/contracts'
-import { kindRule, kindsWith } from '../../shared/kinds'
+import { KIND_CODES, kindRule, kindsWith } from '../../shared/kinds'
 import { parseYen } from './expenseForm'
 
 export type PrefsResponse = Res<'GET /api/prefs'>
@@ -13,7 +13,7 @@ export function budgetTotal(cats: PrefItemCategory[]) {
 
 /**
  * 予算の画面に並べる商品カテゴリ: やめていない、予算を持てるもの(表 M の monthly の種類で、未分類でない)。固定費・特別費・へそくりから・未分類は出さない
- * (2026-12-03 利用者「固定費は固定なので予算は不要」「特別費も臨時支出なので月々の予算は不要」。直すのは「商品カテゴリを直す」から)
+ * (2026-12-03 利用者「固定費は固定なので予算は不要」「特別費も臨時支出なので月々の予算は不要」。直すのは商品カテゴリの画面か、予算の画面のカテゴリ名から)
  */
 export function budgetRows(cats: PrefItemCategory[]) {
   return cats.filter((c) => !c.retired && kindRule(c.kind).monthly && c.systemRole !== 'uncategorized')
@@ -26,16 +26,20 @@ export function parseBudget(s: string): number | null | undefined {
   return n !== null && n >= 0 ? n : undefined
 }
 
-/** 商品カテゴリ id を 1 つ前(-1)か後ろ(+1)へ動かした並び。端を越えるときは同じ並びを返す(§4.11) */
-export function moveId(ids: number[], id: number, dir: -1 | 1): number[] {
-  const i = ids.indexOf(id)
-  const j = i + dir
-  const other = ids[j]
-  if (i < 0 || other === undefined) return ids
-  const next = [...ids]
-  next[i] = other
-  next[j] = id
-  return next
+export type CategoryGroup = { kind: string; label: string; addable: boolean; rows: PrefItemCategory[] }
+
+/**
+ * 商品カテゴリの画面の箱: やめていない商品カテゴリを種類ごと(表 M の並び。表 M に無い種類 = M0 は最後に code の名前で)。やめた商品カテゴリは出さない
+ * (2026-12-03 利用者「やめたカテゴリの表示も不要」)。箱の中は口の並び(sort_order)のまま。選べる種類(表 M の selectable)の箱は、空でも出して足せるようにする。
+ * 選べない種類は商品カテゴリがあるときだけ出す
+ */
+export function categoryGroups(cats: readonly PrefItemCategory[]): CategoryGroup[] {
+  const live = cats.filter((c) => !c.retired)
+  const known: string[] = KIND_CODES
+  const codes = [...known, ...new Set(live.map((c) => c.kind).filter((k) => !known.includes(k)))]
+  return codes
+    .map((kind) => ({ kind, label: kindRule(kind).label, addable: kindRule(kind).selectable, rows: live.filter((c) => c.kind === kind) }))
+    .filter((g) => g.addable || g.rows.length > 0)
 }
 
 /**

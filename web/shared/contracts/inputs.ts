@@ -92,10 +92,8 @@ export const expenseFormQuery = z.union([
 // 種類の値は参照の表 category_kinds が正本(§1.3)。Worker が書く前に表で確かめる
 export const kind = z.string().min(1).max(20).describe(`商品カテゴリの種類: ${KIND_CODES.filter((k) => KIND_RULES[k].selectable).map((k) => `${k}(${KIND_RULES[k].label})`).join('・')}`)
 export const createItemCategoryBody = z.strictObject({ name: z.string().trim().min(1).max(30), kind, carriesOver: z.boolean().optional() })
-export const itemCategoryOrderBody = z.strictObject({ ids: z.array(z.number().int()).min(1).max(500) }).refine((b) => new Set(b.ids).size === b.ids.length)
 export const updateItemCategoryBody = z.strictObject({
   name: z.string().trim().min(1).max(30).optional(),
-  sortOrder: z.number().int().optional(),
   kind: kind.optional(),
   retired: z.boolean().optional(),
   carriesOver: z.boolean().optional(),

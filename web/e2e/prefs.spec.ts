@@ -20,9 +20,10 @@ test('予算を入れて離れると保存し、空にすると予算なし。�
     await page.getByLabel(name, { exact: true }).blur()
     await expect.poll(async () => (await prefs()).budget).toBeNull()
 
-    await page.getByRole('button', { name: '商品カテゴリを直す' }).click()
+    // カテゴリ名を押すと、そのカテゴリを直す小窓が開く
+    await page.getByRole('button', { name: `${name}を直す` }).click()
     const dialog = page.getByRole('dialog')
-    await dialog.getByRole('button', { name: new RegExp(`^${name}(?!を[上下]へ)`) }).click()
+    await expect(dialog.getByRole('heading')).toHaveText(`「${name}」を直す`)
     await dialog.getByLabel('名前').fill(`${name} E2E`)
     await dialog.getByRole('button', { name: '保存' }).click()
     await expect(dialog).toBeHidden()
@@ -77,30 +78,32 @@ test('‹ 月 › で次の月へ移って予算を入れると、その月か�
   }
 })
 
-test('商品カテゴリの並びを ↑↓ で変えると、押したボタンにフォーカスが残り、口の並びも変わる', async ({ page }, info) => {
-  // 並びは 1 つしかないので、片方の幅だけで走らせる
-  test.skip(!info.project.name.endsWith('390'), '並びは全体で 1 つ')
-  const ids = async () => ((await (await page.request.get('/api/item-categories')).json()) as { itemCategories: { id: number; name: string }[] }).itemCategories
-  const before = await ids()
-  await page.goto('/prefs')
+
+test('商品カテゴリの画面: 種類ごとの箱の行を押すと直す小窓が開き、箱の「＋ 追加」はその種類で足す', async ({ page }, info) => {
+  // 390px と 402px が並んで走るので、端末の幅ごとに別の商品カテゴリを使う
+  const name = info.project.name.endsWith('390') ? '家賃' : '通信'
+  type Cats = { itemCategories: { id: number; name: string }[] }
+  const id = ((await (await page.request.get('/api/item-categories')).json()) as Cats).itemCategories.find((c) => c.name === name)!.id
+  await page.goto('/settings')
+  await page.getByRole('link', { name: '商品カテゴリ ›', exact: true }).click()
+  await expect(page).toHaveURL(/\/item-categories$/)
   const origin = new URL(page.url()).origin
   try {
-    const i = before.findIndex((c) => c.name === '趣味・娯楽')
-    await page.getByRole('button', { name: '商品カテゴリを直す' }).click()
+    const fixed = page.getByRole('region', { name: '固定費' })
+    await fixed.getByRole('button', { name: `${name}を直す` }).click()
     const dialog = page.getByRole('dialog')
-    const up = dialog.getByRole('button', { name: '趣味・娯楽を上へ' })
-    await up.click()
-    await expect(up).toBeFocused()
-    await expect(page.getByRole('status')).toHaveText(`趣味・娯楽を ${i} 番目にしました`)
-    await expect.poll(async () => (await ids()).findIndex((c) => c.name === '趣味・娯楽')).toBe(i - 1)
-    await dialog.getByRole('button', { name: '趣味・娯楽を下へ' }).click()
-    await expect.poll(async () => (await ids()).map((c) => c.id)).toEqual(before.map((c) => c.id))
-    // 続けて押しても、最後に押した並びが残る
-    const down = dialog.getByRole('button', { name: '趣味・娯楽を下へ' })
-    await down.click()
-    await down.click()
-    await expect.poll(async () => (await ids()).findIndex((c) => c.name === '趣味・娯楽')).toBe(i + 2)
+    await expect(dialog.getByRole('heading')).toHaveText(`「${name}」を直す`)
+    await dialog.getByLabel('名前').fill(`${name} E2E`)
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(fixed.getByRole('button', { name: `${name} E2Eを直す` })).toBeVisible()
+
+    await page.getByRole('region', { name: '特別費' }).getByRole('button', { name: '特別費の商品カテゴリを追加' }).click()
+    await expect(dialog.getByRole('heading')).toHaveText('商品カテゴリを足す')
+    await expect(dialog.getByLabel('種類')).toHaveValue('extra')
+    await dialog.getByRole('button', { name: 'やめる' }).click()
+    await expect(dialog).toBeHidden()
   } finally {
-    await page.request.put('/api/item-categories/order', { headers: { origin }, data: { ids: before.map((c) => c.id) } })
+    await page.request.patch(`/api/item-categories/${id}`, { headers: { origin }, data: { name } })
   }
 })

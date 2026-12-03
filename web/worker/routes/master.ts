@@ -2,12 +2,12 @@
 import { Hono } from 'hono'
 import { kindRule } from '../../shared/kinds'
 import { jstDate, nowIso } from '../../shared/dates'
-import { budgetBody, itemCategoryOrderBody, createItemCategoryBody, month, totalsQuery, trendQuery, updateItemCategoryBody } from '../../shared/contracts/inputs'
+import { budgetBody, createItemCategoryBody, month, totalsQuery, trendQuery, updateItemCategoryBody } from '../../shared/contracts/inputs'
 import type { AppEnv } from '../types'
 import { savings as savingsOf } from '../domain/savings'
 import { readSavingsMonths } from '../services/savings'
 import { clearBudgetOnChange, upsertBudget } from '../db/budgets'
-import { itemCategoryIds, itemCategoryNames, itemCategoryState, insertItemCategory, isDuplicateItemCategoryName, isSystemCategoryRetire, isUsedByRecurring, setSortOrder, updateItemCategory } from '../db/item_categories'
+import { itemCategoryNames, itemCategoryState, insertItemCategory, isDuplicateItemCategoryName, isSystemCategoryRetire, isUsedByRecurring, updateItemCategory } from '../db/item_categories'
 import { kindExists } from '../db/item_category_kinds'
 import { firstOccurredOn } from '../db/entries'
 import { methodLabels } from '../db/payment_methods'
@@ -51,23 +51,7 @@ master.post('/item-categories', async (c) => {
   return c.json({ id: r.value }, 201)
 })
 
-// 商品カテゴリの並びを入れ直す(§4.11)。ids = すべての商品カテゴリ(やめた商品カテゴリを含む)を新しい並びで 1 回ずつ。1 つの tx で書く。
-// 結果の優先順: 体の形・同じ id の重なり 400 → 今の商品カテゴリの組と違う 409 order_mismatch(画面の一覧が古い)
-master.put('/item-categories/order', async (c) => {
-  const parsed = itemCategoryOrderBody.safeParse(await c.req.json().catch(() => undefined))
-  if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
-  const ids = parsed.data.ids
-  const r = transact(c.var.db, (t) => {
-    const now = new Set(t.all(itemCategoryIds()).map((row) => row.id))
-    if (now.size !== ids.length || ids.some((id) => !now.has(id))) return t.refuse('order_mismatch')
-    t.run(...ids.map((id, i) => setSortOrder(id, i + 1)))
-    return ok(null)
-  })
-  if (!r.ok) return c.json({ error: r.error }, 409)
-  return c.json({ ids })
-})
-
-// 名前・並び・種類を変える・やめる/戻す(§1.3)。規則が指す商品カテゴリはやめられない(トリガー。BEFORE UPDATE なので名前の UNIQUE より先に当たる)。
+// 名前・種類を変える・やめる/戻す(§1.3)。規則が指す商品カテゴリはやめられない(トリガー。BEFORE UPDATE なので名前の UNIQUE より先に当たる)。
 // 断りの優先順はトリガーと UNIQUE の評価の順にあるので、読みに替えずに受けて断る(決定のレビューの I9)
 master.patch('/item-categories/:id{[0-9]+}', async (c) => {
   const parsed = updateItemCategoryBody.safeParse(await c.req.json().catch(() => undefined))

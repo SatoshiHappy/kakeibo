@@ -19,10 +19,8 @@ export const insertItemCategory = write(
   (name: string, kind: string, carriesOver: boolean) => [name, kind, carriesOver ? 1 : 0],
 )
 
-export const itemCategoryIds = read('SELECT id FROM item_categories', z.strictObject({ id: int }))
 
-/** 並びを入れ直す 1 行 */
-export const setSortOrder = write('UPDATE item_categories SET sort_order = ? WHERE id = ?', (id: number, sortOrder: number) => [sortOrder, id])
+export const itemCategoryIds = read('SELECT id FROM item_categories', z.strictObject({ id: int }))
 
 /** その商品カテゴリのやめた時刻と種類(無ければ 0 行) */
 export const itemCategoryState = read(
@@ -38,14 +36,12 @@ export const itemCategoryState = read(
 export const updateItemCategory = write(
   `UPDATE item_categories SET
      name = COALESCE(?, name),
-     sort_order = COALESCE(?, sort_order),
      kind = COALESCE(?, kind),
      carries_over = COALESCE(?, carries_over),
      retired_at = CASE WHEN ? IS NULL THEN retired_at WHEN ? = 1 THEN COALESCE(retired_at, ?) ELSE NULL END
    WHERE id = ?`,
-  (id: number, b: { name?: string; sortOrder?: number; kind?: string; retired?: boolean; carriesOver?: boolean }, now: string) => [
+  (id: number, b: { name?: string; kind?: string; retired?: boolean; carriesOver?: boolean }, now: string) => [
     b.name ?? null,
-    b.sortOrder ?? null,
     b.kind ?? null,
     b.carriesOver === undefined ? null : b.carriesOver ? 1 : 0,
     b.retired === undefined ? null : 1,

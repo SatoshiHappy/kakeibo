@@ -82,30 +82,12 @@ describe('商品カテゴリ', () => {
       const res = await request(path, json(method, body))
       return [res.status, (await res.json<{ error: string }>()).error]
     }
-    expect(await err('/api/item-categories/999', 'PATCH', { sortOrder: 'a', kind: 'monthly' })).toEqual([400, 'invalid_body'])
+    expect(await err('/api/item-categories/999', 'PATCH', { sortOrder: 1, kind: 'monthly' })).toEqual([400, 'invalid_body'])
     expect(await err('/api/item-categories', 'POST', { name: '食費', kind: 'monthly' })).toEqual([400, 'invalid_kind'])
     expect(await err('/api/item-categories/999', 'PATCH', { kind: 'monthly' })).toEqual([400, 'invalid_kind'])
     expect(await err('/api/item-categories/999', 'PATCH', { name: '食費' })).toEqual([404, 'not_found'])
     expect(await err('/api/item-categories/19', 'PATCH', { name: '食費', retired: true })).toEqual([409, 'system_category'])
     expect(await err('/api/item-categories/2', 'PATCH', { name: '食費' })).toEqual([409, 'duplicate_name'])
-  })
-  it('並びを入れ直す: すべての商品カテゴリを 1 回ずつ渡すと、その順で返る。足りない・知らない id は 409、重なりは 400', async () => {
-    const list = async () => (await (await get('/api/item-categories')).json<{ itemCategories: { id: number }[] }>()).itemCategories.map((c) => c.id)
-    const before = await list()
-    const reversed = [...before].reverse()
-    expect((await request('/api/item-categories/order', json('PUT', { ids: reversed }))).status).toBe(200)
-    expect(await list()).toEqual(reversed)
-    const err = async (body: unknown) => {
-      const res = await request('/api/item-categories/order', json('PUT', body))
-      return [res.status, (await res.json<{ error: string }>()).error]
-    }
-    expect(await err({ ids: [...before, before[0]] })).toEqual([400, 'invalid_body'])
-    expect(await err({ ids: 'x' })).toEqual([400, 'invalid_body'])
-    expect(await err({ ids: before.slice(1) })).toEqual([409, 'order_mismatch'])
-    expect(await err({ ids: [...before.slice(1), 9999] })).toEqual([409, 'order_mismatch'])
-    expect(await list()).toEqual(reversed)
-    expect((await request('/api/item-categories/order', json('PUT', { ids: before }))).status).toBe(200)
-    expect(await list()).toEqual(before)
   })
   it('やめた商品カテゴリは新しい支出に使えない', async () => {
     await request('/api/item-categories/12', json('PATCH', { retired: true }))

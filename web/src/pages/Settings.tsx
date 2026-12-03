@@ -41,6 +41,10 @@ export function Settings() {
             <span className="mi"><Icon name="yen" />予算</span>
             <span className="sub">›</span>
           </Link>
+          <Link className="lrow" to="/item-categories">
+            <span className="mi"><Icon name="tag" />商品カテゴリ</span>
+            <span className="sub">›</span>
+          </Link>
           <Link className="lrow" to="/contribution-amounts">
             <span className="mi"><Icon name="cash" />負担額</span>
             <span className="sub">›</span>

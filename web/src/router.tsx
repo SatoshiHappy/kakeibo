@@ -4,6 +4,7 @@ import { Capture } from './pages/Capture'
 import { EditExpenseForm, NewExpenseForm, ReceiptForm } from './pages/ExpenseForm'
 import { Home } from './pages/Home'
 import { Import } from './pages/Import'
+import { ItemCategories } from './pages/ItemCategories'
 import { List } from './pages/List'
 import { RecurringPage } from './pages/Recurring'
 import { NotFound } from './pages/NotFound'
@@ -41,6 +42,7 @@ export const createRouter = () =>
         { path: '/totals', element: <Totals /> },
         { path: '/import', element: <Import /> },
         { path: '/prefs', element: <Prefs /> },
+        { path: '/item-categories', element: <ItemCategories /> },
         { path: '/contribution-amounts', element: <ContributionAmounts /> },
         { path: '*', element: <NotFound /> },
       ],

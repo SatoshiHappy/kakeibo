@@ -5,7 +5,7 @@ import { matchWindowDays, reconcileStatements } from '../worker/services/reconci
 import { addMonths } from '../shared/dates'
 import { transactOk } from '../worker/db/run'
 import { accessToken, deletePathOf, request, serveTestCerts, statementCsv, type StatementLine, versionOf } from './helpers'
-import { addUser, clearTables, withHouseholdDb, deleteUncategorizedRole, expenseRows, integrityCounts, runWrites, statementRowsInDb, withoutUncategorized, statementRawCells } from './db'
+import { addUser, setItemCategorySortOrder, clearTables, withHouseholdDb, deleteUncategorizedRole, expenseRows, integrityCounts, runWrites, statementRowsInDb, withoutUncategorized, statementRawCells } from './db'
 
 let token: string
 let seq = 0
@@ -278,8 +278,8 @@ describe('手数料の支出の商品カテゴリ(表 F)', () => {
   })
   it('F3: 商品カテゴリが 2 種類以上なら額の合計が最も大きい商品カテゴリ。同じ額なら並び順が先(J8)', async () => {
     // 並び順と ID が逆になるように、日用品(3)を食費(1)より前に並べる
-    await patchItemCategory(1, { sortOrder: 3 })
-    await patchItemCategory(3, { sortOrder: 1 })
+    await setItemCategorySortOrder(1, 3)
+    await setItemCategorySortOrder(3, 1)
     try {
       await saveItems(day(5), [[1, 200], [3, 250], [1, 100]]) // 食費 300 > 日用品 250: 並び順が後でも額で食費
       await saveItems(day(6), [[1, 250], [3, 250]]) // 同じ額: 並び順が先の日用品
@@ -289,18 +289,18 @@ describe('手数料の支出の商品カテゴリ(表 F)', () => {
       ])
       expect(await feeItemCategories()).toEqual({ A: 1, B: 3 })
     } finally {
-      await patchItemCategory(1, { sortOrder: 1 })
-      await patchItemCategory(3, { sortOrder: 3 })
+      await setItemCategorySortOrder(1, 1)
+      await setItemCategorySortOrder(3, 3)
     }
   })
   it('F3: 同じ額で並び順も同じなら、商品カテゴリの ID が小さい方(J8)', async () => {
-    await patchItemCategory(3, { sortOrder: 1 })
+    await setItemCategorySortOrder(3, 1)
     try {
       await saveItems(day(6), [[3, 250], [1, 250]])
       await importCsv([{ date: day(6), amount: 500, fee: 40, shop: 'B' }])
       expect(await feeItemCategories()).toEqual({ B: 1 })
     } finally {
-      await patchItemCategory(3, { sortOrder: 3 })
+      await setItemCategorySortOrder(3, 3)
     }
   })
   it('F9: 選んだ商品カテゴリがやめた商品カテゴリなら未分類', async () => {

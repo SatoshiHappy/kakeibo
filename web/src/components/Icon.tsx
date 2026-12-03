@@ -25,6 +25,13 @@ const PATHS = {
     </>
   ),
   upload: <path d="M12 16V4M7 9l5-5 5 5M4 20h16" />,
+  // 札(商品カテゴリ)
+  tag: (
+    <>
+      <path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z" />
+      <circle cx="8" cy="8" r="1.5" />
+    </>
+  ),
   // 歯車(太陽に見えないよう歯の付いた輪。形は Lucide の settings = ISC ライセンス)
   gear: (
     <>

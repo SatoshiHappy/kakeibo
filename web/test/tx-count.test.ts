@@ -123,13 +123,6 @@ const EXPECTED: Record<ContractKey, Expected> = {
   'GET /api/payment-methods': { body: 1, call: () => get('/api/payment-methods') },
   'GET /api/item-categories': { body: 1, call: () => get('/api/item-categories') },
   'POST /api/item-categories': { body: 1, call: () => send('POST', '/api/item-categories', { name: `tx-count-c-${++seq}`, kind: 'variable' }) },
-  'PUT /api/item-categories/order': {
-    body: 1,
-    call: async () => {
-      const { itemCategories } = await (await request('/api/item-categories', { headers: auth() })).json<{ itemCategories: { id: number }[] }>()
-      return send('PUT', '/api/item-categories/order', { ids: itemCategories.map((c) => c.id) })
-    },
-  },
   'PATCH /api/item-categories/:id': { body: 1, call: async () => send('PATCH', `/api/item-categories/${await newItemCategory()}`, { name: `tx-count-c-${++seq}` }) },
   'GET /api/prefs': { body: 1, call: () => get('/api/prefs?month=2026-11') },
   'PUT /api/budgets': { body: 1, call: async () => send('PUT', '/api/budgets', { itemCategoryId: await newItemCategory(), fromMonth: '2026-11', amount: 1000 }) },

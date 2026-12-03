@@ -98,7 +98,7 @@ test('設定の画面は機能の種類の見出しで分かれ、よく使う�
   await expect(page.locator('.panel > h2')).toHaveText(['毎月', '振り返り', '家族で共通', 'この iPhone'])
   await expect(page.getByRole('region', { name: '毎月' }).getByRole('link')).toHaveText([/要確認/, /明細の取り込み/])
   // 家族で共通の行から開く(戻るは設定)。在庫は ToDo に代えて消した(2026-12-03 利用者の指示)
-  await expect(page.getByRole('region', { name: '家族で共通' }).getByRole('link')).toHaveText([/予算/, /負担額/, /固定費入力/])
+  await expect(page.getByRole('region', { name: '家族で共通' }).getByRole('link')).toHaveText([/予算/, /商品カテゴリ/, /負担額/, /固定費入力/])
   await page.getByRole('region', { name: '家族で共通' }).getByRole('link', { name: /固定費入力/ }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('固定費入力')
   await page.getByRole('link', { name: '設定に戻る' }).click()

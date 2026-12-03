@@ -137,7 +137,6 @@ export const contracts = {
     ),
   },
   'POST /api/item-categories': { body: input.createItemCategoryBody, response: json(idOnly) },
-  'PUT /api/item-categories/order': { body: input.itemCategoryOrderBody, response: json(z.strictObject({ ids: z.array(int) })) },
   'PATCH /api/item-categories/:id': { body: input.updateItemCategoryBody, response: json(idOnly) },
   'GET /api/prefs': {
     query: input.monthQuery,

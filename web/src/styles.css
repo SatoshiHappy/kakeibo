@@ -74,6 +74,8 @@ b { font-weight: 700; }
 .lrow.linked { flex-wrap: wrap; padding-block: 6px; }
 .lrow.linked .textbtn { margin-left: auto; }
 .lrow .mi { display: flex; align-items: center; gap: 10px; }
+/* 押す行(商品カテゴリの画面) */
+button.lrow { width: 100%; text-align: left; }
 .note { color: var(--muted); font-size: 12px; margin: 0; }
 
 /* 下のタブ(基盤 §2.2: ホーム・撮る・一覧・振込・設定) */
@@ -334,6 +336,9 @@ ul.plain.sgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 
 /* 名前: 色の点と名前(ホームの予算の行と同じ形) */
 .slabel { display: flex; align-items: center; gap: 8px; padding-top: 6px; font-size: 14px; color: var(--fg); min-width: 0; }
 .slabel .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 予算の画面のカテゴリ名は押す所(その商品カテゴリを直す小窓)。押す所の高さ 44px・右に › */
+button.slabel { width: 100%; min-height: var(--target-size); padding-top: 0; }
+.slabel .chev { margin-left: auto; color: var(--faint); flex: none; }
 .fxtag { font-size: 10px; font-weight: 700; padding: 0 7px; border-radius: var(--r-pill); background: var(--done-bg); color: var(--muted); flex: none; }
 .scard .yen { display: flex; align-items: center; gap: 2px; }
 .scard .yen input { width: 100%; min-height: var(--target-size); border: 0; box-shadow: none; padding: 0; text-align: right; background-color: transparent; font-weight: 700; }

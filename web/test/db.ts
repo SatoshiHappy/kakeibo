@@ -328,6 +328,11 @@ export async function explainError(sql: string): Promise<string | null> {
   }
 }
 
+/** 商品カテゴリの並び(sort_order)を置く。並びを変える口は無い(2026-12-03 に外した)ので、並びで決まる規則(J8)のテストの準備だけに使う */
+export async function setItemCategorySortOrder(id: number, sortOrder: number) {
+  await DB.prepare('UPDATE item_categories SET sort_order = ? WHERE id = ?').bind(sortOrder, id).run()
+}
+
 /** 層の書く文を 1 つの tx で流す(層の文の守り・最後の守りを口を通さずに確かめるとき) */
 export async function runWrites(...writes: Write[]) {
   await withHouseholdDb((db) => transactOk(db, (t) => t.run(...writes)))

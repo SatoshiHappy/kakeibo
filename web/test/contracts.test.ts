@@ -85,10 +85,9 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
   })
 
   it('商品カテゴリ', async () => {
-    const { itemCategories } = await sendJson<{ itemCategories: { id: number }[] }>('GET', '/api/item-categories')
+    await sendJson<{ itemCategories: { id: number }[] }>('GET', '/api/item-categories')
     const { id } = await sendJson<{ id: number }>('POST', '/api/item-categories', { name: `契約${++seq}`, kind: 'variable' })
     await send('PATCH', `/api/item-categories/${id}`, { name: `契約${++seq}` })
-    await send('PUT', '/api/item-categories/order', { ids: [...itemCategories.map((c) => c.id), id] })
   })
 
   it('支出', async () => {

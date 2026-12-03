@@ -21,21 +21,23 @@ export type KindRule = {
   selectable: boolean
   /** 商品カテゴリごとの総計の画面の並び(小さいほど上。§4.4) */
   totalsOrder: number
-  /** 商品カテゴリの画面の種類の説明(i ボタンの中) */
-  help: string
 }
 
 /** 並びは商品カテゴリの画面で種類を選ぶ順(最初が新しい商品カテゴリの既定) */
 export const KIND_RULES: Record<KindCode, KindRule> = {
-  variable: { label: '変動費', monthly: true, fixedLine: false, extraColumn: false, withdraw: false, topUp: false, selectable: true, totalsOrder: 2, help: 'ホームの合計に出し、予算と比べます。' },
-  fixed: { label: '固定費', monthly: false, fixedLine: true, extraColumn: false, withdraw: false, topUp: false, selectable: true, totalsOrder: 3, help: 'ホームの合計の下の 1 行に出します。' },
-  extra: { label: '特別費', monthly: false, fixedLine: false, extraColumn: true, withdraw: false, topUp: true, selectable: true, totalsOrder: 1, help: '推移の表の特別費の列と、商品カテゴリごとの合計の画面に出します。次の振込に、負担額の比で上乗せします。' },
+  variable: { label: '変動費', monthly: true, fixedLine: false, extraColumn: false, withdraw: false, topUp: false, selectable: true, totalsOrder: 2 },
+  fixed: { label: '固定費', monthly: false, fixedLine: true, extraColumn: false, withdraw: false, topUp: false, selectable: true, totalsOrder: 3 },
+  extra: { label: '特別費', monthly: false, fixedLine: false, extraColumn: true, withdraw: false, topUp: true, selectable: true, totalsOrder: 1 },
   // 結婚資金から払うことは無いので、選べなくし扱いの印も立てない(2026-11-28 ユーザー「結婚資金から支払うことはない」「なくす」。本番の商品カテゴリ「結婚」はやめた。code は参照の表に残る)
-  wedding: { label: '結婚資金から', monthly: false, fixedLine: false, extraColumn: false, withdraw: false, topUp: false, selectable: false, totalsOrder: 5, help: '' },
-  savings: { label: 'へそくりから', monthly: false, fixedLine: false, extraColumn: false, withdraw: true, topUp: false, selectable: true, totalsOrder: 4, help: '毎月の予算と合計に入れず、へそくりから使ったお金として扱います。' },
+  wedding: { label: '結婚資金から', monthly: false, fixedLine: false, extraColumn: false, withdraw: false, topUp: false, selectable: false, totalsOrder: 5 },
+  // 足さず、ほかの商品カテゴリをこの種類に変えない(2026-12-03 利用者回答「へそくりからの追加を外す」。へそくりから払った支出の印で、商品カテゴリ「へそくりから」1 つで足りる)
+  savings: { label: 'へそくりから', monthly: false, fixedLine: false, extraColumn: false, withdraw: true, topUp: false, selectable: false, totalsOrder: 4 },
 }
 
 export const KIND_CODES = Object.keys(KIND_RULES) as KindCode[]
+
+/** 新しい商品カテゴリの種類の既定(表 M の並びの最初) */
+export const DEFAULT_KIND: KindCode = 'variable'
 
 /**
  * 表 M に無い code の扱い(M0): 印をどれも立てず、名前は code のまま。
@@ -44,7 +46,7 @@ export const KIND_CODES = Object.keys(KIND_RULES) as KindCode[]
  * 総計の画面には code の名前のまとまりで最後に出す(totalsOrder)。商品カテゴリの小窓はその code も選択肢に残し、種類を変えたときだけ種類を送るので、
  * 名前だけ直しても種類は変わらない(この形より前の画面は、選べない種類を最初の種類で送ってしまう)
  */
-const unknownKind = (code: string): KindRule => ({ label: code, monthly: false, fixedLine: false, extraColumn: false, withdraw: false, topUp: false, selectable: false, totalsOrder: Number.MAX_SAFE_INTEGER, help: '' })
+const unknownKind = (code: string): KindRule => ({ label: code, monthly: false, fixedLine: false, extraColumn: false, withdraw: false, topUp: false, selectable: false, totalsOrder: Number.MAX_SAFE_INTEGER })
 
 /** 種類の扱い(表 M) */
 export function kindRule(code: string): KindRule {
