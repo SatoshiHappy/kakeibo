@@ -139,6 +139,7 @@ dialog.sheet .fld { font-size: 12px; gap: 6px; }
 .thumb-lg { display: block; width: 100%; height: auto; aspect-ratio: 3 / 4; object-fit: cover; border-radius: var(--r-sm); background: var(--ground); }
 /* 面の見出し = まとまりの見出し(16 太・蛍光ペン = 見た目.md §4 の 2) */
 .panel > h2 { font-size: 16px; font-weight: 700; color: var(--fg); margin: 0; padding: 12px 12px 4px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.panel > h2:only-child { padding-bottom: 12px; }
 .panel > h2 .faint { font-size: 12px; font-weight: 400; background: none; }
 .tray { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; }
 .tray > .pbtn { margin: 4px 12px 0; }

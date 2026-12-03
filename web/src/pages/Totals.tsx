@@ -39,6 +39,14 @@ export function Totals() {
         {picker('from', '始めの月')}
         {picker('to', '終わりの月')}
       </div>
+      {q.data && (
+        <section className="panel" aria-label="合計">
+          <h2>
+            <span>合計</span>
+            <span className="num">{yen(q.data.itemCategories.reduce((a, c) => a + c.amount, 0))}</span>
+          </h2>
+        </section>
+      )}
       {q.data ? (
         totalsByKind(q.data.itemCategories).map((g) => (
           <section key={g.kind} className="panel" aria-label={g.label}>

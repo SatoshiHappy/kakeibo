@@ -61,6 +61,12 @@ test('推移のへそくり(表 I): 累計の線の枠と題の額が応答に�
 test('総計: 種類ごとにまとめ、既定は今月の 1 か月。始めと終わりの月を選べ、始めを終わりより後にすると終わりも揃う', async ({ page }) => {
   await page.goto('/totals')
   for (const name of ['特別費', '変動費', '固定費']) await expect(page.getByRole('region', { name })).toBeVisible()
+  // 合計の箱 = 種類ごとの小計の和(2026-12-03 利用者「合計額の箱もあっていいと思った」)
+  const yenOf = async (name: string) => Number((await page.getByRole('region', { name, exact: true }).locator('h2 .num').innerText()).replace(/[¥,]/g, ''))
+  const kinds = await page.locator('section.panel[aria-label]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? '').filter((n) => n !== '合計'))
+  let sum = 0
+  for (const k of kinds) sum += await yenOf(k)
+  expect(await yenOf('合計')).toBe(sum)
   const thisMonth = currentMonth()
   const from = page.getByLabel('始めの月')
   const to = page.getByLabel('終わりの月')
