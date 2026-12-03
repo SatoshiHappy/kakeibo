@@ -64,7 +64,7 @@ b { font-weight: 700; }
 .iconbtn { position: relative; inline-size: var(--target-size); block-size: var(--target-size); display: grid; place-items: center; border-radius: var(--r-pill); color: var(--fg); flex: none; }
 .textbtn { min-height: var(--target-size); display: flex; align-items: center; padding: 0 8px; font-size: 12px; font-weight: 700; color: var(--primary); }
 /* ぷっくりの面(縁 2px と下の影 3px。見た目.md §4 の 4) */
-.panel, .kcard, .rcard, ul.plain.group { background: var(--bg); border-radius: var(--r-card); border: 2px solid var(--line); box-shadow: 0 3px 0 var(--line); }
+.panel, .rcard, ul.plain.group { background: var(--bg); border-radius: var(--r-card); border: 2px solid var(--line); box-shadow: 0 3px 0 var(--line); }
 .lrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: var(--target-size); padding: 0 12px; border-top: 1.5px dashed var(--dash); color: var(--fg); }
 .panel > .lrow:first-child, .panel > h2 + .lrow { border-top: 0; }
 .lrow.linked { flex-wrap: wrap; padding-block: 6px; }

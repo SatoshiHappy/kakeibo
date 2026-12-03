@@ -1,4 +1,4 @@
-// 通知の判定と送信。正本: docs/設計/データと照合.md 表 N・§1.16、基盤 §7、docs/仕様/要求.md「家族の ToDo」
+// 通知の判定と送信。正本: docs/設計/データと照合.md §1.16・§4.18・ToDo の通知の表 TN、基盤 §7、docs/仕様/要求.md「家族の ToDo」
 // ToDo の通知は DO(ToDo を足した後と Alarm)から呼ぶ。HTTP の口は持たない(Access と §3.1 の判定を外す経路を作らない)
 import { buildPushPayload, type VapidKeys } from '@block65/webcrypto-web-push'
 import { deleteSubscription } from './db/push_subscriptions'

@@ -24,7 +24,7 @@ test('今月の面・予算の行・ほか・固定費・へそくり・ToDo が
     const budget = page.getByRole('region', { name: '予算' })
     await expect(budget.locator('.brow .name')).toHaveText([...rows.budgetRows.map((r) => r.name), ...(rows.other ? ['ほか'] : [])], quick)
     if (rows.fixed) await expect(budget.locator('.fixed-row')).toContainText(yen(rows.fixed.amount), quick)
-    await expect(page.getByRole('navigation', { name: '要確認' }).locator('.link-row b')).toContainText(String(data.reviewCount), quick)
+    await expect(page.getByRole('navigation', { name: '要確認' }).locator('.link-row b')).toHaveText(new RegExp(`^${data.reviewCount}(\\D|$)`), quick)
     const card = page.getByRole('region', { name: 'へそくり' })
     if (data.account === null) await expect(card.getByRole('button', { name: '残高を入れる' })).toBeVisible(quick)
     else {

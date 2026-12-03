@@ -44,12 +44,12 @@ const sentOf = async (id: number) => {
 
 /** 通知の口を差し替える。送り先ごとに返す状態コード(関数なら投げる)。ほかの通信(ログインの証明の鍵)は前の差し替えに渡す */
 function pushService(statuses: Record<string, number | (() => never)>) {
-  const calls: string[] = []
+  const calls: { url: string; init: RequestInit | undefined }[] = []
   const previous = must(vi.mocked(globalThis.fetch).getMockImplementation(), 'beforeEach の serveTestCerts が差し替えている')
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = input instanceof Request ? input.url : String(input)
     if (!url.startsWith('https://push.example/')) return previous(input, init)
-    calls.push(url)
+    calls.push({ url, init })
     const s = statuses[url]
     if (typeof s === 'function') return s()
     return new Response(null, { status: s ?? 201 })
@@ -70,6 +70,17 @@ beforeEach(async () => {
 })
 
 describe('送った応答の扱い', () => {
+  it('Web Push は aes128gcm で暗号化し、VAPID の証明と TTL 1 日を付けて送る(基盤 §7)', async () => {
+    await subscribe('https://push.example/ok')
+    await todoToMe()
+    const calls = pushService({})
+    expect(await withHouseholdDb((db) => deliverTodoNotices(vapidEnv, db, NOW))).toMatchObject({ sent: 1 })
+    expect(calls.map((c) => c.url)).toEqual(['https://push.example/ok'])
+    const headers = calls[0]?.init?.headers as Record<string, string>
+    expect(headers['content-encoding']).toBe('aes128gcm')
+    expect(headers.authorization).toMatch(/^vapid t=.+, k=/)
+    expect(headers.ttl).toBe('86400')
+  })
   it('404・410 は購読を消す。ほかの失敗と通信の失敗は記録だけで残す', async () => {
     for (const name of ['ok', 'gone404', 'gone410', 'err500', 'throw']) await subscribe(`https://push.example/${name}`)
     await todoToMe()
