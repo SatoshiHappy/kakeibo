@@ -1,5 +1,6 @@
 // 一覧の画面の計算(DOM を使わない)。正本: データと照合 §4.8・表 W
 import { kindRule } from '../../shared/kinds'
+import { homeRows, type ItemCategoryAmount } from './itemCategories'
 import { ORIGIN_RULES, type OriginCode } from '../../shared/origins'
 export type ListItemCategory = { id: number; name: string; kind: string; retired: boolean; systemRole: string | null }
 export type ListPaymentMethod = { code: string; label: string; statementExpected: boolean }
@@ -29,6 +30,15 @@ export type ListResponse = {
   itemCategories: ListItemCategory[]
   paymentMethods: ListPaymentMethod[]
   wallets: { id: number; name: string }[]
+  amounts: ItemCategoryAmount[]
+}
+
+/** 一覧の右上: 変動費(ホームの合計と同じ = 表 H)と特別費(推移の特別費の列と同じ印 = 表 M の extraColumn)。固定費は出さない(2026-12-03 利用者「固定費はマスタで把握するから特別費だけでいい」) */
+export function listHead(amounts: ItemCategoryAmount[]): { variable: number; extra: number } {
+  return {
+    variable: homeRows(amounts).variableTotal,
+    extra: amounts.filter((c) => kindRule(c.kind).extraColumn).reduce((a, c) => a + c.amount, 0),
+  }
 }
 
 export type Mark = { row: 'W1' | 'W2' | 'W3' | 'W4' | 'W5' | 'W6' | 'W7'; label: string | null }

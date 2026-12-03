@@ -44,7 +44,7 @@ test('支出を直す画面は、ほかの端末で直された後の保存を�
     occurredOn: '2020-03-11',
     storeName: 'E2E 古い応答',
     paymentMethod: 'household_other', fromAssetId: null,
-    items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount, stockItemId: null, stockQuantity: null }],
+    items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount }],
     adjustments: [],
   })
   const created = await page.request.post('/api/expenses', { headers: { origin }, data: { ...body(100), clientRequestId: crypto.randomUUID(), receiptId: null } })
@@ -81,7 +81,7 @@ test('手で入力している途中に読み取りが終わっても入力は�
           storeName: 'AI の店',
           purchasedOn: '2026-11-15',
           paymentMethod: 'household_other', fromAssetId: null,
-          items: [{ name: '牛乳', baseAmount: 238, taxRate: 8, itemCategoryId: 1, stockItemId: null, stockQuantity: null }],
+          items: [{ name: '牛乳', baseAmount: 238, taxRate: 8, itemCategoryId: 1 }],
           adjustments: [],
           printedTotal: 238,
         }
@@ -124,7 +124,7 @@ const readReceipt = (id: number, expenseId: number | null) => ({
     // 画面で選ぶ支払元(その他の家計)と違う決済方法を読んだことにする(戻しても支払元が変わらないことを見分ける)
     paymentMethod: 'rakuten_card',
     fromAssetId: null,
-    items: [{ name: '牛乳', baseAmount: 238, taxRate: 8, itemCategoryId: 1, stockItemId: null, stockQuantity: null }],
+    items: [{ name: '牛乳', baseAmount: 238, taxRate: 8, itemCategoryId: 1 }],
     adjustments: [],
     printedTotal: 238,
   },
@@ -207,7 +207,7 @@ test('RB2 支出を直す(V6)で読めたレシートがあれば「自動読み
       storeName: 'E2E 直した店',
       paymentMethod: 'household_other',
       fromAssetId: null,
-      items: [{ name: '直した品', itemCategoryId: 1, taxRate: null, baseAmount: 99, stockItemId: null, stockQuantity: null }],
+      items: [{ name: '直した品', itemCategoryId: 1, taxRate: null, baseAmount: 99 }],
       adjustments: [],
       clientRequestId: crypto.randomUUID(),
       receiptId: null,
@@ -251,7 +251,7 @@ test('RB3 支出を直す(V6)でレシートが無い・読めなかったなら
       storeName: 'E2E レシート無し',
       paymentMethod: 'household_other',
       fromAssetId: null,
-      items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 10, stockItemId: null, stockQuantity: null }],
+      items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 10 }],
       adjustments: [],
       clientRequestId: crypto.randomUUID(),
       receiptId: null,

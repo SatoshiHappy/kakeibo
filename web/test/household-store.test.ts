@@ -226,11 +226,16 @@ describe('表 IM DO が起きるときの取り込み', () => {
 
   it('IM1 表がある DO にまだ当てていない移行がある → 書き出してから(戻しの元)、1 ファイルずつ当てる', async () => {
     const last = codeMigrations.at(-1)
-    expect(last).toBe('0019_todos') // 下で手で戻す移行(表と索引を足すだけ)
+    expect(last).toBe('0020_drop_stock') // 下で手で戻す移行(在庫の表を消す。items の作り直しは前の形の列が無くても通る)
     await putImport('family-12', blank('family'))
     await stub('family-12').exportNow()
-    // 最後の移行の前の形に戻す(DO が古い版のまま止まっていて、新しい版を出した場面)
-    await inStore('family-12', 'DROP TABLE todo_recipients', 'DROP TABLE todos', `DELETE FROM _kakeibo_migrations WHERE name = '${last}'`)
+    // 最後の移行の前の形に戻す(DO が古い版のまま止まっていて、新しい版を出した場面)。在庫の 2 つの表を空で置き直す(0001 の形)
+    await inStore(
+      'family-12',
+      'CREATE TABLE stock_items (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, notify_days INTEGER NOT NULL, retired_at TEXT, alerted_at TEXT, created_by INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL) STRICT',
+      'CREATE TABLE stock_moves (id INTEGER PRIMARY KEY AUTOINCREMENT, stock_item_id INTEGER NOT NULL REFERENCES stock_items(id), kind TEXT NOT NULL, delta INTEGER NOT NULL, moved_at TEXT NOT NULL) STRICT',
+      `DELETE FROM _kakeibo_migrations WHERE name = '${last}'`,
+    )
     // 起こし直すと、起動が当てる前に書き出す(戻した形 = 最後の前の一覧を持つ履歴は、この起動の書き出しだけが作る)
     await evictDurableObject(stub('family-12'))
     await stub('family-12').exportNow()

@@ -5,7 +5,7 @@ import { Icon, type IconName } from '../components/Icon'
 import { InfoTip } from '../components/InfoTip'
 import { MonthBar, Screen } from '../components/Shell'
 import { useMonthParam } from '../components/useMonthParam'
-import { byDay, dayLabel, matches, rowMark, type Filter, type ListExpense, type ListResponse } from '../lib/expenseList'
+import { byDay, dayLabel, listHead, matches, rowMark, type Filter, type ListExpense, type ListResponse } from '../lib/expenseList'
 import { yen } from '../lib/format'
 import { paidFromLabel } from '../lib/paidFrom'
 import { useApiQuery } from '../lib/query'
@@ -35,7 +35,7 @@ export function List() {
   const q = useApiQuery('GET /api/expenses', { month })
   // ホームの「固定費」の行から来たら固定費で絞って始める(?filter=fixed。ほかの値は「すべて」)
   const [filter, setFilter] = useState<Filter>(() => (params.get('filter') === 'fixed' ? 'fixed' : 'all'))
-  const total = q.data?.expenses.reduce((a, e) => a + e.amount, 0) ?? null
+  const head = q.data ? listHead(q.data.amounts) : null
 
   const top = (
     <MonthBar
@@ -48,10 +48,15 @@ export function List() {
       nav={nav}
       layout="twoLine"
       aside={
-        total !== null && (
+        head !== null && (
           <span className="hsum">
-            <b className="num">{yen(total)}</b>
-            <span className="faint">固定費・特別費込み</span>
+            <span className="hvar">
+              <span className="faint">変動費</span>
+              <b className="num">{yen(head.variable)}</b>
+            </span>
+            <span className="faint">
+              特別費 <span className="num">{yen(head.extra)}</span>
+            </span>
           </span>
         )
       }

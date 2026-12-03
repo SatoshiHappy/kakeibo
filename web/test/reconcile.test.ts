@@ -217,7 +217,7 @@ describe('人の支出を消す・直す(§2.2)', () => {
         occurredOn: day(10),
         storeName: 'x',
         paymentMethod: 'rakuten_card', fromAssetId: null,
-        items: [{ name: '品物', itemCategoryId: 1, taxRate: null, baseAmount: 999, stockItemId: null, stockQuantity: null }], // 額を変えた
+        items: [{ name: '品物', itemCategoryId: 1, taxRate: null, baseAmount: 999 }], // 額を変えた
         adjustments: [],
       }),
     })

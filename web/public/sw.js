@@ -1,7 +1,7 @@
-// Service Worker。正本: docs/設計/基盤.md §2.3 の 1(画面のファイルを端末に置く)・表 SW(読み込みの答え方)・§7(在庫の通知を受け取る)
+// Service Worker。正本: docs/設計/基盤.md §2.3 の 1(画面のファイルを端末に置く)・表 SW(読み込みの答え方)・§7(通知を受け取る)
 // 本番のビルドだけで登録する(src/main.tsx)。CACHE の名前は、この名前を除いた sw.js の sha256 の頭 12 字(中身を変えたら名前も変わり、古いキャッシュは activate で消す。
 // 違えば test/version-hash.test.ts が落ちて入れる値を出す)
-const CACHE = 'kakeibo-shell-208b954c4146'
+const CACHE = 'kakeibo-shell-3b3bcd117ab1'
 const SHELL = '/' // 画面(SPA の HTML)は 1 つなので、この鍵に置く
 
 /**
@@ -176,7 +176,7 @@ self.addEventListener('message', (event) => {
   if (event.data === 'refresh-shell') event.waitUntil(fromNetwork(new Request(SHELL), storeShell).stored)
 })
 
-// 在庫の通知(データと照合 表 N の後の送り方。中身は worker/notify.ts の data)
+// 通知(ToDo の通知 = データと照合 §4.18 の送り方。中身は worker/notify.ts の data)
 self.addEventListener('push', (event) => {
   let data = {}
   try {

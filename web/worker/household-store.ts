@@ -14,7 +14,7 @@ import { z } from 'zod'
 import { buildApi } from './app'
 import { opsEntry, storeEntry } from './auth'
 import { STORE_USER_HEADER } from './http/via'
-import { deliverTodoNotices, runStockAlerts } from './notify'
+import { deliverTodoNotices } from './notify'
 import { transactOk } from './db/run'
 import { nextTodoNoticeAt } from './db/todos'
 import { runRecurring } from './recurring'
@@ -145,7 +145,7 @@ export class HouseholdStore extends DurableObject<Bindings> {
     const failures: unknown[] = []
     if (!writesFrozen(this.env)) {
       const now = new Date(scheduledTime)
-      const parts = await Promise.allSettled([runRecurring(this.env, this.#db, now), runStockAlerts(this.env, this.#db, now)])
+      const parts = await Promise.allSettled([runRecurring(this.env, this.#db, now)])
       for (const r of parts) {
         if (r.status !== 'rejected') continue
         console.error('daily_part_failed', this.#name, r.reason instanceof Error ? r.reason.message : 'unknown')

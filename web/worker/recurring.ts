@@ -11,7 +11,7 @@ import { jstDate, nowIso } from '../shared/dates'
 import { nextAfter } from './domain/recurring'
 import type { Bindings } from './types'
 
-/** 1 回の判定で作る支出の数の上限(全部の登録で合わせて)。1 つ作るのに D1 を 3 回呼ぶので、Worker の 1 回の呼び出しの上限(無料の 50 回)と在庫の通知の分を残す */
+/** 1 回の判定で作る支出の数の上限(全部の登録で合わせて)。1 つ作るのに D1 を 3 回呼ぶので、Worker の 1 回の呼び出しの上限(無料の 50 回)の分を残す */
 export const MAX_TOTAL_PER_RUN = 10
 
 export type RecurringRun = { created: number; skipped: number; failed: number }
@@ -33,7 +33,7 @@ export async function runRecurring(env: Bindings, db: Db, now: Date): Promise<Re
     try {
       result = createOne(env, db, q.r, q, now)
     } catch (e) {
-      // 1 つの登録の失敗で、ほかの登録と在庫の通知を止めない。tx ごと戻るので next_on も進んでいない(次の日にやり直す)
+      // 1 つの登録の失敗で、ほかの登録を止めない。tx ごと戻るので next_on も進んでいない(次の日にやり直す)
       console.error('recurring create failed', q.r.id, q.on, e)
       out.failed += 1
       queue.splice(queue.indexOf(q), 1)
@@ -108,8 +108,6 @@ export function createOne(env: Bindings, db: Db, r: Row, cur: { on: string; upda
         taxRate: null,
         baseAmount: r.amount,
         amount: r.amount,
-        stockItemId: null,
-        stockQuantity: null,
       }),
       ...matching,
     )

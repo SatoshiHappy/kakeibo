@@ -30,7 +30,7 @@ export type NewExpense = {
 }
 
 /**
- * 支出を作る。人の保存・未登録の支出・手数料・繰り返し入力の 4 つの出所が使う 1 つの文(列を足すときはここだけ。基盤 §8.3 の段 5)。
+ * 支出を作る。人の保存・未登録の支出・手数料・固定費入力の 4 つの出所が使う 1 つの文(列を足すときはここだけ。基盤 §8.3 の段 5)。
  * 出る資産は支払元が人の財布のときだけ持つ(表 PF。ほかは空 = 表 AS の 1 行)
  */
 export const insertExpense = write(
@@ -60,7 +60,7 @@ export const updateExpenseHead = write(
 )
 type EditedHead = { occurredOn: string; storeName: string; paymentMethod: string; fromAssetId: number | null }
 
-/** 作る tx が、同じ要求の ID(client_request_id)の入出金がもうあって断られた誤りか(送り直し・同じ日の繰り返し入力) */
+/** 作る tx が、同じ要求の ID(client_request_id)の入出金がもうあって断られた誤りか(送り直し・同じ日の固定費入力) */
 export const isDuplicateEntryRequest = (e: unknown) => e instanceof Error && e.message.includes('UNIQUE constraint failed: entries.client_request_id')
 
 /** 支出の版を進める(商品カテゴリだけ直すとき。読んだ版 = 表 VR の VR8 は、同じ tx の中で口が読んで確かめる) */

@@ -23,7 +23,6 @@ export type AiErrorKind = z.infer<typeof aiErrorKind>
 
 export const idOnly = z.strictObject({ id: int })
 export const ok = z.strictObject({ ok: z.literal(true) })
-export const moveId = z.strictObject({ moveId: int })
 
 export const codeLabel = z.strictObject({ code: z.string(), label: z.string() })
 
@@ -40,9 +39,6 @@ export const account = z.strictObject({
   hesokuri: int,
   weddingShortage: int,
 })
-/** 在庫の見込み(表 S) */
-export const forecast = z.strictObject({ paceDays: z.number(), runOutOn: isoDate, daysLeft: int })
-
 /** 予算残の積み上げの月ごとの点(§4.13。推移の画面。shared/savings.ts の SavingsMonth) */
 export const savingsMonth = z.strictObject({
   month: isoMonth,
@@ -94,15 +90,13 @@ export const expenseDetail = z.strictObject({
       taxRate,
       baseAmount: int,
       amount: int,
-      stockItemId: int.nullable(),
-      stockQuantity: int.nullable(),
     }),
   ),
   adjustments: z.array(z.strictObject({ kind: adjustmentKind, amount: int, taxRate })),
   statementRows: z.array(z.strictObject({ id: int, billingMonth: isoMonth, occurredOn: isoDate, description: z.string(), cardUser: z.string(), amount: int })),
 })
 
-/** AI が読んだレシートの中身(worker/ai/reader.ts の receiptReadSchema を保存した形)。在庫の項目を足す前に保存した行には在庫の 2 つが無い */
+/** AI が読んだレシートの中身(worker/ai/reader.ts の receiptReadSchema を保存した形) */
 export const aiRead = z.strictObject({
   storeName: z.string(),
   purchasedOn: isoDate.nullable(),
@@ -113,8 +107,6 @@ export const aiRead = z.strictObject({
       baseAmount: int,
       taxRate,
       itemCategoryId: int,
-      stockItemId: int.nullable().optional(),
-      stockQuantity: int.nullable().optional(),
     }),
   ),
   adjustments: z.array(z.strictObject({ kind: adjustmentKind, amount: int, taxRate })),

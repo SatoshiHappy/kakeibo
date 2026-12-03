@@ -1,4 +1,4 @@
-// 支払元の確かめと選択肢を、口(支出・繰り返し入力・確かめて保存の画面・外の AI の道具)で 1 つにする(表 PF)。
+// 支払元の確かめと選択肢を、口(支出・固定費入力・確かめて保存の画面・外の AI の道具)で 1 つにする(表 PF)。
 // 読む文は呼ぶ口の tx に入れて渡す(読みと判定と書きを 1 回の tx にする)
 import { assetForPaidFrom, wallets } from '../db/assets'
 import { methodForPaidFrom, selectableMethods } from '../db/payment_methods'

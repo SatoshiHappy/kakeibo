@@ -1,22 +1,24 @@
-// 在庫の通知。設計書 表 N の各行・書いてから送る・送った応答の扱い(§1.16)と、購読の口(基盤 §7)
+// 通知の送り方(§1.16。送った応答の扱い・書いてから送る)と、購読の口(基盤 §7)。送る判定は ToDo の通知(表 TN = test/todos.test.ts)。
+// 在庫の通知は 2026-12-03 に在庫の機能と一緒に消した(ToDo で代わる)ので、送り方の確かめは ToDo の通知で行う
 import { env } from 'cloudflare:workers'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { alertLine, runStockAlerts } from '../worker/notify'
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest'
+import { deliverTodoNotices } from '../worker/notify'
 import { must } from '../shared/must'
 import type { Bindings } from '../worker/types'
+import type { Res } from '../shared/contracts'
 import { accessToken, atTime, request, serveTestCerts } from './helpers'
-import { addUser, alertedAt, clearTables, withHouseholdDb, markAlerted, pushSubscriptions } from './db'
+import { addUser, clearTables, withHouseholdDb, pushSubscriptions } from './db'
 import { pushClientKeys, TEST_VAPID } from './push'
 
-const NOW = new Date('2026-11-16T00:00:00Z') // 日本時間 11-16 9:00
-const AT = '2026-11-15T00:00:00Z'
+const ADDED = '2026-12-03T01:00:00Z'
+const NOW = new Date('2026-12-03T01:00:01Z')
 let token: string
+let me: number
 const json = (method: string, body: unknown) => ({
   method,
   headers: { 'cf-access-jwt-assertion': token, 'content-type': 'application/json' },
   body: JSON.stringify(body),
 })
-let seq = 0
 
 const vapidEnv: Bindings = { ...(env as Bindings), ...TEST_VAPID }
 
@@ -25,22 +27,29 @@ async function subscribe(endpoint: string) {
   expect(res.status).toBe(200)
 }
 
-/** 品物を作る。soon = 表 S でそろそろ買う(数 0・ペースなし = S1)、ok = まだある(数 1・ペースなし = S2) */
-async function item(state: 'soon' | 'ok', opts: { alerted?: boolean; retired?: boolean } = {}) {
-  const res = await atTime(AT, () => request('/api/stock', json('POST', { name: `通知${++seq}`, notifyDays: 7, count: state === 'soon' ? 0 : 1 })))
+/** 自分に今すぐ通知する ToDo を 1 つ足す(送るのは deliverTodoNotices。足した時刻の証明で呼ぶ) */
+async function todoToMe() {
+  const res = await atTime(ADDED, async () => {
+    token = await accessToken()
+    return request('/api/todos', json('POST', { title: '牛乳', category: 'shop', dueOn: null, priority: false, notify: { to: [me], at: null } }))
+  })
+  token = await accessToken()
   expect(res.status).toBe(201)
-  const { id } = await res.json<{ id: number }>()
-  if (opts.retired) expect((await atTime(AT, () => request(`/api/stock/${id}`, json('PATCH', { retired: true })))).status).toBe(200)
-  if (opts.alerted) await markAlerted(id, AT)
-  return id
+  return (await res.json<{ id: number }>()).id
+}
+const sentOf = async (id: number) => {
+  const home = await (await request('/api/home?month=2026-12', json('GET', undefined))).json<Res<'GET /api/home'>>()
+  return home.todos.find((t) => t.id === id)?.notify?.sent
 }
 
-/** 通知の口を差し替える。送り先ごとに返す状態コード(関数なら投げる) */
+/** 通知の口を差し替える。送り先ごとに返す状態コード(関数なら投げる)。ほかの通信(ログインの証明の鍵)は前の差し替えに渡す */
 function pushService(statuses: Record<string, number | (() => never)>) {
-  const calls: { url: string; init: RequestInit }[] = []
+  const calls: string[] = []
+  const previous = must(vi.mocked(globalThis.fetch).getMockImplementation(), 'beforeEach の serveTestCerts が差し替えている')
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = input instanceof Request ? input.url : String(input)
-    calls.push({ url, init: init! })
+    if (!url.startsWith('https://push.example/')) return previous(input, init)
+    calls.push(url)
     const s = statuses[url]
     if (typeof s === 'function') return s()
     return new Response(null, { status: s ?? 201 })
@@ -53,104 +62,17 @@ beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com')
   token = await accessToken()
-  await clearTables('stock_moves', 'stock_items', 'push_subscriptions')
-})
-
-describe('表 N', () => {
-  it('N1: そろそろ買う・未送信 → alerted_at を書き、全部の購読に 1 通で送る', async () => {
-    const a = await item('soon')
-    const b = await item('soon')
-    await subscribe('https://push.example/a')
-    await subscribe('https://push.example/b')
-    const calls = pushService({})
-    const run = await withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))
-    expect(run).toMatchObject({ alerted: [a, b], sent: 2 })
-    expect(await alertedAt(a)).toBe('2026-11-16T00:00:00Z')
-    expect(calls.map((c) => c.url)).toEqual(['https://push.example/a', 'https://push.example/b'])
-    const headers = calls[0]!.init.headers as Record<string, string>
-    expect(headers['content-encoding']).toBe('aes128gcm')
-    expect(headers.authorization).toMatch(/^vapid t=.+, k=/)
-    expect(headers.ttl).toBe('86400')
-  })
-  it('N2: そろそろ買う・送信済み → 何もしない(送らない)', async () => {
-    const a = await item('soon', { alerted: true })
-    await subscribe('https://push.example/a')
-    const calls = pushService({})
-    expect(await withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))).toMatchObject({ alerted: [], cleared: [], sent: 0 })
-    expect(await alertedAt(a)).toBe(AT)
-    expect(calls).toHaveLength(0)
-  })
-  it('N3: まだある・送信済み → alerted_at を NULL に戻す(送らない)', async () => {
-    const a = await item('ok', { alerted: true })
-    await subscribe('https://push.example/a')
-    const calls = pushService({})
-    expect(await withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))).toMatchObject({ alerted: [], cleared: [a] })
-    expect(await alertedAt(a)).toBeNull()
-    expect(calls).toHaveLength(0)
-  })
-  it('N4: まだある・未送信 → 何もしない', async () => {
-    const a = await item('ok')
-    const calls = pushService({})
-    expect(await withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))).toMatchObject({ alerted: [], cleared: [] })
-    expect(await alertedAt(a)).toBeNull()
-    expect(calls).toHaveLength(0)
-  })
-  it('やめた品物は掛けない(alerted_at もそのまま)', async () => {
-    const a = await item('soon', { retired: true })
-    const b = await item('ok', { retired: true, alerted: true })
-    pushService({})
-    expect(await withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))).toMatchObject({ alerted: [], cleared: [] })
-    expect(await alertedAt(a)).toBeNull()
-    expect(await alertedAt(b)).toBe(AT)
-  })
-  it('判定が 2 回走っても 2 通にならない(書いてから送る)', async () => {
-    await item('soon')
-    await subscribe('https://push.example/a')
-    const calls = pushService({})
-    await withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))
-    await withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))
-    expect(calls).toHaveLength(1)
-  })
-  it('R3 送るのを待つ間に 2 回目の判定と購読の取り消しが入っても 2 通にならず、購読をやめた宛先を消す後の tx は失敗しない', async () => {
-    await item('soon')
-    await subscribe('https://push.example/slow')
-    let release = () => {}
-    const gate = new Promise<void>((r) => (release = r))
-    let sending = () => {}
-    const started = new Promise<void>((r) => (sending = r))
-    const pushes: string[] = []
-    // 宛先への送信だけを gate まで止める(ログインの証明の鍵の読みなど、ほかの通信は前の差し替え = serveTestCerts に渡す。
-    // spyOn は同じ spy を返すので、globalThis.fetch を取っておくと自分を呼ぶ)
-    const previous = must(vi.mocked(globalThis.fetch).getMockImplementation(), 'beforeEach の serveTestCerts が差し替えている')
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const url = input instanceof Request ? input.url : String(input)
-      if (!url.startsWith('https://push.example/')) return previous(input, init)
-      pushes.push(url)
-      sending()
-      await gate
-      return new Response(null, { status: 410 })
-    })
-    const first = withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))
-    await started
-    expect(await withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))).toMatchObject({ alerted: [], sent: 0 })
-    expect((await request('/api/push/subscriptions', json('DELETE', { endpoint: 'https://push.example/slow' }))).status).toBe(204)
-    release()
-    expect(await first).toMatchObject({ removed: 1 })
-    expect(pushes).toHaveLength(1)
-    expect(await pushSubscriptions()).toEqual([])
-  })
-  it('購読が 0 でも N1 は書く', async () => {
-    const a = await item('soon')
-    pushService({})
-    expect(await withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))).toMatchObject({ alerted: [a], sent: 0 })
-    expect(await alertedAt(a)).not.toBeNull()
-  })
+  await clearTables('todo_recipients', 'todos', 'push_subscriptions')
+  const members = (await (await request('/api/home?month=2026-12', json('GET', undefined))).json<Res<'GET /api/home'>>()).members
+  const alice = members.find((m) => m.isMe)
+  assert(alice)
+  me = alice.id
 })
 
 describe('送った応答の扱い', () => {
   it('404・410 は購読を消す。ほかの失敗と通信の失敗は記録だけで残す', async () => {
-    await item('soon')
     for (const name of ['ok', 'gone404', 'gone410', 'err500', 'throw']) await subscribe(`https://push.example/${name}`)
+    await todoToMe()
     vi.spyOn(console, 'error').mockImplementation(() => {})
     pushService({
       'https://push.example/gone404': 404,
@@ -160,13 +82,39 @@ describe('送った応答の扱い', () => {
         throw new TypeError('network')
       },
     })
-    expect(await withHouseholdDb((db) => runStockAlerts(vapidEnv, db, NOW))).toMatchObject({ sent: 1, removed: 2, failed: 2 })
+    expect(await withHouseholdDb((db) => deliverTodoNotices(vapidEnv, db, NOW))).toMatchObject({ sent: 1, removed: 2, failed: 2 })
     expect((await pushSubscriptions()).map((r) => r.endpoint)).toEqual(['https://push.example/ok', 'https://push.example/err500', 'https://push.example/throw'])
   })
-  it('VAPID の鍵が無ければ何も書かずに止める', async () => {
-    const a = await item('soon')
-    await expect(withHouseholdDb((db) => runStockAlerts({ ...vapidEnv, VAPID_PRIVATE_KEY: undefined }, db, NOW))).rejects.toThrow('vapid_not_configured')
-    expect(await alertedAt(a)).toBeNull()
+  it('VAPID の鍵が無ければ送った印を書かずに止める(書くと二度と送らない)', async () => {
+    const id = await todoToMe()
+    await expect(withHouseholdDb((db) => deliverTodoNotices({ ...vapidEnv, VAPID_PRIVATE_KEY: undefined }, db, NOW))).rejects.toThrow('vapid_not_configured')
+    expect(await sentOf(id)).toBe(false)
+  })
+  it('R3 送るのを待つ間に 2 回目の判定と購読の取り消しが入っても 2 通にならず、購読をやめた宛先を消す後の tx は失敗しない', async () => {
+    await subscribe('https://push.example/slow')
+    await todoToMe()
+    let release = () => {}
+    const gate = new Promise<void>((r) => (release = r))
+    let sending = () => {}
+    const started = new Promise<void>((r) => (sending = r))
+    const pushes: string[] = []
+    const previous = must(vi.mocked(globalThis.fetch).getMockImplementation(), 'beforeEach の serveTestCerts が差し替えている')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input)
+      if (!url.startsWith('https://push.example/')) return previous(input, init)
+      pushes.push(url)
+      sending()
+      await gate
+      return new Response(null, { status: 410 })
+    })
+    const first = withHouseholdDb((db) => deliverTodoNotices(vapidEnv, db, NOW))
+    await started
+    expect(await withHouseholdDb((db) => deliverTodoNotices(vapidEnv, db, NOW))).toMatchObject({ notified: [], sent: 0 })
+    expect((await request('/api/push/subscriptions', json('DELETE', { endpoint: 'https://push.example/slow' }))).status).toBe(204)
+    release()
+    expect(await first).toMatchObject({ removed: 1 })
+    expect(pushes).toHaveLength(1)
+    expect(await pushSubscriptions()).toEqual([])
   })
 })
 
@@ -195,16 +143,3 @@ describe('購読の口', () => {
   })
 })
 
-describe('通知の本文の 1 行(画面の文言と同じ)', () => {
-  const item = (daysLeft: number | null) =>
-    ({
-      name: '洗剤',
-      status: { state: 'soon', forecast: daysLeft === null ? null : { paceDays: 10, runOutOn: '2026-11-20', daysLeft } },
-    }) as unknown as Parameters<typeof alertLine>[0]
-  it('あと 0 日・1 日はそのまま、過ぎた(-1)は「なくなる日を過ぎた」、予測なしは「残り 0」', () => {
-    expect(alertLine(item(1))).toBe('洗剤(あと1日)')
-    expect(alertLine(item(0))).toBe('洗剤(あと0日)')
-    expect(alertLine(item(-1))).toBe('洗剤(なくなる日を過ぎた)')
-    expect(alertLine(item(null))).toBe('洗剤(残り 0)')
-  })
-})

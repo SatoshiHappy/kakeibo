@@ -16,7 +16,6 @@ import { statements } from './routes/statements'
 import { push } from './routes/push'
 import { recurring } from './routes/recurring'
 import { contributions } from './routes/contributions'
-import { stock } from './routes/stock'
 import { todos } from './routes/todos'
 import { ops } from './routes/ops'
 import type { AppEnv } from './types'
@@ -74,7 +73,6 @@ export function buildApi(entry: MiddlewareHandler<AppEnv>, opts: { frozen: (env:
   app.route('/expenses', expenses)
   app.route('/statements', statements)
   app.route('/review', review)
-  app.route('/stock', stock)
   app.route('/push', push)
   app.route('/recurring', recurring)
   app.route('/contributions', contributions)

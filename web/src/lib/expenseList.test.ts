@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { byDay, dayLabel, matches, rowMark, type ListExpense, type ListResponse } from './expenseList'
+import { byDay, dayLabel, listHead, matches, rowMark, type ListExpense, type ListResponse } from './expenseList'
 
 const methods = [
   { code: 'rakuten_card', label: '楽天カード', statementExpected: true },
@@ -60,6 +60,7 @@ describe('表 W 一覧の行の印', () => {
 describe('絞り込み', () => {
   const data: ListResponse = {
     wallets: [],
+    amounts: [],
     expenses: [],
     itemCategories: [
       { id: 1, name: '食費', kind: 'variable', retired: false, systemRole: null },
@@ -87,5 +88,15 @@ describe('日ごとのまとめ', () => {
       ['2026-11-14', 7, 1],
     ])
     expect(dayLabel('2026-11-15')).toBe('11月15日(日)')
+  })
+})
+
+describe('一覧の右上(変動費と特別費)', () => {
+  const a = (id: number, kind: string, amount: number, budget: number | null = null) => ({ itemCategoryId: id, name: `c${id}`, kind, amount, budget })
+  it('変動費はホームの合計と同じ(予算のある・無い変動費の和)。特別費は特別費の種類の和。固定費・へそくりからは数えない', () => {
+    expect(listHead([a(1, 'variable', 1200, 5000), a(2, 'variable', 300), a(3, 'fixed', 85000), a(4, 'extra', 32000), a(5, 'savings', 900)])).toEqual({ variable: 1500, extra: 32000 })
+  })
+  it('支出の無い月はどちらも 0(特別費 ¥0 も出す)', () => {
+    expect(listHead([])).toEqual({ variable: 0, extra: 0 })
   })
 })

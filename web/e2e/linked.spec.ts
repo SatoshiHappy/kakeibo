@@ -24,7 +24,7 @@ test('同じ日・同じ額で自動で紐づけられた明細を、直す画�
       occurredOn: used.toISOString().slice(0, 10),
       storeName: 'E2E 紐づけ外し',
       paymentMethod: 'rakuten_card',
-      items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: amount, stockItemId: null, stockQuantity: null }],
+      items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: amount }],
       adjustments: [],
     },
   })

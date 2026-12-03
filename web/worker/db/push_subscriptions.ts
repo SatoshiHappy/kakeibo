@@ -1,7 +1,5 @@
 // 通知の宛先(push_subscriptions)。正本: docs/設計/データと照合.md §1.16、基盤 §7
-import { z } from 'zod'
-import { int, text } from './columns'
-import { read, write } from './run'
+import { write } from './run'
 
 /** 購読を登録する。同じ送り先なら鍵と利用者を書き換える(端末の登録し直し) */
 export const upsertSubscription = write(
@@ -11,10 +9,5 @@ export const upsertSubscription = write(
 )
 
 export const deleteSubscriptionByEndpoint = write('DELETE FROM push_subscriptions WHERE endpoint = ?', (endpoint: string) => [endpoint])
-
-export const listSubscriptions = read(
-  'SELECT id, endpoint, p256dh, auth FROM push_subscriptions ORDER BY id',
-  z.strictObject({ id: int, endpoint: text, p256dh: text, auth: text }),
-)
 
 export const deleteSubscription = write('DELETE FROM push_subscriptions WHERE id = ?', (id: number) => [id])

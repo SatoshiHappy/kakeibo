@@ -27,7 +27,7 @@ async function counted(path: string, init: RequestInit) {
 const get = (path: string) => counted(path, { headers: auth() })
 const send = (method: string, path: string, body?: unknown) => counted(path, body === undefined ? { method, headers: auth() } : json(method, body))
 let seq = 0
-/** 繰り返し入力を 1 つ登録して id と版を返す(準備) */
+/** 固定費入力を 1 つ登録して id と版を返す(準備) */
 async function newRecurring() {
   const res = await request('/api/recurring', json('POST', { ...RECURRING, clientRequestId: `tx-count-${++seq}` }))
   const { id } = await res.json<{ id: number }>()
@@ -47,10 +47,6 @@ async function myContribution() {
 const expenseBody = (clientRequestId: string) => ({ clientRequestId, receiptId: null, occurredOn: '2026-11-10', storeName: '店', paymentMethod: 'rakuten_card', fromAssetId: null, items: [{ name: 'a', itemCategoryId: 1, taxRate: null, baseAmount: 300 }], adjustments: [] })
 async function newExpense() {
   return (await (await request('/api/expenses', json('POST', expenseBody(`tx-count-e-${++seq}`)))).json<{ id: number }>()).id
-}
-/** 在庫の品物を 1 つ作って id を返す(準備) */
-async function newStock(count = 2) {
-  return (await (await request('/api/stock', json('POST', { name: `tx-count-s-${++seq}`, count }))).json<{ id: number }>()).id
 }
 /** ToDo を 1 つ作って id を返す(準備。通知しない) */
 async function newTodo() {
@@ -104,7 +100,7 @@ const EXPECTED: Record<ContractKey, Expected> = {
       const id = await newExpense()
       const { updatedAt } = await (await request(`/api/expenses/${id}`, { headers: auth() })).json<{ updatedAt: string }>()
       const { clientRequestId: _key, receiptId: _receipt, ...content } = expenseBody('')
-      const items = content.items.map((i) => ({ ...i, stockItemId: null, stockQuantity: null }))
+      const items = content.items.map((i) => ({ ...i }))
       return send('PUT', `/api/expenses/${id}`, { ...content, items, storeName: '直した店', baseUpdatedAt: updatedAt })
     },
   },
@@ -140,19 +136,7 @@ const EXPECTED: Record<ContractKey, Expected> = {
   'GET /api/summary': { body: 1, call: () => get('/api/summary?month=2026-11') },
   'GET /api/summary/totals': { body: 1, call: () => get('/api/summary/totals') },
   'GET /api/summary/trend': { body: 1, call: () => get('/api/summary/trend?from=2026-01&to=2026-11') },
-  'GET /api/stock': { body: 1, call: () => get('/api/stock') },
-  'POST /api/stock': { body: 1, call: () => send('POST', '/api/stock', { name: `tx-count-s-${++seq}`, count: 1 }) },
-  'PATCH /api/stock/:id': { body: 1, call: async () => send('PATCH', `/api/stock/${await newStock()}`, { notifyDays: 3 }) },
-  'POST /api/stock/:id/use': { body: 1, call: async () => send('POST', `/api/stock/${await newStock()}/use`) },
-  'POST /api/stock/:id/count': { body: 1, call: async () => send('POST', `/api/stock/${await newStock()}/count`, { count: 5 }) },
-  'DELETE /api/stock/:id/moves/:moveId': {
-    body: 1,
-    call: async () => {
-      const id = await newStock()
-      const { moveId } = await (await request(`/api/stock/${id}/use`, json('POST', {}))).json<{ moveId: number }>()
-      return send('DELETE', `/api/stock/${id}/moves/${moveId}`)
-    },
-  },
+
   'GET /api/push/key': { body: 0, call: () => get('/api/push/key') },
   'PUT /api/push/subscriptions': { body: 1, call: () => send('PUT', '/api/push/subscriptions', SUBSCRIPTION) },
   'DELETE /api/push/subscriptions': { body: 1, call: () => send('DELETE', '/api/push/subscriptions', { endpoint: SUBSCRIPTION.endpoint }) },
@@ -270,7 +254,7 @@ describe('起きない表 VR・表 U・表 EH の行(本体の tx が 1 回)', (
   it('VR4 VR5 支出を消す口が読んでから書くまでに、ほかの要求が直す・消すことは起きない(表 EH の EH2・EH3 も)', () => once('DELETE /api/expenses/:id'))
   it('VR10 VR11 商品カテゴリだけ直す口が読んでから書くまでに、ほかの要求が直す・消すことは起きない(表 EH の EH8・EH9 も)', () => once('PATCH /api/expenses/:id/items/:position'))
   it('EH5 EH6 支出を直す口が読んでから書くまでに、ほかの要求が直す・消すことは起きない', () => once('PUT /api/expenses/:id'))
-  it('VR15 繰り返し入力を直す口が読んでから書くまでに、ほかの要求が直す・止めることは起きない', () => once('PUT /api/recurring/:id'))
+  it('VR15 固定費入力を直す口が読んでから書くまでに、ほかの要求が直す・止めることは起きない', () => once('PUT /api/recurring/:id'))
   it('VR27 予算の口が商品カテゴリを読んでから書くまでに、やめる・種類を変えることは起きない', () => once('PUT /api/budgets'))
   it('VR17 紐づける口が明細データを読んでから書くまでに、紐づけ先が変わることは起きない', () => once('POST /api/review/link'))
   it('VR18 紐づける口が支出を読んでから書くまでに、支出が消されることは起きない', () => once('POST /api/review/link'))
@@ -278,11 +262,10 @@ describe('起きない表 VR・表 U・表 EH の行(本体の tx が 1 回)', (
     once('POST /api/review/reject')
     once('POST /api/review/none')
   })
-  it('U10 入れ直しの書く文が 0 行になった後、読み直すまでに品物が戻されることは起きない(表 U)', () => once('POST /api/stock/:id/count'))
 })
 
-// Cron が呼ぶ毎日の判定の繰り返し入力(基盤 §9.2 の確かめ方 1。在庫の通知は R3 で数えない)
-describe('毎日の判定の繰り返し入力の tx の回数', () => {
+// Cron が呼ぶ毎日の判定の固定費入力(基盤 §9.2 の確かめ方 1)
+describe('毎日の判定の固定費入力の tx の回数', () => {
   it('VR21 VR22 VR23 期日を読む tx の後、登録 1 つを作るのは tx 1 回(突き合わせを含む)。自動の紐づけが読んだ後の変化で断られることは起きない', async () => {
     await seedRecurring({ day: 27, nextOn: '2026-10-27', key: `tx-count-q-${++seq}` })
     const before = txStartedForTest()

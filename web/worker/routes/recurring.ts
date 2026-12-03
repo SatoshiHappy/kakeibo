@@ -83,7 +83,7 @@ recurring.put('/:id{[0-9]+}', async (c) => {
     if (!row || row.ended_at !== null) return t.refuse('not_found') // 表 VR の VR13
     // 開いた後にほかの人が直した・毎日の判定が作って次に作る日を進めた(VR14)
     if (row.updated_at !== b.baseUpdatedAt) return t.refuse('changed')
-    // 今の組(表 PF の 5)。支出の繰り返し入力は決済方法を必ず持つ(CHECK)
+    // 今の組(表 PF の 5)。支出の固定費入力は決済方法を必ず持つ(CHECK)
     const refused = refusal(t, b, { paymentMethod: row.payment_method ?? '', fromAssetId: row.from_asset_id, nextOn: row.next_on }, today)
     if (refused) return refused
     t.run(updateRecurring(id, b, now))

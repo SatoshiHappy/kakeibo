@@ -9,8 +9,6 @@ export type ItemInput = {
   itemCategoryId: number
   taxRate: number | null
   baseAmount: number
-  stockItemId: number | null
-  stockQuantity: number | null
 }
 
 /** 支出(鍵 expenseKey)に入れる商品。amount は配った後の額 */
@@ -43,8 +41,8 @@ const ESTIMATED_CATEGORY = `COALESCE(
  * 支出が無ければ entry_id の NOT NULL で tx ごと断る(直す間にほかの端末が支出を消したとき。口は changed で返す)
  */
 export const insertItem = write(
-  `INSERT INTO items (entry_id, position, name, category_id, tax_rate, base_amount, amount, stock_item_id, stock_quantity)
-   VALUES (${ENTRY_BY_KEY}, ?, ?, COALESCE(?, ${ESTIMATED_CATEGORY}), ?, ?, ?, ?, ?)`,
+  `INSERT INTO items (entry_id, position, name, category_id, tax_rate, base_amount, amount)
+   VALUES (${ENTRY_BY_KEY}, ?, ?, COALESCE(?, ${ESTIMATED_CATEGORY}), ?, ?, ?)`,
   (expenseKey: string, it: NewItem) => [
     expenseKey,
     it.position,
@@ -54,14 +52,12 @@ export const insertItem = write(
     it.taxRate,
     it.baseAmount,
     it.amount,
-    it.stockItemId,
-    it.stockQuantity,
   ],
 )
 
 /** 支出 1 件の商品(詳しい形) */
 export const itemsOfExpense = read(
-  'SELECT position, name, category_id, tax_rate, base_amount, amount, stock_item_id, stock_quantity FROM items WHERE entry_id = ? ORDER BY position',
+  'SELECT position, name, category_id, tax_rate, base_amount, amount FROM items WHERE entry_id = ? ORDER BY position',
   z.strictObject({
     position: int,
     name: textOrNull,
@@ -69,16 +65,14 @@ export const itemsOfExpense = read(
     tax_rate: intOrNull,
     base_amount: int,
     amount: int,
-    stock_item_id: intOrNull,
-    stock_quantity: intOrNull,
   }),
   (expenseId: number) => [expenseId],
 )
 
-/** 支出に今付いている商品カテゴリと品物 */
+/** 支出に今付いている商品カテゴリ */
 export const itemRefsOfExpense = read(
-  'SELECT category_id, stock_item_id FROM items WHERE entry_id = ?',
-  z.strictObject({ category_id: int, stock_item_id: intOrNull }),
+  'SELECT category_id FROM items WHERE entry_id = ?',
+  z.strictObject({ category_id: int }),
   (expenseId: number) => [expenseId],
 )
 

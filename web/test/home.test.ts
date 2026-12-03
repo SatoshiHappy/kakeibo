@@ -4,7 +4,7 @@ import type { SavingsMonth } from '../shared/savings'
 import { savings as savingsSummary } from '../worker/domain/savings'
 import { dateIn } from '../worker/domain/recurring'
 import { addMonths, jstDate } from '../shared/dates'
-import { accessToken, atTime, request, serveTestCerts, statementCsv, uploadReceipt } from './helpers'
+import { accessToken, request, serveTestCerts, statementCsv, uploadReceipt } from './helpers'
 import { contracts } from '../shared/contracts'
 import { addUser, clearTables, seedNonExpense, statementRowsInDb } from './db'
 
@@ -22,7 +22,6 @@ type Home = {
   itemCategories: { itemCategoryId: number; kind: string; amount: number; budget: number | null }[]
   draftCount: number
   reviewCount: number
-  stockSoon: { id: number; name: string; quantity: number; forecast: { daysLeft: number } | null }[]
   account: unknown
 }
 const home = async (month: string) => (await (await get(`/api/home?month=${month}`)).json<Home>())
@@ -31,7 +30,7 @@ beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com')
   token = await accessToken()
-  await clearTables('entries', 'statement_rows', 'statement_imports', 'receipt_images', 'receipts', 'stock_moves', 'stock_items', 'budgets')
+  await clearTables('entries', 'statement_rows', 'statement_imports', 'receipt_images', 'receipts', 'budgets')
 })
 
 async function expense(occurredOn: string, itemCategoryId: number, amount: number, paymentMethod = 'household_other') {
@@ -75,24 +74,6 @@ describe('ホームの口', () => {
     const review = await (await get('/api/review')).json<{ items: unknown[] }>()
     expect(review.items).toHaveLength(1)
     expect((await home('2026-11')).reviewCount).toBe(1)
-  })
-  it('そろそろ買うの品物だけを、予測なし(残り 0)を先に、あと何日の少ない順で返す', async () => {
-    const reg = async (name: string, count: number) =>
-      (await (await request('/api/stock', json('POST', { name, count }))).json<{ id: number }>()).id
-    const empty = await reg('紙', 0) // S1
-    const plenty = await reg('洗剤', 5) // S2(まだある)
-    // ラップ: 2 日前と 12 日前に使った → ペース 10 日・なくなる日は 2 日前 + 10 日 → あと 8 日(既定の 7 日より後)
-    // 知らせる日数を 30 にして、そろそろ買うに入れる
-    const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z')
-    // 13 日前に 2 個で入れ、2 回使って残り 0(口は数が 1 以上のときだけ「使った」を受ける)
-    const paced = await atTime(day(13), () => reg('ラップ', 2))
-    for (const n of [12, 2]) expect((await atTime(day(n), () => request(`/api/stock/${paced}/use`, json('POST', {})))).status).toBe(201)
-    await request(`/api/stock/${paced}`, json('PATCH', { notifyDays: 30 }))
-    const soon = (await home('2026-11')).stockSoon
-    expect(soon.map((s) => s.id)).toEqual([empty, paced])
-    expect(soon[0]).toMatchObject({ name: '紙', quantity: 0, forecast: null })
-    expect(soon[1]!.forecast).toMatchObject({ paceDays: 10 })
-    expect(soon.map((s) => s.id)).not.toContain(plenty)
   })
 })
 
@@ -351,7 +332,6 @@ describe('収入・資金移動を入れても支出の読みは変わらない(
       'GET /api/summary': [`/api/summary?month=${thisMonth}`, `/api/summary?month=${shift(-1)}`],
       'GET /api/summary/totals': ['/api/summary/totals', `/api/summary/totals?year=${thisMonth.slice(0, 4)}`],
       'GET /api/summary/trend': [`/api/summary/trend?from=${shift(-1)}&to=${thisMonth}`],
-      'GET /api/stock': ['/api/stock'],
       'GET /api/push/key': ['/api/push/key'],
       'GET /api/recurring': ['/api/recurring'],
       'GET /api/contributions': ['/api/contributions'],

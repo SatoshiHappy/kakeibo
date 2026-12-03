@@ -27,7 +27,7 @@ async function once(browser: Browser) {
   }
   const first = await measure()
   // 応答を端末(IndexedDB の kakeibo-query)に残し終えるのを待つ(残る前に開き直すと、2 回目も網を待って測るものが変わる)
-  await waitPersisted(page, HOME_RESPONSE.stockSoon[0]!.name)
+  await waitPersisted(page, HOME_RESPONSE.todos[2]!.title)
   const second = await measure()
   // 2 回目の裏の取り直しが遅らせた応答を待っている間に閉じるので、その応答の失敗は捨てる
   await context.unrouteAll({ behavior: 'ignoreErrors' })

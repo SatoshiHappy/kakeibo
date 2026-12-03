@@ -1,10 +1,10 @@
-// 繰り返し入力の登録(recurring_entries)。正本: docs/設計/データと照合.md §1.17・表 Q
+// 固定費入力の登録(recurring_entries)。正本: docs/設計/データと照合.md §1.17・表 Q
 import { z } from 'zod'
 import { int, intOrNull, text, textOrNull } from './columns'
 import { BUMP_VERSION_SQL } from './parts'
 import { read, write } from './run'
 
-/** 止めていない支出の登録の一覧(今の画面が扱うのは支出の繰り返し入力だけ) */
+/** 止めていない支出の登録の一覧(今の画面が扱うのは支出の固定費入力だけ) */
 export const activeRecurring = read(
   `SELECT id, name, category_id, amount, payment_method, from_asset_id, day_of_month, next_on, updated_at
    FROM recurring_entries WHERE kind = 'expense' AND ended_at IS NULL ORDER BY day_of_month, id`,
@@ -17,7 +17,7 @@ export const recurringIdByRequest = read('SELECT id FROM recurring_entries WHERE
 
 type RecurringContent = { name: string; itemCategoryId: number; amount: number; paymentMethod: string; fromAssetId: number | null; dayOfMonth: number }
 
-/** 支出の繰り返し入力を登録する */
+/** 支出の固定費入力を登録する */
 export const insertRecurring = write(
   `INSERT INTO recurring_entries (client_request_id, kind, name, category_id, amount, payment_method, from_asset_id, day_of_month, next_on, created_by, created_at, updated_at)
    VALUES (?, 'expense', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

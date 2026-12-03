@@ -33,7 +33,7 @@ function errorText(e: unknown) {
   if (e.code === 'budget_not_variable') return 'この商品カテゴリは予算を持たない種類になったので、予算を入れられません。読み直してください。'
   if (e.code === 'retired_item_category') return 'この商品カテゴリはやめているので、予算を入れられません。読み直しました。'
   if (e.code === 'changed') return '商品カテゴリが開いた後に変わりました(やめた・種類を変えたなど)。読み直したので、確かめてください。'
-  if (e.code === 'used_by_recurring') return '繰り返し入力がこの商品カテゴリを使っています。先に設定の「繰り返し入力」で止めるか、商品カテゴリを変えてください。'
+  if (e.code === 'used_by_recurring') return '固定費入力がこの商品カテゴリを使っています。先に設定の「固定費入力」で止めるか、商品カテゴリを変えてください。'
   return '保存できませんでした。もう一度入れてください。'
 }
 

@@ -18,20 +18,12 @@ import { checkPaidFrom, paidFromCheckReads } from '../services/paidFrom'
 import { WALLET } from '../domain/paidFrom'
 import { markFirstSaved } from '../db/receipts'
 import { insertHistory } from '../db/entry_history'
+import { itemCategoryAmounts } from '../services/itemCategories'
 import { historyBy } from '../http/via'
 import { itemCategoriesWithRole, expensesInMonth, itemCategoriesInMonth, receiptForSave } from '../db/reads/expenses'
 import { ok, transact, transactOk, type Tx } from '../db/run'
-import { stockRetirements } from '../db/stock_items'
 import { expenseDetail, presentRow } from '../services/expenses'
 import { must } from '../../shared/must'
-
-// 新しく付ける品物はやめていないものだけ。直すときは、直す前に付いていた品物ならやめていても付けられる(商品カテゴリと同じ。§1.6)
-function validStockItemIds(t: Tx, ids: (number | null)[], allowRetired: Set<number>) {
-  const wanted = ids.filter((id): id is number => id !== null)
-  if (wanted.length === 0) return true
-  const usable = new Set(t.all(stockRetirements()).filter((r) => r.retired_at === null || allowRetired.has(r.id)).map((r) => r.id))
-  return wanted.every((id) => usable.has(id))
-}
 
 function validItemCategoryIds(t: Tx, ids: number[], allowRetired: Set<number>) {
   const usable = new Set(t.all(itemCategoryRetirements()).filter((r) => r.retired_at === null || allowRetired.has(r.id)).map((r) => r.id))
@@ -71,9 +63,10 @@ expenses.get('/', async (c) => {
   const m = month.safeParse(c.req.query('month'))
   if (!m.success) return c.json({ error: 'invalid_month' }, 400)
   // 一覧の画面(データと照合 §4.8)が 1 回で出せるよう、各商品の商品カテゴリの並び・商品カテゴリ・決済方法を添える
-  const [rows, items, itemCategories, methods, walletRows] = transactOk(c.var.db, (t) =>
+  const [[rows, items, itemCategories, methods, walletRows], amounts] = transactOk(c.var.db, (t) => [
     t.run(expensesInMonth(m.data), itemCategoriesInMonth(m.data), itemCategoriesWithRole(), methodsWithStatementExpected(), wallets()),
-  )
+    itemCategoryAmounts(t, { start: `${m.data}-01`, months: 1 }, m.data),
+  ] as const)
   const catIds = new Map<number, number[]>()
   for (const i of items) {
     const list = catIds.get(i.entry_id) ?? []
@@ -85,6 +78,7 @@ expenses.get('/', async (c) => {
     itemCategories: itemCategories.map((r) => ({ id: r.id, name: r.name, kind: r.kind, retired: r.retired === 1, systemRole: r.systemRole })),
     paymentMethods: methods.map((r) => ({ code: r.code, label: r.label, statementExpected: r.statement_expected === 1 })),
     wallets: walletRows.map((w) => ({ id: w.id, name: w.name })),
+    amounts,
   })
 })
 
@@ -99,7 +93,6 @@ const STATUS = {
   not_found: 404,
   receipt_not_found: 404,
   invalid_item_category: 400,
-  invalid_stock_item: 400,
   invalid_payment_method: 400,
   images_not_stored: 409,
   receipt_already_saved: 409,
@@ -129,7 +122,6 @@ expenses.post('/', async (c) => {
     // 画面はこの版で今の入力を直す(PUT)ので、作った後にほかの人が直していれば 409 changed で断られる(§4.7)
     if (existing) return ok<Created>({ id: existing.id, reused: { updatedAt: existing.created_at } })
     if (!validItemCategoryIds(t, body.items.map((i) => i.itemCategoryId), new Set())) return t.refuse('invalid_item_category')
-    if (!validStockItemIds(t, body.items.map((i) => i.stockItemId), new Set())) return t.refuse('invalid_stock_item')
     if (body.receiptId !== null) {
       const receipt = t.first(receiptForSave(body.receiptId))
       if (!receipt) return t.refuse('receipt_not_found')
@@ -193,8 +185,6 @@ expenses.put('/:id{[0-9]+}', async (c) => {
     const current = t.all(itemRefsOfExpense(id))
     const keep = new Set(current.map((x) => x.category_id)) // やめた商品カテゴリでも、すでに付いている商品はそのまま直せる
     if (!validItemCategoryIds(t, body.items.map((i) => i.itemCategoryId), keep)) return t.refuse('invalid_item_category')
-    const keepStock = new Set(current.flatMap((x) => (x.stock_item_id === null ? [] : [x.stock_item_id]))) // 品物も商品カテゴリと同じ
-    if (!validStockItemIds(t, body.items.map((i) => i.stockItemId), keepStock)) return t.refuse('invalid_stock_item')
     if (!dist) return t.refuse('no_distribution_target')
     const paid = checkPaidFrom(body, t.run(...paidFromCheckReads(body)), { paymentMethod: row.payment_method, fromAssetId: row.from_asset_id })
     if (paid === null) return t.refuse('invalid_payment_method')

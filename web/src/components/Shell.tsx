@@ -11,7 +11,7 @@ import { openCamera } from '../lib/camera'
 import { Icon, type IconName } from './Icon'
 import type { MonthNav } from './useMonthParam'
 
-// 5 つ目の「設定」に、たまに使う機能と設定をしまう(基盤 §2.2。2026-11-17 ユーザーがモックの案 10 を採用。在庫は 2026-11-25 に設定へ移し、振込を置いた)
+// 5 つ目の「設定」に、たまに使う機能と設定をしまう(基盤 §2.2。2026-11-17 ユーザーがモックの案 10 を採用。在庫は 2026-11-25 に設定へ移し、振込を置いた。在庫は 2026-12-03 に消した = ToDo で代わる)
 // 「撮る」は押すとすぐカメラを開き、撮る画面へ移る(lib/camera.ts。閉じれば撮る画面 = 下書き・手入力・写真から選ぶがある)
 const TABS: { to: string; icon: IconName; label: string; onClick?: () => void }[] = [
   { to: '/', icon: 'home', label: 'ホーム' },

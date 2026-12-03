@@ -1,4 +1,4 @@
-// 毎日の判定(基盤の表 DJ): Worker の scheduled が世帯の今の DO の runDaily を呼び、DO が判定の部分(繰り返し入力・在庫の通知)と書き出しを流す
+// 毎日の判定(基盤の表 DJ): Worker の scheduled が世帯の今の DO の runDaily を呼び、DO が判定の部分(固定費入力)と書き出しを流す
 import { env } from 'cloudflare:test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CURRENT_STORES } from '../worker/domain/store'
@@ -8,7 +8,6 @@ import type { Bindings } from '../worker/types'
 import { accessToken, atTime, request, serveTestCerts } from './helpers'
 import { addUser, clearTables } from './db'
 import { withStoreEnv } from './store-db'
-import { TEST_VAPID } from './push'
 
 const bindings = env as unknown as Bindings
 const FAMILY = 'alice@example.com'
@@ -16,8 +15,6 @@ const LATEST = `backups/${CURRENT_STORES.family}/latest.json`
 const AT = Date.parse('2026-11-20T00:00:00Z')
 let seq = 0
 
-/** 在庫の通知が通る VAPID の鍵(無ければ在庫の通知の部分が投げる = vapid_not_configured) */
-const vapid: Partial<Bindings> = TEST_VAPID
 /** put だけを差し替えた運用のバケット(ほかのメソッドは本物。束縛はスプレッドで写すとメソッドが落ちる) */
 const opsWithPut = (put: R2Bucket['put']) =>
   new Proxy(bindings.OPS, {
@@ -32,7 +29,7 @@ const failingOps = opsWithPut(() => Promise.reject(new Error('ops_down')))
 
 const family = () => storeStub(bindings, CURRENT_STORES.family)
 const headers = async () => ({ 'cf-access-jwt-assertion': await accessToken({ email: FAMILY }), 'content-type': 'application/json' })
-/** その日に作る繰り返し入力を 1 つ登録する */
+/** その日に作る固定費入力を 1 つ登録する */
 async function registerDue() {
   const body = { clientRequestId: `dj-${++seq}`, name: '家賃', itemCategoryId: 4, amount: 50000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 20 }
   const res = await atTime('2026-11-20T00:00:00Z', async () => request('/api/recurring', { method: 'POST', headers: await headers(), body: JSON.stringify(body) }))
@@ -42,20 +39,23 @@ const made = async () => (await (await request('/api/expenses?month=2026-11', { 
 /** 書き出しを置いたか(前の latest.json を消してから確かめる) */
 const exported = async () => (await env.OPS.head(LATEST)) !== null
 /** runDaily の誤り(通れば null)。RPC の Promise は await で受ける(expect の rejects に渡すと受けきれない = household-store.test.ts の bootFails と同じ) */
-async function runDailyOf(stub: { runDaily(at: number): Promise<void> }): Promise<unknown> {
+async function runDailyOf(stub: { runDaily(at: number): Promise<void> }, at = AT): Promise<unknown> {
   try {
-    await stub.runDaily(AT)
+    await stub.runDaily(at)
     return null
   } catch (e) {
     return e
   }
 }
 const daily = () => runDailyOf(family())
+/** 判定の部分(固定費入力)が投げる回: 時刻が読めない(jstDate が RangeError を投げる。Worker の scheduled からは来ない値で、部分が投げた時の流れだけを確かめる) */
+const dailyPartThrows = () => runDailyOf(family(), Number.NaN)
+const PART_ERROR = { name: 'RangeError' }
 
 beforeEach(async () => {
   serveTestCerts()
   await addUser(FAMILY)
-  await clearTables('entries', 'recurring_entries', 'stock_items')
+  await clearTables('entries', 'recurring_entries')
   await registerDue()
   await env.OPS.delete(LATEST)
 })
@@ -84,33 +84,33 @@ describe('表 DJ 毎日の判定', () => {
   })
 
   it('DJ4 凍結中 → 判定を流さず、書き出す', async () => {
-    expect(await withStoreEnv({ WRITES_FROZEN: '1', ...vapid }, daily)).toBeNull()
+    expect(await withStoreEnv({ WRITES_FROZEN: '1' }, daily)).toBeNull()
     expect(await made()).toBe(0)
     expect(await exported()).toBe(true)
   })
   it('DJ5 凍結中で書き出しが投げた → 書き出しの誤りを投げる', async () => {
-    expect(await withStoreEnv({ WRITES_FROZEN: '1', ...vapid, OPS: failingOps }, daily)).toMatchObject({ message: expect.stringContaining('ops_down') })
+    expect(await withStoreEnv({ WRITES_FROZEN: '1', OPS: failingOps }, daily)).toMatchObject({ message: expect.stringContaining('ops_down') })
     expect(await made()).toBe(0)
   })
-  it('DJ7 凍結でなく判定が全部通った → 繰り返し入力を作り、書き出す', async () => {
-    expect(await withStoreEnv(vapid, daily)).toBeNull()
+  it('DJ7 凍結でなく判定が全部通った → 固定費入力を作り、書き出す', async () => {
+    expect(await withStoreEnv({}, daily)).toBeNull()
     expect(await made()).toBe(1)
     expect(await exported()).toBe(true)
   })
-  it('DJ8 判定が全部通り、書き出しが投げた → 書き出しの誤りを投げる(作った繰り返し入力は残る)', async () => {
-    expect(await withStoreEnv({ ...vapid, OPS: failingOps }, daily)).toMatchObject({ message: expect.stringContaining('ops_down') })
+  it('DJ8 判定が全部通り、書き出しが投げた → 書き出しの誤りを投げる(作った固定費入力は残る)', async () => {
+    expect(await withStoreEnv({ OPS: failingOps }, daily)).toMatchObject({ message: expect.stringContaining('ops_down') })
     expect(await made()).toBe(1)
   })
-  it('DJ10 判定の部分が投げた(VAPID の鍵が無い)→ 残りの部分と書き出しを流し、部分の誤りを投げる', async () => {
+  it('DJ10 判定の部分が投げた → 書き出しを流し、部分の誤りを投げる', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    expect(await withStoreEnv({ VAPID_PRIVATE_KEY: undefined }, daily)).toMatchObject({ message: 'vapid_not_configured' })
-    expect(await made()).toBe(1)
+    expect(await dailyPartThrows()).toMatchObject(PART_ERROR)
+    expect(await made()).toBe(0)
     expect(await exported()).toBe(true)
   })
   it('DJ11 判定の部分も書き出しも投げた → 書き出しの誤りを投げる', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    expect(await withStoreEnv({ VAPID_PRIVATE_KEY: undefined, OPS: failingOps }, daily)).toMatchObject({ message: expect.stringContaining('ops_down') })
-    expect(await made()).toBe(1)
+    expect(await withStoreEnv({ OPS: failingOps }, dailyPartThrows)).toMatchObject({ message: expect.stringContaining('ops_down') })
+    expect(await made()).toBe(0)
   })
 
   describe('運用の操作を流している最中(書き出しが止まっている間)', () => {
@@ -122,12 +122,12 @@ describe('表 DJ 毎日の判定', () => {
       return { ops, release }
     }
     /** 運用の操作(exportNow)を流している最中に runDaily を呼び、書き出さずに daily_export_busy を記録したかと、runDaily の誤りを返す */
-    async function busyCase(vars: Partial<Bindings>) {
+    async function busyCase(vars: Partial<Bindings>, run = daily) {
       const log = vi.spyOn(console, 'error').mockImplementation(() => {})
       const { ops, release } = stalledOps()
       const result = await withStoreEnv({ ...vars, OPS: ops }, async () => {
         const running = family().exportNow()
-        const r = await daily()
+        const r = await run()
         release()
         await running
         return r
@@ -136,16 +136,16 @@ describe('表 DJ 毎日の判定', () => {
       return result
     }
     it('DJ3 凍結中 → 書き出さずに daily_export_busy を記録する', async () => {
-      expect(await busyCase({ WRITES_FROZEN: '1', ...vapid })).toBeNull()
+      expect(await busyCase({ WRITES_FROZEN: '1' })).toBeNull()
       expect(await made()).toBe(0)
     })
     it('DJ6 凍結でなく判定が全部通った → 書き出さずに daily_export_busy を記録する', async () => {
-      expect(await busyCase(vapid)).toBeNull()
+      expect(await busyCase({})).toBeNull()
       expect(await made()).toBe(1)
     })
     it('DJ9 判定の部分が投げた → 書き出さずに daily_export_busy を記録し、部分の誤りを投げる', async () => {
-      expect(await busyCase({ VAPID_PRIVATE_KEY: undefined })).toMatchObject({ message: 'vapid_not_configured' })
-      expect(await made()).toBe(1)
+      expect(await busyCase({}, dailyPartThrows)).toMatchObject(PART_ERROR)
+      expect(await made()).toBe(0)
     })
   })
 })

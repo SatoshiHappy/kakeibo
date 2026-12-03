@@ -20,25 +20,7 @@ export const monthQuery = z.strictObject({ month })
 
 const date = realDate.describe('YYYY-MM-DD(買った日。通販は注文日。本当にある日で、今日(日本時間)より後は不可)')
 
-// 在庫の品物の欄: 作るときは省ける(null)。直す(PUT・update_expense)ときは商品を全部置き換えるので省けない
-// (省くと黙って在庫の結び付きが外れ、在庫の数が減るため)
-const stockItemIdOf = (create: boolean) => {
-  const t = z
-    .number()
-    .int()
-    .nullable()
-    .describe(
-      create
-        ? '在庫の品物の id(在庫の品物に当たる商品だけ。やめた品物は使えない。額が正の商品だけ)。無ければ null'
-        : '在庫の品物の id(額が正の商品だけ)。無ければ null。省けない: get_expense の値をそのまま写す(null にすると在庫の品物への付け先が外れる)',
-    )
-  return create ? t.default(null) : t
-}
-const stockQuantityOf = (create: boolean) => {
-  const t = z.number().int().min(1).nullable().describe('在庫に足す個数(買った単位。12 ロール入り 1 つ = 1)。品物が無ければ null')
-  return create ? t.default(null) : t
-}
-// 支払元の出る資産(表 PF): 作るときは省ける(null)。直すときは省けない(省くと黙って立て替えが外れるため。品物と同じ)
+// 支払元の出る資産(表 PF): 作るときは省ける(null)。直すときは省けない(省くと黙って立て替えが外れるため)
 const fromAssetIdOf = (create: boolean) => {
   const t = z
     .number()
@@ -51,21 +33,12 @@ const fromAssetIdOf = (create: boolean) => {
     )
   return create ? t.default(null) : t
 }
-const itemOf = (create: boolean) =>
-  z
-    .strictObject({
-      name: z.string().max(200).nullable().describe('品名'),
-      itemCategoryId: z.number().int().describe('商品カテゴリの id(商品カテゴリの一覧の id。やめた商品カテゴリは使えない)'),
-      taxRate: taxRate.describe('商品の税率(%)。不明なら null'),
-      baseAmount: z
-        .number()
-        .int()
-        .describe('値札の額から、その商品の直下の値引き行を引いた額(円)。値引き行は単独の商品にせず真上の商品から引く。返品は負'),
-      stockItemId: stockItemIdOf(create),
-      stockQuantity: stockQuantityOf(create),
-    })
-    .refine((it) => (it.stockItemId === null) === (it.stockQuantity === null), { message: 'stockItemId と stockQuantity は両方入れるか両方 null' })
-    .refine((it) => it.stockItemId === null || it.baseAmount > 0, { message: '在庫の品物は額が正の商品だけに付けられる(返品で在庫は増えない)' })
+const itemSchema = z.strictObject({
+  name: z.string().max(200).nullable().describe('品名'),
+  itemCategoryId: z.number().int().describe('商品カテゴリの id(商品カテゴリの一覧の id。やめた商品カテゴリは使えない)'),
+  taxRate: taxRate.describe('商品の税率(%)。不明なら null'),
+  baseAmount: z.number().int().describe('値札の額から、その商品の直下の値引き行を引いた額(円)。値引き行は単独の商品にせず真上の商品から引く。返品は負'),
+})
 const adjustmentSchema = z.strictObject({
   kind: adjustmentKind.describe('レシート全体にかかる値引き(discount)か外税(tax)。内税・ポイントで払った分は入れない'),
   amount: z
@@ -81,7 +54,7 @@ const expenseContentOf = (create: boolean) =>
     storeName: z.string().max(200).describe('店の名前(レシートの表記。支店名があれば含める)'),
     paymentMethod: z.string().describe('支払元の決済方法のコード(支払元の一覧の paymentMethod)'),
     fromAssetId: fromAssetIdOf(create),
-    items: z.array(itemOf(create)).min(1).max(200),
+    items: z.array(itemSchema).min(1).max(200),
     adjustments: z.array(adjustmentSchema).max(20).describe('レシート全体にかかる値引き・外税。無ければ []'),
   })
 /** 読んだ記録の版(updatedAt)。今の版と違えば口が 409 changed で断る(データと照合の表 VR・§4.7) */
@@ -132,15 +105,6 @@ export const budgetBody = z.strictObject({ itemCategoryId: z.number().int(), fro
 export const totalsQuery = z.strictObject({ year: z.string().regex(/^\d{4}$/).optional() })
 export const trendQuery = z.strictObject({ from: month, to: month })
 
-// ---- 在庫(§1.14・表 U)
-
-const stockName = z.string().trim().min(1).max(50)
-const notifyDays = z.number().int().min(0).max(365)
-const stockCount = z.number().int().min(0)
-export const createStockBody = z.strictObject({ name: stockName, notifyDays: notifyDays.default(7), count: stockCount })
-export const updateStockBody = z.strictObject({ name: stockName.optional(), notifyDays: notifyDays.optional(), retired: z.boolean().optional() })
-export const stockCountBody = z.strictObject({ count: stockCount })
-
 // ---- 通知の購読(基盤 §7)
 
 const endpoint = z.url({ protocol: /^https$/ }).max(2000)
@@ -150,7 +114,7 @@ export const subscriptionBody = z.strictObject({
 })
 export const unsubscribeBody = z.strictObject({ endpoint })
 
-// ---- 繰り返し入力(§1.17・§4.12)
+// ---- 固定費入力(§1.17・§4.12)
 
 const recurringFields = {
   name: z.string().trim().min(1).max(100),

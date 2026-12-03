@@ -77,7 +77,7 @@ export const monthRestNotCarried = read(
 )
 
 /**
- * 固定費 = 種類が kinds(表 M の fixedLine)の繰り返し入力のうち、家計の口座・カードから出るもの(account_flow がある)の、次の日が monthEnd 以前の額の和。
+ * 固定費 = 種類が kinds(表 M の fixedLine)の固定費入力のうち、家計の口座・カードから出るもの(account_flow がある)の、次の日が monthEnd 以前の額の和。
  * まだ支出を作っていない分は、今日が次の日(毎日の判定の前)でも判定が遅れた分でも、これから出るものとして数える(作ると次の日が来月へ進むので 2 度数えない。§4.17)
  */
 export const fixedAheadThisMonth = read(

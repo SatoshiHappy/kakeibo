@@ -37,8 +37,8 @@ const content = (storeName: string, over: Record<string, unknown> = {}) => ({
   paymentMethod: 'household_other',
   fromAssetId: null,
   items: [
-    { name: '牛乳', itemCategoryId: 1, taxRate: 8, baseAmount: 200, stockItemId: null, stockQuantity: null },
-    { name: 'パン', itemCategoryId: 1, taxRate: 8, baseAmount: 300, stockItemId: null, stockQuantity: null },
+    { name: '牛乳', itemCategoryId: 1, taxRate: 8, baseAmount: 200 },
+    { name: 'パン', itemCategoryId: 1, taxRate: 8, baseAmount: 300 },
   ],
   adjustments: [{ kind: 'discount', amount: -50, taxRate: 8 }],
   ...over,

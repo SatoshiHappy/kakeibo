@@ -53,7 +53,7 @@ beforeAll(async () => {
   serveTestCerts()
   await addUser('alice@example.com', 'アリス')
   token = await accessToken()
-  await clearTables('match_rejections', 'entries', 'statement_rows', 'statement_imports', 'receipt_images', 'receipts', 'stock_moves', 'stock_items', 'recurring_entries', 'budgets')
+  await clearTables('match_rejections', 'entries', 'statement_rows', 'statement_imports', 'receipt_images', 'receipts', 'recurring_entries', 'budgets')
 })
 
 describe('契約の対応表', () => {
@@ -100,20 +100,11 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
       occurredOn: day(3),
       storeName: '店',
       paymentMethod: 'household_other', fromAssetId: null,
-      items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 600, stockItemId: null, stockQuantity: null }],
+      items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 600 }],
       adjustments: [],
     })
     await send('PATCH', `/api/expenses/${id}/items/1`, { itemCategoryId: 2, baseUpdatedAt: await versionOf(id, token) })
     await send('DELETE', await deletePathOf(id, token))
-  })
-
-  it('在庫', async () => {
-    await send('GET', '/api/stock')
-    const { id } = await sendJson<{ id: number }>('POST', '/api/stock', { name: `品物${++seq}`, count: 2 })
-    await send('PATCH', `/api/stock/${id}`, { notifyDays: 5 })
-    await send('POST', `/api/stock/${id}/count`, { count: 3 })
-    const { moveId } = await sendJson<{ moveId: number }>('POST', `/api/stock/${id}/use`, {})
-    await send('DELETE', `/api/stock/${id}/moves/${moveId}`)
   })
 
   it('家族の ToDo と開いている画面への知らせ', async () => {
@@ -134,7 +125,7 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
     await send('DELETE', '/api/push/subscriptions', { endpoint })
   })
 
-  it('繰り返し入力', async () => {
+  it('固定費入力', async () => {
     const { id } = await sendJson<{ id: number }>('POST', '/api/recurring', {
       clientRequestId: `r-${++seq}`,
       name: '家賃',
@@ -192,7 +183,7 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
       storeName: '店',
       purchasedOn: day(5),
       paymentMethod: 'household_other', fromAssetId: null,
-      items: [{ name: '牛乳', baseAmount: 200, taxRate: 8, itemCategoryId: 1, stockItemId: null, stockQuantity: null }],
+      items: [{ name: '牛乳', baseAmount: 200, taxRate: 8, itemCategoryId: 1 }],
       adjustments: [],
       printedTotal: 216,
     }

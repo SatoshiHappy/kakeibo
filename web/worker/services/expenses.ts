@@ -41,8 +41,6 @@ export function expenseDetail(t: Tx, id: number) {
       taxRate: i.tax_rate,
       baseAmount: i.base_amount,
       amount: i.amount,
-      stockItemId: i.stock_item_id,
-      stockQuantity: i.stock_quantity,
     })),
     adjustments: adjustments.map((a) => ({ kind: a.kind, amount: a.amount, taxRate: a.tax_rate })),
     statementRows: statementRows.map((ch) => ({

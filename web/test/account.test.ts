@@ -105,7 +105,7 @@ describe('表 AB 口座の内訳', () => {
     await expense('2026-12-03', 1, 2000, 'household_other') // 口座から出た(残高に入っている)
     await expense('2026-10-20', 1, 5000, 'rakuten_card') // 11/27 に引き落とし済み(残高に入っている)
     await expense('2026-12-02', 14, 10000, 'rakuten_card') // 特別費: 振込に 6,000 + 4,000 を上乗せ
-    // 家賃の繰り返し入力(12/27。固定費)
+    // 家賃の固定費入力(12/27。固定費)
     await at(() =>
       ok(send(alice, 'POST', '/api/recurring', { clientRequestId: `acct-r-${++seq}`, name: '家賃', itemCategoryId: 4, amount: 100000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 27 })),
     )
@@ -191,7 +191,7 @@ describe('表 AB 口座の内訳', () => {
     await balance(100000)
     expect(await accountOf()).toMatchObject({ reserved: 0, hesokuri: 100000 })
   })
-  it('固定費は次の日が月末以前のまだ作っていない繰り返し入力: 先月の末(判定の遅れ)・今日(毎日の判定の前)・翌日・月末は入れ、来月 1 日は入れない', async () => {
+  it('固定費は次の日が月末以前のまだ作っていない固定費入力: 先月の末(判定の遅れ)・今日(毎日の判定の前)・翌日・月末は入れ、来月 1 日は入れない', async () => {
     const rec = (amount: number, dayOfMonth: number, nextOn: string | null, when = T) =>
       at(() => ok(send(alice, 'POST', '/api/recurring', { clientRequestId: `acct-r-${++seq}`, name: '固定', itemCategoryId: 4, amount, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth, nextOn })), when)
     await rec(1000, 10, null) // 次の日 = 今日 12/10(毎日の判定がまだ作っていない)

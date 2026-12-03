@@ -1,4 +1,4 @@
-// 在庫の通知の購読の状態と、口への登録の直し(基盤 §7)。ブラウザの部品は差し替える
+// 通知の購読の状態と、口への登録の直し(基盤 §7)。ブラウザの部品は差し替える
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const request = vi.fn()

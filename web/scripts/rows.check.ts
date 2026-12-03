@@ -16,7 +16,6 @@ import * as expenseRows from '../worker/db/entries'
 import * as items from '../worker/db/items'
 import * as matchRejections from '../worker/db/match_rejections'
 import * as paymentMethods from '../worker/db/payment_methods'
-import * as pushSubscriptions from '../worker/db/push_subscriptions'
 import * as readsExpenses from '../worker/db/reads/expenses'
 import * as readsReconcile from '../worker/db/reads/reconcile'
 import * as readsRecurring from '../worker/db/reads/recurring'
@@ -27,9 +26,9 @@ import * as receiptsRows from '../worker/db/receipts'
 import * as recurringRows from '../worker/db/recurring_entries'
 import { ADVANCE_OWNER_SQL, BY_PERSON_ORIGINS } from '../worker/db/parts'
 import { allStatements, transactOk, type Read } from '../worker/db/run'
-import * as stockItems from '../worker/db/stock_items'
-import * as stockMoves from '../worker/db/stock_moves'
 import * as users from '../worker/db/users'
+import * as todoRows from '../worker/db/todos'
+import * as readsTodos from '../worker/db/reads/todos'
 import * as assets from '../worker/db/assets'
 import * as contributionAmounts from '../worker/db/contribution_amounts'
 import * as contributionPayments from '../worker/db/contribution_payments'
@@ -47,7 +46,6 @@ import { receipts } from '../worker/routes/receipts'
 import { recurring } from '../worker/routes/recurring'
 import { review } from '../worker/routes/review'
 import { statements } from '../worker/routes/statements'
-import { stock } from '../worker/routes/stock'
 import type { StoreDb } from '../worker/db/run'
 import type { AppEnv } from '../worker/types'
 import { applyMigrations, closeReporting, d1CopySnapshot, openSnapshot, parseSnapshotFile, pendingMigrations } from './lib/local-store'
@@ -94,7 +92,7 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
     await next()
   })
   api.route('/receipts', receipts).route('/expenses', expenses).route('/statements', statements).route('/review', review)
-  api.route('/stock', stock).route('/recurring', recurring).route('/home', home).route('/expense-form', expenseForm).route('/contributions', contributions).route('/', master)
+  api.route('/recurring', recurring).route('/home', home).route('/expense-form', expenseForm).route('/contributions', contributions).route('/', master)
   api.onError((err, c) => {
     failures.push(`${c.req.path}${new URL(c.req.url).search}: ${err.message.slice(0, 500)}`)
     return c.json({ error: 'internal' }, 500)
@@ -132,7 +130,7 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   // 支出から明細データを探すのは立て替えでない支出だけ(立て替えは 404 = 表 PF の PF7)
   const searchableIds = q<{ id: number }>(`SELECT e.id FROM entries e WHERE e.kind = 'expense' AND e.origin IN ${BY_PERSON_ORIGINS} AND ${ADVANCE_OWNER_SQL} IS NULL ORDER BY e.id`).map((r) => r.id)
   for (const id of searchableIds) await get(`/review/search?expense=${id}`)
-  for (const path of ['/receipts', '/review', '/stock', '/recurring', '/statements', '/payment-methods', '/item-categories', '/contributions']) await get(path)
+  for (const path of ['/receipts', '/review', '/recurring', '/statements', '/payment-methods', '/item-categories', '/contributions']) await get(path)
 
   // 2. 書く口だけが使う読む文を、写しの値で直接流す
   const one = <T>(sql: string) => q<T>(sql)[0]
@@ -147,10 +145,9 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   for (const a of [...q<{ id: number }>('SELECT id FROM assets'), { id: 0 }]) direct.push(assets.assetForPaidFrom(a.id))
   direct.push(contributionPayments.contributionPayments(), contributionAmounts.contributionAmounts(), readsContributions.advances(), users.members())
   for (const c of q<{ user_id: number; month: string }>('SELECT user_id, month FROM contribution_celebrations')) direct.push(contributionCelebrations.celebrationOf(c.user_id, c.month))
-  direct.push(itemCategories.itemCategoryRetirements(), itemCategories.itemCategoryIds(), stockItems.stockRetirements(), stockItems.activeStockItems())
-  direct.push(itemCategories.activeItemCategoriesExceptKinds(['savings']), pushSubscriptions.listSubscriptions(), expenseRows.firstOccurredOn(), readsReview.freePersonExpenses())
+  direct.push(itemCategories.itemCategoryRetirements(), itemCategories.itemCategoryIds())
+  direct.push(itemCategories.activeItemCategoriesExceptKinds(['savings']), expenseRows.firstOccurredOn(), readsReview.freePersonExpenses())
   for (const c of q<{ id: number }>('SELECT id FROM item_categories')) direct.push(itemCategories.itemCategoryState(c.id))
-  for (const s of q<{ id: number }>('SELECT id FROM stock_items')) direct.push(stockItems.stockRetiredAt(s.id))
   for (const r of q<{ id: number; client_request_id: string }>('SELECT id, client_request_id FROM receipts')) {
     direct.push(receiptsRows.receiptIdByRequest(r.client_request_id), receiptImages.storedImageKey(r.id, 1), readsExpenses.receiptForSave(r.id))
   }
@@ -168,9 +165,10 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   for (const r of q<{ id: number; client_request_id: string }>('SELECT id, client_request_id FROM recurring_entries')) {
     direct.push(recurringRows.recurringIdByRequest(r.client_request_id), recurringRows.recurringState(r.id), recurringRows.recurringVersion(r.id))
   }
-  for (const m of q<{ id: number; stock_item_id: number }>('SELECT id, stock_item_id FROM stock_moves')) direct.push(stockMoves.useMove(m.stock_item_id, m.id))
   direct.push(readsReconcile.reconcileRows(from, to, -1, []), readsReconcile.freeExpensesInRange(from, to), readsReconcile.rejectionsInRange(from, to))
   direct.push(readsRecurring.dueRecurring('2100-12-31'))
+  // ToDo の通知(毎分の判定 = 表 TN。口からは流れない)
+  direct.push(todoRows.dueTodoNotices('2100-12-31T00:00:00Z'), todoRows.nextTodoNoticeAt(), readsTodos.todoNoticeTargets(q<{ id: number }>('SELECT id FROM todos').map((r) => r.id)))
   // 口座の内訳(表 AB)。写しに残高の更新が無ければホームの口が読まないので、直接流す
   direct.push(readsContributions.extras(['extra']), weddingFund.weddingFundAmounts(), readsAccount.latestAccount(), emergencyFundDb.emergencyFund())
   direct.push(readsAccount.cardExpensesByBilling(['extra'], '2000-01'))

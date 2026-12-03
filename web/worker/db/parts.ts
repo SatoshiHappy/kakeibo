@@ -13,10 +13,6 @@ export const STANDS_FOR_ROW_ORIGINS = originList('standsForRow')
  */
 export const ORPHAN_UNREGISTERED_SQL = `entries.id = ? AND entries.origin IN ${STANDS_FOR_ROW_ORIGINS} AND NOT EXISTS (SELECT 1 FROM statement_rows WHERE entry_id = ?)`
 
-/** 品物 s の数 n(s)(データと照合 §2.5)。`s` は stock_items の別名 */
-export const QUANTITY_SQL = `(COALESCE((SELECT SUM(i.stock_quantity) FROM items i WHERE i.stock_item_id = s.id), 0)
-  + COALESCE((SELECT SUM(m.delta) FROM stock_moves m WHERE m.stock_item_id = s.id), 0))`
-
 /**
  * 立て替えの名義 = 支出 e の出る資産が人の財布なら、その名義の利用者の id(ほかは NULL)。`e` は entries の別名。
  * 立て替え(データと照合 表 PF・表 TR)を読む文はこの 1 つで見分ける: 振込の額・記録の写しは `IS NOT NULL`・`= ?`、突き合わせと要確認の候補は `IS NULL` で埋める。
@@ -105,6 +101,6 @@ export const rowKeyBinds = (k: RowKey | null) => [k?.source ?? null, k?.rowKey ?
 
 /**
  * 版(updated_at)を必ず進める式。時刻は秒までなので、同じ秒の 2 回目の直しは 1 秒足す(同じ版のまま後の直しが通らないように)。
- * ? に今の時刻を 2 回。版を書く文(支出・繰り返し入力)は全部この式を使う(データと照合の表 VR)
+ * ? に今の時刻を 2 回。版を書く文(支出・固定費入力)は全部この式を使う(データと照合の表 VR)
  */
 export const BUMP_VERSION_SQL = `CASE WHEN ? > updated_at THEN ? ELSE strftime('%Y-%m-%dT%H:%M:%SZ', updated_at, '+1 second') END`

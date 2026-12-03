@@ -26,14 +26,12 @@ const CLEAR_ORDER = [
   'entry_history',
   'match_rejections',
   'push_subscriptions',
-  'stock_moves',
   'items',
   'entries',
   'statement_rows',
   'statement_imports',
   'receipt_images',
   'receipts',
-  'stock_items',
   'recurring_entries',
   'budgets',
   'contribution_celebrations',
@@ -98,16 +96,6 @@ export async function paymentMethodRows() {
 export async function originCodes() {
   const { results } = await DB.prepare('SELECT code FROM entry_origins ORDER BY code').all<{ code: string }>()
   return results.map((r) => r.code)
-}
-
-/** 品物を通知済みにする(通知済みは cron の送信だけが書き、書く口は無い) */
-export async function markAlerted(stockItemId: number, at: string) {
-  await DB.prepare('UPDATE stock_items SET alerted_at = ? WHERE id = ?').bind(at, stockItemId).run()
-}
-
-/** 品物の通知済みの時刻(読む口は無い) */
-export async function alertedAt(stockItemId: number) {
-  return (await DB.prepare('SELECT alerted_at FROM stock_items WHERE id = ?').bind(stockItemId).first<{ alerted_at: string | null }>())!.alerted_at
 }
 
 /** ToDo の通知の宛先の行の数(消した ToDo の宛先が残らないことを確かめる。読む口は無い) */

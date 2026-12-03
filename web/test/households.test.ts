@@ -236,15 +236,13 @@ describe('世帯の外の入口も、その世帯の DO だけを使う(表 DJ�
   const countIn = async (email: string) =>
     (await (await request('/api/expenses?month=2026-11', { headers: await as(email) })).json<{ expenses: unknown[] }>()).expenses.length
 
-  it('母の世帯の時刻の毎日の判定は、母の世帯の繰り返し入力だけを作る(家族の世帯の分は家族の時刻まで作らない)', async () => {
+  it('母の世帯の時刻の毎日の判定は、母の世帯の固定費入力だけを作る(家族の世帯の分は家族の時刻まで作らない)', async () => {
     await clearTables('recurring_entries')
     expect((await register(FAMILY)).status).toBe(201)
     expect((await register(MOTHER)).status).toBe(201)
     const waits: Promise<unknown>[] = []
     const ctx = { waitUntil: (p: Promise<unknown>) => waits.push(p), passThroughOnException: () => {} } as unknown as ExecutionContext
     await worker.scheduled({ cron: '5 0 * * *', scheduledTime: Date.parse('2026-11-20T00:05:00Z'), noRetry: () => {} } as ScheduledController, env as unknown as Bindings, ctx)
-    // テストの DO は VAPID の鍵を持たないので、在庫の通知の部分は投げる(表 DJ の DJ10。繰り返し入力の部分は流れる)
-    vi.spyOn(console, 'error').mockImplementation(() => {})
     await Promise.allSettled(waits)
     expect(await countIn(MOTHER)).toBe(1)
     expect(await countIn(FAMILY)).toBe(0)

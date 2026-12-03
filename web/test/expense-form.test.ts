@@ -17,22 +17,21 @@ type Form = {
   paymentMethods: { code: string; label: string; cardCompatible: boolean }[]
   paidFrom: { paymentMethod: string; fromAssetId: number | null; label: string }[]
   wallets: { id: number; name: string }[]
-  stockItems: { id: number; name: string; retired: boolean }[]
   receipt: { id: number; expenseId: number | null } | null
-  expense: { id: number; receiptId: number | null; items: { itemCategoryId: number; stockItemId: number | null }[] } | null
+  expense: { id: number; receiptId: number | null; items: { itemCategoryId: number }[] } | null
 }
 
 beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com')
   token = await accessToken()
-  await clearTables('entries', 'receipt_images', 'receipts', 'stock_moves', 'stock_items', 'budgets')
+  await clearTables('entries', 'receipt_images', 'receipts', 'budgets')
   await unretireItemCategories()
 })
 
 const receipt = () => uploadReceipt(token, `f-${++seq}`)
 
-async function expense(receiptId: number | null, itemCategoryId: number, stockItemId: number | null = null) {
+async function expense(receiptId: number | null, itemCategoryId: number) {
   const res = await request('/api/expenses', {
     method: 'POST',
     headers: headers(),
@@ -42,7 +41,7 @@ async function expense(receiptId: number | null, itemCategoryId: number, stockIt
       occurredOn: '2026-11-03',
       storeName: 's',
       paymentMethod: 'household_other', fromAssetId: null,
-      items: [{ name: 'x', itemCategoryId, taxRate: null, baseAmount: 100, stockItemId, stockQuantity: stockItemId === null ? null : 1 }],
+      items: [{ name: 'x', itemCategoryId, taxRate: null, baseAmount: 100 }],
       adjustments: [],
     }),
   })
@@ -74,7 +73,7 @@ describe('確かめて保存の画面の口', () => {
     expect(await outcome(await save(r))).toEqual({ status: 409, body: { error: 'receipt_already_saved' } })
     expect(await countRows('entries')).toBe(before)
   })
-  it('手入力: レシートも支出も null。商品カテゴリ・在庫の品物はやめていないものだけ。決済方法は全部(名前を引く)・支払元の選択肢は選べるものだけ', async () => {
+  it('手入力: レシートも支出も null。商品カテゴリはやめていないものだけ。決済方法は全部(名前を引く)・支払元の選択肢は選べるものだけ', async () => {
     await retireItemCategory(2)
     const f = await (await get('/api/expense-form')).json<Form>()
     expect(f.receipt).toBeNull()
@@ -96,19 +95,15 @@ describe('確かめて保存の画面の口', () => {
     const e = await expense(r, 1)
     expect((await (await get(`/api/expense-form?receipt=${r}`)).json<Form>()).receipt).toMatchObject({ id: r, expenseId: e })
   })
-  it('支出を直す: 支出とそのレシートを返し、今付いているやめた商品カテゴリ・品物も選べる', async () => {
+  it('支出を直す: 支出とそのレシートを返し、今付いているやめた商品カテゴリも選べる', async () => {
     const r = await receipt()
-    const s = await request('/api/stock', { method: 'POST', headers: headers(), body: JSON.stringify({ name: '紙', count: 0 }) })
-    const stockId = (await s.json<{ id: number }>()).id
-    const e = await expense(r, 2, stockId)
+    const e = await expense(r, 2)
     for (const c of [2, 3]) await retireItemCategory(c)
-    expect((await request(`/api/stock/${stockId}`, { method: 'PATCH', headers: headers(), body: JSON.stringify({ retired: true }) })).status).toBe(200)
     const f = await (await get(`/api/expense-form?expense=${e}`)).json<Form>()
     expect(f.expense).toMatchObject({ id: e, receiptId: r })
     expect(f.receipt).toMatchObject({ id: r, expenseId: e })
     expect(f.itemCategories.find((c) => c.id === 2)).toMatchObject({ retired: true })
     expect(f.itemCategories.map((c) => c.id)).not.toContain(3)
-    expect(f.stockItems).toEqual([{ id: stockId, name: '紙', retired: true }])
   })
 })
 
@@ -120,7 +115,7 @@ describe('保存の送り直し(§4.7)', () => {
       occurredOn: '2026-11-03',
       storeName: 's',
       paymentMethod: 'household_other', fromAssetId: null,
-      items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }],
+      items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 100 }],
       adjustments: [],
     }
     const send = (b: unknown) => request('/api/expenses', { method: 'POST', headers: headers(), body: JSON.stringify(b) })
@@ -141,7 +136,7 @@ describe('保存の口の検査(§1.6)', () => {
     occurredOn: '2026-11-03',
     storeName: 's',
     paymentMethod: 'household_other', fromAssetId: null,
-    items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }],
+    items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 100 }],
     adjustments: [],
     ...over,
   })
@@ -185,27 +180,12 @@ describe('保存の口の検査(§1.6)', () => {
     for (const occurredOn of ['2026-11-31', '2026-11-00', '2026-13-01', '2026-12-32']) expect((await post(base({ occurredOn }))).status).toBe(400)
     expect((await post(base({ occurredOn: '2024-02-29' }))).status).toBe(201)
   })
-  it('在庫の品物は額が正の商品だけ(返品・0 円には付けられない)', async () => {
-    const stock = (await (await request('/api/stock', { method: 'POST', headers: headers(), body: JSON.stringify({ name: '洗剤', count: 0 }) })).json<{ id: number }>()).id
-    const item = (baseAmount: number) => [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount, stockItemId: stock, stockQuantity: 1 }]
-    expect((await post(base({ items: item(-300) }))).status).toBe(400)
-    expect((await post(base({ items: item(0) }))).status).toBe(400)
-    expect((await post(base({ items: item(1) }))).status).toBe(201)
-  })
-  it('直す(PUT)は商品の在庫の欄を省けない(省くと黙って在庫の結び付きが外れるため)。作る(POST)は省ける', async () => {
-    const { clientRequestId: _c, receiptId: _r, ...body } = base()
-    const created = await post({ ...base(), items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 100 }] })
-    expect(created.status).toBe(201)
-    const { id } = await created.json<{ id: number }>()
-    expect((await put(id, { ...body, items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 100 }] })).status).toBe(400)
-    expect((await put(id, body)).status).toBe(200)
-  })
   it('商品の商品カテゴリだけ直す(PATCH): やめた商品カテゴリは、同じ支出のほかの商品に付いていれば使える', async () => {
     const created = await post(
       base({
         items: [
-          { name: 'a', itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null },
-          { name: 'b', itemCategoryId: 3, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null },
+          { name: 'a', itemCategoryId: 1, taxRate: null, baseAmount: 100 },
+          { name: 'b', itemCategoryId: 3, taxRate: null, baseAmount: 100 },
         ],
       }),
     )

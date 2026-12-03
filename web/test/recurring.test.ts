@@ -229,7 +229,7 @@ describe('毎月決まった支出の口(§4.12)', () => {
         (
           await request(
             '/api/expenses',
-            json('POST', { clientRequestId: key, receiptId: null, occurredOn: '2026-11-01', storeName: '店', paymentMethod: 'household_other', fromAssetId: null, items: [{ name: null, itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }], adjustments: [] }),
+            json('POST', { clientRequestId: key, receiptId: null, occurredOn: '2026-11-01', storeName: '店', paymentMethod: 'household_other', fromAssetId: null, items: [{ name: null, itemCategoryId: 1, taxRate: null, baseAmount: 100 }], adjustments: [] }),
           )
         ).status,
       ).toBe(400)
@@ -240,7 +240,7 @@ describe('毎月決まった支出の口(§4.12)', () => {
       (
         await request(
           '/api/expenses',
-          json('POST', { clientRequestId: 'my-recurring-2', receiptId: null, occurredOn: '2026-11-01', storeName: '店', paymentMethod: 'household_other', fromAssetId: null, items: [{ name: null, itemCategoryId: 1, taxRate: null, baseAmount: 100, stockItemId: null, stockQuantity: null }], adjustments: [] }),
+          json('POST', { clientRequestId: 'my-recurring-2', receiptId: null, occurredOn: '2026-11-01', storeName: '店', paymentMethod: 'household_other', fromAssetId: null, items: [{ name: null, itemCategoryId: 1, taxRate: null, baseAmount: 100 }], adjustments: [] }),
         )
       ).status,
     ).toBe(201)

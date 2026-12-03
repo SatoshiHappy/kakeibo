@@ -75,7 +75,7 @@ const putBody = async (id: number, paymentMethod: string, fromAssetId: number | 
   storeName: '店',
   paymentMethod,
   fromAssetId,
-  items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: amount, stockItemId: null, stockQuantity: null }],
+  items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: amount }],
   adjustments: [],
 })
 const members = async () => (await (await send(alice, 'GET', '/api/contributions')).json<Members>()).members
@@ -113,7 +113,7 @@ describe('表 PF 支出の支払元(口)', () => {
   })
   it('PF5: 選べない値(現金など)は作れない。直すときは今の組のままなら書け、別の選べない値には変えられない', async () => {
     expect((await create(alice, expenseBody('cash', null))).status).toBe(400)
-    // 過去の支出(選べない値)は口で作れないので、選べる値で作ってから直す道は無い。今の組の守りは単体テスト(PF5)と、繰り返し入力で確かめる
+    // 過去の支出(選べない値)は口で作れないので、選べる値で作ってから直す道は無い。今の組の守りは単体テスト(PF5)と、固定費入力で確かめる
     const id = await createId(alice, expenseBody('household_other', null))
     expect((await send(alice, 'PUT', `/api/expenses/${id}`, await putBody(id, 'cash', null))).status).toBe(400)
     expect((await send(alice, 'PUT', `/api/expenses/${id}`, await putBody(id, 'household_other', null))).status).toBe(200)
@@ -189,7 +189,7 @@ describe('表 PF 支出の支払元(口)', () => {
     expect(res.status).toBe(200)
     expect(await origins()).toEqual(['person', 'statement_purchase'])
   })
-  it('繰り返し入力も同じ規則(PF3・PF4)で、作った支出に出る資産を写す', async () => {
+  it('固定費入力も同じ規則(PF3・PF4)で、作った支出に出る資産を写す', async () => {
     const w = await walletOf(alice)
     const base = { name: 'サブスク', itemCategoryId: 1, amount: 500, dayOfMonth: 1 }
     expect((await send(alice, 'POST', '/api/recurring', { clientRequestId: `r-${++seq}`, ...base, paymentMethod: 'wallet', fromAssetId: null })).status).toBe(400)

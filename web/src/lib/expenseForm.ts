@@ -9,14 +9,12 @@ import { must } from '../../shared/must'
 export type Rate = 0 | 8 | 10 | null
 export type ItemCategory = { id: number; name: string; kind: string; retired: boolean; systemRole: string | null }
 export type PaymentMethod = { code: string; label: string; cardCompatible: boolean }
-export type StockChoice = { id: number; name: string; retired: boolean }
 
 export type AiRead = {
   storeName: string
   purchasedOn: string | null
   paymentMethod: string
-  /** stockItemId・stockQuantity は在庫の当て方を足す前に読んだ下書きには無い */
-  items: { name: string; baseAmount: number; taxRate: Rate; itemCategoryId: number; stockItemId?: number | null; stockQuantity?: number | null }[]
+  items: { name: string; baseAmount: number; taxRate: Rate; itemCategoryId: number }[]
   adjustments: { kind: 'discount' | 'tax'; amount: number; taxRate: Rate }[]
   printedTotal: number | null
 }
@@ -58,8 +56,6 @@ export type ExpenseDetail = {
     taxRate: Rate
     baseAmount: number
     amount: number
-    stockItemId: number | null
-    stockQuantity: number | null
   }[]
   adjustments: { kind: 'discount' | 'tax'; amount: number; taxRate: Rate }[]
   /** 紐づけた明細データ(差の無い自動の紐づけもここで見て外せる) */
@@ -73,13 +69,12 @@ export type FormResponse = {
   paymentMethods: PaymentMethod[]
   paidFrom: PaidFromOption[]
   wallets: { id: number; name: string }[]
-  stockItems: StockChoice[]
   receipt: ReceiptDetail | null
   expense: ExpenseDetail | null
 }
 
 /** 入力中の値。額は打ちかけ(「-」だけ等)を持てるよう文字で持つ */
-export type ItemDraft = { key: string; name: string; itemCategoryId: number | null; taxRate: Rate; baseAmount: string; stockItemId: number | null; stockQuantity: string }
+export type ItemDraft = { key: string; name: string; itemCategoryId: number | null; taxRate: Rate; baseAmount: string }
 export type AdjustmentDraft = { key: string; kind: 'discount' | 'tax'; taxRate: Rate; amount: string }
 export type ExpenseDraft = {
   clientRequestId: string
@@ -134,8 +129,6 @@ export const blankItem = (uncategorized: number | null): ItemDraft => ({
   itemCategoryId: uncategorized,
   taxRate: null,
   baseAmount: '',
-  stockItemId: null,
-  stockQuantity: '',
 })
 
 export const uncategorizedId = (cats: ItemCategory[]) => cats.find((c) => c.systemRole === 'uncategorized')?.id ?? null
@@ -156,13 +149,6 @@ export function usableStored(row: Start['row'], stored: ExpenseDraft | null, exp
     return { ...stored, ...defaultPaidFrom(paidFrom) }
   }
   return stored
-}
-
-/** AI が当てた在庫の品物。今も使える品物(やめていない)だけ入れる */
-function aiStock(i: AiRead['items'][number], stock: StockChoice[]): Pick<ItemDraft, 'stockItemId' | 'stockQuantity'> {
-  const id = i.stockItemId ?? null
-  if (id === null || !stock.some((s) => s.id === id && !s.retired)) return { stockItemId: null, stockQuantity: '' }
-  return { stockItemId: id, stockQuantity: String(i.stockQuantity ?? 1) }
 }
 
 /** 表 V(V8 を除く)。manual = 読み取り中に「待たずに手で入力する」を押した */
@@ -186,8 +172,6 @@ export function startOf(mode: Mode, data: FormResponse, now = new Date(), manual
           itemCategoryId: i.itemCategoryId,
           taxRate: i.taxRate,
           baseAmount: String(i.baseAmount),
-          stockItemId: i.stockItemId,
-          stockQuantity: i.stockQuantity === null ? '' : String(i.stockQuantity),
         })),
         adjustments: e.adjustments.map((a) => ({ key: newKey(), kind: a.kind, taxRate: a.taxRate, amount: String(a.amount) })),
       },
@@ -213,7 +197,7 @@ export type ReadFields = Pick<ExpenseDraft, 'storeName' | 'occurredOn' | 'items'
  * レシートの AI の結果から、AI が読んだ欄の入力を作る(V1 の初めの値と「自動読み取り結果に戻す」)。読めていなければ null。
  * 日付が無い・あり得ない日なら撮った日(日本時間)、使えない商品カテゴリは未分類
  */
-export function readFieldsOf(data: Pick<FormResponse, 'receipt' | 'itemCategories' | 'stockItems'>): ReadFields | null {
+export function readFieldsOf(data: Pick<FormResponse, 'receipt' | 'itemCategories'>): ReadFields | null {
   const r = data.receipt
   if (!r || !isRead(r) || r.result === null) return null
   const ai = r.result
@@ -232,7 +216,6 @@ export function readFieldsOf(data: Pick<FormResponse, 'receipt' | 'itemCategorie
             itemCategoryId: usable.has(i.itemCategoryId) ? i.itemCategoryId : fallback,
             taxRate: i.taxRate,
             baseAmount: String(i.baseAmount),
-            ...aiStock(i, data.stockItems),
           })),
     adjustments: ai.adjustments.map((a) => ({ key: newKey(), kind: a.kind, taxRate: a.taxRate, amount: String(a.amount) })),
   }
@@ -295,7 +278,7 @@ export type Body = {
   storeName: string
   paymentMethod: string
   fromAssetId: number | null
-  items: { name: string | null; itemCategoryId: number; taxRate: Rate; baseAmount: number; stockItemId: number | null; stockQuantity: number | null }[]
+  items: { name: string | null; itemCategoryId: number; taxRate: Rate; baseAmount: number }[]
   adjustments: { kind: 'discount' | 'tax'; amount: number; taxRate: Rate }[]
 }
 
@@ -311,16 +294,11 @@ export function toBody(d: ExpenseDraft, today = jstDate(new Date())): { ok: true
     const amount = parseYen(i.baseAmount)
     if (amount === null) errors.push(`${no}: 額を数字で入れてください。`)
     if (i.itemCategoryId === null) errors.push(`${no}: 商品カテゴリを選んでください。`)
-    const qty = i.stockItemId === null ? null : parseYen(i.stockQuantity)
-    if (i.stockItemId !== null && (qty === null || qty < 1)) errors.push(`${no}: 在庫に足す個数を 1 以上で入れてください。`)
-    if (i.stockItemId !== null && amount !== null && amount <= 0) errors.push(`${no}: 返品・0 円の商品は在庫に足せません。品物を「なし」にしてください。`)
     return {
       name: i.name.trim() === '' ? null : i.name.trim(),
       itemCategoryId: i.itemCategoryId ?? 0,
       taxRate: i.taxRate,
       baseAmount: amount ?? 0,
-      stockItemId: i.stockItemId,
-      stockQuantity: i.stockItemId === null ? null : (qty ?? 0),
     }
   })
   const adjustments = d.adjustments.map((a, n) => {

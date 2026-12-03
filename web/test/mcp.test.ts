@@ -47,7 +47,7 @@ const expense = (over: Record<string, unknown> = {}) => ({
   occurredOn: day(10),
   storeName: 'スーパー',
   paymentMethod: 'household_other', fromAssetId: null,
-  items: [{ name: '牛乳', itemCategoryId: 1, taxRate: 8, baseAmount: 200, stockItemId: null, stockQuantity: null }],
+  items: [{ name: '牛乳', itemCategoryId: 1, taxRate: 8, baseAmount: 200 }],
   adjustments: [],
   ...over,
 })
@@ -141,7 +141,7 @@ describe('MCP の読むツール(D-2): 画面の API と同じ応答を返す', 
   })
 
   it('get_summary: その月の商品カテゴリごとの額(足した支出が入る。画面の GET /api/summary と同じ)', async () => {
-    await callTool('add_expense', expense({ items: [{ name: '牛乳', itemCategoryId: 1, taxRate: 8, baseAmount: 200, stockItemId: null, stockQuantity: null }] }))
+    await callTool('add_expense', expense({ items: [{ name: '牛乳', itemCategoryId: 1, taxRate: 8, baseAmount: 200 }] }))
     const out = await callTool('get_summary', { month: prevMonth })
     expect(out).toMatchObject({ isError: false, status: 200, body: { month: prevMonth } })
     expect(out.body).toEqual(await screenApi(`/api/summary?month=${prevMonth}`))

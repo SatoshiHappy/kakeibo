@@ -72,12 +72,12 @@ const backOf = (m: Mode, from: string | null) =>
       : ({ to: '/list', label: '一覧に戻る' } as const)
     : ({ to: '/capture', label: '撮るに戻る' } as const)
 
-/** 保存の後に古くなる一覧(撮る・ホーム・一覧・在庫・確かめる) */
+/** 保存の後に古くなる一覧(撮る・ホーム・一覧・確かめる) */
 const refetchLists = () =>
   refetchAfterSave({
     predicate: (q) => {
       const k = String(q.queryKey[0])
-      return k === pathOf('GET /api/receipts') || k.startsWith(pathOf('GET /api/home')) || k.startsWith(pathOf('GET /api/expenses')) || k === pathOf('GET /api/stock') || k.startsWith(pathOf('GET /api/review'))
+      return k === pathOf('GET /api/receipts') || k.startsWith(pathOf('GET /api/home')) || k.startsWith(pathOf('GET /api/expenses')) || k.startsWith(pathOf('GET /api/review'))
     },
   })
 
@@ -188,8 +188,6 @@ function errorText(e: unknown): string {
       return '値引き・外税を配る商品がありません。値引きはマイナス(「−」のボタン)で入れます(返品のレシートでは逆)。外税は、その率の商品があるかを確かめてください。'
     case 'invalid_item_category':
       return '使えない商品カテゴリがあります。商品カテゴリを選び直してください。'
-    case 'invalid_stock_item':
-      return '使えない在庫の品物があります。選び直してください。'
     case 'invalid_payment_method':
       return '支払元を選び直してください。'
     case 'wallet_with_statement':
@@ -345,7 +343,6 @@ function Editor(props: {
   const printed = data.receipt?.read === 'read' ? (data.receipt.result?.printedTotal ?? null) : null
   const line = totalLine(t.total, printed)
   const catName = new Map(data.itemCategories.map((c) => [c.id, c.name]))
-  const stockName = new Map(data.stockItems.map((s) => [s.id, s.name]))
   const busy = save.isPending || remove.isPending || reread.isPending || unlink.isPending
 
   const right =
@@ -439,7 +436,6 @@ function Editor(props: {
               <span className="chip">{it.itemCategoryId === null ? '商品カテゴリなし' : (catName.get(it.itemCategoryId) ?? '?')}</span>
               <span className="irate">
                 {it.taxRate === null ? '税率不明' : `${it.taxRate}%`}
-                {it.stockItemId !== null && ` · 在庫 ${stockName.get(it.stockItemId) ?? ''} +${it.stockQuantity || '?'}`}
               </span>
               <b className="num">{yenOrDash(parseYen(it.baseAmount))}</b>
             </button>
@@ -671,28 +667,6 @@ function ItemEditor(props: { no: number; item: ItemDraft; data: FormResponse; on
               </option>
             ))}
           </select>
-        </label>
-        <label className="fld">
-          <span>在庫に足す品物</span>
-          <select
-            value={item.stockItemId ?? ''}
-            onChange={(e) => {
-              const v = e.currentTarget.value
-              onChange(v === '' ? { stockItemId: null, stockQuantity: '' } : { stockItemId: Number(v), stockQuantity: item.stockQuantity || '1' })
-            }}
-          >
-            <option value="">なし</option>
-            {data.stockItems.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-                {s.retired ? '(やめた品物)' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="fld">
-          <span>個数</span>
-          <input inputMode="numeric" disabled={item.stockItemId === null} placeholder="—" value={item.stockQuantity} onChange={(e) => onChange({ stockQuantity: e.currentTarget.value })} />
         </label>
       </div>
       <div className="iacts">

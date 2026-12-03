@@ -9,13 +9,11 @@ import {
   codeLabel,
   expenseDetail,
   expenseRowShape,
-  forecast,
   idOnly,
   int,
   isoDate,
   isoMonth,
   isoTime,
-  moveId,
   ok,
   paidFromOption,
   walletName,
@@ -83,7 +81,6 @@ export const contracts = {
         reviewCount: int,
         // 口座の内訳(表 AB)。今月を見ているときだけ。残高の更新が無ければ null(AB1)。今月でない月も null
         account: account.nullable(),
-        stockSoon: z.array(z.strictObject({ id: int, name: z.string(), quantity: int, forecast: forecast.nullable() })),
         // 家族の ToDo(まだのものと、完了から 24 時間未満のもの = 見た目.md 表 TF。並びは画面が表 TO で決める)と家族
         todos: z.array(todoRow),
         members: z.array(todoMember),
@@ -105,7 +102,6 @@ export const contracts = {
         paymentMethods: z.array(z.strictObject({ code: z.string(), label: z.string(), cardCompatible: z.boolean() })),
         paidFrom: z.array(paidFromOption),
         wallets: z.array(walletName),
-        stockItems: z.array(z.strictObject({ id: int, name: z.string(), retired: z.boolean() })),
         receipt: receiptDetail.nullable(),
         expense: expenseDetail.nullable(),
       }),
@@ -118,6 +114,8 @@ export const contracts = {
       z.strictObject({
         expenses: z.array(z.strictObject({ ...expenseRowShape, itemCategoryIds: z.array(int) })),
         itemCategories: z.array(itemCategoryRow),
+        // 月の商品カテゴリごとの額(右上の変動費・特別費 = 表 W の前置き。種類で分けるのは画面)
+        amounts: z.array(itemCategoryAmount),
         paymentMethods: z.array(z.strictObject({ code: z.string(), label: z.string(), statementExpected: z.boolean() })),
         wallets: z.array(walletName),
       }),
@@ -165,30 +163,6 @@ export const contracts = {
       }),
     ),
   },
-
-  'GET /api/stock': {
-    response: json(
-      z.strictObject({
-        items: z.array(
-          z.strictObject({
-            id: int,
-            name: z.string(),
-            notifyDays: int,
-            retired: z.boolean(),
-            quantity: int,
-            state: z.enum(['soon', 'ok']).nullable(),
-            forecast: forecast.nullable(),
-            undoableMoveId: int.nullable(),
-          }),
-        ),
-      }),
-    ),
-  },
-  'POST /api/stock': { body: input.createStockBody, response: json(idOnly) },
-  'PATCH /api/stock/:id': { body: input.updateStockBody, response: json(idOnly) },
-  'POST /api/stock/:id/use': { response: json(moveId) },
-  'POST /api/stock/:id/count': { body: input.stockCountBody, response: json(moveId) },
-  'DELETE /api/stock/:id/moves/:moveId': { response: empty },
 
   'GET /api/push/key': { response: json(z.strictObject({ publicKey: z.string() })) },
   'PUT /api/push/subscriptions': { body: input.subscriptionBody, response: json(ok) },

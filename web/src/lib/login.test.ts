@@ -10,8 +10,8 @@ describe('ログインのための読み込みの URL', () => {
   })
   it('読み込んだ後は _login だけを消す。無ければ何もしない(null)', () => {
     expect(withoutLoginParam('https://k.example/list?month=2026-11&_login=1#x')).toBe('/list?month=2026-11#x')
-    expect(withoutLoginParam('https://k.example/stock?_login=1')).toBe('/stock')
-    expect(withoutLoginParam('https://k.example/stock')).toBeNull()
+    expect(withoutLoginParam('https://k.example/recurring?_login=1')).toBe('/recurring')
+    expect(withoutLoginParam('https://k.example/recurring')).toBeNull()
   })
 })
 

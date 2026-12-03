@@ -11,15 +11,15 @@ describe('表 O アプリを開いた最初の画面', () => {
     expect(launchTarget({ standalone: true, launched: false, href: at('/?launch=other') })).toBe('/')
   })
   it('O2 通知から開いた最初の読み込みは通知の行き先のまま。印は消す', () => {
-    expect(launchTarget({ standalone: true, launched: false, href: at('/stock?launch=notify') })).toBe('/stock')
+    expect(launchTarget({ standalone: true, launched: false, href: at('/recurring?launch=notify') })).toBe('/recurring')
   })
   it('O3 2 回目以降の読み込み(再読み込み・ログインの往復)は URL のまま。印があれば消す', () => {
     expect(launchTarget({ standalone: true, launched: true, href: at('/list') })).toBeNull()
-    expect(launchTarget({ standalone: true, launched: true, href: at('/stock?launch=notify') })).toBe('/stock')
+    expect(launchTarget({ standalone: true, launched: true, href: at('/recurring?launch=notify') })).toBe('/recurring')
   })
   it('O4 ブラウザのタブは URL のまま', () => {
     expect(launchTarget({ standalone: false, launched: false, href: at('/list') })).toBeNull()
-    expect(launchTarget({ standalone: false, launched: true, href: at('/stock?launch=notify&x=1#a') })).toBe('/stock?x=1#a')
+    expect(launchTarget({ standalone: false, launched: true, href: at('/recurring?launch=notify&x=1#a') })).toBe('/recurring?x=1#a')
   })
   it('O5 起動の印が読めないときは URL のまま(読み込むたびにホームへ戻さない)', () => {
     expect(launchTarget({ standalone: true, launched: null, href: at('/list') })).toBeNull()

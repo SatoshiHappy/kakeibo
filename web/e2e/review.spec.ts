@@ -41,7 +41,7 @@ test('L3 のカード: 探す小窓で明細データが並び、「確認済み
       occurredOn,
       storeName: store,
       paymentMethod: 'rakuten_card',
-      items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 777_001 + Math.floor(Math.random() * 1000), stockItemId: null, stockQuantity: null }],
+      items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 777_001 + Math.floor(Math.random() * 1000) }],
       adjustments: [],
     },
   })

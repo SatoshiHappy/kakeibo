@@ -22,7 +22,7 @@ const SNAPSHOT_SQL = `json_object(
   'registeredBy', entries.registered_by, 'recurringId', entries.recurring_id, 'createdAt', entries.created_at, 'updatedAt', entries.updated_at,
   'items', json((SELECT json_group_array(json_object(
       'position', i.position, 'name', i.name, 'itemCategoryId', i.category_id, 'taxRate', i.tax_rate,
-      'baseAmount', i.base_amount, 'amount', i.amount, 'stockItemId', i.stock_item_id, 'stockQuantity', i.stock_quantity))
+      'baseAmount', i.base_amount, 'amount', i.amount))
     FROM items i WHERE i.entry_id = entries.id)),
   'adjustments', json((SELECT json_group_array(json_object('kind', a.kind, 'amount', a.amount, 'taxRate', a.tax_rate))
     FROM entry_adjustments a WHERE a.entry_id = entries.id)),

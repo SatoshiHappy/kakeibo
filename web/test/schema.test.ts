@@ -290,7 +290,7 @@ describe('明細データ(statement_rows)', () => {
   })
 })
 
-describe('繰り返し入力(recurring_entries)', () => {
+describe('固定費入力(recurring_entries)', () => {
   const insertRecurring = (kind: string, itemCategoryId: number | null, paymentMethod: string | null) =>
     db
       .prepare(
@@ -357,91 +357,21 @@ describe('初期の商品カテゴリ(要求「商品カテゴリ」)', () => {
   })
 })
 
-// §1.14〜§1.16 在庫と通知の宛先
-async function insertStockItem(name: string, notifyDays = 7) {
-  const res = await db
-    .prepare('INSERT INTO stock_items (name, notify_days, created_by, created_at) VALUES (?, ?, ?, ?)')
-    .bind(name, notifyDays, userId, now)
-    .run()
-  return res.meta.last_row_id
-}
-
-describe('在庫の品物(stock_items)', () => {
-  it('知らせる日数は 0〜365(境の両側)', async () => {
-    await expect(insertStockItem('notify-0', 0)).resolves.toBeGreaterThan(0)
-    await expect(insertStockItem('notify-365', 365)).resolves.toBeGreaterThan(0)
-    await expect(insertStockItem('notify-neg', -1)).rejects.toThrow(/CHECK constraint failed/)
-    await expect(insertStockItem('notify-366', 366)).rejects.toThrow(/CHECK constraint failed/)
+// §1.14〜§1.15 在庫は移行 0020 で消した(2026-12-03 利用者。ToDo で代わる)
+describe('在庫を消した(移行 0020)', () => {
+  it('在庫の品物・動きの表と、商品の在庫の列は無い。商品の列と索引は残る', async () => {
+    const tables = (await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'stock%'").all<{ name: string }>()).results
+    expect(tables).toEqual([])
+    const cols = (await db.prepare("SELECT name FROM pragma_table_info('items') ORDER BY cid").all<{ name: string }>()).results.map((c) => c.name)
+    expect(cols).toEqual(['id', 'entry_id', 'entry_kind', 'position', 'name', 'category_id', 'tax_rate', 'base_amount', 'amount'])
+    const indexes = (await db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'items' AND sql IS NOT NULL").all<{ name: string }>()).results
+    expect(indexes.map((i) => i.name)).toEqual(['items_category_id'])
   })
-  it('名前は空にできず、重ならない', async () => {
-    await expect(insertStockItem('  ')).rejects.toThrow(/CHECK constraint failed/)
-    await insertStockItem('dup-item')
-    await expect(insertStockItem('dup-item')).rejects.toThrow(/UNIQUE constraint failed/)
-  })
-})
-
-describe('商品の品物と個数', () => {
-  const insertItem = async (stockItemId: number | null, quantity: number | null) => {
+  it('商品は支出を消すと一緒に消える(CASCADE は作り直した後も効く)', async () => {
     const expenseId = await insertEntry()
-    return db
-      .prepare(
-        `INSERT INTO items (entry_id, position, name, category_id, base_amount, amount, stock_item_id, stock_quantity)
-         VALUES (?, 1, 'x', 1, 100, 100, ?, ?)`,
-      )
-      .bind(expenseId, stockItemId, quantity)
-      .run()
-  }
-  it('品物と個数(1 以上)の組は入る。どちらも無しも入る', async () => {
-    const s = await insertStockItem('item-ok')
-    await expect(insertItem(s, 1)).resolves.toBeTruthy()
-    await expect(insertItem(null, null)).resolves.toBeTruthy()
-  })
-  it('片方だけは入らない', async () => {
-    const s = await insertStockItem('item-half')
-    await expect(insertItem(s, null)).rejects.toThrow(/CHECK constraint failed/)
-    await expect(insertItem(null, 1)).rejects.toThrow(/CHECK constraint failed/)
-  })
-  it('個数 0 は入らない(返品は減らさない)', async () => {
-    const s = await insertStockItem('item-zero')
-    await expect(insertItem(s, 0)).rejects.toThrow(/CHECK constraint failed/)
-  })
-  it('無い品物は指せない', async () => {
-    await expect(insertItem(999999, 1)).rejects.toThrow(/FOREIGN KEY constraint failed/)
-  })
-  it('支出を消すと商品ごと消え、数に入らなくなる(CASCADE)', async () => {
-    const s = await insertStockItem('item-cascade')
-    const expenseId = await insertEntry()
-    await db
-      .prepare(`INSERT INTO items (entry_id, position, name, category_id, base_amount, amount, stock_item_id, stock_quantity) VALUES (?, 1, 'x', 1, 100, 100, ?, 2)`)
-      .bind(expenseId, s)
-      .run()
+    await db.prepare("INSERT INTO items (entry_id, position, name, category_id, base_amount, amount) VALUES (?, 1, 'x', 1, 100, 100)").bind(expenseId).run()
     await db.prepare('DELETE FROM entries WHERE id = ?').bind(expenseId).run()
-    const left = await db.prepare('SELECT count(*) AS n FROM items WHERE stock_item_id = ?').bind(s).first<{ n: number }>()
-    expect(left!.n).toBe(0)
-  })
-})
-
-describe('在庫の動き(stock_moves)', () => {
-  const insertMove = async (kind: string, delta: number, counted: number | null) => {
-    const s = await insertStockItem(`move-${++seq}`)
-    return db
-      .prepare('INSERT INTO stock_moves (stock_item_id, kind, delta, counted, moved_by, moved_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .bind(s, kind, delta, counted, userId, now)
-      .run()
-  }
-  it('使った = delta −1・counted なし', async () => {
-    await expect(insertMove('use', -1, null)).resolves.toBeTruthy()
-    await expect(insertMove('use', -2, null)).rejects.toThrow(/CHECK constraint failed/)
-    await expect(insertMove('use', -1, 3)).rejects.toThrow(/CHECK constraint failed/)
-  })
-  it('入れ直し = counted が 0 以上(delta は差なのでどの値も可)', async () => {
-    await expect(insertMove('count', -5, 0)).resolves.toBeTruthy()
-    await expect(insertMove('count', 3, 3)).resolves.toBeTruthy()
-    await expect(insertMove('count', 0, null)).rejects.toThrow(/CHECK constraint failed/)
-    await expect(insertMove('count', -1, -1)).rejects.toThrow(/CHECK constraint failed/)
-  })
-  it('種類は使った・入れ直しだけ(買った分は商品が持つ)', async () => {
-    await expect(insertMove('buy', 1, null)).rejects.toThrow(/CHECK constraint failed/)
+    expect((await db.prepare('SELECT count(*) AS n FROM items WHERE entry_id = ?').bind(expenseId).first<{ n: number }>())!.n).toBe(0)
   })
 })
 
@@ -475,7 +405,7 @@ describe('人の財布と支払元(§1.18・表 PF の「起きない」)', () =
     await expect(addUser('same-name-2@example.com', '同じ名前')).rejects.toThrow(/UNIQUE constraint failed: assets.name/)
     expect(await db.prepare("SELECT 1 FROM users WHERE email = 'same-name-2@example.com'").first()).toBeNull()
   })
-  it('決済方法が財布なら出る資産は人の財布、出る資産が人の財布なら決済方法は財布(作る・直す。支出と繰り返し入力)', async () => {
+  it('決済方法が財布なら出る資産は人の財布、出る資産が人の財布なら決済方法は財布(作る・直す。支出と固定費入力)', async () => {
     const [w] = await walletOf('wallet-owner@example.com')
     await expect(insertEntry({ paymentMethod: 'wallet', from: null })).rejects.toThrow(/wallet payment and wallet asset must match/)
     await expect(insertEntry({ paymentMethod: 'wallet', from: assetA })).rejects.toThrow(/wallet payment and wallet asset must match/) // 名義の無い財布
@@ -556,7 +486,7 @@ describe('人の財布と支払元(§1.18・表 PF の「起きない」)', () =
 })
 
 describe('消した記録の id を使い回さない(データと照合 §1.1・移行 0010)', () => {
-  it('入出金・レシート・在庫の動きは、いちばん大きい id を消しても次の行がその id にならない(AUTOINCREMENT)', async () => {
+  it('入出金・レシートは、いちばん大きい id を消しても次の行がその id にならない(AUTOINCREMENT)', async () => {
     const entry = await insertEntry()
     await db.prepare('DELETE FROM entries WHERE id = ?').bind(entry).run()
     expect(await insertEntry()).toBeGreaterThan(entry)
@@ -571,14 +501,6 @@ describe('消した記録の id を使い回さない(データと照合 §1.1�
     const r = await receipt()
     await db.prepare('DELETE FROM receipts WHERE id = ?').bind(r).run()
     expect(await receipt()).toBeGreaterThan(r)
-
-    const item = (await db.prepare('INSERT INTO stock_items (name, notify_days, created_by, created_at) VALUES (?, 7, ?, ?)').bind(`schema-seq-${++seq}`, userId, now).run()).meta
-      .last_row_id
-    const move = async () =>
-      (await db.prepare("INSERT INTO stock_moves (stock_item_id, kind, delta, counted, moved_by, moved_at) VALUES (?, 'use', -1, NULL, ?, ?)").bind(item, userId, now).run()).meta.last_row_id
-    const m = await move()
-    await db.prepare('DELETE FROM stock_moves WHERE id = ?').bind(m).run()
-    expect(await move()).toBeGreaterThan(m)
   })
 })
 

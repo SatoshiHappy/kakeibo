@@ -4,7 +4,7 @@ import { APICallError } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { models } from '../worker/ai/model'
-import { accessToken, atTime, request, serveTestCerts } from './helpers'
+import { accessToken, request, serveTestCerts } from './helpers'
 import { deleteUnsavedReceipt, restartRead, writeReadFailure, writeReadResult } from '../worker/db/receipts'
 import { addUser, receiptAi, receiptImageKeys, runWrites, setReceiptAttempt, setStoredAiResult } from './db'
 import { withStoreEnv } from './store-db'
@@ -20,7 +20,7 @@ const goodRead = {
   storeName: 'テストストア',
   purchasedOn: '2026-11-10',
   paymentMethod: 'rakuten_card',
-  items: [{ name: '牛乳', baseAmount: 200, taxRate: 8, itemCategoryId: 1, stockItemId: null, stockQuantity: null }],
+  items: [{ name: '牛乳', baseAmount: 200, taxRate: 8, itemCategoryId: 1 }],
   adjustments: [{ kind: 'tax', amount: 16, taxRate: 8 }],
   printedTotal: 216,
 }
@@ -183,35 +183,6 @@ describe('読み取り', () => {
     const { id } = await (await upload()).json<{ id: number }>()
     const body = await (await post(`/api/receipts/${id}/read`)).json<{ errorKind: string }>()
     expect(body.errorKind).toBe('invalid_output')
-  })
-  it('在庫の品物: 渡した一覧(やめていない品物)に当たれば残す。無い品物・返品の商品は外し、個数が無ければ 1', async () => {
-    const at = '2026-11-01T00:00:00Z'
-    const stockItem = async (name: string) => {
-      const res = await atTime(at, () => request('/api/stock', { method: 'POST', headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify({ name, notifyDays: 7, count: 0 }) }))
-      expect(res.status).toBe(201)
-      return (await res.json<{ id: number }>()).id
-    }
-    const live = await stockItem(`洗剤-${++seq}`)
-    const retired = await stockItem(`古い-${++seq}`)
-    const retire = await request(`/api/stock/${retired}`, { method: 'PATCH', headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify({ retired: true }) })
-    expect(retire.status).toBe(200)
-    let prompt = ''
-    const items = [
-      { name: '洗剤', baseAmount: 300, taxRate: 10, itemCategoryId: 1, stockItemId: live, stockQuantity: 2 },
-      { name: '洗剤 2', baseAmount: 300, taxRate: 10, itemCategoryId: 1, stockItemId: live, stockQuantity: null },
-      { name: '返品', baseAmount: -300, taxRate: 10, itemCategoryId: 1, stockItemId: live, stockQuantity: 1 },
-      { name: '古い', baseAmount: 100, taxRate: 10, itemCategoryId: 1, stockItemId: retired, stockQuantity: 1 },
-    ]
-    ai.doGenerate = async (opts: { prompt: { content: { type: string; text?: string }[] }[] }) => {
-      prompt = JSON.stringify(opts.prompt)
-      return textResult(JSON.stringify({ ...goodRead, items }))
-    }
-    const { id } = await (await upload()).json<{ id: number }>()
-    const body = await (await post(`/api/receipts/${id}/read`)).json<{ read: string; result: { items: { stockItemId: number | null; stockQuantity: number | null }[] } }>()
-    expect(body.read).toBe('read')
-    expect(body.result.items.map((i) => [i.stockItemId, i.stockQuantity])).toEqual([[live, 2], [live, 1], [null, null], [null, null]])
-    expect(prompt).toContain(`${live}: 洗剤-`)
-    expect(prompt).not.toContain(`${retired}: 古い-`)
   })
   it('貯蓄からの商品カテゴリは AI に渡さず、選んだ応答は読めなかった(invalid_output。表 Z)', async () => {
     const { itemCategories } = await (await get('/api/item-categories')).json<{ itemCategories: { id: number; kind: string }[] }>()

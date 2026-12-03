@@ -10,7 +10,7 @@ import { accountRows } from '../src/lib/account'
 const ORIGIN = { origin: `http://127.0.0.1:${process.env.DEV_PORT ?? 5173}` }
 const thisMonthName = () => `${Number(currentMonth().slice(5, 7))}月`
 
-test('今月の面・予算の行・ほか・固定費・へそくり・在庫アラートが、API の応答から表 TH・表 H で出した値と合う', async ({ page }) => {
+test('今月の面・予算の行・ほか・固定費・へそくり・ToDo が、API の応答から表 TH・表 H で出した値と合う', async ({ page }) => {
   // 並んで走る E2E が同じ手元の DO に支出を書くので、読んでから画面を出すまでに変わったら読み直してやり直す
   await expect(async () => {
     const data = (await (await page.request.get(`/api/home?month=${currentMonth()}`)).json()) as HomeResponse
@@ -24,8 +24,7 @@ test('今月の面・予算の行・ほか・固定費・へそくり・在庫�
     const budget = page.getByRole('region', { name: '予算' })
     await expect(budget.locator('.brow .name')).toHaveText([...rows.budgetRows.map((r) => r.name), ...(rows.other ? ['ほか'] : [])], quick)
     if (rows.fixed) await expect(budget.locator('.fixed-row')).toContainText(yen(rows.fixed.amount), quick)
-    const soon = page.getByRole('navigation', { name: '在庫アラート・要確認' })
-    await expect(soon.locator('.stock-row > span:first-child')).toHaveText(data.stockSoon.slice(0, 5).map((s) => s.name), quick)
+    await expect(page.getByRole('navigation', { name: '要確認' }).locator('.link-row b')).toContainText(String(data.reviewCount), quick)
     const card = page.getByRole('region', { name: 'へそくり' })
     if (data.account === null) await expect(card.getByRole('button', { name: '残高を入れる' })).toBeVisible(quick)
     else {
@@ -376,10 +375,6 @@ const LOOK: HomeResponse = {
   draftCount: 0,
   reviewCount: 1,
   account: { balance: { recordedOn: '2026-12-01', amount: 412000 }, emergency: 150000, wedding: 120000, fixed: 86400, cardUnbilled: 48320, receivable: 120000, reserved: 10000, budgetRest: 77680, hesokuri: 39600, weddingShortage: 0 },
-  stockSoon: [
-    { id: 1, name: 'トイレットペーパー', quantity: 1, forecast: { paceDays: 14, runOutOn: '2026-12-06', daysLeft: 3 } },
-    { id: 2, name: '食器用洗剤', quantity: 1, forecast: { paceDays: 30, runOutOn: '2026-12-08', daysLeft: 5 } },
-  ],
   todos: FIXED_TODOS,
   members: FIXED_MEMBERS,
 }

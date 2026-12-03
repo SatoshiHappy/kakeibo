@@ -161,7 +161,7 @@ describe('表 A-3(差あり)', () => {
       occurredOn: day(10),
       storeName: '店',
       paymentMethod: 'rakuten_card', fromAssetId: null,
-      items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 1002, stockItemId: null, stockQuantity: null }],
+      items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 1002 }],
       adjustments: [],
     })
     expect(await list()).toEqual([expect.objectContaining({ type: 'diff', diff: -1 })])
@@ -210,7 +210,7 @@ async function editExpense(id: number, occurredOn: string, amount: number, payme
     storeName: '店',
     paymentMethod,
     fromAssetId: null,
-    items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: amount, stockItemId: null, stockQuantity: null }],
+    items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: amount }],
     adjustments: [],
   })
   expect(res.status).toBe(200)

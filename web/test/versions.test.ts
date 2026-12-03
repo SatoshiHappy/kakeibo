@@ -1,4 +1,4 @@
-// 表 VR: 読んだ後に変わった記録への書き込み(消す・商品カテゴリだけ直す・繰り返し入力の直し・紐づける・別の買い物・自動の紐づけ・予算)。
+// 表 VR: 読んだ後に変わった記録への書き込み(消す・商品カテゴリだけ直す・固定費入力の直し・紐づける・別の買い物・自動の紐づけ・予算)。
 // 正本: docs/設計/データと照合.md の表 VR。口の断りは口で確かめる。読みと書きが 1 回の tx になって起きなくなった行は test/tx-count.test.ts が題に持つ。
 // 突き合わせの書く時の照らし(VR21・VR22 = 最後の守り。呼び手は全部 tx 1 回なので割り込みでは当たらない)と、読んだときのままの紐づけ(VR24)は、層の文に古い読みの値を渡して流して確かめる(runWrites)
 import { addMonths } from '../shared/dates'
@@ -115,7 +115,7 @@ describe('商品カテゴリだけ直す(表 VR の VR7〜VR9・VR12。VR10・VR
   })
 })
 
-describe('繰り返し入力を直す(表 VR の VR13・VR14・VR16。VR15 は起きない = test/tx-count.test.ts)', () => {
+describe('固定費入力を直す(表 VR の VR13・VR14・VR16。VR15 は起きない = test/tx-count.test.ts)', () => {
   const body = { name: '家賃', itemCategoryId: 4, amount: 90000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 27 }
   async function newRecurring() {
     const res = await request('/api/recurring', json('POST', { clientRequestId: `vr-${++seq}`, ...body, nextOn: '2030-01-27' }))
@@ -320,7 +320,7 @@ describe('予算(表 VR の VR25・VR26・VR28。VR27 は起きない = test/tx-
   })
 })
 
-// 読み直しの規則の「書いた後の読みで対象が無いときも 404」と「断られた後に読み直してあれば 409 changed」を、作る口・在庫の口にも当てる
+// 読み直しの規則の「書いた後の読みで対象が無いときも 404」と「断られた後に読み直してあれば 409 changed」を、作る口にも当てる
 describe('作った後・断られた後の読み直し(表 VR の読み直しの規則)', () => {
   const expenseBody = (clientRequestId: string) => ({
     clientRequestId,
@@ -339,19 +339,11 @@ describe('作った後・断られた後の読み直し(表 VR の読み直し�
     expect((await request(`/api/expenses/${id}`, { headers: auth() })).status).toBe(200)
   })
   const recurringBody = (clientRequestId: string) => ({ clientRequestId, name: '家賃', itemCategoryId: 4, amount: 101500, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 27 })
-  it('繰り返し入力を作る: 作った登録の id を返す', async () => {
+  it('固定費入力を作る: 作った登録の id を返す', async () => {
     const res = await request('/api/recurring', json('POST', recurringBody(`w-${++seq}`)))
     expect(res.status).toBe(201)
     const { id } = await res.json<{ id: number }>()
     const { items } = await get<{ items: { id: number }[] }>('/api/recurring')
     expect(items.map((i) => i.id)).toContain(id)
-  })
-  it('在庫の品物を作る: 作った品物の id を返す', async () => {
-    const name = `品-${++seq}`
-    const res = await request('/api/stock', json('POST', { name, count: 2 }))
-    expect(res.status).toBe(201)
-    const { id } = await res.json<{ id: number }>()
-    const { items } = await get<{ items: { id: number; name: string }[] }>('/api/stock')
-    expect(items.find((i) => i.id === id)?.name).toBe(name)
   })
 })

@@ -55,19 +55,19 @@ export function RecurringPage() {
   const [error, setError] = useState<string | null>(null)
   const right = (
     <>
-      <InfoTip label="繰り返し入力の説明">
+      <InfoTip label="固定費入力の説明">
         <p>毎月その日の朝に支出を自動で作ります(一覧に「自動」の印)。その月に無い日は月末に作ります。額が変わった月は、作られた支出を一覧から開いて直してください。</p>
         <p>楽天カードで払うものは楽天カードの明細から入るので、その他の家計(口座振替など)や財布から払うものを登録します。</p>
         <p>最初に作る日を空にすると、今日以後で最初のその日に作ります。</p>
       </InfoTip>
-      <button className="textbtn" type="button" onClick={() => edit.open('new')} aria-label="繰り返し入力を足す">
+      <button className="textbtn" type="button" onClick={() => edit.open('new')} aria-label="固定費入力を足す">
         + 足す
       </button>
     </>
   )
   const data = q.data
   return (
-    <Screen label="繰り返し入力" tabs={false} top={<TopBar title="繰り返し入力" left={{ to: '/settings', label: '設定に戻る' }} right={right} />}>
+    <Screen label="固定費入力" tabs={false} top={<TopBar title="固定費入力" left={{ to: '/settings', label: '設定に戻る' }} right={right} />}>
       {error && (
         <div className="errline" role="alert">
           <span>{error}</span>
@@ -178,7 +178,7 @@ function RecurringDialog({
   }
 
   return (
-    <Sheet open={open} title={view.kind === 'new' ? '繰り返し入力を足す' : '繰り返し入力を直す'} onClose={onClose}>
+    <Sheet open={open} title={view.kind === 'new' ? '固定費入力を足す' : '固定費入力を直す'} onClose={onClose}>
       {(view.kind === 'waiting' || view.kind === 'failed') && <EditWaiting failed={view.kind === 'failed'} onClose={onClose} />}
       {ready && (
         <form key={item?.id ?? 'new'} onSubmit={submit}>
@@ -242,7 +242,7 @@ function RecurringDialog({
       <Confirm
         danger
         open={confirmStop}
-        title="この繰り返し入力を止めますか?"
+        title="この固定費入力を止めますか?"
         body="次の月から支出を作りません。作った支出は残ります。止めた登録は戻せないので、また使うときは新しく登録します。"
         action="止める"
         busy={stop.isPending}

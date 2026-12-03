@@ -32,7 +32,7 @@ const router = createRouter()
 // 送信待ちのレシートが残っていれば続きを送る(データと照合 §2.1。どの画面で開いても)
 startSender()
 
-// 画面のファイルを端末に置き、在庫の通知を受け取る(public/sw.js)。開発サーバーでは登録しない(Vite の作り直しとぶつかるため)
+// 画面のファイルを端末に置き、ToDo の通知を受け取る(public/sw.js)。開発サーバーでは登録しない(Vite の作り直しとぶつかるため)
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch((e: unknown) => console.error('sw_register_failed', e instanceof Error ? e.name : 'unknown'))
 }

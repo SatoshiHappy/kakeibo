@@ -10,7 +10,7 @@ export const itemCategoryRetirements = read('SELECT id, retired_at FROM item_cat
 export const isDuplicateItemCategoryName = (e: unknown) => e instanceof Error && e.message.includes('UNIQUE constraint failed: item_categories.name')
 /** 未分類などの決まった商品カテゴリをやめようとして、トリガーに断られた誤りか */
 export const isSystemCategoryRetire = (e: unknown) => e instanceof Error && e.message.includes('system category cannot be retired')
-/** 止めていない繰り返し入力が指す商品カテゴリをやめようとして、トリガーに断られた誤りか */
+/** 止めていない固定費入力が指す商品カテゴリをやめようとして、トリガーに断られた誤りか */
 export const isUsedByRecurring = (e: unknown) => e instanceof Error && e.message.includes('category used by recurring expense')
 
 /** 新しい商品カテゴリを並びの最後に入れる。名前が重なれば UNIQUE で投げる */

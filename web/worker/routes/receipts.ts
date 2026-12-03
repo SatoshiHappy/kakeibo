@@ -10,7 +10,6 @@ import { imagesOf, insertImage, markImageStored, storedImageKey } from '../db/re
 import { deleteUnsavedReceipt, insertReceipt, receiptIdByRequest, restartRead, writeReadFailure, writeReadResult } from '../db/receipts'
 import { drafts, receiptRow } from '../db/reads/receipts'
 import { ok, transact, transactOk } from '../db/run'
-import { activeStockItems } from '../db/stock_items'
 import { readDisplay } from '../domain/receipts'
 import { presentReceipt, receiptDetail } from '../services/receipts'
 import { readForm } from '../http/form'
@@ -115,16 +114,12 @@ receipts.post('/:id{[0-9]+}/read', async (c) => {
       t.run(restartRead(ref, attempt, startedAt))
       attempt += 1
     }
-    const [itemCategories, stockItems] = t.run(
-      // へそくりから引く種類は渡さない(へそくりから出すかは人が決める。表 Z)
-      activeItemCategoriesExceptKinds(kindsWith('withdraw')),
-      // やめた品物は渡さない(データと照合 §1.14)
-      activeStockItems(),
-    )
-    return ok({ ref, attempt, images, itemCategories, stockItems })
+    // へそくりから引く種類は渡さない(へそくりから出すかは人が決める。表 Z)
+    const [itemCategories] = t.run(activeItemCategoriesExceptKinds(kindsWith('withdraw')))
+    return ok({ ref, attempt, images, itemCategories })
   })
   if (!r.ok) return c.json({ error: r.error }, r.error === 'not_found' ? 404 : 409)
-  const { ref, attempt, images, itemCategories, stockItems } = r.value
+  const { ref, attempt, images, itemCategories } = r.value
 
   const bytes: Uint8Array[] = []
   for (const img of images) {
@@ -132,7 +127,7 @@ receipts.post('/:id{[0-9]+}/read', async (c) => {
     if (!obj) return c.json({ error: 'image_missing' }, 409)
     bytes.push(new Uint8Array(await obj.arrayBuffer()))
   }
-  const outcome = await readReceipt(c.env, bytes, itemCategories, stockItems)
+  const outcome = await readReceipt(c.env, bytes, itemCategories)
 
   const after = transactOk(db, (t) => {
     // 今の回の応答だけを書く(遅れた前の回・2 回目の同時の読み取り・読む間に消して作り直した別のレシートは 0 行)

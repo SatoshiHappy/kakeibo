@@ -56,7 +56,7 @@ describe('表 K', () => {
   })
   it('K7: 同時に 401 と 409 contract_mismatch が来ても再読み込みは 1 回', async () => {
     const { api, deps } = setup([json(401, {}), json(409, { error: 'contract_mismatch' })])
-    await Promise.allSettled([api.request('GET /api/me'), api.request('GET /api/stock')])
+    await Promise.allSettled([api.request('GET /api/me'), api.request('GET /api/receipts')])
     expect(deps.reload).toHaveBeenCalledTimes(1)
   })
   it('K8: 版の印がある 409 contract_mismatch は再読み込みせず update_failed。読み込み直すで、下書きを残し終えてから版の印を付けたまま 1 回だけ再読み込み', async () => {
@@ -129,7 +129,7 @@ describe('表 K', () => {
     api.registerDraftSaver(async () => {
       throw new Error('idb')
     })
-    await Promise.allSettled([api.request('GET /api/me'), api.request('GET /api/stock')])
+    await Promise.allSettled([api.request('GET /api/me'), api.request('GET /api/receipts')])
     expect(deps.reload).toHaveBeenCalledTimes(1)
   })
   it('K2: 下書きの保存が終わらなくても(端末の置き場が答えない)、待つ上限の後に再読み込みする', async () => {
@@ -170,7 +170,7 @@ describe('表 K', () => {
     const { api } = setup([json(403, { error: 'forbidden' }), json(200, {})])
     await expect(api.request('GET /api/me')).rejects.toMatchObject({ status: 403 })
     expect(api.authState()).toBe('not_registered')
-    await api.request('GET /api/stock')
+    await api.request('GET /api/receipts')
     expect(api.authState()).toBe('ok')
     const other = setup([new Response('Forbidden', { status: 403 })])
     await expect(other.api.request('GET /api/me')).rejects.toMatchObject({ status: 403, code: 'forbidden' })
@@ -180,7 +180,7 @@ describe('表 K', () => {
     const { api } = setup([json(422, { error: 'bad_format', check: 'C2' }), new Response('x', { status: 500 })])
     // 理由の細目(check)も体として持つ
     await expect(api.request('GET /api/me')).rejects.toMatchObject({ status: 422, code: 'bad_format', body: { error: 'bad_format', check: 'C2' } })
-    await expect(api.request('GET /api/stock')).rejects.toMatchObject({ status: 500, code: 'http_500', body: null })
+    await expect(api.request('GET /api/receipts')).rejects.toMatchObject({ status: 500, code: 'http_500', body: null })
   })
   it('K6: 通信の失敗は offline(status なし)', async () => {
     const { api } = setup([new TypeError('Failed to fetch')])
@@ -197,12 +197,12 @@ describe('表 K のメンテナンス(K9・K10)', () => {
     expect(api.authState()).toBe('maintenance')
     expect(saver).not.toHaveBeenCalled()
     expect(store.size).toBe(0)
-    await api.request('GET /api/stock')
+    await api.request('GET /api/receipts')
     expect(api.authState()).toBe('ok')
   })
   it('K10: 503 writes_frozen は誤り(writes_frozen)として返し、その場でメンテナンスに入る。ほかの 503 は K5', async () => {
     const { api } = setup([frozenJson(503, { error: 'writes_frozen' })])
-    await expect(api.request('POST /api/stock', {}, { name: 'x', count: 1 })).rejects.toMatchObject({ status: 503, code: 'writes_frozen' })
+    await expect(api.request('POST /api/item-categories', {}, { name: 'x', kind: 'variable' })).rejects.toMatchObject({ status: 503, code: 'writes_frozen' })
     expect(api.authState()).toBe('maintenance')
     const other = setup([json(503, { error: 'unavailable' })])
     await expect(other.api.request('GET /api/me')).rejects.toMatchObject({ status: 503, code: 'unavailable' })
@@ -213,7 +213,7 @@ describe('表 K のメンテナンス(K9・K10)', () => {
     const seen: string[] = []
     api.onAuthState((s) => void seen.push(s))
     await api.request('GET /api/me')
-    await api.request('GET /api/stock')
+    await api.request('GET /api/receipts')
     await api.request('GET /api/me')
     expect(api.authState()).toBe('maintenance')
     await expect(api.request('GET /api/me')).rejects.toMatchObject({ status: 403 })
@@ -224,7 +224,7 @@ describe('表 K のメンテナンス(K9・K10)', () => {
 describe('契約の鍵からパスを作る(pathOf)', () => {
   it('パスの中の値を埋め、残りは params の並びで問い合わせにする。undefined は付けない', () => {
     expect(pathOf('GET /api/me')).toBe('/api/me')
-    expect(pathOf('DELETE /api/stock/:id/moves/:moveId', { id: 3, moveId: 12 })).toBe('/api/stock/3/moves/12')
+    expect(pathOf('DELETE /api/contributions/:userId/payments/:month', { userId: 3, month: '2026-12' })).toBe('/api/contributions/3/payments/2026-12')
     expect(pathOf('GET /api/summary/trend', { from: '2026-01', to: '2026-11' })).toBe('/api/summary/trend?from=2026-01&to=2026-11')
     expect(pathOf('GET /api/summary/totals', { year: undefined })).toBe('/api/summary/totals')
   })
@@ -240,8 +240,8 @@ describe('契約の鍵からパスを作る(pathOf)', () => {
 describe('契約の鍵で呼ぶ', () => {
   it('メソッドは鍵から、体は JSON か FormData で送る', async () => {
     const { api, calls } = setup([json(201, { id: 1 }), json(201, { id: 2 })])
-    await api.request('POST /api/stock', {}, { name: '紙', count: 1 })
-    expect(calls[0]).toMatchObject({ path: '/api/stock', init: { method: 'POST', body: '{"name":"紙","count":1}' } })
+    await api.request('POST /api/item-categories', {}, { name: '紙', kind: 'variable' })
+    expect(calls[0]).toMatchObject({ path: '/api/item-categories', init: { method: 'POST', body: '{"name":"紙","kind":"variable"}' } })
     const form = formBody('POST /api/receipts', { clientRequestId: 'r1', images: [] })
     await api.request('POST /api/receipts', {}, form)
     expect(calls[1]!.init.body).toBe(form)

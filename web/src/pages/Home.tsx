@@ -57,7 +57,7 @@ function HomeBody({ data, nav, isCurrent }: { data: HomeResponse; nav: MonthNav;
       <BudgetCard rows={rows} month={nav.month} />
       {/* 口座の内訳(表 AB)は今月だけ */}
       {isCurrent && <AccountPanel account={data.account} />}
-      <StockCard data={data} />
+      <ReviewCard data={data} />
       {/* 押すとすぐカメラを開き、撮る画面へ移る(フッターの「撮る」と同じ = lib/camera.ts) */}
       <Link className="main-btn" to="/capture" onClick={openCamera}>
         <Icon name="camera" />
@@ -123,7 +123,7 @@ function Hero({ nav, rows }: { nav: MonthNav; rows: HomeRows | null }) {
 }
 
 
-// ---- 予算・へそくり・在庫 ----
+// ---- 予算・へそくり・要確認 ----
 
 /** 予算(表 H): 品目ごとに 点・名前・使った額 / 予算・淡いバー・%・残り。予算の無い品目は「ほか」の 1 行。最後に固定費 */
 function BudgetCard({ rows, month }: { rows: HomeRows; month: string }) {
@@ -178,40 +178,16 @@ function BudgetCard({ rows, month }: { rows: HomeRows; month: string }) {
   )
 }
 
-function StockCard({ data }: { data: HomeResponse }) {
+function ReviewCard({ data }: { data: HomeResponse }) {
   return (
-    <nav className="card" style={{ paddingBlock: 2 }} aria-label="在庫アラート・要確認">
-      <ul className="dashlist" style={{ margin: 0 }}>
-        <li>
-          <Link className="link-row" to="/stock">
-            <span>在庫アラート</span>
-            <b>
-              {data.stockSoon.length}
-              <span className="visually-hidden"> 件</span> ›
-            </b>
-          </Link>
-          {data.stockSoon.slice(0, 5).map((s) => (
-            <Link key={s.id} className="stock-row" to="/stock">
-              <span>{s.name}</span>
-              <span className="soon num">{s.forecast === null ? '買い置きなし' : s.forecast.daysLeft < 0 ? 'なくなる日を過ぎた' : `あと${s.forecast.daysLeft}日`}</span>
-            </Link>
-          ))}
-          {data.stockSoon.length > 5 && (
-            <Link className="stock-row" to="/stock">
-              <span className="faint">ほか {data.stockSoon.length - 5} 件</span>
-            </Link>
-          )}
-        </li>
-        <li>
-          <Link className="link-row" to="/review">
-            <span>要確認</span>
-            <b>
-              {data.reviewCount}
-              <span className="visually-hidden"> 件</span> ›
-            </b>
-          </Link>
-        </li>
-      </ul>
+    <nav className="card" style={{ paddingBlock: 2 }} aria-label="要確認">
+      <Link className="link-row" to="/review">
+        <span>要確認</span>
+        <b>
+          {data.reviewCount}
+          <span className="visually-hidden"> 件</span> ›
+        </b>
+      </Link>
     </nav>
   )
 }
@@ -293,7 +269,7 @@ function BalanceDialog({ open, onClose }: { open: boolean; onClose: () => void }
     mutationFn: (b: { amount: number }) => api.request('POST /api/account/balance', {}, b),
     onSuccess: close,
     onError: (e) => setError(balanceError(e)),
-    // ホームの鍵は月の問い合わせを含む(`/api/home?month=…`)ので、前の部分で当てる(在庫の画面と同じ)
+    // ホームの鍵は月の問い合わせを含む(`/api/home?month=…`)ので、前の部分で当てる
     onSettled: refetchHome,
   })
   const submit = (e: FormEvent<HTMLFormElement>) => {
