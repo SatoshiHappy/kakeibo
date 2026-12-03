@@ -2,6 +2,7 @@
 import { env } from 'cloudflare:workers'
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest'
 import { deliverTodoNotices } from '../worker/notify'
+import { LIVE_MAX_MS } from '../worker/household-store'
 import type { Bindings } from '../worker/types'
 import type { Res } from '../shared/contracts'
 import { accessToken, atTime as atClock, request, serveTestCerts } from './helpers'
@@ -228,6 +229,25 @@ describe('開いている画面への知らせ', () => {
     expect(res?.status).toBe(101)
     res?.webSocket?.accept()
     res?.webSocket?.close()
+  })
+  it('つないでから 1 時間を過ぎた画面には知らせを送らずに閉じる(つなぎ直すと入口が確かめ直す)。1 時間ちょうどまでは送る', async () => {
+    const at = Date.now()
+    const open = async () => {
+      const res = await request('/api/live', { headers: { ...auth(), upgrade: 'websocket' } })
+      const ws = res.webSocket
+      assert(ws)
+      ws.accept()
+      const got: string[] = []
+      ws.addEventListener('message', (e) => got.push(String(e.data)))
+      const closed = new Promise<number>((r) => ws.addEventListener('close', (e) => r(e.code)))
+      return { ws, got, closed }
+    }
+    const live = await open()
+    await atTime(new Date(at + LIVE_MAX_MS - 1000).toISOString(), () => add())
+    await vi.waitFor(() => expect(live.got).toEqual(['todos']))
+    await atTime(new Date(at + LIVE_MAX_MS + 60_000).toISOString(), () => add())
+    expect(await live.closed).toBe(4001)
+    expect(live.got).toEqual(['todos'])
   })
   it('画面から文字を送ると閉じる(知らせは片道)', async () => {
     const res = await request('/api/live', { headers: { ...auth(), upgrade: 'websocket' } })

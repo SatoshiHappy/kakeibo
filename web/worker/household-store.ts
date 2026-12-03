@@ -22,6 +22,12 @@ import { TODO_LIVE_MESSAGE } from '../shared/todos'
 
 /** ToDo の通知を送れなかった(鍵が無い・投げた)か凍結の間だったときに、次に見るまでの間(ミリ秒)。過ぎた時刻に掛けて投げ続けない */
 const TODO_ALARM_RETRY_MS = 15 * 60 * 1000
+/** 開いている画面の WebSocket を、つないでから知らせを送り続ける長さ(ミリ秒)。過ぎたものは知らせの時に閉じ、画面がつなぎ直す(入口でログインと家族かを確かめ直す) */
+export const LIVE_MAX_MS = 60 * 60 * 1000
+/** WebSocket に持たせる値(休止から起きても残る) */
+type LiveAttachment = { at: number }
+/** 長さを過ぎて閉じるときの番号(画面はどの番号でもつなぎ直す) */
+const LIVE_EXPIRED_CODE = 4001
 
 /** 名前ごとに残す書き出しの履歴の数(§9.5。最後の 1 つは消さない) */
 const HISTORY_KEEP = 30
@@ -326,13 +332,23 @@ export class HouseholdStore extends DurableObject<Bindings> {
   #acceptLive(): Response {
     const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket]
     this.ctx.acceptWebSocket(server)
+    server.serializeAttachment({ at: Date.now() } satisfies LiveAttachment)
     return new Response(null, { status: 101, webSocket: client })
   }
 
-  /** つないでいる全部の画面へ知らせる(閉じかけのものは送れなくても飛ばす) */
+  /**
+   * つないでいる全部の画面へ知らせる(閉じかけのものは送れなくても飛ばす)。つないでから LIVE_MAX_MS を過ぎた画面には送らずに閉じる
+   * (家族から外した人・ログインを取り消した人の画面に、知らせが届き続けないように。画面はつなぎ直し、入口が確かめ直す)
+   */
   #broadcast() {
+    const now = Date.now()
     for (const ws of this.ctx.getWebSockets()) {
       try {
+        const at = (ws.deserializeAttachment() as LiveAttachment | null)?.at ?? 0
+        if (now - at > LIVE_MAX_MS) {
+          ws.close(LIVE_EXPIRED_CODE, 'expired')
+          continue
+        }
         ws.send(TODO_LIVE_MESSAGE)
       } catch {
         // 閉じた画面(次に開いたときに読み直す)
