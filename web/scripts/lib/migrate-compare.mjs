@@ -1,6 +1,6 @@
 // 移行の前後の比べ(scripts/migrate.check.mjs が本番の写しに、scripts/lib/migrate-compare.test.ts が合成の写しに使う)。
 // 確かめの一覧(scripts/migrate.checks.mjs)の対象の移行 MIGRATION より前の残りの移行を先に当ててから数え(前の移行の変化を比べに混ぜない)、
-// MIGRATION だけを当てて数え直し(後の移行は当てない = 後の移行の変化も混ぜない。後の移行はその移行の一覧で確かめる)、確かめごとの行の並び・PRAGMA foreign_key_check・移行ごとの確かめ(EXTRA)を返す。
+// MIGRATION だけを当てて数え直し(後の移行は当てない = 後の移行の変化も混ぜない。後の移行が残っていれば誤りにする = 1 版に 1 つずつ出し、その移行の一覧で確かめる)、確かめごとの行の並び・PRAGMA foreign_key_check・移行ごとの確かめ(EXTRA)を返す。
 
 /** 確かめの名前 → 行の並び(JSON の文字にして並べる。順によらず比べる) */
 function measure(db, side, list) {
@@ -37,6 +37,8 @@ export function compareMigration(ls, db, pending, now, list) {
     else lines.push(`${c.name}\t${b.length} 行が同じ`)
   }
   problems.push(...extra.problems)
+  // 一覧は 1 つの移行だけを確かめる。後の移行が残っていれば、それを確かめずに成功で終えない(表を作り直す移行は 1 版に 1 つずつ出す)
+  if (later.length > 0) problems.push(`対象より後の移行を確かめていない: ${later.map((m) => m.name).join(', ')}(1 版に 1 つずつ出し、その移行の一覧で確かめる)`)
   lines.push(...extra.lines)
   if (fk.length > 0) problems.push(`PRAGMA foreign_key_check: ${fk.length} 件 ${JSON.stringify(fk.slice(0, 5))}`)
   else lines.push('PRAGMA foreign_key_check\t0 件')

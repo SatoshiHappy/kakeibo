@@ -60,10 +60,13 @@ describe('移行の前後の比べ(check:migrate)', () => {
     db.close()
   })
 
-  it('対象の移行より後の移行は当てない(後の移行が足す表は前後の比べに入らない)', async () => {
+  it('対象の移行より後の移行は当てず、確かめていないことを誤りにする(後の移行が足す表は前後の比べに入らない)', async () => {
     const { db, rest } = await openBefore()
     const later = { name: '9999_later', sql: 'CREATE TABLE later_table (id INTEGER PRIMARY KEY) STRICT; INSERT INTO later_table (id) VALUES (1);' }
-    expect(compareMigration(ls, db, [...rest, later], NOW, list)).toMatchObject({ problems: [] })
+    const result = compareMigration(ls, db, [...rest, later], NOW, list)
+    assert('problems' in result)
+    expect(result.problems).toEqual([expect.stringContaining('対象より後の移行を確かめていない: 9999_later')])
+    expect(result.lines).toContain('当てずに残した後の移行: 9999_later')
     expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'later_table'").all()).toEqual([])
     db.close()
   })
