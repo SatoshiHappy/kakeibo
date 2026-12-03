@@ -3,16 +3,15 @@
 // - 支出を直す画面は、端末に残った古い応答でなく、開いた後に取った値から始める
 // - 手で入力している途中に読み取りが終わっても、入力を置き換えない
 import { expect, test, type Page } from '@playwright/test'
-import { deleteExpense } from './expenses'
+import { deleteExpense, editItem } from './expenses'
 
 const originOf = (page: Page) => new URL(page.url()).origin
 
 test('保存の応答が届かなかった後に額を直して押し直すと、直した額で保存される', async ({ page }) => {
   await page.goto('/expenses/new')
-  const item = page.getByRole('group', { name: '商品 1' })
   await page.getByLabel('日付').fill('2020-03-10')
   await page.getByLabel('支払元').selectOption({ label: 'その他の家計' })
-  await item.getByLabel('額', { exact: true }).fill('300')
+  await editItem(page, /^商品 1/, (sheet) => sheet.getByLabel('額', { exact: true }).fill('300'))
   // 1 回目: 口には届いて保存されるが、応答は画面に届かない
   let savedId: number | null = null
   await page.route('**/api/expenses', async (route) => {
@@ -27,7 +26,7 @@ test('保存の応答が届かなかった後に額を直して押し直すと�
   expect(savedId).not.toBeNull()
   try {
     // 直して押し直す(同じ送信の ID)
-    await item.getByLabel('額', { exact: true }).fill('280')
+    await editItem(page, /^商品 1/, (sheet) => sheet.getByLabel('額', { exact: true }).fill('280'))
     await page.getByRole('button', { name: '保存', exact: true }).click()
     await expect(page).toHaveURL(/\/capture$/)
     const e = (await (await page.request.get(`/api/expenses/${savedId}`)).json()) as { amount: number }
@@ -154,7 +153,9 @@ test('RB1 確かめて保存(V1)の「自動読み取り結果に戻す」: 店�
   await page.getByLabel('店').fill('直した店')
   await page.getByLabel('日付').fill('2020-01-02')
   await page.getByLabel('支払元').selectOption({ label: 'その他の家計' })
+  // 商品は下から出る小窓で足し、「保存」で入れる
   await page.getByRole('button', { name: '商品を追加' }).click()
+  await page.locator('dialog.sheet[open]').getByRole('button', { name: '保存', exact: true }).click()
   await expect(page.getByRole('heading', { name: /^商品\(2\)/ })).toBeVisible()
   const asked = recordApi(page)
   await page.getByRole('button', { name: '自動読み取り結果に戻す' }).click()

@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test'
 import { addMonths } from '../shared/dates'
 import { currentMonth } from '../src/lib/format'
-import { deleteExpense } from './expenses'
+import { deleteExpense, editItem } from './expenses'
 
 test('財布を選んだ支出は振込の画面で負担額から引かれ、振り込んだ額を記録・取り消しできる', async ({ page }, info) => {
   // 開発の利用者 1 人の負担額と振込の記録を書くので、2 つの幅で同時に走らせない
@@ -33,7 +33,7 @@ test('財布を選んだ支出は振込の画面で負担額から引かれ、�
     await page.getByLabel('支払元').selectOption({ label: wallet })
     await page.getByLabel('店').fill(store)
     await page.getByLabel('日付').fill('2020-04-10')
-    await page.getByRole('group', { name: '商品 1' }).getByLabel('額', { exact: true }).fill('300')
+    await editItem(page, /^商品 1/, (sheet) => sheet.getByLabel('額', { exact: true }).fill('300'))
     const posted = page.waitForResponse((r) => r.url().endsWith('/api/expenses') && r.request().method() === 'POST')
     await page.getByRole('button', { name: '保存', exact: true }).click()
     expenseId = ((await (await posted).json()) as { id: number }).id

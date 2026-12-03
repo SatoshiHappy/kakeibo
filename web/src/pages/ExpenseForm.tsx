@@ -1,4 +1,5 @@
 // 確かめて保存(見本はモック 14 版の confirm)。下書きから・手入力・保存済みの支出を直す。正本: データと照合 §4.7・表 V・表 T・§5
+import { Sheet } from '../components/Sheet'
 import { AddButton } from '../components/AddButton'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { del, get, set } from 'idb-keyval'
@@ -228,7 +229,9 @@ function Editor(props: {
   const { mode, data, row, title, back } = props
   const navigate = useNavigate()
   const [draft, setDraft] = useState(props.initial)
-  const [open, setOpen] = useState<string | null>(row === 'V3' || row === 'V5' ? (props.initial.items[0]?.key ?? null) : null)
+  // 商品を足す・直す小窓(下から出る。ほかの画面の追加・編集と同じ形 = 2026-12-03 利用者「追加とか編集の画面も他のuiに寄せて下から出てくるあのモーダルに」→ 問いの答え「商品の追加・編集だけ」)。
+  // 小窓の中は写しを直し、「保存」で入力に入れる(「やめる」なら入れない)
+  const [editing, setEditing] = useState<{ isNew: boolean; no: number; item: ItemDraft } | null>(null)
   const [adjOpen, setAdjOpen] = useState(false)
   const [errors, setErrors] = useState<string[]>([])
   // 「自動読み取り結果に戻す」を押した(もう端末に残した入力ではないので、その知らせを消す)
@@ -240,7 +243,7 @@ function Editor(props: {
     const read = readFieldsOf(data)
     if (!read) return
     setDraft((d) => ({ ...d, ...read }))
-    setOpen(null)
+    setEditing(null)
     setResetDone(true)
   }
   const [confirm, setConfirm] = useState<'discard' | 'delete' | null>(null)
@@ -330,15 +333,22 @@ function Editor(props: {
     onError: (e) => setErrors([errorText(e)]),
   })
 
-  const setItem = (k: string, patch: Partial<ItemDraft>) => setDraft((d) => ({ ...d, items: d.items.map((i) => (i.key === k ? { ...i, ...patch } : i)) }))
   const setAdj = (k: string, patch: Partial<AdjustmentDraft>) =>
     setDraft((d) => ({ ...d, adjustments: d.adjustments.map((a) => (a.key === k ? { ...a, ...patch } : a)) }))
   // minus = マイナスの支出の行(取り消し・返品・値引き)。額の字の頭の「-」で覚える
   const addItem = (minus = false) => {
     const blank = blankItem(uncategorizedId(data.itemCategories))
-    const item = minus ? { ...blank, baseAmount: '-' } : blank
-    setDraft((d) => ({ ...d, items: [...d.items, item] }))
-    setOpen(item.key)
+    setEditing({ isNew: true, no: draft.items.length + 1, item: minus ? { ...blank, baseAmount: '-' } : blank })
+  }
+  const saveItem = () => {
+    if (!editing) return
+    const { item, isNew } = editing
+    setDraft((d) => ({ ...d, items: isNew ? [...d.items, item] : d.items.map((i) => (i.key === item.key ? item : i)) }))
+    setEditing(null)
+  }
+  const removeItem = (k: string) => {
+    setDraft((d) => ({ ...d, items: d.items.filter((x) => x.key !== k) }))
+    setEditing(null)
   }
 
   const t = totals(draft)
@@ -415,28 +425,13 @@ function Editor(props: {
         <h2 id="items-title">
           <span>商品({draft.items.length})</span>
         </h2>
-        {draft.items.map((it, n) =>
-          open === it.key ? (
-            <ItemEditor
-              key={it.key}
-              no={n + 1}
-              item={it}
-              data={data}
-              onChange={(p) => setItem(it.key, p)}
-              onRemove={() => {
-                setDraft((d) => ({ ...d, items: d.items.filter((x) => x.key !== it.key) }))
-                setOpen(null)
-              }}
-              onClose={() => setOpen(null)}
-            />
-          ) : (
-            <button key={it.key} className="irow" type="button" onClick={() => setOpen(it.key)}>
-              <span className="iname">{it.name || `商品 ${n + 1}`}</span>
-              <span className="chip">{it.itemCategoryId === null ? '商品カテゴリなし' : (catName.get(it.itemCategoryId) ?? '?')}</span>
-              <b className="num">{isMinusAmount(it.baseAmount) && unsignedText(it.baseAmount).trim() === '' ? '−' : yenOrDash(parseYen(it.baseAmount))}</b>
-            </button>
-          ),
-        )}
+        {draft.items.map((it, n) => (
+          <button key={it.key} className="irow" type="button" onClick={() => setEditing({ isNew: false, no: n + 1, item: { ...it } })}>
+            <span className="iname">{it.name || `商品 ${n + 1}`}</span>
+            <span className="chip">{it.itemCategoryId === null ? '商品カテゴリなし' : (catName.get(it.itemCategoryId) ?? '?')}</span>
+            <b className="num">{isMinusAmount(it.baseAmount) && unsignedText(it.baseAmount).trim() === '' ? '−' : yenOrDash(parseYen(it.baseAmount))}</b>
+          </button>
+        ))}
         <div className="adj">
           <span>
             商品 {yen(t.itemsTotal)}
@@ -464,6 +459,26 @@ function Editor(props: {
           <AddButton what="商品" disabled={draft.items.length >= MAX_ITEMS} onClick={() => addItem()} />
         </div>
       </section>
+
+      <Sheet
+        open={editing !== null}
+        title={editing === null ? '' : editing.isNew ? (isMinusAmount(editing.item.baseAmount) ? '返金を追加する' : '商品を追加する') : `「${editing.item.name || `商品 ${editing.no}`}」を直す`}
+        onClose={() => setEditing(null)}
+      >
+        {editing && (
+          <ItemEditor
+            key={editing.item.key}
+            no={editing.no}
+            item={editing.item}
+            data={data}
+            isNew={editing.isNew}
+            onChange={(p) => setEditing((e) => (e ? { ...e, item: { ...e.item, ...p } } : e))}
+            onRemove={() => removeItem(editing.item.key)}
+            onCancel={() => setEditing(null)}
+            onSave={saveItem}
+          />
+        )}
+      </Sheet>
 
       {errors.length > 0 && (
         <ul className="ferrs" role="alert">
@@ -627,37 +642,50 @@ class FormErrors extends Error {
 
 const yenOrDash = (n: number | null) => (n === null ? '—' : yen(n))
 
-function ItemEditor(props: { no: number; item: ItemDraft; data: FormResponse; onChange: (p: Partial<ItemDraft>) => void; onRemove: () => void; onClose: () => void }) {
+/** 商品を足す・直す小窓の中身(品名・額・商品カテゴリ)。返金の行は額を符号なしで打ち、マイナスに数える */
+function ItemEditor(props: {
+  no: number
+  item: ItemDraft
+  data: FormResponse
+  isNew: boolean
+  onChange: (p: Partial<ItemDraft>) => void
+  onRemove: () => void
+  onCancel: () => void
+  onSave: () => void
+}) {
   const { item, data, onChange } = props
   const minus = isMinusAmount(item.baseAmount)
   return (
-    <div className="irow open" role="group" aria-label={`商品 ${props.no}`}>
-      <div className="iedit">
-        <label className="fld wide">
-          <span>品名</span>
-          <input value={item.name} maxLength={200} onChange={(e) => onChange({ name: e.currentTarget.value })} />
-        </label>
-        {/* マイナスの行は欄に符号を出さず、題で知らせる(打った額をマイナスに数える) */}
-        <YenField label={minus ? '返金の額' : '額'} value={unsignedText(item.baseAmount)} onChange={(v) => onChange({ baseAmount: signedText(minus, v) })} />
-        <label className="fld">
-          <span>商品カテゴリ</span>
-          <select value={item.itemCategoryId ?? ''} onChange={(e) => onChange({ itemCategoryId: e.currentTarget.value === '' ? null : Number(e.currentTarget.value) })}>
-            <option value="">選ぶ</option>
-            {data.itemCategories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-                {c.retired ? '(やめた商品カテゴリ)' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <div className="iacts">
-        <button className="textbtn danger" type="button" onClick={props.onRemove}>
+    <div className="itemsheet" role="group" aria-label={`商品 ${props.no}`}>
+      <label className="fld">
+        <span>品名</span>
+        <input value={item.name} maxLength={200} onChange={(e) => onChange({ name: e.currentTarget.value })} />
+      </label>
+      {/* 返金の行は欄に符号を出さず、題で知らせる(打った額をマイナスに数える) */}
+      <YenField label={minus ? '返金の額' : '額'} value={unsignedText(item.baseAmount)} onChange={(v) => onChange({ baseAmount: signedText(minus, v) })} />
+      <label className="fld">
+        <span>商品カテゴリ</span>
+        <select value={item.itemCategoryId ?? ''} onChange={(e) => onChange({ itemCategoryId: e.currentTarget.value === '' ? null : Number(e.currentTarget.value) })}>
+          <option value="">選ぶ</option>
+          {data.itemCategories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+              {c.retired ? '(やめた商品カテゴリ)' : ''}
+            </option>
+          ))}
+        </select>
+      </label>
+      {!props.isNew && (
+        <button className="sbtn dangerbtn" type="button" onClick={props.onRemove}>
           この商品を消す
         </button>
-        <button className="sbtn" type="button" onClick={props.onClose}>
-          閉じる
+      )}
+      <div className="sheet-actions">
+        <button className="cancel" type="button" onClick={props.onCancel}>
+          やめる
+        </button>
+        <button className="pbtn" type="button" onClick={props.onSave}>
+          保存
         </button>
       </div>
     </div>

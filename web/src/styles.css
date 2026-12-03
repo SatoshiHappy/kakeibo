@@ -37,6 +37,8 @@ input, select, textarea { font: inherit; font-size: 16px; color: var(--fg); back
 input:not([type="checkbox"], [type="radio"]), select, textarea { box-shadow: 0 3px 0 var(--line); }
 input:focus, select:focus, textarea:focus { border-color: var(--primary); }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+/* 字を入れる欄は、選ぶと縁が緑になるだけ(外の線と重ねて二重にしない。2026-12-03 利用者の問いの答え「縁の緑 1 本にそろえる」) */
+input:not([type="checkbox"], [type="radio"]):focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
 h1, h2, h3 { text-wrap: balance; }
 .num { font-family: var(--num); font-variant-numeric: tabular-nums; }
 .sub { color: var(--muted); font-size: 12px; font-weight: 400; }
@@ -234,17 +236,15 @@ progress.spinner:indeterminate {
 .frow2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-top: 1.5px dashed var(--dash); }
 .frow2 .frow { border-top: 0; }
 .frow2 .frow + .frow { border-left: 1.5px dashed var(--dash); }
-.irow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "n c a" "r r a"; column-gap: 8px; align-items: center; width: 100%; min-height: var(--target-size); padding: 4px 12px; border-top: 1.5px dashed var(--dash); box-sizing: border-box; text-align: left; color: var(--fg); }
+.irow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "n c a"; column-gap: 8px; align-items: center; width: 100%; min-height: var(--target-size); padding: 4px 12px; border-top: 1.5px dashed var(--dash); box-sizing: border-box; text-align: left; color: var(--fg); }
 .iname { grid-area: n; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .irow .chip { grid-area: c; font-size: 11px; padding: 1px 8px; border-radius: var(--r-pill); background: var(--done-bg); color: var(--muted); white-space: nowrap; }
-.irate { grid-area: r; font-size: 12px; color: var(--muted); }
 .irow > b { grid-area: a; font-size: 14px; min-width: 4.5em; text-align: right; }
-.irow.open { display: block; background: var(--hover); padding: 10px 12px; }
-.iedit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
-.fld.wide { grid-column: 1 / -1; }
 .fld input, .fld select { min-height: var(--target-size); }
 .iacts { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
 .iacts .sbtn { padding: 0 16px; }
+/* 商品を足す・直す小窓の中身 */
+.itemsheet { display: flex; flex-direction: column; gap: 12px; }
 .iacts > :only-child { margin-left: auto; }
 .adj { display: flex; justify-content: space-between; gap: 8px; min-height: 36px; align-items: center; padding: 0 12px; border-top: 1.5px dashed var(--dash); font-size: 12px; color: var(--muted); }
 .adjedit { padding: 8px 12px; background: var(--hover); display: flex; flex-direction: column; gap: 8px; }
