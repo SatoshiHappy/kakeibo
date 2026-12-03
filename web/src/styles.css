@@ -325,7 +325,7 @@ dl.kv { margin: 0; padding: 4px 12px 10px; font-size: 12px; display: flex; flex-
 
 /* 費目と予算(モック 14 版の prefs) */
 .note.pad.top { padding-top: 10px; }
-ul.plain.sgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; padding: 0 12px; }
+ul.plain.sgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; padding: 0 12px 12px; }
 .scard { background: var(--ground); border-radius: var(--r-sm); padding: 4px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .slabel { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; color: var(--fg); min-width: 0; padding-top: 4px; }
 .fxtag { font-size: 10px; font-weight: 700; padding: 0 7px; border-radius: var(--r-pill); background: var(--done-bg); color: var(--muted); flex: none; }
