@@ -19,6 +19,9 @@ export const itemCategoryPrefs = read(
  * (budgetMonth が null なら budget は null)。期間・予算の月の有無は束ねる値で分ける(文は 1 つ)。
  * 通算も期間で渡す(0000-01-01 から、どの日付より後の '9999-12-32' の前まで)。条件を `? IS NULL OR …` にすると日付の索引を使えないため
  */
+/** 月の範囲(両端の月を含む。YYYY-MM) */
+export type MonthRange = { from: string; to: string }
+
 export const itemCategoryAmountRows = read(
   `WITH spent AS (
      SELECT n.category_id, SUM(n.amount) AS total
@@ -31,8 +34,7 @@ export const itemCategoryAmountRows = read(
    FROM item_categories c LEFT JOIN spent ON spent.category_id = c.id
    ORDER BY c.sort_order, c.id`,
   z.strictObject({ itemCategoryId: int, name: text, kind: text, retired: flag, amount: int, budget: intOrNull }),
-  (range: { start: string; months: 1 | 12 } | null, budgetMonth: string | null) =>
-    range ? [range.start, `${addMonths(range.start.slice(0, 7), range.months)}-01`, budgetMonth] : ['0000-01-01', '9999-12-32', budgetMonth],
+  (range: MonthRange, budgetMonth: string | null) => [`${range.from}-01`, `${addMonths(range.to, 1)}-01`, budgetMonth],
 )
 
 /** 月 [from, to] の、月・商品カテゴリごとの額の和 */

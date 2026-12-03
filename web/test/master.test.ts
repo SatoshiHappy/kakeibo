@@ -178,22 +178,23 @@ describe('集計と予算', () => {
   it('読めない月は 400', async () => {
     expect((await get('/api/summary?month=2024-13')).status).toBe(400)
   })
-  it('商品カテゴリごとの総計: 年はその年の 1/1〜12/31(境の前後)、渡さなければ通算', async () => {
+  it('商品カテゴリごとの総計: 月の範囲 [from, to] は始めの月の 1 日から終わりの月の末日まで(境の前後・年をまたぐ・1 か月)', async () => {
     await expense('2023-12-31', [[14, 100]])
     await expense('2024-01-01', [[14, 1000], [1, 50]])
-    await expense('2024-12-31', [[14, 2000]])
-    await expense('2025-01-01', [[14, 4000]])
-    type T = { year: number | null; itemCategories: { itemCategoryId: number; kind: string; amount: number }[] }
-    const y = await (await get('/api/summary/totals?year=2024')).json<T>()
-    expect(y.year).toBe(2024)
-    expect(y.itemCategories.find((c) => c.itemCategoryId === 14)).toMatchObject({ kind: 'extra', amount: 3000 })
-    expect(y.itemCategories.find((c) => c.itemCategoryId === 1)).toMatchObject({ amount: 50 })
-    const all = await (await get('/api/summary/totals')).json<T>()
-    expect(all.year).toBeNull()
-    expect(all.itemCategories.find((c) => c.itemCategoryId === 14)!.amount).toBe(7100)
-    // 記録のいちばん古い年(画面が去年より前の年を選ぶため)。beforeEach で支出を消すので、この中のいちばん古い 2023-12-31 の年
-    expect((await (await get('/api/summary/totals?year=2024')).json<{ firstYear: number }>()).firstYear).toBe(2023)
-    expect((await get('/api/summary/totals?year=26')).status).toBe(400)
+    await expense('2024-02-29', [[14, 2000]])
+    await expense('2024-03-01', [[14, 4000]])
+    type T = { from: string; to: string; firstMonth: string | null; itemCategories: { itemCategoryId: number; kind: string; amount: number }[] }
+    const amount = (r: T, id: number) => r.itemCategories.find((c) => c.itemCategoryId === id)?.amount
+    const jan = await (await get('/api/summary/totals?from=2024-01&to=2024-02')).json<T>()
+    expect(jan).toMatchObject({ from: '2024-01', to: '2024-02' })
+    expect(jan.itemCategories.find((c) => c.itemCategoryId === 14)).toMatchObject({ kind: 'extra', amount: 3000 })
+    expect(amount(jan, 1)).toBe(50)
+    expect(amount(await (await get('/api/summary/totals?from=2024-02&to=2024-02')).json<T>(), 14)).toBe(2000)
+    expect(amount(await (await get('/api/summary/totals?from=2023-12&to=2024-03')).json<T>(), 14)).toBe(7100)
+    // 記録のいちばん古い月(画面が選べる始めの月)。beforeEach で支出を消すので、この中のいちばん古い 2023-12-31 の月
+    expect(jan.firstMonth).toBe('2023-12')
+    // 始めが終わりより後・月の形でない・片方が無いは断る
+    for (const q of ['from=2024-03&to=2024-02', 'from=2024-1&to=2024-02', 'to=2024-02', '']) expect((await get(`/api/summary/totals?${q}`)).status).toBe(400)
   })
   it('やめた商品カテゴリは額が 0 でないときだけ出る(総計・月の集計)', async () => {
     await expense('2026-03-01', [[12, 300]])
@@ -202,7 +203,7 @@ describe('集計と予算', () => {
     try {
       type T = { itemCategories: { itemCategoryId: number }[] }
       const ids = async (path: string) => (await (await get(path)).json<T>()).itemCategories.map((c) => c.itemCategoryId)
-      for (const path of ['/api/summary/totals?year=2026', '/api/summary?month=2026-03']) {
+      for (const path of ['/api/summary/totals?from=2026-01&to=2026-12', '/api/summary?month=2026-03']) {
         expect(await ids(path)).toContain(12)
         expect(await ids(path)).not.toContain(11)
       }

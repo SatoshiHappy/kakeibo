@@ -1,12 +1,12 @@
 // 商品カテゴリごとの額と予算(§4.2・§4.4)を読む。集計の API(routes/master.ts)とホームの API(routes/home.ts)が使う
-import { itemCategoryAmountRows } from '../db/reads/master'
+import { itemCategoryAmountRows, type MonthRange } from '../db/reads/master'
 import type { Tx } from '../db/run'
 
 /**
- * 商品カテゴリごとの額(§4.2・§4.4)。期間は [start, start の months か月後)、range が null なら通算。budgetMonth を渡せばその月に効く予算も付ける。
+ * 商品カテゴリごとの額(§4.2・§4.4)。期間は月の範囲 [from, to](両端の月を含む)。budgetMonth を渡せばその月に効く予算も付ける。
  * やめた商品カテゴリは額が 0 でないか、budgetMonth に効く予算があるときだけ返す。種類で合計を分けるのは画面(表 G・表 H)。
  */
-export function itemCategoryAmounts(t: Tx, range: { start: string; months: 1 | 12 } | null, budgetMonth: string | null) {
+export function itemCategoryAmounts(t: Tx, range: MonthRange, budgetMonth: string | null) {
   const results = t.all(itemCategoryAmountRows(range, budgetMonth))
   // やめた商品カテゴリは、額が 0 でないか、その月に効く予算があるときだけ返す(やめる前の月の予算の計を変えない。§4.2)
   return results

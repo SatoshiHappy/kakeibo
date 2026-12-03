@@ -58,19 +58,29 @@ test('推移のへそくり(表 I): 累計の線の枠と題の額が応答に�
   await expect(page.getByRole('region', { name: '予算残の累計' })).toHaveCount(0)
 })
 
-test('総計: 種類ごとにまとめ、今年・去年・通算を選べる', async ({ page }) => {
+test('総計: 種類ごとにまとめ、既定は今月の 1 か月。始めと終わりの月を選べ、始めを終わりより後にすると終わりも揃う', async ({ page }) => {
   await page.goto('/totals')
   for (const name of ['特別費', '変動費', '固定費']) await expect(page.getByRole('region', { name })).toBeVisible()
+  const thisMonth = currentMonth()
+  const from = page.getByLabel('始めの月')
+  const to = page.getByLabel('終わりの月')
+  await expect(from).toHaveValue(thisMonth)
+  await expect(to).toHaveValue(thisMonth)
   // 医療費控除の目安は i の中にしまい、押すと出る
   await expect(page.getByText(/医療費控除の目安:/)).toBeHidden()
   await page.getByRole('button', { name: '医療費控除の目安' }).click()
   await expect(page.getByText(/医療費控除の目安:/)).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByText(/医療費控除の目安:/)).toBeHidden()
-  await page.getByRole('button', { name: '通算' }).click()
-  await expect(page.getByText('記録のすべて', { exact: true })).toBeVisible()
-  // 通算は何年もの合計なので、年の目安の i は出さない
-  await expect(page.getByRole('button', { name: '医療費控除の目安' })).toHaveCount(0)
+  // 選べる月があれば、終わりを前の月にすると始めもそこへ揃う(範囲が逆にならない)
+  const options = await to.locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))
+  const older = options.at(-1)
+  if (older && older !== thisMonth) {
+    const req = page.waitForRequest((r) => r.url().includes(`/api/summary/totals?from=${older}&to=${older}`))
+    await to.selectOption(older)
+    await req
+    await expect(from).toHaveValue(older)
+  }
   await expect(page.getByRole('region', { name: '固定費' }).getByText('家賃')).toBeVisible()
 })
 

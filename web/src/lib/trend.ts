@@ -1,5 +1,5 @@
 // 推移の画面の表と内訳(データと照合 §4.1・表 G)。表は負の額のまま出す(§6 の J10)
-import { KIND_CODES, kindRule } from '../../shared/kinds'
+import { kindRule } from '../../shared/kinds'
 import { addMonths } from '../../shared/dates'
 import type { SavingsMonth } from '../../shared/savings'
 import type { TrendPoint } from './itemCategories'
@@ -36,8 +36,8 @@ export type TotalItemCategory = { itemCategoryId: number; name: string; kind: st
 
 /** 商品カテゴリごとの総計を種類でまとめる(並びは表 M の totalsOrder。要求「商品カテゴリごとの総計」・データと照合 §4.4) */
 export function totalsByKind(cats: TotalItemCategory[]) {
-  // 表 M の種類はいつも出す。表 M に無い種類(M0)は商品カテゴリがあるときだけ、最後に出す
-  const codes = [...new Set<string>([...KIND_CODES, ...cats.map((c) => c.kind)])]
+  // 商品カテゴリがある種類だけを出す(並びは表 M。表 M に無い種類 = M0 は最後。2026-12-03 利用者: やめた種類が ¥0 で残らないように)
+  const codes = [...new Set(cats.map((c) => c.kind))]
   const groups = codes.sort((a, b) => kindRule(a).totalsOrder - kindRule(b).totalsOrder).map((kind) => ({ kind, label: kindRule(kind).label }))
   return groups.map((g) => {
     const rows = cats.filter((c) => c.kind === g.kind)

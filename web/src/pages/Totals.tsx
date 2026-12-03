@@ -1,62 +1,43 @@
 // 商品カテゴリごとの総計(見本はモック 14 版の totals)。正本: 要求「商品カテゴリごとの総計」・データと照合 §4.4
 import { keepPreviousData } from '@tanstack/react-query'
-import { jstDate } from '../../shared/dates'
 import { useState } from 'react'
 import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
-import { shortDate, yen } from '../lib/format'
+import { currentMonth, monthLabel, yen } from '../lib/format'
 import { useApiQuery } from '../lib/query'
 import { totalsByKind } from '../lib/trend'
-import { must } from '../../shared/must'
+import { monthChoices, pickMonth, type MonthRange } from '../lib/totalsRange'
 
 export function Totals() {
-  const today = jstDate()
-  const thisYear = Number(today.slice(0, 4))
-  const choices = [
-    { key: String(thisYear), label: `${thisYear}年`, note: `1/1〜${shortDate(today)}` },
-    { key: String(thisYear - 1), label: `${thisYear - 1}年`, note: '1/1〜12/31' },
-    { key: 'all', label: '通算', note: '記録のすべて' },
-  ]
-  const [picked, setPicked] = useState(must(choices[0], '選ぶ期間は空でない').key)
-  // 期間を切り替える間も前の応答を出しておく(前の年の選びが消えないように)
-  const q = useApiQuery('GET /api/summary/totals', { year: picked === 'all' ? undefined : String(picked) }, {
-    placeholderData: keepPreviousData,
-  })
-  // 去年より前の記録があれば、その年も選べる(医療費控除の目安を前の年でも見る)
-  const first = q.data?.firstYear ?? null
-  const olderYears = first === null || first >= thisYear - 1 ? [] : Array.from({ length: thisYear - 1 - first }, (_, i) => thisYear - 2 - i)
-  const choice = choices.find((c) => c.key === picked) ?? { key: picked, label: `${picked}年`, note: '1/1〜12/31' }
+  const thisMonth = currentMonth()
+  // 既定は今月の 1 か月(2026-12-03 利用者)
+  const [range, setRange] = useState<MonthRange>({ from: thisMonth, to: thisMonth })
+  // 期間を切り替える間も前の応答を出しておく(前の選びが消えないように)
+  const q = useApiQuery('GET /api/summary/totals', range, { placeholderData: keepPreviousData })
+  const months = monthChoices(q.data?.firstMonth ?? null, thisMonth)
+  const picker = (side: keyof MonthRange, label: string) => (
+    <label className="fld">
+      <span>{label}</span>
+      <select value={range[side]} onChange={(e) => setRange(pickMonth(range, side, e.currentTarget.value))}>
+        {months.map((m) => (
+          <option key={m} value={m}>
+            {monthLabel(m)}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+  const info = (
+    <InfoTip label="医療費控除の目安">
+      <p>医療費控除の目安: 1 月から 12 月までを選び、医療の合計が 10 万円(所得が 200 万円未満なら所得の 5%)を超えるか。</p>
+    </InfoTip>
+  )
 
   return (
-    <Screen label="商品カテゴリごとの合計" tabs={false} top={<TopBar title="商品カテゴリごとの合計" left={{ to: '/settings', label: '設定に戻る' }} />}>
-      <div className="seg" role="group" aria-label="期間">
-        {choices.map((c) => (
-          <button key={c.key} type="button" aria-pressed={picked === c.key} onClick={() => setPicked(c.key)}>
-            {c.label}
-          </button>
-        ))}
-      </div>
-      {olderYears.length > 0 && (
-        <label className="fld">
-          <span>前の年</span>
-          <select value={olderYears.includes(Number(picked)) ? picked : ''} onChange={(e) => e.currentTarget.value && setPicked(e.currentTarget.value)}>
-            <option value="">選ぶ</option>
-            {olderYears.map((y) => (
-              <option key={y} value={String(y)}>
-                {y}年
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {/* 医療費控除の目安は年の合計と比べるので、年を選んだときだけ期間の行に i を出す(通算では出さない) */}
-      <div className="note infoline">
-        {choice.note}
-        {picked !== 'all' && (
-          <InfoTip label="医療費控除の目安">
-            <p>医療費控除の目安: 医療の年の合計が 10 万円(所得が 200 万円未満なら所得の 5%)を超えるか。</p>
-          </InfoTip>
-        )}
+    <Screen label="商品カテゴリごとの合計" tabs={false} top={<TopBar title="商品カテゴリごとの合計" left={{ to: '/settings', label: '設定に戻る' }} right={info} />}>
+      <div className="range" role="group" aria-label="期間">
+        {picker('from', '始めの月')}
+        {picker('to', '終わりの月')}
       </div>
       {q.data ? (
         totalsByKind(q.data.itemCategories).map((g) => (

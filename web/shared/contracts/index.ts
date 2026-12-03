@@ -147,7 +147,7 @@ export const contracts = {
   'GET /api/summary': { query: input.monthQuery, response: json(z.strictObject({ month: isoMonth, itemCategories: z.array(itemCategoryAmount) })) },
   'GET /api/summary/totals': {
     query: input.totalsQuery,
-    response: json(z.strictObject({ year: int.nullable(), firstYear: int.nullable(), itemCategories: z.array(itemCategoryTotal) })),
+    response: json(z.strictObject({ from: isoMonth, to: isoMonth, firstMonth: isoMonth.nullable(), itemCategories: z.array(itemCategoryTotal) })),
   },
   'GET /api/summary/trend': {
     query: input.trendQuery,

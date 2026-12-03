@@ -102,7 +102,7 @@ export const updateItemCategoryBody = z.strictObject({
 })
 export const budgetBody = z.strictObject({ itemCategoryId: z.number().int(), fromMonth: month, amount: z.number().int().min(0).nullable() })
 /** 総計の年(渡さなければ通算) */
-export const totalsQuery = z.strictObject({ year: z.string().regex(/^\d{4}$/).optional() })
+export const totalsQuery = z.strictObject({ from: month, to: month })
 export const trendQuery = z.strictObject({ from: month, to: month })
 
 // ---- 通知の購読(基盤 §7)

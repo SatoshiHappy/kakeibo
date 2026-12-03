@@ -24,7 +24,7 @@ home.get('/', async (c) => {
   const now = new Date()
   const doneCutoff = nowIso(new Date(now.getTime() - TODO_DONE_SHOWN_MS))
   const { itemCategories, drafts, review, acct, todoRows, recipients, people } = transactOk(c.var.db, (t) => ({
-    itemCategories: itemCategoryAmounts(t, { start: `${m.data}-01`, months: 1 }, m.data),
+    itemCategories: itemCategoryAmounts(t, { from: m.data, to: m.data }, m.data),
     drafts: t.first(draftCount()),
     review: reviewItems(t, w),
     // 口座の内訳(表 AB): 今月を見ているときだけ読む

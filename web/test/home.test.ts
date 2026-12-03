@@ -330,7 +330,7 @@ describe('収入・資金移動を入れても支出の読みは変わらない(
       'GET /api/item-categories': ['/api/item-categories'],
       'GET /api/prefs': [`/api/prefs?month=${thisMonth}`],
       'GET /api/summary': [`/api/summary?month=${thisMonth}`, `/api/summary?month=${shift(-1)}`],
-      'GET /api/summary/totals': ['/api/summary/totals', `/api/summary/totals?year=${thisMonth.slice(0, 4)}`],
+      'GET /api/summary/totals': [`/api/summary/totals?from=${thisMonth}&to=${thisMonth}`, `/api/summary/totals?from=${shift(-1)}&to=${thisMonth}`],
       'GET /api/summary/trend': [`/api/summary/trend?from=${shift(-1)}&to=${thisMonth}`],
       'GET /api/push/key': ['/api/push/key'],
       'GET /api/recurring': ['/api/recurring'],

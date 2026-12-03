@@ -392,6 +392,7 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 }
 /* 字の行の後ろに i を置く(期間の行など) */
 .infoline { display: flex; align-items: center; gap: 2px; }
+.range { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 .listtools { display: flex; align-items: center; gap: 4px; }
 .listtools .chips { flex: 1; min-width: 0; }
 .fldhead { display: flex; align-items: center; gap: 2px; }

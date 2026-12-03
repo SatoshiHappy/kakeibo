@@ -65,7 +65,7 @@ expenses.get('/', async (c) => {
   // 一覧の画面(データと照合 §4.8)が 1 回で出せるよう、各商品の商品カテゴリの並び・商品カテゴリ・決済方法を添える
   const [[rows, items, itemCategories, methods, walletRows], amounts] = transactOk(c.var.db, (t) => [
     t.run(expensesInMonth(m.data), itemCategoriesInMonth(m.data), itemCategoriesWithRole(), methodsWithStatementExpected(), wallets()),
-    itemCategoryAmounts(t, { start: `${m.data}-01`, months: 1 }, m.data),
+    itemCategoryAmounts(t, { from: m.data, to: m.data }, m.data),
   ] as const)
   const catIds = new Map<number, number[]>()
   for (const i of items) {

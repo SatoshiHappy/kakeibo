@@ -134,7 +134,7 @@ const EXPECTED: Record<ContractKey, Expected> = {
   'GET /api/prefs': { body: 1, call: () => get('/api/prefs?month=2026-11') },
   'PUT /api/budgets': { body: 1, call: async () => send('PUT', '/api/budgets', { itemCategoryId: await newItemCategory(), fromMonth: '2026-11', amount: 1000 }) },
   'GET /api/summary': { body: 1, call: () => get('/api/summary?month=2026-11') },
-  'GET /api/summary/totals': { body: 1, call: () => get('/api/summary/totals') },
+  'GET /api/summary/totals': { body: 1, call: () => get('/api/summary/totals?from=2026-01&to=2026-11') },
   'GET /api/summary/trend': { body: 1, call: () => get('/api/summary/trend?from=2026-01&to=2026-11') },
 
   'GET /api/push/key': { body: 0, call: () => get('/api/push/key') },

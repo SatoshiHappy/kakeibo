@@ -105,7 +105,6 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   const months = q<{ m: string }>(`SELECT DISTINCT substr(occurred_on, 1, 7) AS m FROM entries ORDER BY m`).map((r) => r.m)
   const thisMonth = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 7)
   if (!months.includes(thisMonth)) months.push(thisMonth)
-  const years = [...new Set(months.map((m) => m.slice(0, 4)))]
   const expenseIds = q<{ id: number }>("SELECT id FROM entries WHERE kind = 'expense' ORDER BY id").map((r) => r.id)
   const receiptIds = q<{ id: number }>('SELECT id FROM receipts ORDER BY id').map((r) => r.id)
   const statementRowIds = q<{ id: number }>('SELECT id FROM statement_rows WHERE amount IS NOT NULL ORDER BY id').map((r) => r.id)
@@ -115,8 +114,7 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
     await get(`/prefs?month=${m}`)
     await get(`/summary?month=${m}`)
   }
-  for (const y of years) await get(`/summary/totals?year=${y}`)
-  await get('/summary/totals')
+  await get(`/summary/totals?from=${months[0]}&to=${months[months.length - 1]}`)
   await get(`/summary/trend?from=${months[0]}&to=${months[months.length - 1]}`)
   for (const id of expenseIds) {
     await get(`/expenses/${id}`)

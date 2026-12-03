@@ -226,7 +226,7 @@ describe('契約の鍵からパスを作る(pathOf)', () => {
     expect(pathOf('GET /api/me')).toBe('/api/me')
     expect(pathOf('DELETE /api/contributions/:userId/payments/:month', { userId: 3, month: '2026-12' })).toBe('/api/contributions/3/payments/2026-12')
     expect(pathOf('GET /api/summary/trend', { from: '2026-01', to: '2026-11' })).toBe('/api/summary/trend?from=2026-01&to=2026-11')
-    expect(pathOf('GET /api/summary/totals', { year: undefined })).toBe('/api/summary/totals')
+    expect(pathOf('GET /api/review/search', { statementRow: 5, expense: undefined })).toBe('/api/review/search?statementRow=5')
   })
   it('値は符号にする', () => {
     expect(pathOf('GET /api/expenses/:id', { id: 'a/b' })).toBe('/api/expenses/a%2Fb')
