@@ -54,17 +54,11 @@ export function RecurringPage() {
   const edit = useEditTarget(q.data?.items, fetchedOf(q))
   const [error, setError] = useState<string | null>(null)
   const right = (
-    <>
-      {/* 説明の ⓘ はほかの画面と同じく右の端(ボタンの後) */}
-      <button className="textbtn" type="button" onClick={() => edit.open('new')} aria-label="固定費入力を足す">
-        + 足す
-      </button>
-      <InfoTip label="固定費入力の説明">
+    <InfoTip label="固定費入力の説明">
         <p>毎月その日の朝に支出を自動で作ります(一覧に「自動」の印)。その月に無い日は月末に作ります。額が変わった月は、作られた支出を一覧から開いて直してください。</p>
         <p>楽天カードで払うものは楽天カードの明細から入るので、その他の家計(口座振替など)や財布から払うものを登録します。</p>
         <p>最初に作る日を空にすると、今日以後で最初のその日に作ります。</p>
-      </InfoTip>
-    </>
+    </InfoTip>
   )
   const data = q.data
   return (
@@ -79,10 +73,9 @@ export function RecurringPage() {
       )}
       {!data ? (
         <p className="note">{q.isError ? '読み込めませんでした。通信のある所で開き直してください。' : '読み込み中…'}</p>
-      ) : data.items.length === 0 ? (
-        <p className="note">まだありません。</p>
       ) : (
         <div className="panel">
+          {data.items.length === 0 && <p className="note pad top">まだありません。</p>}
           {data.items.map((r) => (
             <button key={r.id} className="lrow recur" type="button" onClick={() => edit.open(r.id)}>
               <span className="mi">
@@ -97,6 +90,12 @@ export function RecurringPage() {
               <b className="num">{yen(r.amount)}</b>
             </button>
           ))}
+          {/* 足すボタンは箱の下(予算の画面と同じ置き方。2026-12-03 利用者「足すボタンはヘッダーじゃなくて箱の下の方がいい」) */}
+          <div className="pad addrow">
+            <button className="sbtn" type="button" onClick={() => edit.open('new')}>
+              + 固定費入力を足す
+            </button>
+          </div>
         </div>
       )}
       {data && <RecurringDialog view={edit.view} data={data} onClose={edit.close} onStopError={setError} />}
