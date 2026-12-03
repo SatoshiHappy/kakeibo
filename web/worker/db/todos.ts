@@ -54,20 +54,20 @@ export const shownTodos = read(
   (doneCutoff: string) => [doneCutoff],
 )
 
-/** 時刻が来たのにまだ判定していない通知(完了したものも返す = 送らずに通知を取り消す。表 TN の TN4) */
+/** 時刻が来たのにまだ判定していない通知(完了したものも返す = 送らずに通知を取り消す。表 TT の TT4) */
 export const dueTodoNotices = read(
   'SELECT id, title, created_by, done_at FROM todos WHERE notified_at IS NULL AND notify_at <= ? ORDER BY notify_at, id',
   z.strictObject({ id: int, title: text, created_by: int, done_at: textOrNull }),
   (now: string) => [now],
 )
 
-/** 送った印(表 TN の TN3) */
+/** 送った印(表 TT の TT3) */
 export const markTodosNotified = write('UPDATE todos SET notified_at = ? WHERE id IN (SELECT value FROM json_each(?)) AND notified_at IS NULL', (ids: number[], now: string) => [
   now,
   JSON.stringify(ids),
 ])
 
-/** 時刻に完了していた ToDo の通知を取り消す(表 TN の TN4。時刻を消す = 通知しない ToDo になる。宛先は todo_recipients の側で消す) */
+/** 時刻に完了していた ToDo の通知を取り消す(表 TT の TT4。時刻を消す = 通知しない ToDo になる。宛先は todo_recipients の側で消す) */
 export const cancelTodoNotices = write('UPDATE todos SET notify_at = NULL WHERE id IN (SELECT value FROM json_each(?)) AND notified_at IS NULL', (ids: number[]) => [
   JSON.stringify(ids),
 ])

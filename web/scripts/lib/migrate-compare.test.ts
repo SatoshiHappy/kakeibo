@@ -1,0 +1,68 @@
+// 移行の前後の比べ(scripts/lib/migrate-compare.mjs と、確かめの一覧 scripts/migrate.checks.mjs)を合成の写し(scripts/fixtures。家族の記録を使わない)で確かめる。
+// 正しい移行は通り、作り直しの定義・JSON の書き換え・行を壊した移行は落ちることを確かめる(一覧が誤りを見逃さないか)
+import { readFileSync } from 'node:fs'
+import type { DatabaseSync } from 'node:sqlite'
+import { assert, describe, expect, it } from 'vitest'
+import * as list from '../migrate.checks.mjs'
+import type { MigrationFile } from '../../worker/db/migration-files'
+import * as ls from './local-store'
+import { compareMigration } from './migrate-compare.mjs'
+
+const NOW = '2026-12-03T00:00:00.000Z'
+const fixture = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url).pathname, 'utf8')
+
+/** 合成の写しを開き、対象の移行の前まで当てる(在庫の欄を持つ JSON を足せるように) */
+async function openBefore(): Promise<{ db: DatabaseSync; rest: MigrationFile[] }> {
+  const snap = await ls.d1CopySnapshot(fixture('ledger-before-0010.sql'), 'family', NOW)
+  const pending = ls.pendingMigrations(snap.head.migrations)
+  const db = await ls.openSnapshot(snap, NOW)
+  const at = pending.findIndex((m) => m.name === list.MIGRATION)
+  ls.applyMigrations(db, pending.slice(0, at), NOW)
+  // AI の読みの商品に在庫の 2 つを持つレシート(本番の形)
+  db.prepare('UPDATE receipts SET ai_result = ? WHERE id = 3').run(
+    JSON.stringify({ storeName: '店', items: [{ name: '洗剤', baseAmount: 300, stockItemId: 1, stockQuantity: 2 }, { name: '牛乳', baseAmount: 200, stockItemId: null, stockQuantity: null }] }),
+  )
+  return { db, rest: pending.slice(at) }
+}
+
+const withMigration = (rest: MigrationFile[], edit: (sql: string) => string) => rest.map((m) => (m.name === list.MIGRATION ? { ...m, sql: edit(m.sql) } : m))
+
+describe('移行の前後の比べ(check:migrate)', () => {
+  it('前の残りの移行を先に当て、正しい移行は全部の確かめを通る。JSON の在庫の 2 つは外れ、ほかの欄と並びは残る', async () => {
+    const snap = await ls.d1CopySnapshot(fixture('ledger-before-0010.sql'), 'family', NOW)
+    const db = await ls.openSnapshot(snap, NOW)
+    const result = compareMigration(ls, db, ls.pendingMigrations(snap.head.migrations), NOW, list)
+    expect(result).toMatchObject({ problems: [] })
+    assert('lines' in result)
+    expect(result.lines[0]).toContain('0010_ids_not_reused_create')
+    db.close()
+
+    const before = await openBefore()
+    expect(compareMigration(ls, before.db, before.rest, NOW, list)).toMatchObject({ problems: [] })
+    const ai = before.db.prepare('SELECT ai_result FROM receipts WHERE id = 3').get() as { ai_result: string }
+    expect(JSON.parse(ai.ai_result)).toEqual({ storeName: '店', items: [{ name: '洗剤', baseAmount: 300 }, { name: '牛乳', baseAmount: 200 }] })
+    before.db.close()
+  })
+
+  it.each([
+    ['商品の外部キーの ON DELETE CASCADE を落とす', (s: string) => s.replace('REFERENCES entries(id, kind) ON DELETE CASCADE', 'REFERENCES entries(id, kind)'), 'items の定義'],
+    ['税率の CHECK を落とす', (s: string) => s.replace('CHECK (tax_rate IS NULL OR tax_rate IN (0, 8, 10))', ''), 'items の定義'],
+    ['索引を降順にする', (s: string) => s.replace('ON items(category_id)', 'ON items(category_id DESC)'), 'items の定義'],
+    ['複合の外部キーを列ごとに割る', (s: string) => s.replace(',\n  FOREIGN KEY (entry_id, entry_kind) REFERENCES entries(id, kind) ON DELETE CASCADE', '').replace('entry_id INTEGER NOT NULL,', 'entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,'), 'items の定義'],
+    ['JSON からほかの欄も外す', (s: string) => s.replaceAll("'$.stockItemId', '$.stockQuantity'", "'$.stockItemId', '$.stockQuantity', '$.name'"), 'receipts(ai_result'],
+    ['商品の額を写し間違える', (s: string) => s.replace('base_amount, amount FROM items', 'base_amount, base_amount FROM items'), 'items(残す列)'],
+  ])('壊した移行は落ちる: %s', async (_, edit, name) => {
+    const { db, rest } = await openBefore()
+    const result = compareMigration(ls, db, withMigration(rest, edit), NOW, list)
+    assert('problems' in result)
+    expect(result.problems.some((p) => p.startsWith(name))).toBe(true)
+    db.close()
+  })
+
+  it('対象の移行を当て済みの写しは比べずに止める(一覧を書き直す合図)', async () => {
+    const { db, rest } = await openBefore()
+    ls.applyMigrations(db, rest, NOW)
+    expect(compareMigration(ls, db, [], NOW, list)).toHaveProperty('stopped')
+    db.close()
+  })
+})

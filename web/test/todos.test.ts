@@ -148,7 +148,7 @@ describe('表 TF(完了から 24 時間)', () => {
 })
 
 describe('通知', () => {
-  it('TN3 今すぐ: 時刻は足した時刻。宛先の購読にだけ、足した人の名前で送り、2 回判定しても 1 通', async () => {
+  it('TT3 今すぐ: 時刻は足した時刻。宛先の購読にだけ、足した人の名前で送り、2 回判定しても 1 通', async () => {
     await subscribe('bob@example.com', 'https://push.example/bob')
     await subscribe('alice@example.com', 'https://push.example/alice')
     const id = await atTime('2026-12-03T01:00:00Z', () => add({ notify: { to: [me.bob], at: null } }))
@@ -161,11 +161,23 @@ describe('通知', () => {
     await withHouseholdDb((db) => deliverTodoNotices(vapidEnv, db, new Date('2026-12-03T01:00:02Z')))
     expect(urls).toHaveLength(1)
   })
+  it('TT5 送った後に完了して戻しても、送り直さない(送った印のある通知はどの時刻・状態でも何もしない)', async () => {
+    await subscribe('bob@example.com', 'https://push.example/bob')
+    const id = await atTime('2026-12-03T01:00:00Z', () => add({ notify: { to: [me.bob], at: null } }))
+    const urls = pushService()
+    await withHouseholdDb((db) => deliverTodoNotices(vapidEnv, db, new Date('2026-12-03T01:00:01Z')))
+    expect(urls).toHaveLength(1)
+    await request(`/api/todos/${id}/done`, json('PUT', { done: true }))
+    await request(`/api/todos/${id}/done`, json('PUT', { done: false }))
+    expect(await withHouseholdDb((db) => deliverTodoNotices(vapidEnv, db, new Date('2026-12-03T02:00:00Z')))).toMatchObject({ notified: [], skipped: [], sent: 0 })
+    expect(urls).toHaveLength(1)
+    expect((await shown(id))?.notify?.sent).toBe(true)
+  })
   it('過去の時刻を選んだら足した時刻にする(今すぐと同じ)', async () => {
     const id = await atTime('2026-12-03T01:00:00Z', () => add({ notify: { to: [me.bob], at: '2026-12-01T00:00:00Z' } }))
     expect((await shown(id))?.notify?.at).toBe('2026-12-03T01:00:00Z')
   })
-  it('TN2 時刻の前は送らず次の時刻を返す・TN3 時刻が来たら送る・TN4 完了したものは送らずに通知を取り消す(完了を戻しても送らない)', async () => {
+  it('TT2 時刻の前は送らず次の時刻を返す・TT3 時刻が来たら送る・TT4 完了したものは送らずに通知を取り消す(完了を戻しても送らない)', async () => {
     await subscribe('bob@example.com', 'https://push.example/bob')
     const a = await atTime('2026-12-03T01:00:00Z', () => add({ title: 'a', notify: { to: [me.bob], at: '2026-12-05T11:00:00Z' } }))
     const b = await atTime('2026-12-03T01:00:00Z', () => add({ title: 'b', notify: { to: [me.bob], at: '2026-12-06T11:00:00Z' } }))
@@ -183,7 +195,7 @@ describe('通知', () => {
     await request(`/api/todos/${c}/done`, json('PUT', { done: false }))
     expect(await withHouseholdDb((db) => deliverTodoNotices(vapidEnv, db, new Date('2026-12-05T12:00:00Z')))).toMatchObject({ notified: [], skipped: [] })
   })
-  it('足した後、まだの通知の一番早い時刻に Alarm を掛ける(鍵が無くて送れなくても掛ける)。TN1 通知しない ToDo だけなら外す', async () => {
+  it('足した後、まだの通知の一番早い時刻に Alarm を掛ける(鍵が無くて送れなくても掛ける)。TT1 通知しない ToDo だけなら外す', async () => {
     const id = await add({ notify: { to: [me.bob], at: '2030-01-01T00:00:00Z' } })
     expect(await householdAlarm()).toBe(Date.parse('2030-01-01T00:00:00Z'))
     await add({ notify: { to: [me.bob], at: '2029-06-01T00:00:00Z' } })

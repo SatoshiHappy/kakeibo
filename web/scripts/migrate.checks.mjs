@@ -27,49 +27,19 @@ const tables = (db, exclude) =>
     .map((r) => r.name)
     .filter((n) => !exclude.includes(n))
 
-/** 前の写しにあった表(写しに 0020 より前の移行が残っていれば、その移行が足す表と行は比べない)。一覧の最初の確かめの before が覚える */
-let tablesBefore = []
 /** 触らない表の全部の行(表の名前を頭に付ける) */
-const untouched = (internal) => ({
-  name: '触らない表(全部の行)',
-  before: (db) => {
-    tablesBefore = tables(db, [])
-    return rowsOf(db, tables(db, [...internal, ...CHANGED]))
-  },
-  after: (db) => rowsOf(db, tablesBefore.filter((t) => ![...internal, ...CHANGED].includes(t))),
-})
-const rowsOf = (db, ts) => ts.flatMap((t) => db.prepare(`SELECT * FROM ${t}`).all().map((r) => ({ t, ...r })))
+const untouched = (internal) => (db) => tables(db, [...internal, ...CHANGED]).flatMap((t) => db.prepare(`SELECT * FROM ${t}`).all().map((r) => ({ t, ...r })))
 
-/** 表の定義の中の CHECK (…) を、括弧の釣り合いで切り出す */
-const checksOf = (sql) => {
-  const out = []
-  for (let i = sql.indexOf('CHECK'); i >= 0; i = sql.indexOf('CHECK', i + 1)) {
-    let depth = 0
-    let j = sql.indexOf('(', i)
-    const start = j
-    for (; j < sql.length; j++) {
-      if (sql[j] === '(') depth++
-      else if (sql[j] === ')' && --depth === 0) break
-    }
-    out.push(sql.slice(start, j + 1).replace(/\s+/g, ' '))
-  }
-  return out
-}
-const isStock = (text) => /stock/i.test(String(text))
-/** 作り直す表の形(列の型・NOT NULL・既定・主キー、外部キーと消したときの動き、索引と一意、CHECK、STRICT)。在庫の列に関わる物は前の側から外して比べる */
-const shapeOf = (db) => {
-  const t = REBUILT
-  const sql = db.prepare('SELECT sql FROM sqlite_master WHERE type = ? AND name = ?').get('table', t)?.sql ?? ''
-  const cols = db.prepare(`SELECT name, type, "notnull", dflt_value, pk, hidden FROM pragma_table_xinfo('${t}')`).all().filter((c) => !isStock(c.name)).map((c) => ({ k: 'col', ...c }))
-  const fks = db.prepare(`SELECT "table", "from", "to", on_update, on_delete, "match" FROM pragma_foreign_key_list('${t}')`).all().filter((f) => !isStock(f.from)).map((f) => ({ k: 'fk', ...f }))
-  const idx = db
-    .prepare(`SELECT name, "unique", origin, partial FROM pragma_index_list('${t}')`)
-    .all()
-    .map((i) => ({ k: 'index', name: i.origin === 'c' ? i.name : '', unique: i.unique, origin: i.origin, partial: i.partial, cols: db.prepare('SELECT name FROM pragma_index_info(?) ORDER BY seqno').all(i.name).map((c) => c.name).join(',') }))
-    .filter((i) => !isStock(i.cols))
-  const strict = db.prepare('SELECT strict FROM pragma_table_list WHERE name = ?').get(t)?.strict
-  return [...cols, ...fks, ...idx, ...checksOf(sql).filter((c) => !isStock(c)).map((c) => ({ k: 'check', c })), { k: 'strict', strict }]
-}
+/**
+ * 作り直す表とその索引の定義の文(CREATE TABLE の文に列・CHECK・外部キー・一意・STRICT が全部入る)。前の文から在庫の行(1 行に 1 つの列か制約で書いてある = 移行 0010)を外し、
+ * 空白と名前の引用符を揃えると、後の文と同じになるはず。在庫の列に付いた索引は前の側だけにあるので外す
+ */
+const definitionOf = (db) =>
+  db
+    .prepare('SELECT type, name, sql FROM sqlite_master WHERE tbl_name = ? AND sql IS NOT NULL')
+    .all(REBUILT)
+    .map((r) => ({ ...r, sql: r.sql.split('\n').filter((l) => !/stock/i.test(l)).join(' ').replaceAll(`"${REBUILT}"`, REBUILT).replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')').trim() }))
+    .filter((r) => r.sql !== '')
 
 /** JSON の列の items[] から在庫の 2 つを外した形(前は外して、後はそのまま。どちらも同じ並べ方の JSON の文字にする)。JSON でない値はそのまま */
 const stripped = (table, column) => (db) =>
@@ -93,21 +63,16 @@ const definitions = (internal) =>
      AND NOT (type = 'table' AND name IN (${internal.map((n) => `'${n}'`).join(', ')}))
      AND tbl_name NOT IN (${[REBUILT, ...DROPPED].map((n) => `'${n}'`).join(', ')})`
 
-const definitionsOfTablesBefore = (internal) => {
-  const rows = (db) => db.prepare(definitions(internal)).all()
-  return { name: '定義', before: rows, after: (db) => rows(db).filter((x) => tablesBefore.includes(x.tbl_name)) }
-}
-
 /** 確かめの一覧(internal = 器の表の名前。scripts/lib/local-store.ts の INTERNAL_TABLES) */
 export const checks = (internal) => [
-  untouched(internal),
+  same('触らない表(全部の行)', untouched(internal)),
   same(`${REBUILT}(残す列)`, `SELECT ${ITEM_COLUMNS.join(', ')} FROM ${REBUILT}`),
-  same(`${REBUILT} の形`, shapeOf),
+  same(`${REBUILT} の定義`, definitionOf),
   ...JSON_COLUMNS.map(([t, c]) => same(`${t}(${c} から在庫の 2 つを外した形)`, stripped(t, c))),
   // 番号の続き(消す表の行は SQLite が sqlite_sequence から外すので、比べから除く)
   same('sqlite_sequence', (db) =>
     db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'").get()
-      ? db.prepare(`SELECT * FROM sqlite_sequence WHERE name NOT IN (${DROPPED.map((n) => `'${n}'`).join(', ')})`).all().filter((r) => tablesBefore.includes(r.name))
+      ? db.prepare(`SELECT * FROM sqlite_sequence WHERE name NOT IN (${DROPPED.map((n) => `'${n}'`).join(', ')})`).all()
       : [],
   ),
   // 導く値(データと照合 §1.0)
@@ -117,8 +82,8 @@ export const checks = (internal) => [
             (SELECT SUM(amount) FROM statement_rows WHERE entry_id = e.id) - (SELECT SUM(amount) FROM items WHERE entry_id = e.id) FROM entries e`,
   ),
   same('月ごと・商品カテゴリごとの額', 'SELECT substr(e.occurred_on, 1, 7), i.category_id, SUM(i.amount) FROM items i JOIN entries e ON e.id = i.entry_id GROUP BY 1, 2'),
-  // 作り直す・消す表のほかの定義は同じ(前にあった表の定義だけを比べる)
-  definitionsOfTablesBefore(internal),
+  // 作り直す・消す表のほかの定義は同じ
+  same('定義', definitions(internal)),
 ]
 
 /** 移行ごとの確かめ: 前の写しから覚える値(before)と、後の写しで確かめて誤りの文を返す(after) */

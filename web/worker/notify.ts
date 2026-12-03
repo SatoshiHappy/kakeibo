@@ -1,4 +1,4 @@
-// 通知の判定と送信。正本: docs/設計/データと照合.md §1.16・§4.18・ToDo の通知の表 TN、基盤 §7、docs/仕様/要求.md「家族の ToDo」
+// 通知の判定と送信。正本: docs/設計/データと照合.md §1.16・§4.18・ToDo の通知の表 TT、基盤 §7、docs/仕様/要求.md「家族の ToDo」
 // ToDo の通知は DO(ToDo を足した後と Alarm)から呼ぶ。HTTP の口は持たない(Access と §3.1 の判定を外す経路を作らない)
 import { buildPushPayload, type VapidKeys } from '@block65/webcrypto-web-push'
 import { deleteSubscription } from './db/push_subscriptions'
@@ -63,8 +63,8 @@ async function sendPush(vapid: VapidKeys, db: Db, { sub, data }: PushTarget): Pr
 export type TodoNoticeRun = SendCount & { notified: number[]; skipped: number[]; next: string | null }
 
 /**
- * ToDo の通知(表 TN。R3 = tx → 送る)。1 回目の tx で、時刻の来たまだの通知のうち、完了していないものに送った印を書き(書いてから送る = 2 回走っても 2 通にならない)
- * 宛先の購読を読む。完了していたものは通知を取り消す(TN4。時刻と宛先を消す = 画面に「送りました」を出さず、完了を戻しても送らない)。消したものは行が無い。
+ * ToDo の通知(表 TT。R3 = tx → 送る)。1 回目の tx で、時刻の来たまだの通知のうち、完了していないものに送った印を書き(書いてから送る = 2 回走っても 2 通にならない)
+ * 宛先の購読を読む。完了していたものは通知を取り消す(TT4。時刻と宛先を消す = 画面に「送りました」を出さず、完了を戻しても送らない)。消したものは行が無い。
  * 次に掛ける時刻(まだの通知の一番早い時刻)も同じ tx で読む
  */
 export async function deliverTodoNotices(env: Bindings, db: Db, now: Date): Promise<TodoNoticeRun> {
