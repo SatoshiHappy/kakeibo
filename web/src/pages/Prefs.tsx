@@ -1,6 +1,7 @@
 // 商品カテゴリと月の予算(見本はモック 14 版の prefs)。上の月の切り替えで月を選び、その月から効く予算を直す(負担額の画面と同じ形)。正本: データと照合 §1.3・§1.4・§4.11
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { CategoryName } from '../components/CategoryName'
 import { InfoTip } from '../components/InfoTip'
 import { MonthSwitch, Screen, TopBar } from '../components/Shell'
 import { useMonthParam } from '../components/useMonthParam'
@@ -147,11 +148,10 @@ export function Prefs() {
           </h2>
           <ul className="plain sgrid" ref={budgetsRef}>
             {rows.map((c) => (
-                <li key={c.id} className="scard" style={{ '--c': `var(${colors.get(c.id) ?? OTHER_COLOR})` } as React.CSSProperties}>
-                  {/* 名前の札: 色はホームの行と同じ(予算のある順に --c1〜。予算の無いものは「ほか」の色) */}
+                <li key={c.id} className="scard">
+                  {/* 色はホームの行と同じ(予算のある順に --c1〜。予算の無いものは「ほか」の色) */}
                   <label htmlFor={`bud-${c.id}`} className="slabel">
-                    <span className="dot" style={{ background: 'var(--c)' }} />
-                    {c.name}
+                    <CategoryName name={c.name} color={colors.get(c.id) ?? OTHER_COLOR} />
                   </label>
                   <span className="yen">
                     <span aria-hidden="true">¥</span>

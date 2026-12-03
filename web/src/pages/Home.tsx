@@ -7,11 +7,12 @@ import { addDays, addMonths, jstDate } from '../../shared/dates'
 import { BALANCE_MAX } from '../../shared/account'
 import { Icon } from '../components/Icon'
 import { TodoCard } from '../components/TodoCard'
+import { CategoryName } from '../components/CategoryName'
 import { InfoTip } from '../components/InfoTip'
 import { Sheet } from '../components/Sheet'
 import { MonthArrows, Screen } from '../components/Shell'
 import { useMonthParam, type MonthNav } from '../components/useMonthParam'
-import { homeRows, type HomeRows } from '../lib/itemCategories'
+import { homeRows, OTHER_COLOR, type HomeRows } from '../lib/itemCategories'
 import { shortDate, weekdayName, yen } from '../lib/format'
 import { refetchHome, type HomeResponse } from '../lib/home'
 import { heroView } from '../lib/hero'
@@ -140,8 +141,7 @@ function BudgetCard({ rows, month }: { rows: HomeRows; month: string }) {
           return (
             <li key={c.itemCategoryId} className={`brow${over ? ' over' : ''}`} style={{ '--c': `var(${c.color})` } as React.CSSProperties}>
               <span className="ctop">
-                <span className="dot" style={{ background: 'var(--c)' }} />
-                <span className="name">{c.name}</span>
+                <CategoryName name={c.name} color={c.color} />
                 <span className="amt">{yen(c.amount)}</span>
                 <span className="of">/ {yen(c.budget)}</span>
               </span>
@@ -158,8 +158,7 @@ function BudgetCard({ rows, month }: { rows: HomeRows; month: string }) {
         {rows.other && (
           <li className="brow">
             <span className="ctop">
-              <span className="dot" style={{ background: 'var(--c7)' }} />
-              <span className="name">ほか</span>
+              <CategoryName name="ほか" color={OTHER_COLOR} />
               <span className="amt">{yen(rows.other.amount)}</span>
             </span>
             <span className="under">

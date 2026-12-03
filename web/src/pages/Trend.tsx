@@ -1,4 +1,5 @@
 // 月ごとの推移(見本はモック 14 版の trend。特別費の印・額の札・凡例は 2026-11-20 のユーザー指示で外した = 表 G の G4 がモックより優先)。正本: データと照合 §4.1・表 G
+import { CategoryName } from '../components/CategoryName'
 import { useState, type CSSProperties, type MouseEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps, type TooltipValueType } from 'recharts'
@@ -90,8 +91,7 @@ function TrendBody({ data, months, picked, onPick }: { data: TrendResponse; mont
         <ul className="plain legend">
           {t.bands.map((b) => (
             <li key={b.key}>
-              <span className="dot" style={{ background: `var(${b.color})` }} />
-              {b.name}
+              <CategoryName name={b.name} color={b.color} />
             </li>
           ))}
           <li>
