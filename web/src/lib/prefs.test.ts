@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { budgetTotal, kindOptions, moveId, parseBudget, type PrefItemCategory } from './prefs'
+import { budgetRows, budgetTotal, kindOptions, moveId, parseBudget, type PrefItemCategory } from './prefs'
 
 const c = (id: number, kind: string, budget: number | null, retired = false): PrefItemCategory => ({ id, name: `c${id}`, kind, retired, systemRole: null, carriesOver: false, budget, budgetFrom: budget === null ? null : '2026-11' })
 
 describe('予算の計', () => {
   it('やめていない変動費の商品カテゴリの予算だけを足す(固定費・特別費・やめた商品カテゴリに残った予算は数えない)', () => {
     expect(budgetTotal([c(1, 'variable', 65000), c(2, 'variable', null), c(4, 'fixed', 101500), c(14, 'extra', 3000), c(9, 'variable', 999, true)])).toBe(65000)
+  })
+  it('並べるのは、やめていない変動費の商品カテゴリだけ(固定費・特別費・へそくりから・結婚資金から・未分類・やめたものは出さない)', () => {
+    const uncategorized = { ...c(19, 'variable', null), systemRole: 'uncategorized' as const }
+    const rows = budgetRows([c(1, 'variable', 65000), c(2, 'variable', null), c(4, 'fixed', null), c(14, 'extra', null), c(21, 'savings', null), c(16, 'wedding', null), uncategorized, c(9, 'variable', 999, true)])
+    expect(rows.map((r) => r.id)).toEqual([1, 2])
   })
 })
 

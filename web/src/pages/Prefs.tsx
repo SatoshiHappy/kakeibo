@@ -12,7 +12,7 @@ import { Sheet } from '../components/Sheet'
 import { fetchedOf, useEditTarget, type Fetched } from '../lib/editView'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import { KIND_CODES, KIND_RULES, kindRule } from '../../shared/kinds'
-import { budgetTotal, kindOptions, moveId, parseBudget, type PrefItemCategory, type PrefsResponse } from '../lib/prefs'
+import { budgetRows, budgetTotal, kindOptions, moveId, parseBudget, type PrefItemCategory, type PrefsResponse } from '../lib/prefs'
 import type { Body } from '../../shared/contracts'
 import { must } from '../../shared/must'
 
@@ -143,22 +143,7 @@ export function Prefs() {
             <span className="num">{yen(total)}</span>
           </h2>
           <ul className="plain sgrid" ref={budgetsRef}>
-            {live.map((c) =>
-              c.systemRole === 'uncategorized' ? (
-                <li key={c.id} className="scard fixed">
-                  <span className="slabel">{c.name}</span>
-                  <span className="sub">予算なし</span>
-                </li>
-              ) : !kindRule(c.kind).monthly ? (
-                // 予算は変動費の種類だけが持つ(表 M・§4.11)
-                <li key={c.id} className="scard fixed">
-                  <span className="slabel">
-                    {c.name}
-                    <span className="fxtag">{kindRule(c.kind).label}</span>
-                  </span>
-                  <span className="sub">予算なし</span>
-                </li>
-              ) : (
+            {budgetRows(live).map((c) => (
                 <li key={c.id} className="scard">
                   <label htmlFor={`bud-${c.id}`} className="slabel">
                     {c.name}
@@ -178,8 +163,7 @@ export function Prefs() {
                   {/* この月の予算がどの月から続いているか */}
                   <span className="sub">{fromMonthText(c.budgetFrom, month)}</span>
                 </li>
-              ),
-            )}
+            ))}
           </ul>
           <div className="row2 pad">
             <button className="sbtn" type="button" onClick={() => setDialog('add')}>

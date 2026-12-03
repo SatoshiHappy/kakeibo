@@ -8,7 +8,15 @@ export type PrefItemCategory = PrefsResponse['itemCategories'][number]
 
 /** 予算の計: やめていない変動費の商品カテゴリの予算の合計(ホームの「予算」と同じ範囲。予算は表 M の monthly の種類だけが持つ = §4.11) */
 export function budgetTotal(cats: PrefItemCategory[]) {
-  return cats.filter((c) => !c.retired && kindRule(c.kind).monthly).reduce((a, c) => a + (c.budget ?? 0), 0)
+  return budgetRows(cats).reduce((a, c) => a + (c.budget ?? 0), 0)
+}
+
+/**
+ * 予算の画面に並べる商品カテゴリ: やめていない、予算を持てるもの(表 M の monthly の種類で、未分類でない)。固定費・特別費・へそくりから・未分類は出さない
+ * (2026-12-03 利用者「固定費は固定なので予算は不要」「特別費も臨時支出なので月々の予算は不要」。直すのは「商品カテゴリを直す」から)
+ */
+export function budgetRows(cats: PrefItemCategory[]) {
+  return cats.filter((c) => !c.retired && kindRule(c.kind).monthly && c.systemRole !== 'uncategorized')
 }
 
 /** 予算の入力欄の値: 空なら null(予算なし)、0 以上の整数ならその額、ほかは読めない(undefined) */
