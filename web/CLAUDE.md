@@ -40,6 +40,7 @@
 - 鍵は契約(`shared/contracts/index.ts` の対応表)の「メソッド + パス」(例: `'PUT /api/expenses/:id'`)。パスの中の値と問い合わせの値は `params` で渡す。応答と体の型は契約から取る(`Res<K>`・`Body<K>`。呼ぶ所に自由な型を書かない)。計算の関数が受ける局所の型は、契約の値をそのまま渡せる狭い型にしてよい(渡す所で tsc が契約とのずれを落とす)。読み直しの条件・画像の URL などのパスも `pathOf(key, params)` で作り、`'/api/...'` を手で書かない。口を足す・形を変えるときは契約を先に直す(結合テストの `request` が成功の応答を全部契約に通す。基盤 §8.1)。
 - 画面は契約を型だけ読む(`import type`。zod を画面の束に入れない。lint が落とす)。
 - 1 つの画面は API 1 回で出す(基盤 §2.3)。足りなければ画面用の口を Worker に足す。
+- WebSocket(`GET /api/live`)はサーバーから画面への片道の「読み直しの合図」だけに使い、書き込みの道にしない(Worker と DO の凍結・CSRF・契約のバージョンの検査を通らないため。DO は画面からの文字を受けたら閉じる = `test/todos.test.ts`)。書くのは必ず HTTP の口で。
 - 保存は押した時点で画面に出し(`useMutation` の `onMutate` で cache を直す)、失敗したら `onError` で戻して知らせる(基盤 §2.3)。
 - `void` で Promise を捨てるのは、reject しない関数(中で受けている)と片付けの関数だけ。reject しうるもの(端末への書き込み・API)は、受けて知らせる所を 1 つ決める(例: 送る前の写真の並びは `src/lib/trayStore.ts` の `change` が受けて状態の `retrying` にし、自動でやり直し、画面はそれを出すだけ = データと照合の表 DW)。
 - 保存の後の読み直しは `refetchAfterSave`(`src/lib/query.ts`)で行う。`invalidateQueries` だけだと、最初の読み込みの途中に保存したとき保存の前の内容が出たままになる。
