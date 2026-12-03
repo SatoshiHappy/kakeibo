@@ -15,8 +15,8 @@ export type ItemCategoryAmount = {
 const BUDGET_COLORS = ['--c1', '--c2', '--c3', '--c4', '--c5', '--c6']
 export const OTHER_COLOR = '--c7'
 
-/** 予算のある変動費の商品カテゴリ(G1・H3)に、並び順で色を振る(7 個目からは初めに戻る) */
-function budgetColors(cats: ItemCategoryAmount[]) {
+/** 予算のある変動費の商品カテゴリ(G1・H3)に、並び順で色を振る(7 個目からは初めに戻る)。予算の画面の札も同じ色 */
+export function budgetColors(cats: Pick<ItemCategoryAmount, 'itemCategoryId' | 'kind' | 'budget'>[]) {
   const colors = new Map<number, string>()
   cats
     .filter((c) => kindRule(c.kind).monthly && c.budget !== null)

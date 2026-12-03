@@ -12,6 +12,7 @@ import { Sheet } from '../components/Sheet'
 import { fetchedOf, useEditTarget, type Fetched } from '../lib/editView'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import { KIND_CODES, KIND_RULES, kindRule } from '../../shared/kinds'
+import { budgetColors, OTHER_COLOR } from '../lib/itemCategories'
 import { budgetRows, budgetTotal, kindOptions, moveId, parseBudget, type PrefItemCategory, type PrefsResponse } from '../lib/prefs'
 import type { Body } from '../../shared/contracts'
 import { must } from '../../shared/must'
@@ -110,6 +111,8 @@ export function Prefs() {
 
   const live = q.data?.itemCategories.filter((c) => !c.retired) ?? []
   const total = budgetTotal(live)
+  const rows = budgetRows(live)
+  const colors = budgetColors(rows.map((c) => ({ itemCategoryId: c.id, kind: c.kind, budget: c.budget })))
   return (
     <Screen
       label="予算"
@@ -143,9 +146,11 @@ export function Prefs() {
             <span className="num">{yen(total)}</span>
           </h2>
           <ul className="plain sgrid" ref={budgetsRef}>
-            {budgetRows(live).map((c) => (
-                <li key={c.id} className="scard">
+            {rows.map((c) => (
+                <li key={c.id} className="scard" style={{ '--c': `var(${colors.get(c.id) ?? OTHER_COLOR})` } as React.CSSProperties}>
+                  {/* 名前の札: 色はホームの行と同じ(予算のある順に --c1〜。予算の無いものは「ほか」の色) */}
                   <label htmlFor={`bud-${c.id}`} className="slabel">
+                    <span className="dot" style={{ background: 'var(--c)' }} />
                     {c.name}
                   </label>
                   <span className="yen">
