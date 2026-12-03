@@ -39,7 +39,8 @@ describe('移行の前後の比べ(check:migrate)', () => {
 
     const before = await openBefore()
     expect(compareMigration(ls, before.db, before.rest, NOW, list)).toMatchObject({ problems: [] })
-    const ai = before.db.prepare('SELECT ai_result FROM receipts WHERE id = 3').get() as { ai_result: string }
+    const ai = before.db.prepare('SELECT ai_result FROM receipts WHERE id = 3').get()
+    assert(typeof ai?.ai_result === 'string')
     expect(JSON.parse(ai.ai_result)).toEqual({ storeName: '店', items: [{ name: '洗剤', baseAmount: 300 }, { name: '牛乳', baseAmount: 200 }] })
     before.db.close()
   })
@@ -59,10 +60,23 @@ describe('移行の前後の比べ(check:migrate)', () => {
     db.close()
   })
 
+  it('対象の移行より後の移行は当てない(後の移行が足す表は前後の比べに入らない)', async () => {
+    const { db, rest } = await openBefore()
+    const later = { name: '9999_later', sql: 'CREATE TABLE later_table (id INTEGER PRIMARY KEY) STRICT; INSERT INTO later_table (id) VALUES (1);' }
+    expect(compareMigration(ls, db, [...rest, later], NOW, list)).toMatchObject({ problems: [] })
+    expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'later_table'").all()).toEqual([])
+    db.close()
+  })
+
   it('対象の移行を当て済みの写しは比べずに止める(一覧を書き直す合図)', async () => {
     const { db, rest } = await openBefore()
     ls.applyMigrations(db, rest, NOW)
-    expect(compareMigration(ls, db, [], NOW, list)).toHaveProperty('stopped')
+    const applied = () => db.prepare('SELECT name FROM _kakeibo_migrations ORDER BY name').all().map((r) => String(r.name))
+    const definitions = () => db.prepare('SELECT sql FROM sqlite_master ORDER BY name').all()
+    const [names, defs] = [applied(), definitions()]
+    expect(compareMigration(ls, db, ls.pendingMigrations(names), NOW, list)).toHaveProperty('stopped')
+    expect(applied()).toEqual(names)
+    expect(definitions()).toEqual(defs)
     db.close()
   })
 })
