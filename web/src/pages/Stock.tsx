@@ -1,12 +1,13 @@
 // 消耗品の在庫(見本はモック 14 版・15 版の stock)。正本: データと照合 §1.14・§1.15・§2.5・表 S・表 U、基盤 §7
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useId, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Icon } from '../components/Icon'
 import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
 import { ApiError, BAR_ERROR_TEXT, shownInBar, pathOf } from '../lib/api'
 import { pushState, turnOffPush, turnOnPush, type PushState } from '../lib/push'
 import { EditWaiting } from '../components/EditWaiting'
+import { Sheet } from '../components/Sheet'
 import { useEditDialog } from '../components/useEditDialog'
 import { fetchedOf, useEditTarget, type EditView } from '../lib/editView'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
@@ -267,9 +268,8 @@ function PushBox() {
 
 /** 品物を足す・直す小窓。名前が重なると口が断るので、応答を待ってから閉じる(誤りをその場で直せるように) */
 function StockDialog({ view, onClose, onRetire }: { view: EditView<StockItem>; onClose: () => void; onRetire: (i: StockItem) => void }) {
-  const titleId = useId()
   const [error, setError] = useState<string | null>(null)
-  const { ref, first, ready } = useEditDialog(view, () => setError(null))
+  const { open, ready } = useEditDialog(view, () => setError(null))
   const isNew = view.kind === 'new'
   // 入力を作った時の品物(表 E の E6)。変えた口だけを呼ぶ比べもこの値でする
   const item = view.kind === 'edit' ? view.item : null
@@ -295,19 +295,18 @@ function StockDialog({ view, onClose, onRetire }: { view: EditView<StockItem>; o
   }
 
   return (
-    <dialog ref={ref} className="sheet" aria-labelledby={titleId} onClose={onClose}>
-      {(view.kind === 'waiting' || view.kind === 'failed') && <EditWaiting title="品物を直す" titleId={titleId} failed={view.kind === 'failed'} onClose={onClose} />}
+    <Sheet open={open} title={isNew ? '品物を足す' : '品物を直す'} onClose={onClose}>
+      {(view.kind === 'waiting' || view.kind === 'failed') && <EditWaiting failed={view.kind === 'failed'} onClose={onClose} />}
       {ready && (
         // key: 開くたびに入力欄を、入力を作った時の品物の値(表 E の E4・E6)から作り直す
         <form key={item?.id ?? 'new'} onSubmit={submit}>
-          <h2 id={titleId}>{isNew ? '品物を足す' : '品物を直す'}</h2>
           <label className="fld">
             <span>名前</span>
-            <input ref={isNew ? first : undefined} name="name" required maxLength={50} defaultValue={item?.name ?? ''} />
+            <input name="name" required maxLength={50} defaultValue={item?.name ?? ''} />
           </label>
           <label className="fld">
             <span>今の数(買い置き)</span>
-            <input ref={isNew ? undefined : first} name="count" type="number" inputMode="numeric" required min={0} step={1} defaultValue={item?.quantity ?? 0} />
+            <input name="count" type="number" inputMode="numeric" required min={0} step={1} defaultValue={item?.quantity ?? 0} />
           </label>
           <label className="fld">
             <span>何日前から在庫アラート</span>
@@ -331,7 +330,7 @@ function StockDialog({ view, onClose, onRetire }: { view: EditView<StockItem>; o
             </button>
           )}
           <div className="sheet-actions">
-            <button className="sbtn" type="button" onClick={onClose}>
+            <button className="cancel" type="button" onClick={onClose}>
               やめる
             </button>
             <button className="pbtn" type="submit" disabled={save.isPending}>
@@ -340,6 +339,6 @@ function StockDialog({ view, onClose, onRetire }: { view: EditView<StockItem>; o
           </div>
         </form>
       )}
-    </dialog>
+    </Sheet>
   )
 }

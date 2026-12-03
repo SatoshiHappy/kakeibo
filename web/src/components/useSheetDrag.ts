@@ -2,7 +2,7 @@
 // 引いている間はシートが指に付いて動き、SHEET_CLOSE_PX 以上引いて離したら閉じ、届かなければ元の位置に戻す(戻す動きは CSS の transition)。
 // OS が引くのを取り消した(pointercancel)ときは閉じずに戻す。シートが閉じたら(open が変わったら)引いている途中の状態を捨てる。
 // 引き始めた 1 本の指だけを見る(ほかの指は無視)。引いた後のクリック(つかむ所で押してシートの外で離す)では閉じない
-import { useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { sheetDragCloses } from '../lib/sheet'
 
 /** これより動いたら「引いた」とみなし、その後のクリックを捨てる(px) */
@@ -21,6 +21,10 @@ export function useSheetDrag(open: boolean, onClose: () => void) {
     setDy(0)
     setDragging(false)
   }
+  // 開くたびに「引いた後のクリック」の印を捨てる(引いて閉じたときはクリックが来ず印が残り、次に開いたシートの外を押しても閉じなくなる)
+  useEffect(() => {
+    if (open) dragged.current = false
+  }, [open])
   // 引いているかは ref で見る(state は次の描画まで古いので、速い動きの最初のイベントを取りこぼす)
   const mine = (e: PointerEvent<HTMLElement>) => pointer.current !== null && e.pointerId === pointer.current
   const reset = () => {

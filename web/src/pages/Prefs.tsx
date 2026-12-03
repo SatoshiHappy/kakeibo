@@ -8,6 +8,7 @@ import { ApiError, BAR_ERROR_TEXT, shownInBar, pathOf } from '../lib/api'
 import { EFFECTIVE_AHEAD, fromMonthText } from '../lib/effectiveFrom'
 import { monthLabel, yen } from '../lib/format'
 import { EditWaiting } from '../components/EditWaiting'
+import { Sheet } from '../components/Sheet'
 import { fetchedOf, useEditTarget, type Fetched } from '../lib/editView'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import { KIND_CODES, KIND_RULES, kindRule } from '../../shared/kinds'
@@ -214,8 +215,6 @@ function ItemCategoryDialog({
   onMove: (id: number, dir: -1 | 1) => void
   error: string | null
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  const titleId = useId()
   const kindId = useId()
   const [error, setError] = useState<string | null>(null)
   const [moved, setMoved] = useState<{ id: number; dir: -1 | 1 } | null>(null)
@@ -223,19 +222,12 @@ function ItemCategoryDialog({
   const listRef = useRef<HTMLUListElement>(null)
   // 選んだ商品カテゴリ(表 E)。選ぶ一覧は今の応答のまま出し、並べ替えは口が今の組と比べて断る(order_mismatch)
   const edit = useEditTarget(itemCategories, fetched)
-  const nameRef = useRef<HTMLInputElement>(null)
   // 並べ替えで行が動いても、押したボタンにフォーカスを残す(端に着いて押せなくなったら逆向きのボタンへ)
   useEffect(() => {
     if (!moved) return
     const find = (dir: number) => listRef.current?.querySelector<HTMLButtonElement>(`button[data-move="${moved.id}:${dir}"]:not(:disabled)`)
     ;(find(moved.dir) ?? find(-moved.dir))?.focus()
   }, [moved, itemCategories])
-  useEffect(() => {
-    const d = ref.current
-    if (!d) return
-    if (mode !== null && !d.open) d.showModal()
-    if (mode === null && d.open) d.close()
-  }, [mode])
   const close = () => {
     setMoved(null)
     setStatus('')
@@ -253,10 +245,8 @@ function ItemCategoryDialog({
   })
   // 入力を作った時の商品カテゴリ(表 E の E6)
   const target = edit.view.kind === 'edit' ? edit.view.item : null
-  // 直す入力が出た時(選んだ時か、開いた後の応答が届いた時)に名前の欄へ
-  useEffect(() => {
-    if (target !== null) nameRef.current?.focus()
-  }, [target])
+  const waiting = mode === 'edit' && (edit.view.kind === 'waiting' || edit.view.kind === 'failed')
+  const title = waiting ? '商品カテゴリを直す' : mode === 'edit' && target === null ? '直す商品カテゴリを選ぶ' : target ? `「${target.name}」を直す` : '商品カテゴリを足す'
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -278,16 +268,15 @@ function ItemCategoryDialog({
   }
 
   return (
-    <dialog ref={ref} className="sheet" aria-labelledby={titleId} onClose={close}>
+    <Sheet open={mode !== null} title={title} onClose={close}>
       <p role="status" className="visually-hidden">
         {status}
       </p>
-      {mode === 'edit' && (edit.view.kind === 'waiting' || edit.view.kind === 'failed') ? (
+      {waiting ? (
         // やめるは選ぶ一覧に戻る(E5 と同じ戻り先)
-        <EditWaiting title="商品カテゴリを直す" titleId={titleId} failed={edit.view.kind === 'failed'} onClose={edit.close} />
+        <EditWaiting failed={edit.view.kind === 'failed'} onClose={edit.close} />
       ) : mode === 'edit' && target === null ? (
         <>
-          <h2 id={titleId}>直す商品カテゴリを選ぶ</h2>
           {moveError && (
             <p className="ferr" role="alert">
               {moveError}
@@ -327,17 +316,16 @@ function ItemCategoryDialog({
             ))}
           </ul>
           <div className="sheet-actions one">
-            <button className="sbtn" type="button" onClick={close}>
+            <button className="cancel" type="button" onClick={close}>
               やめる
             </button>
           </div>
         </>
       ) : mode !== null ? (
         <form key={target?.id ?? 'new'} onSubmit={submit}>
-          <h2 id={titleId}>{target ? `「${target.name}」を直す` : '商品カテゴリを足す'}</h2>
           <label className="fld">
             <span>名前</span>
-            <input ref={nameRef} name="name" required maxLength={30} defaultValue={target?.name ?? ''} autoComplete="off" />
+            <input name="name" required maxLength={30} defaultValue={target?.name ?? ''} autoComplete="off" />
           </label>
           <div className="fld">
             <div className="fldhead">
@@ -384,7 +372,7 @@ function ItemCategoryDialog({
             </button>
           )}
           <div className="sheet-actions">
-            <button className="sbtn" type="button" onClick={close}>
+            <button className="cancel" type="button" onClick={close}>
               やめる
             </button>
             <button className="pbtn" type="submit" disabled={send.isPending}>
@@ -393,6 +381,6 @@ function ItemCategoryDialog({
           </div>
         </form>
       ) : null}
-    </dialog>
+    </Sheet>
   )
 }

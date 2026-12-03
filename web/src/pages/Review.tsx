@@ -1,8 +1,9 @@
 // 確かめる(見本はモック 14 版の review)。正本: データと照合 表 L・§4.9
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Confirm } from '../components/Confirm'
+import { Sheet } from '../components/Sheet'
 import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
 import { ApiError, BAR_ERROR_TEXT, shownInBar, pathOf } from '../lib/api'
@@ -198,27 +199,19 @@ function ReviewCard({ card, onAction }: { card: Card; onAction: (a: Action) => v
 
 /** 探して足す(§4.9): 明細データからは人の支出を、人の支出からは明細データを選ぶ */
 function SearchDialog({ target, onClose, onPick }: { target: { card: Card; by: Search } | null; onClose: () => void; onPick: (statementRowId: number, expenseId: number) => void }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  const titleId = useId()
-  useEffect(() => {
-    const d = ref.current
-    if (!d) return
-    if (target && !d.open) d.showModal()
-    if (!target && d.open) d.close()
-  }, [target])
   return (
-    <dialog ref={ref} className="sheet" aria-labelledby={titleId} onClose={onClose}>
-      {target && <SearchBody by={target.by} titleId={titleId} onPick={onPick} />}
+    <Sheet open={target !== null} title={target && 'statementRow' in target.by ? 'この明細に紐づける支出を選ぶ' : 'この支出に足す明細データを選ぶ'} onClose={onClose}>
+      {target && <SearchBody by={target.by} onPick={onPick} />}
       <div className="sheet-actions one">
-        <button className="sbtn" type="button" onClick={onClose}>
+        <button className="cancel" type="button" onClick={onClose}>
           やめる
         </button>
       </div>
-    </dialog>
+    </Sheet>
   )
 }
 
-function SearchBody({ by, titleId, onPick }: { by: Search; titleId: string; onPick: (statementRowId: number, expenseId: number) => void }) {
+function SearchBody({ by, onPick }: { by: Search; onPick: (statementRowId: number, expenseId: number) => void }) {
   const isStatementRow = 'statementRow' in by
   const q = useApiQuery('GET /api/review/search', isStatementRow ? { statementRow: by.statementRow, expense: undefined } : { statementRow: undefined, expense: by.expense })
   // 応答は問い合わせに合わせて支出の候補か明細データの候補のどちらか一方
@@ -228,7 +221,6 @@ function SearchBody({ by, titleId, onPick }: { by: Search; titleId: string; onPi
     : (found && 'statementRows' in found ? found.statementRows : []).map((c) => ({ key: c.id, date: c.occurredOn, name: c.description, amount: c.amount, pick: () => onPick(c.id, (by as { expense: number }).expense) }))
   return (
     <>
-      <h2 id={titleId}>{isStatementRow ? 'この明細に紐づける支出を選ぶ' : 'この支出に足す明細データを選ぶ'}</h2>
       {!q.data ? (
         <p className="note">{q.isError ? '読み込めませんでした。' : '読み込み中…'}</p>
       ) : rows.length === 0 ? (

@@ -1,13 +1,14 @@
 // 毎月決まった支出(家賃・ネット代など)。正本: データと照合 §1.17・表 Q・§4.12
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { jstDate } from '../../shared/dates'
-import { useId, useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Confirm } from '../components/Confirm'
 import { InfoTip } from '../components/InfoTip'
 import { Screen, TopBar } from '../components/Shell'
 import { ApiError, BAR_ERROR_TEXT, shownInBar, pathOf } from '../lib/api'
 import { yen } from '../lib/format'
 import { EditWaiting } from '../components/EditWaiting'
+import { Sheet } from '../components/Sheet'
 import { useEditDialog } from '../components/useEditDialog'
 import { fetchedOf, useEditTarget, type EditView } from '../lib/editView'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
@@ -115,10 +116,9 @@ function RecurringDialog({
   onStopError: (message: string | null) => void
 }) {
   const requestId = useRef('')
-  const titleId = useId()
   const [error, setError] = useState<string | null>(null)
   const [confirmStop, setConfirmStop] = useState(false)
-  const { ref, first, ready } = useEditDialog(view, () => {
+  const { open, ready } = useEditDialog(view, () => {
     setError(null)
     requestId.current = crypto.randomUUID() // 開くたびに 1 つ。押し直しても登録が 2 つにならない
   })
@@ -178,14 +178,13 @@ function RecurringDialog({
   }
 
   return (
-    <dialog ref={ref} className="sheet" aria-labelledby={titleId} onClose={onClose}>
-      {(view.kind === 'waiting' || view.kind === 'failed') && <EditWaiting title="繰り返し入力を直す" titleId={titleId} failed={view.kind === 'failed'} onClose={onClose} />}
+    <Sheet open={open} title={view.kind === 'new' ? '繰り返し入力を足す' : '繰り返し入力を直す'} onClose={onClose}>
+      {(view.kind === 'waiting' || view.kind === 'failed') && <EditWaiting failed={view.kind === 'failed'} onClose={onClose} />}
       {ready && (
         <form key={item?.id ?? 'new'} onSubmit={submit}>
-          <h2 id={titleId}>{item ? '繰り返し入力を直す' : '繰り返し入力を足す'}</h2>
           <label className="fld">
             <span>名前</span>
-            <input ref={first} name="name" required maxLength={100} placeholder="家賃" defaultValue={item?.name ?? ''} />
+            <input name="name" required maxLength={100} placeholder="家賃" defaultValue={item?.name ?? ''} />
           </label>
           <label className="fld">
             <span>額(円)</span>
@@ -231,7 +230,7 @@ function RecurringDialog({
             </button>
           )}
           <div className="sheet-actions">
-            <button className="sbtn" type="button" onClick={onClose}>
+            <button className="cancel" type="button" onClick={onClose}>
               やめる
             </button>
             <button className="pbtn" type="submit" disabled={save.isPending}>
@@ -253,6 +252,6 @@ function RecurringDialog({
           if (item) stop.mutate(item.id)
         }}
       />
-    </dialog>
+    </Sheet>
   )
 }

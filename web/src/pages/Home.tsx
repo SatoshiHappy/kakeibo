@@ -1,14 +1,14 @@
 // ホーム(見た目.md §6。正のモック = docs/work/2026120302_ホームの見た目とToDo/outputs/モック_ホーム.html。ずれた画面は不正)。
 // 正本: データと照合 §4.5・表 H・表 AB、見た目.md の表 TH・表 TO・表 TF・表 TP、要求.md「家族の ToDo」
 import { useMutation } from '@tanstack/react-query'
-import { useId, useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { addDays, addMonths, jstDate } from '../../shared/dates'
 import { BALANCE_MAX } from '../../shared/account'
 import { Icon } from '../components/Icon'
 import { TodoCard } from '../components/TodoCard'
 import { InfoTip } from '../components/InfoTip'
-import { useModal } from '../components/useModal'
+import { Sheet } from '../components/Sheet'
 import { MonthArrows, Screen } from '../components/Shell'
 import { useMonthParam, type MonthNav } from '../components/useMonthParam'
 import { homeRows, type HomeRows } from '../lib/itemCategories'
@@ -283,8 +283,6 @@ function balanceError(e: unknown): string {
 
 /** 家計の口座の残高を入れる小窓(表 AD)。口が断る誤りを中に出すので、応答を待って閉じる */
 function BalanceDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const ref = useModal(open)
-  const titleId = useId()
   const amountRef = useRef<HTMLInputElement>(null)
   const [error, setError] = useState<string | null>(null)
   const close = () => {
@@ -305,13 +303,11 @@ function BalanceDialog({ open, onClose }: { open: boolean; onClose: () => void }
     save.mutate({ amount })
   }
   return (
-    <dialog ref={ref} className="sheet" aria-labelledby={titleId} onClose={close}>
-      {open && (
-        <form onSubmit={submit}>
-          <h2 id={titleId}>今日の家計の口座の残高</h2>
+    <Sheet open={open} title="今日の家計の口座の残高" onClose={close}>
+      <form onSubmit={submit}>
           <label className="fld">
             <span>残高(円)</span>
-            <input ref={amountRef} name="amount" inputMode="numeric" required autoFocus />
+            <input ref={amountRef} name="amount" inputMode="numeric" required />
           </label>
           {error && (
             <p className="ferr" role="alert">
@@ -319,15 +315,14 @@ function BalanceDialog({ open, onClose }: { open: boolean; onClose: () => void }
             </p>
           )}
           <div className="sheet-actions">
-            <button className="sbtn" type="button" onClick={close}>
+            <button className="cancel" type="button" onClick={close}>
               やめる
             </button>
             <button className="pbtn" type="submit" disabled={save.isPending}>
               {save.isPending ? '保存中…' : '記録する'}
             </button>
           </div>
-        </form>
-      )}
-    </dialog>
+      </form>
+    </Sheet>
   )
 }

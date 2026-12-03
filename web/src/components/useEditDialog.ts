@@ -1,25 +1,18 @@
-// 直す小窓(基盤 表 E)の <dialog> の開け閉めと、入力が出た時のフォーカス
-import { useEffect, useRef } from 'react'
+// 直す小窓(基盤 表 E)の開け閉めの状態。シートそのものは components/Sheet.tsx(開いたときは入力欄に合わせない = 見た目.md §5)
+import { useLayoutEffect, useRef } from 'react'
 import type { EditView } from '../lib/editView'
-import { useModal } from './useModal'
 
-/** onOpen = 開くたびに 1 回(誤りの表示を消す・送信の ID を作る)。first = 入力が出た時にフォーカスする欄 */
+/** onOpen = 開くたびに 1 回(誤りの表示を消す・送信の ID を作る)。open = シートを開くか。ready = 入力を出せるか */
 export function useEditDialog<T>(view: EditView<T>, onOpen: () => void) {
   const open = view.kind !== 'closed'
   const ready = view.kind === 'new' || view.kind === 'edit'
   const onOpenRef = useRef(onOpen)
-  useEffect(() => {
+  useLayoutEffect(() => {
     onOpenRef.current = onOpen
   })
-  // showModal より前に onOpen を呼ぶ(useModal の effect より先に宣言する)
-  useEffect(() => {
+  // シートが開く(Sheet の showModal = 子の effect)より前・描く前に呼ぶ(前の誤りを一瞬も出さない)
+  useLayoutEffect(() => {
     if (open) onOpenRef.current()
   }, [open])
-  const ref = useModal(open)
-  const first = useRef<HTMLInputElement>(null)
-  // 入力が出た時(開いた時か、開いた後の応答が届いた時)に最初の欄へ
-  useEffect(() => {
-    if (ready) first.current?.focus()
-  }, [ready])
-  return { ref, first, ready }
+  return { open, ready }
 }

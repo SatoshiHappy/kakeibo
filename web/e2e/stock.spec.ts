@@ -18,7 +18,8 @@ test('品物を足す → 1つ使った → 取り消す → 数を直す → �
 
   await page.getByRole('button', { name: '+ 品物' }).click()
   const dialog = page.getByRole('dialog', { name: '品物を足す' })
-  await expect(dialog.getByLabel('名前')).toBeFocused()
+  // 開いたときは入力欄に合わせない(キーボードを出さない。全部のシートで同じ = components/Sheet.tsx・見た目.md §5)
+  await expect(dialog).toBeFocused()
   await dialog.getByLabel('名前').fill(name)
   await dialog.getByLabel('今の数(買い置き)').fill('2')
   await dialog.getByRole('button', { name: '保存' }).click()
@@ -38,7 +39,7 @@ test('品物を足す → 1つ使った → 取り消す → 数を直す → �
 
   await c.locator('.kmain').click()
   const edit = page.getByRole('dialog', { name: '品物を直す' })
-  await expect(edit.getByLabel('今の数(買い置き)')).toBeFocused()
+  await expect(edit).toBeFocused()
   await edit.getByLabel('今の数(買い置き)').fill('0')
   await edit.getByRole('button', { name: '保存' }).click()
   await expect(edit).toBeHidden()
@@ -110,4 +111,34 @@ test('品物を直す小窓は、開いている間に一覧を取り直して�
   await expect(dialog).toBeHidden()
   const list = (await (await page.request.get('/api/stock')).json()) as { items: { id: number; quantity: number; notifyDays: number }[] }
   expect(list.items.find((i) => i.id === id)).toMatchObject({ quantity: 2, notifyDays: 3 })
+})
+
+test('在庫のシートもホームの ToDo と同じシート: つまみと題を下へ引くと閉じ、短く引くと戻る。シートの外を押すと閉じる(components/Sheet.tsx・見た目.md §5)', async ({ page }) => {
+  await page.goto('/stock')
+  const sheet = page.getByRole('dialog', { name: '品物を足す' })
+  const head = sheet.locator('.sheet-head')
+  const settle = () => sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)).then(() => undefined))
+  const released = () => expect.poll(async () => (await head.count()) > 0 && (await head.evaluate((el) => el.hasPointerCapture(1)))).toBe(false)
+  const pull = async (dy: number) => {
+    await settle()
+    const box = await head.boundingBox()
+    if (!box) throw new Error('つかむ所が無い')
+    await page.mouse.move(box.x + box.width / 2, box.y + 8)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width / 2, box.y + 8 + dy, { steps: 6 })
+    await page.mouse.up()
+    await released()
+  }
+  await page.getByRole('button', { name: '+ 品物' }).click()
+  await expect(sheet).toBeFocused()
+  await pull(40)
+  await expect(sheet).toBeVisible()
+  await pull(150)
+  await expect(sheet).toBeHidden()
+  await page.getByRole('button', { name: '+ 品物' }).click()
+  await settle()
+  const s = await sheet.boundingBox()
+  if (!s) throw new Error('シートが無い')
+  await page.mouse.click(s.x + s.width / 2, Math.max(2, s.y - 20))
+  await expect(sheet).toBeHidden()
 })

@@ -13,7 +13,7 @@ export function Settings() {
       {/* 分け方: 機能の種類で分け、よく使う順に並べる(見出しで「なぜここにあるか」が分かるように。2026-11-17 ユーザー指示・似た製品と HIG の Menus) */}
       <div className="setlist">
         <section className="panel" aria-labelledby="set-month">
-          <h2 id="set-month">毎月</h2>
+          <h2 id="set-month"><span>毎月</span></h2>
           <Link className="lrow" to="/review">
             <span className="mi"><Icon name="check" />要確認</span>
             {/* 設定のタブの印と同じ数(どの行の印かが分かるように) */}
@@ -25,7 +25,7 @@ export function Settings() {
           </Link>
         </section>
         <section className="panel" aria-labelledby="set-view">
-          <h2 id="set-view">振り返り</h2>
+          <h2 id="set-view"><span>振り返り</span></h2>
           <Link className="lrow" to="/trend?from=settings">
             <span className="mi"><Icon name="chart" />推移</span>
             <span className="sub">›</span>
@@ -36,7 +36,7 @@ export function Settings() {
           </Link>
         </section>
         <section className="panel" aria-labelledby="set-settings">
-          <h2 id="set-settings">家族で共通</h2>
+          <h2 id="set-settings"><span>家族で共通</span></h2>
           <Link className="lrow" to="/prefs">
             <span className="mi"><Icon name="yen" />予算</span>
             <span className="sub">›</span>
@@ -56,7 +56,7 @@ export function Settings() {
           </Link>
         </section>
         <section className="panel" aria-labelledby="set-device">
-          <h2 id="set-device">この iPhone</h2>
+          <h2 id="set-device"><span>この iPhone</span></h2>
           <div className="lrow">
             <span className="mi">ログイン中</span>
             <span className="sub">{me.data?.displayName ?? ''}</span>

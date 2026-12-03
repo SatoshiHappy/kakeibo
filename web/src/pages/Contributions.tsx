@@ -8,7 +8,7 @@ import { Icon } from '../components/Icon'
 import { InfoTip } from '../components/InfoTip'
 import { MonthBar, Screen } from '../components/Shell'
 import { useMonthParam } from '../components/useMonthParam'
-import { useModal } from '../components/useModal'
+import { Sheet } from '../components/Sheet'
 import { ApiError, BAR_ERROR_TEXT, shownInBar, pathOf } from '../lib/api'
 import { carriedLabel, diffText, homeMonth, latestMonth, monthCard, monthNumber, nextView, type Member } from '../lib/contributions'
 import { parseYen } from '../lib/expenseForm'
@@ -290,8 +290,6 @@ function ListRow({ title, amount, listLabel, rows }: { title: string; amount: nu
 
 /** 振り込んだ額を記録する小窓。口が断る誤り(ほかの端末の記録)を中に出すので、応答を待って閉じる */
 function RecordDialog({ open, m, month, initialPaid, onClose, onRecorded }: { open: boolean; m: Member; month: string; initialPaid: number; onClose: () => void; onRecorded: () => void }) {
-  const ref = useModal(open)
-  const titleId = useId()
   const amountRef = useRef<HTMLInputElement>(null)
   const [error, setError] = useState<string | null>(null)
   // 閉じるときに誤りを消す(開き直したときに前の誤りを出さない)
@@ -316,15 +314,11 @@ function RecordDialog({ open, m, month, initialPaid, onClose, onRecorded }: { op
     save.mutate(paid)
   }
   return (
-    <dialog ref={ref} className="sheet" aria-labelledby={titleId} onClose={close}>
-      {open && (
-        <form onSubmit={submit}>
-          <h2 id={titleId}>
-            {m.name}の{monthNumber(month)}月分の振込
-          </h2>
+    <Sheet open={open} title={`${m.name}の${monthNumber(month)}月分の振込`} onClose={close}>
+      <form onSubmit={submit}>
           <label className="fld">
             <span>振り込んだ額(円)</span>
-            <input ref={amountRef} name="paid" inputMode="numeric" required autoFocus defaultValue={initialPaid.toLocaleString('en-US')} />
+            <input ref={amountRef} name="paid" inputMode="numeric" required defaultValue={initialPaid.toLocaleString('en-US')} />
           </label>
           {error && (
             <p className="ferr" role="alert">
@@ -332,15 +326,14 @@ function RecordDialog({ open, m, month, initialPaid, onClose, onRecorded }: { op
             </p>
           )}
           <div className="sheet-actions">
-            <button className="sbtn" type="button" onClick={close}>
+            <button className="cancel" type="button" onClick={close}>
               やめる
             </button>
             <button className="pbtn" type="submit" disabled={save.isPending}>
               {save.isPending ? '保存中…' : '記録する'}
             </button>
           </div>
-        </form>
-      )}
-    </dialog>
+      </form>
+    </Sheet>
   )
 }
