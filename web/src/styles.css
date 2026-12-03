@@ -643,7 +643,8 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 .home .hint { font-size: 11px; color: var(--muted); margin: -6px 0 12px; }
 .home .srow { display: flex; gap: 10px; }
 .home .srow > * { flex: 1; }
-.home .del-btn { display: block; margin: 14px auto 0; min-height: var(--target-size); padding: 0 12px; color: var(--danger); font-size: 14px; font-weight: 700; }
+/* 小窓の中の「この〜を消す」: やめる / 保存の下の赤い字のボタン(見た目.md §5a。ToDo の小窓の形) */
+.del-btn { display: block; margin: 14px auto 0; min-height: var(--target-size); padding: 0 12px; color: var(--danger); font-size: 14px; font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { .home li.leaving { animation: none; } }
 
 /* 下のタブ: 今いるタブはアイコンの後ろに薄緑の丸(見た目.md §5) */

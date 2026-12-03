@@ -680,11 +680,6 @@ function ItemEditor(props: {
           ))}
         </select>
       </label>
-      {!props.isNew && (
-        <button className="sbtn dangerbtn" type="button" onClick={props.onRemove}>
-          この商品を消す
-        </button>
-      )}
       <div className="sheet-actions">
         <button className="cancel" type="button" onClick={props.onCancel}>
           やめる
@@ -693,6 +688,11 @@ function ItemEditor(props: {
           保存
         </button>
       </div>
+      {!props.isNew && (
+        <button className="del-btn" type="button" onClick={props.onRemove}>
+          この商品を消す
+        </button>
+      )}
     </div>
   )
 }
