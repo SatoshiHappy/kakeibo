@@ -4,9 +4,7 @@ import {
   canResetToRead,
   readFieldsOf,
   signedAdjustment,
-  isMinusAmount,
-  signedText,
-  unsignedText,
+  signedItem,
   parseYen,
   readFailure,
   startOf,
@@ -138,7 +136,7 @@ describe('表 V 確かめて保存の画面の始まり', () => {
     const s = startOf({ kind: 'expense', expenseId: 9 }, { ...base, expense }, NOW)
     if (s.row !== 'V6') throw new Error(s.row)
     expect(s.draft).toMatchObject({ storeName: '薬局', occurredOn: '2026-11-02', paymentMethod: 'cash' })
-    expect(s.draft.items[0]).toMatchObject({ name: '', itemCategoryId: 2, baseAmount: '-50' })
+    expect(s.draft.items[0]).toMatchObject({ name: '', itemCategoryId: 2, baseAmount: '50', minus: true }) // RF3
     expect(s.draft.adjustments[0]).toMatchObject({ kind: 'discount', amount: '10' }) // 額は符号を外して持つ(符号は表 AJ で決める)
     expect(s.draft.baseUpdatedAt).toBe('2026-11-02T01:00:00Z')
     // 端末に残した入力: 同じ版から始めたものだけ戻す。残した後に支出が直されていたら使わない
@@ -213,7 +211,7 @@ const draft = (over: Partial<ExpenseDraft> = {}): ExpenseDraft => ({
   occurredOn: '2026-11-15',
   paymentMethod: 'cash',
   fromAssetId: null,
-  items: [{ key: 'a', name: '牛乳', itemCategoryId: 1, taxRate: 8, baseAmount: '1,238' }],
+  items: [{ key: 'a', name: '牛乳', itemCategoryId: 1, taxRate: 8, baseAmount: '1,238', minus: false }],
   adjustments: [{ key: 'b', kind: 'tax', taxRate: 8, amount: '19' }],
   ...over,
 })
@@ -227,16 +225,17 @@ describe('額と合計', () => {
     expect(parseYen('-')).toBeNull()
     expect(parseYen('1.5')).toBeNull()
   })
-  it('RF2・RF3 マイナスの支出の行: 頭の「-」で覚え、欄には符号を出さない(空でも「-」を残す)。RF1 ふつうの行は打った「-」を外す', () => {
-    expect(isMinusAmount('-')).toBe(true)
-    expect(isMinusAmount('−300')).toBe(true)
-    expect(isMinusAmount('300')).toBe(false)
-    expect(unsignedText('-1,200')).toBe('1,200')
-    expect(signedText(true, '')).toBe('-')
-    expect(signedText(true, '1,200')).toBe('-1,200')
-    expect(signedText(false, '-5')).toBe('5')
-    expect(parseYen(signedText(true, '1,200'))).toBe(-1200)
+  it('RF1・RF2 商品の行の符号は返金の印だけで決める(打った額の符号は見ない)', () => {
+    expect(signedItem({ baseAmount: '1,200', minus: false })).toBe(1200)
+    expect(signedItem({ baseAmount: '-5', minus: false })).toBe(5) // RF1
+    expect(signedItem({ baseAmount: '1,200', minus: true })).toBe(-1200) // RF2
+    expect(signedItem({ baseAmount: '', minus: true })).toBeNull()
   })
+  it('RF3 前の形の端末の入力(額の字の頭の「-」で返金の行)は、返金の印に直して読む', () => {
+    const old = { clientRequestId: 'k', storeName: '', occurredOn: '2026-11-01', paymentMethod: 'cash', fromAssetId: null, items: [{ key: 'a', name: '', itemCategoryId: 1, taxRate: null, baseAmount: '-300' }, { key: 'b', name: '', itemCategoryId: 1, taxRate: null, baseAmount: '200' }], adjustments: [] }
+    expect(fromStoredDraft(old).items.map((i) => [i.minus, i.baseAmount])).toEqual([[true, '300'], [false, '200']])
+  })
+
   it('AJ1・AJ2 値引き・外税の符号は種類とレシートの向きで決める(打った・読んだ符号は見ない)', () => {
     // AJ1 買い物のレシート(商品の額の和が 0 以上): 外税はプラス・値引きはマイナス。AI が値引きをプラスで読んでもそろう
     expect(signedAdjustment({ kind: 'discount', amount: '100' }, 1000)).toBe(-100)
@@ -250,7 +249,7 @@ describe('額と合計', () => {
   it('AJ2 返品のレシートを直して保存すると、値引き・外税は返品の向きの符号で送る', () => {
     const r = toBody(
       draft({
-        items: [{ key: 'a', name: '返品', itemCategoryId: 1, taxRate: 8, baseAmount: '-1000' }],
+        items: [{ key: 'a', name: '返品', itemCategoryId: 1, taxRate: 8, baseAmount: '1000', minus: true }],
         adjustments: [
           { key: 'b', kind: 'tax', taxRate: 8, amount: '80' },
           { key: 'c', kind: 'discount', taxRate: null, amount: '50' },
@@ -264,8 +263,8 @@ describe('額と合計', () => {
   })
   it('AJ3・AJ4 税率は欄に出さず、その率の商品があるときだけ読んだ率で送る(無ければ全部の商品に配る)', () => {
     const items = [
-      { key: 'a', name: '食品', itemCategoryId: 1, taxRate: 8 as const, baseAmount: '1000' },
-      { key: 'b', name: '手で足した', itemCategoryId: 1, taxRate: null, baseAmount: '500' },
+      { key: 'a', name: '食品', itemCategoryId: 1, taxRate: 8 as const, baseAmount: '1000', minus: false },
+      { key: 'b', name: '手で足した', itemCategoryId: 1, taxRate: null, baseAmount: '500', minus: false },
     ]
     const tax = (taxRate: 8 | 10 | null) => ({ key: 't', kind: 'tax' as const, taxRate, amount: '80' })
     const sent = (taxRate: 8 | 10 | null) => {
@@ -294,7 +293,7 @@ describe('額と合計', () => {
 
 describe('保存の体', () => {
   it('AJ4 読めれば体を作る(店名と品名の前後の空白を外し、空の品名は null。8% の商品の無い外税の率は null)', () => {
-    const r = toBody(draft({ items: [{ key: 'a', name: '  ', itemCategoryId: 1, taxRate: null, baseAmount: '100' }] }))
+    const r = toBody(draft({ items: [{ key: 'a', name: '  ', itemCategoryId: 1, taxRate: null, baseAmount: '100', minus: false }] }))
     expect(r).toEqual({
       ok: true,
       body: {
@@ -313,7 +312,7 @@ describe('保存の体', () => {
       draft({
         occurredOn: '',
         paymentMethod: '',
-        items: [{ key: 'a', name: 'x', itemCategoryId: null, taxRate: null, baseAmount: 'a' }],
+        items: [{ key: 'a', name: 'x', itemCategoryId: null, taxRate: null, baseAmount: 'a', minus: false }],
         adjustments: [{ key: 'b', kind: 'discount', taxRate: null, amount: '0' }],
       }),
     )

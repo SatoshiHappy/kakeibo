@@ -17,10 +17,7 @@ import {
   canResetToRead,
   readFieldsOf,
   blankItem,
-  isMinusAmount,
-  signedText,
-  unsignedText,
-  parseYen,
+  signedItem,
   readFailure,
   type ExpenseDetail,
   startOf,
@@ -333,10 +330,10 @@ function Editor(props: {
   const setItem = (k: string, patch: Partial<ItemDraft>) => setDraft((d) => ({ ...d, items: d.items.map((i) => (i.key === k ? { ...i, ...patch } : i)) }))
   const setAdj = (k: string, patch: Partial<AdjustmentDraft>) =>
     setDraft((d) => ({ ...d, adjustments: d.adjustments.map((a) => (a.key === k ? { ...a, ...patch } : a)) }))
-  // minus = マイナスの支出の行(取り消し・返品・値引き)。額の字の頭の「-」で覚える
+  // minus = 返金の行(マイナスの支出 = 表 RF の RF2)
   const addItem = (minus = false) => {
     const blank = blankItem(uncategorizedId(data.itemCategories))
-    const item = minus ? { ...blank, baseAmount: '-' } : blank
+    const item = { ...blank, minus }
     setDraft((d) => ({ ...d, items: [...d.items, item] }))
     setOpen(item.key)
   }
@@ -433,7 +430,7 @@ function Editor(props: {
             <button key={it.key} className="irow" type="button" onClick={() => setOpen(it.key)}>
               <span className="iname">{it.name || `商品 ${n + 1}`}</span>
               <span className="chip">{it.itemCategoryId === null ? '商品カテゴリなし' : (catName.get(it.itemCategoryId) ?? '?')}</span>
-              <b className="num">{isMinusAmount(it.baseAmount) && unsignedText(it.baseAmount).trim() === '' ? '−' : yenOrDash(parseYen(it.baseAmount))}</b>
+              <b className="num">{it.minus && it.baseAmount.trim() === '' ? '−' : yenOrDash(signedItem(it))}</b>
             </button>
           ),
         )}
@@ -460,7 +457,7 @@ function Editor(props: {
               値引き・外税を直す
             </button>
           )}
-          <AddButton what="返金" label="− 返金" disabled={draft.items.length >= MAX_ITEMS} onClick={() => addItem(true)} />
+          <AddButton what="返金" minus disabled={draft.items.length >= MAX_ITEMS} onClick={() => addItem(true)} />
           <AddButton what="商品" disabled={draft.items.length >= MAX_ITEMS} onClick={() => addItem()} />
         </div>
       </section>
@@ -629,7 +626,6 @@ const yenOrDash = (n: number | null) => (n === null ? '—' : yen(n))
 
 function ItemEditor(props: { no: number; item: ItemDraft; data: FormResponse; onChange: (p: Partial<ItemDraft>) => void; onRemove: () => void; onClose: () => void }) {
   const { item, data, onChange } = props
-  const minus = isMinusAmount(item.baseAmount)
   return (
     <div className="irow open" role="group" aria-label={`商品 ${props.no}`}>
       <div className="iedit">
@@ -638,7 +634,7 @@ function ItemEditor(props: { no: number; item: ItemDraft; data: FormResponse; on
           <input value={item.name} maxLength={200} onChange={(e) => onChange({ name: e.currentTarget.value })} />
         </label>
         {/* マイナスの行は欄に符号を出さず、題で知らせる(打った額をマイナスに数える) */}
-        <YenField label={minus ? '返金の額' : '額'} value={unsignedText(item.baseAmount)} onChange={(v) => onChange({ baseAmount: signedText(minus, v) })} />
+        <YenField label={item.minus ? '返金の額' : '額'} value={item.baseAmount} onChange={(v) => onChange({ baseAmount: v })} />
         <label className="fld">
           <span>商品カテゴリ</span>
           <select value={item.itemCategoryId ?? ''} onChange={(e) => onChange({ itemCategoryId: e.currentTarget.value === '' ? null : Number(e.currentTarget.value) })}>

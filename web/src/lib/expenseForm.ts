@@ -74,7 +74,8 @@ export type FormResponse = {
 }
 
 /** 入力中の値。額は打ちかけ(「-」だけ等)を持てるよう文字で持つ */
-export type ItemDraft = { key: string; name: string; itemCategoryId: number | null; taxRate: Rate; baseAmount: string }
+/** minus = 返金の行(マイナスの支出 = 表 RF)。額の字(baseAmount)は符号を持たない */
+export type ItemDraft = { key: string; name: string; itemCategoryId: number | null; taxRate: Rate; baseAmount: string; minus: boolean }
 /** 値引き・外税の 1 行。amount は符号なしで打った額(符号は種類で決める: 値引きはマイナス・外税はプラス。2026-12-03 利用者「入り口で分けよう」= 「−」のボタンを外した) */
 export type AdjustmentDraft = { key: string; kind: 'discount' | 'tax'; taxRate: Rate; amount: string }
 export type ExpenseDraft = {
@@ -102,8 +103,10 @@ export function fromStoredDraft(stored: unknown): ExpenseDraft {
     fromAssetId: d.fromAssetId ?? null,
     occurredOn: d.occurredOn ?? spentOn ?? '',
     items: d.items.map((item) => {
-      const { categoryId, ...it } = item as ItemDraft & { categoryId?: number | null }
-      return { ...it, itemCategoryId: it.itemCategoryId !== undefined ? it.itemCategoryId : (categoryId ?? null) }
+      const { categoryId, ...it } = item as Omit<ItemDraft, 'minus'> & { categoryId?: number | null; minus?: boolean }
+      // 返金の印を足す前(2026-12-04)の入力は、額の字の頭の「-」で返金の行を表していた
+      const minus = it.minus ?? MINUS_HEAD.test(it.baseAmount)
+      return { ...it, minus, baseAmount: it.baseAmount.replace(MINUS_HEAD, ''), itemCategoryId: it.itemCategoryId !== undefined ? it.itemCategoryId : (categoryId ?? null) }
     }),
   }
 }
@@ -130,6 +133,7 @@ export const blankItem = (uncategorized: number | null): ItemDraft => ({
   itemCategoryId: uncategorized,
   taxRate: null,
   baseAmount: '',
+  minus: false,
 })
 
 export const uncategorizedId = (cats: ItemCategory[]) => cats.find((c) => c.systemRole === 'uncategorized')?.id ?? null
@@ -167,13 +171,7 @@ export function startOf(mode: Mode, data: FormResponse, now = new Date(), manual
         occurredOn: e.occurredOn,
         paymentMethod: e.paymentMethod,
         fromAssetId: e.fromAssetId,
-        items: e.items.map((i) => ({
-          key: newKey(),
-          name: i.name ?? '',
-          itemCategoryId: i.itemCategoryId,
-          taxRate: i.taxRate,
-          baseAmount: String(i.baseAmount),
-        })),
+        items: e.items.map((i) => itemDraftOf(i)),
         adjustments: e.adjustments.map(adjustmentDraftOf),
       },
     }
@@ -211,13 +209,7 @@ export function readFieldsOf(data: Pick<FormResponse, 'receipt' | 'itemCategorie
     items:
       ai.items.length === 0
         ? [blankItem(fallback)]
-        : ai.items.map((i) => ({
-            key: newKey(),
-            name: i.name,
-            itemCategoryId: usable.has(i.itemCategoryId) ? i.itemCategoryId : fallback,
-            taxRate: i.taxRate,
-            baseAmount: String(i.baseAmount),
-          })),
+        : ai.items.map((i) => itemDraftOf(i, usable.has(i.itemCategoryId) ? i.itemCategoryId : fallback)),
     adjustments: ai.adjustments.map(adjustmentDraftOf),
   }
 }
@@ -234,16 +226,28 @@ export function canResetToRead(row: 'V1' | 'V3' | 'V5' | 'V6', receipt: FormResp
 /** レシートが読めて、入力に使う AI の結果がある(readFieldsOf と canResetToRead の判定の 1 か所) */
 const isRead = (r: NonNullable<FormResponse['receipt']>) => r.read === 'read' && r.result !== null
 
-/**
- * 返金の行 = マイナスの支出(取り消し・返品・値引き。2026-12-03 利用者「マイナスの支出という感じの表現」→ 問いの答え「返金を追加」)。
- * 額の欄の字(baseAmount)の頭の「-」で表し、欄には符号を出さない(iPhone の数字のキーボードに「-」が無いので、入り口を「マイナスを追加」で分ける)
- */
+/** 頭のマイナスの字(前の形の端末の入力の返金の印) */
 const MINUS_HEAD = /^\s*[-−ー–]/
-export const isMinusAmount = (s: string) => MINUS_HEAD.test(s)
-/** 欄に出す字(符号を外す) */
-export const unsignedText = (s: string) => s.replace(MINUS_HEAD, '')
-/** 欄に打った字を、行の符号を付けて持つ(マイナスの行は、空でも「-」を残して行の種類を覚える) */
-export const signedText = (minus: boolean, typed: string) => (minus ? `-${unsignedText(typed)}` : unsignedText(typed))
+
+/** 読んだ・保存した商品の行の入力。マイナスの額は返金の行(表 RF の RF3)にし、額の字は符号を外す */
+const itemDraftOf = (i: { name: string | null; itemCategoryId: number; taxRate: Rate; baseAmount: number }, itemCategoryId: number | null = i.itemCategoryId): ItemDraft => ({
+  key: newKey(),
+  name: i.name ?? '',
+  itemCategoryId,
+  taxRate: i.taxRate,
+  baseAmount: String(Math.abs(i.baseAmount)),
+  minus: i.baseAmount < 0,
+})
+
+/**
+ * 商品の行の符号つきの額(表 RF)。返金の行 = マイナスの支出(取り消し・返品・値引き。2026-12-03 利用者「マイナスの支出という感じの表現」→ 問いの答え「返金を追加」)。
+ * 符号は行の印(minus)だけで決め、打った額の符号は見ない(iPhone の数字のキーボードに「-」が無いので、入り口を「− 返金」で分ける)。読めなければ null
+ */
+export function signedItem(i: Pick<ItemDraft, 'baseAmount' | 'minus'>): number | null {
+  const n = parseYen(i.baseAmount)
+  if (n === null) return null
+  return i.minus ? -Math.abs(n) : Math.abs(n)
+}
 
 /** 読んだ・保存した値引き・外税の行の入力。額は符号を外して持ち(符号は表 AJ で決める)、税率は欄に出さずに持つ */
 const adjustmentDraftOf = (a: { kind: 'discount' | 'tax'; taxRate: Rate; amount: number }): AdjustmentDraft => ({
@@ -264,7 +268,7 @@ export function signedAdjustment(a: Pick<AdjustmentDraft, 'kind' | 'amount'>, it
   return plus ? Math.abs(n) : -Math.abs(n)
 }
 
-const itemsTotalOf = (d: Pick<ExpenseDraft, 'items'>) => d.items.reduce((a, i) => a + (parseYen(i.baseAmount) ?? 0), 0)
+const itemsTotalOf = (d: Pick<ExpenseDraft, 'items'>) => d.items.reduce((a, i) => a + (signedItem(i) ?? 0), 0)
 
 /** 打った額を整数に。「1,280」「−20」「-20」を読む。読めなければ null */
 export function parseYen(s: string): number | null {
@@ -323,7 +327,7 @@ export function toBody(d: ExpenseDraft, today = jstDate(new Date())): { ok: true
   if (d.items.length === 0) errors.push('商品を 1 つ以上入れてください。')
   const items = d.items.map((i, n) => {
     const no = `商品 ${n + 1}`
-    const amount = parseYen(i.baseAmount)
+    const amount = signedItem(i)
     if (amount === null) errors.push(`${no}: 額を数字で入れてください。`)
     if (i.itemCategoryId === null) errors.push(`${no}: 商品カテゴリを選んでください。`)
     return {
