@@ -31,8 +31,10 @@ html, body, #root { height: 100%; margin: 0; }
 html { background: var(--soft); }
 body { background: var(--ground); color: var(--fg); font-family: var(--font); font-size: 14px; line-height: 1.45; -webkit-text-size-adjust: 100%; overflow-wrap: anywhere; }
 /* Dynamic Island の下に地の色を敷く(viewport-fit=cover。基盤 §2.1) */
-/* 一番上に固定の不透明な帯(高さは時刻の帯か 12px の大きい方)。iOS 26/27 のホーム画面のアプリは、一番上に「固定・幅 90% 以上・高さ 10px より大きい・不透明」の要素があればその色で塗り、無ければ時刻の帯から約 40pt 下までをぼかす(WebKit の規則 = https://github.com/rexdotsh/ios-pwa-top-blur 。2026-12-04 利用者「画面上部がボケる」)。押す所は下の要素に通す */
-body::before { content: ""; position: fixed; inset: 0 0 auto; height: max(12px, env(safe-area-inset-top, 0px)); z-index: 10; background: var(--soft); pointer-events: none; }
+/* 一番上に固定の不透明な帯(高さは時刻の帯か 12px の大きい方)。iOS 26/27 のホーム画面のアプリは、画面の上の真ん中を指で押したとみなして(hit test)一番上の要素を探し、
+   それが「固定・幅 90% 以上・高さ 10px より大きい・不透明」ならその色で塗り、無ければ時刻の帯から約 40pt 下までをぼかす(WebKit の規則 = https://github.com/rexdotsh/ios-pwa-top-blur 。2026-12-04 利用者「画面上部がボケる」)。
+   疑似要素(body::before)・押す所を通す(pointer-events: none)ものは、その探し方に見つからないので、ほんとうの要素(index.html の .top-edge)にする */
+.top-edge { position: fixed; inset: 0 0 auto; height: max(12px, env(safe-area-inset-top, 0px)); z-index: 10; background: var(--soft); }
 a { color: var(--primary); text-decoration: none; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
 /* 入力欄の字は 16px(Safari が入力のときに画面を拡大しないように。基盤 §2.2) */
@@ -59,7 +61,7 @@ b { font-weight: 700; }
 .screen > main:last-child { padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
 .screen > main:has(> .savebar) { padding-bottom: 0; }
 .setlist { display: flex; flex-direction: column; gap: 12px; }
-/* 上の帯は波の面(薄緑。下の縁だけ波 = 見た目.md §4 の 1。ホームの今月の面と同じで、1 画面に 1 つ。時刻の帯の裏も薄緑 = body::before)。
+/* 上の帯は波の面(薄緑。下の縁だけ波 = 見た目.md §4 の 1。ホームの今月の面と同じで、1 画面に 1 つ。時刻の帯の裏も薄緑 = .top-edge)。
    固定しない(ホームの今月の面と同じく中身と一緒に流れる。画面を広く使う) */
 .bar-top { min-height: 44px; display: flex; align-items: center; gap: 4px; padding: 2px max(8px, env(safe-area-inset-right, 0px)) 16px max(4px, env(safe-area-inset-left, 0px)); }
 .bar-top h1 { font-size: 16px; font-weight: 700; margin: 0; flex: 1; }
@@ -558,7 +560,7 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 
 /* ===== ホーム(見た目.md §6。正のモック = docs/work/2026120302_ホームの見た目とToDo/outputs/モック_ホーム.html)。崩しは 波・蛍光ペン・点線・ぷっくり の 4 つだけ(§4) ===== */
 /* ヘッダーを置かず、今月の面(波)が画面の上の端から始まる。時刻の帯の裏も薄緑 */
-:root:has(.home) body::before { background: var(--soft); }
+:root:has(.home) .top-edge { background: var(--soft); }
 .screen > main:has(> .home) { padding: 0 max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px)); }
 .home { display: flex; flex-direction: column; gap: 12px; }
 .home .hero { margin: calc(-1 * env(safe-area-inset-top, 0px)) calc(-1 * max(16px, env(safe-area-inset-right, 0px))) 0 calc(-1 * max(16px, env(safe-area-inset-left, 0px))); padding: calc(env(safe-area-inset-top, 0px) + 12px) max(20px, env(safe-area-inset-right, 0px)) 38px max(20px, env(safe-area-inset-left, 0px)); }

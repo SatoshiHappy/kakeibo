@@ -187,9 +187,10 @@ function Pager({ pages }: { pages: React.ReactNode[][] }) {
   const [current, setCurrent] = useState(0)
   return (
     <>
+      {/* 押せる行(ToDo)を持つので、キーボードでは行へ移ればページも送られる。並び自体は選べるようにしない(直した後に小窓が閉じると並びの枠に印が出て不自然だった = 2026-12-04 利用者) */}
       <div
         className="pager"
-        tabIndex={0}
+        role="group"
         aria-label="ToDo のページ"
         onScroll={(e) => setCurrent(Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth)))}
       >
