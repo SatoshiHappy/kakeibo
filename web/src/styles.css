@@ -623,6 +623,8 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 @keyframes todo-leave { to { opacity: 0; transform: translateX(16px); } }
 .home .pager { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin-inline: -14px; overscroll-behavior-x: contain; }
 .home .pager::-webkit-scrollbar { display: none; }
+/* 横に流れる並び(ToDo のページ・チップ)は、中の押す所が自分の印を出す。並び自体には印を出さない(iPhone の Safari は触れた並びに焦点を置き、小窓が閉じると焦点がそこへ戻って枠が出た = 2026-12-04 利用者「todoを選択したあと一覧の枠がフォーカスされて不自然な枠が出る」) */
+.home .pager:focus-visible, .chips:focus-visible { outline: none; }
 .home .pager .dashlist { flex: 0 0 100%; box-sizing: border-box; padding-inline: 14px; scroll-snap-align: start; }
 .home .dots { display: flex; justify-content: center; gap: 6px; padding: 6px 0 2px; }
 .home .dots i { inline-size: 6px; block-size: 6px; border-radius: var(--r-pill); background: var(--line); transition: inline-size .2s, background .2s; }

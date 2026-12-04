@@ -271,6 +271,16 @@ test('表 TO・表 TP: 優先 → 期限 → 足した順に並び、6 件以上
   await expect(card.locator('.due.over')).toHaveText('12/2(水)')
 })
 
+test('ToDo のページの並びは焦点が戻っても枠を出さない(中の行が自分の印を出す。iPhone の Safari は触れた並びに焦点を置き、小窓が閉じると戻る)', async ({ page }) => {
+  await fixedTodos(page)
+  await page.goto('/')
+  const card = todoCard(page)
+  await card.getByRole('button', { name: '買い物だけ出す' }).click()
+  const pager = card.locator('.pager')
+  await pager.focus()
+  expect(await pager.evaluate((el) => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle)).toBe('none')
+})
+
 test('表 TF: 開いたときは買い物で絞り込み、アイコンで 1 つだけ絞り込み、もう一度押すと外れる。絞り込み中に足すとそのカテゴリから始まる', async ({ page }) => {
   await fixedTodos(page)
   await page.goto('/')
