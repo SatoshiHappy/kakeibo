@@ -132,8 +132,12 @@ test('表 O の O2: 通知から開いたときは、最初の読み込みでも
 
 test('無い URL(消した在庫の画面の古い通知など)は「見つかりません」を出し、下のタブで移れる', async ({ page }) => {
   await page.goto('/stock')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('見つかりません(404)')
-  await expect(page.getByText('この画面はありません。下のタブから開き直してください。')).toBeVisible()
-  await page.getByRole('navigation', { name: '画面の切り替え' }).getByRole('link', { name: /ホーム/ }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('ページが見つかりません(404)')
+  // 慌てないよう、何が起きたか・記録は残っていること・次にすることを書く
+  await expect(page.getByText('家計簿の記録はそのまま残っています。', { exact: false })).toBeVisible()
+  await page.getByRole('link', { name: 'ホームを開く' }).click()
   await expect(page).toHaveURL(/\/$/)
+  await page.goto('/stock')
+  await page.getByRole('navigation', { name: '画面の切り替え' }).getByRole('link', { name: /設定/ }).click()
+  await expect(page).toHaveURL(/\/settings$/)
 })

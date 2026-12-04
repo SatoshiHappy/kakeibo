@@ -85,6 +85,9 @@ button.erow { width: 100%; text-align: left; }
 .catgrid .meta { grid-column: 2; }
 .catgrid .dot { grid-row: span 2; }
 .note { color: var(--muted); font-size: 12px; margin: 0; }
+/* 見つかりません(404)の説明 */
+.nf { padding: 4px 14px; }
+.nf p { margin: 10px 0; font-size: 14px; color: var(--fg); }
 
 /* 下のタブ(基盤 §2.2: ホーム・撮る・一覧・振込・設定) */
 .tabbar { position: sticky; bottom: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: var(--bg); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
