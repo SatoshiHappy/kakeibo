@@ -277,8 +277,13 @@ test('ToDo のページの並びは焦点が戻っても枠を出さない(中�
   const card = todoCard(page)
   await card.getByRole('button', { name: '買い物だけ出す' }).click()
   const pager = card.locator('.pager')
-  await pager.focus()
-  expect(await pager.evaluate((el) => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle)).toBe('none')
+  // iPhone の Safari が触れた並びに焦点を置くのを作る(Linux の WebKit は横に流れる並びに焦点を置かない)。キーを押した後なので焦点の印(:focus-visible)が当たる
+  await page.keyboard.press('Shift')
+  await pager.evaluate((el: HTMLElement) => {
+    el.tabIndex = -1
+    el.focus()
+  })
+  expect(await pager.evaluate((el) => [el.matches(':focus-visible'), getComputedStyle(el).outlineStyle])).toEqual([true, 'none'])
 })
 
 test('表 TF: 開いたときは買い物で絞り込み、アイコンで 1 つだけ絞り込み、もう一度押すと外れる。絞り込み中に足すとそのカテゴリから始まる', async ({ page }) => {

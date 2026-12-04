@@ -1,11 +1,12 @@
 // 比べるスクリプト(scripts/migrate.check.mjs)の確かめの一覧: 移行の前と後で同じ行の並びになるはずの問い合わせ(SQL の文か、手元の SQLite を受けて行を返す関数)と、移行ごとの確かめ(EXTRA)。
 // 写しは DO と同じ取り込みで戻すので、d1_migrations は無く、器のテーブル(_kakeibo_*)がある
-// 移行を足すたびに、その移行の前後のテーブルの名前で書き直す(今は 0020 = 在庫を消す。items を作り直し、在庫の 2 つのテーブルを消し、残した JSON から在庫の 2 つを外す)
+// 移行を足すたびに、その移行の前後のテーブルの名前で書き直す(今は 0020 = 在庫を消す。items を作り直し、在庫の 2 つのテーブルを消し、残した JSON から在庫の 2 つを外す。
+// 0021 = todos に memo を足す(列を足すだけ。同じ版で出すので一緒に当てる。memo を外して前後を比べ、後で memo が全部 NULL かを確かめる))
 import type { DatabaseSync } from 'node:sqlite'
 import type { Check, CheckList } from './migrate-compare'
 
 /** この一覧が一緒に確かめる続きの移行(写しが当て済みか、後に一覧に無い移行が残れば、比べるスクリプトは比べずに止まる = 次の移行のときに一覧を書き直す) */
-export const MIGRATIONS = ['0020_drop_stock']
+export const MIGRATIONS = ['0020_drop_stock', '0021_todo_memo']
 
 /** 消すテーブル */
 const DROPPED = ['stock_items', 'stock_moves']
@@ -18,6 +19,11 @@ const JSON_COLUMNS = [
   ['entry_history', 'snapshot'],
 ] as const
 const STOCK_KEYS = ['stockItemId', 'stockQuantity']
+/** 足す列(0021。前後の比べから外し、後で全部 NULL かを確かめる) */
+const ADDED_TABLE = 'todos'
+const ADDED_COLUMN = 'memo'
+/** 足した列の定義の文の切れ端(CREATE TABLE の文の最後に足される) */
+const ADDED_SQL = /,\s*memo TEXT CHECK \(memo IS NULL OR length\(memo\) BETWEEN 1 AND 1000\)/
 /** 触らないテーブルから外す物(器のテーブルは internal で外す。sqlite_sequence は別に比べる) */
 const CHANGED: readonly string[] = [...DROPPED, REBUILT, ...JSON_COLUMNS.map(([t]) => t), 'sqlite_sequence']
 
@@ -31,7 +37,13 @@ const tables = (db: DatabaseSync, exclude: readonly string[]) =>
 
 /** 触らないテーブルの全部の行(テーブルの名前を頭に付ける) */
 const untouched = (internal: readonly string[]) => (db: DatabaseSync) =>
-  tables(db, [...internal, ...CHANGED]).flatMap((t) => rows(db, `SELECT * FROM ${t}`).map((r) => ({ t, ...r })))
+  tables(db, [...internal, ...CHANGED]).flatMap((t) =>
+    rows(db, `SELECT * FROM ${t}`).map((r) => {
+      const row: Record<string, unknown> = { t, ...r }
+      if (t === ADDED_TABLE) delete row[ADDED_COLUMN]
+      return row
+    }),
+  )
 
 /**
  * 作り直すテーブルとその索引の定義の文(CREATE TABLE の文に列・CHECK・外部キー・一意・STRICT が全部入る)。前の文から在庫の行(1 行に 1 つの列か制約で書いてある = 移行 0010)を外し、
@@ -70,11 +82,14 @@ const stripped = (table: string, column: string) => (db: DatabaseSync) =>
   })
 
 /** テーブル・索引・トリガーの定義(器のテーブルと、作り直す・消すテーブルに付く物を除く) */
-const definitions = (internal: readonly string[]) =>
-  `SELECT type, name, tbl_name, sql FROM sqlite_master
-   WHERE sql IS NOT NULL AND substr(name, 1, 7) <> 'sqlite_'
-     AND NOT (type = 'table' AND name IN (${sqlList(internal)}))
-     AND tbl_name NOT IN (${sqlList([REBUILT, ...DROPPED])})`
+const definitions = (internal: readonly string[]) => (db: DatabaseSync) =>
+  rows(
+    db,
+    `SELECT type, name, tbl_name, sql FROM sqlite_master
+     WHERE sql IS NOT NULL AND substr(name, 1, 7) <> 'sqlite_'
+       AND NOT (type = 'table' AND name IN (${sqlList(internal)}))
+       AND tbl_name NOT IN (${sqlList([REBUILT, ...DROPPED])})`,
+  ).map((r) => (r.type === 'table' && r.name === ADDED_TABLE ? { ...r, sql: String(r.sql).replace(ADDED_SQL, '') } : r))
 
 /** 確かめの一覧(internal = 器のテーブルの名前。scripts/lib/local-store.ts の INTERNAL_TABLES) */
 export const checks = (internal: readonly string[]): Check[] => [
@@ -119,6 +134,8 @@ export const EXTRA: CheckList<{ stockRows: string }>['EXTRA'] = {
       )[0]?.n
       expectSame(out, `${t}.${c} の在庫の 2 つが残る行`, Number(n), 0)
     }
+    expectSame(out, `${ADDED_TABLE} の最後の列`, String(rows(db, `SELECT name FROM pragma_table_info('${ADDED_TABLE}') ORDER BY cid DESC LIMIT 1`)[0]?.name), ADDED_COLUMN)
+    expectSame(out, `${ADDED_TABLE}.${ADDED_COLUMN} が NULL でない行`, Number(rows(db, `SELECT COUNT(*) AS n FROM ${ADDED_TABLE} WHERE ${ADDED_COLUMN} IS NOT NULL`)[0]?.n), 0)
     return out
   },
 }

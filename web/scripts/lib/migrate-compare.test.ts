@@ -74,7 +74,7 @@ describe('移行の前後の比べ(check:migrate)', () => {
     const both = { ...list, MIGRATIONS: [...list.MIGRATIONS, later.name] }
     const result = compareMigration(db, [...rest, later], NOW, both)
     assert('lines' in result)
-    expect(result.lines).toContain(`比べた移行: ${list.MIGRATIONS[0]}, 9999_later`)
+    expect(result.lines).toContain(`比べた移行: ${[...list.MIGRATIONS, '9999_later'].join(', ')}`)
     expect(result.problems).toEqual([expect.stringMatching(/^定義:/)])
     expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'later_table'").all()).toHaveLength(1)
     db.close()

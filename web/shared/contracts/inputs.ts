@@ -166,13 +166,13 @@ const todoFields = {
   category: z.enum(TODO_CATEGORIES).describe('カテゴリ(shop = 買い物・paper = 手続き・chore = 家事・out = おでかけ)'),
   dueOn: realDate.nullable().describe('期限 YYYY-MM-DD(無ければ null)'),
   priority: z.boolean().describe('優先の印'),
-  // 空(前後の空白だけ)は書かない = null
+  // 空(前後の空白だけ)は書かない = null。省いてもよい(MCP・詳細の欄の前の版の体 = null)
   memo: z
     .string()
     .trim()
     .max(TODO_MEMO_MAX)
-    .nullable()
-    .transform((v) => (v === '' ? null : v))
+    .nullish()
+    .transform((v) => (v === '' || v === undefined ? null : v))
     .describe('詳細(無ければ null)'),
 }
 /** 通知する時刻(UTC の ISO 8601。秒まで)。過去なら足したときに送る */

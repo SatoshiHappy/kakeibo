@@ -54,7 +54,7 @@ function useTodoActions(month: string, setError: (m: string | null) => void) {
         category: b.category,
         dueOn: b.dueOn,
         priority: b.priority,
-        memo: b.memo,
+        memo: b.memo ?? null,
         createdAt: now,
         doneAt: null,
         notify: b.notify && { to: b.notify.to, at: todoNotifyAt(b.notify.at, now), sent: false },
