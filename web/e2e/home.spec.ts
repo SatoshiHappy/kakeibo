@@ -277,8 +277,8 @@ test('ToDo のページの並びは焦点が戻っても枠を出さない(中�
   const card = todoCard(page)
   await card.getByRole('button', { name: '買い物だけ出す' }).click()
   const pager = card.locator('.pager')
-  // iPhone の Safari が触れた並びに焦点を置くのを作る(Linux の WebKit は横に流れる並びに焦点を置かない)。キーを押した後なので焦点の印(:focus-visible)が当たる
-  await page.keyboard.press('Shift')
+  // iPhone の Safari が触れた並びに焦点を置くのを作る(Linux の WebKit は横に流れる並びに焦点を置かない)。キーで焦点を動かした後なので焦点の印(:focus-visible)が当たる(WebKit は Shift だけではキーの操作とみなさない)
+  await page.keyboard.press('Tab')
   await pager.evaluate((el: HTMLElement) => {
     el.tabIndex = -1
     el.focus()
