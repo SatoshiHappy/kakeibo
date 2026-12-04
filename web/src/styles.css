@@ -57,7 +57,8 @@ b { font-weight: 700; }
 .setlist { display: flex; flex-direction: column; gap: 12px; }
 /* 上の帯は波の面(薄緑。下の縁だけ波 = 見た目.md §4 の 1。ホームの今月の面と同じで、1 画面に 1 つ。時刻の帯の裏も薄緑 = body::before)。
    固定しない(ホームの今月の面と同じく中身と一緒に流れる。画面を広く使う) */
-.bar-top { background: var(--soft); min-height: 44px; display: flex; align-items: center; gap: 4px; padding: 2px max(8px, env(safe-area-inset-right, 0px)) 16px max(4px, env(safe-area-inset-left, 0px)); }
+/* 上の 18px: iOS 26 は時刻の帯の少し下までぼかすので、題をその下に出す(2026-12-04 利用者の画面の写し「画面上部がなぜかぼやけている」→ 問いの答え「16px」) */
+.bar-top { background: var(--soft); min-height: 44px; display: flex; align-items: center; gap: 4px; padding: 18px max(8px, env(safe-area-inset-right, 0px)) 16px max(4px, env(safe-area-inset-left, 0px)); }
 .bar-top h1 { font-size: 16px; font-weight: 700; margin: 0; flex: 1; }
 .bar-top .iconbtn:not(.infobtn) { color: var(--primary); }
 .bar-top .iconbtn:disabled { color: color-mix(in srgb, var(--primary) 30%, transparent); }
