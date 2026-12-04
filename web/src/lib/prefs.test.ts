@@ -26,7 +26,7 @@ describe('予算の入力欄', () => {
 })
 
 describe('商品カテゴリの画面の箱', () => {
-  it('やめていないものを種類ごと(表 M の並び)に、口の並びのまま。やめたものは出さない', () => {
+  it('CG1・CG2・CG4 やめていないものを種類ごと(表 M の並び)に、口の並びのまま。やめたものは出さない', () => {
     const groups = categoryGroups([c(4, 'fixed', null), c(1, 'variable', 1), c(14, 'extra', null), c(3, 'variable', null), c(9, 'variable', null, true), c(16, 'wedding', null, true), c(21, 'savings', null)])
     expect(groups.map((g) => [g.kind, g.label, g.addable, g.rows.map((r) => r.id)])).toEqual([
       ['variable', '変動費', true, [1, 3]],
@@ -35,24 +35,26 @@ describe('商品カテゴリの画面の箱', () => {
       ['savings', 'へそくりから', false, [21]],
     ])
   })
-  it('選べる種類は空でも箱を出す(足せるように)。選べない種類(結婚資金から・へそくりから)は、やめていないものがあるときだけ足せない箱で出す', () => {
+  it('CG1・CG2 選べる種類は空でも箱を出す(足せるように)。選べない種類(結婚資金から・へそくりから)は、やめていないものがあるときだけ足せない箱で出す', () => {
     expect(categoryGroups([]).map((g) => g.kind)).toEqual(['variable', 'fixed', 'extra'])
     const groups = categoryGroups([c(16, 'wedding', null)])
     expect(groups.map((g) => [g.kind, g.addable])).toEqual([['variable', true], ['fixed', true], ['extra', true], ['wedding', false]])
   })
-  it('M0: 表 M に無い種類は、code の名前の足せない箱で最後に出す', () => {
+  it('M0・CG3: 表 M に無い種類は、code の名前の足せない箱で最後に出す', () => {
     const groups = categoryGroups([c(30, 'loan', null), c(9, 'variable', null, true)])
     expect(groups.at(-1)).toMatchObject({ kind: 'loan', label: 'loan', addable: false })
   })
 })
 
 describe('商品カテゴリの画面の行の下の字', () => {
-  it('予算を持てるものは予算か「予算なし」、繰り越すものは「繰り越す」を足す。未分類・予算を持たない種類は予算を出さない', () => {
+  it('CG5・CG6・CG7 予算を持てるものは予算か「予算なし」、繰り越すものは「繰り越す」を足す。未分類・予算を持たない種類は予算も繰り越すも出さない', () => {
     expect(categoryMeta(c(1, 'variable', 60000))).toBe('予算 ¥60,000')
     expect(categoryMeta(c(2, 'variable', null))).toBe('予算なし')
     expect(categoryMeta({ ...c(5, 'variable', 25000), carriesOver: true })).toBe('予算 ¥25,000 · 繰り越す')
     expect(categoryMeta({ ...c(19, 'variable', null), systemRole: 'uncategorized' })).toBe('')
     expect(categoryMeta(c(4, 'fixed', null))).toBe('')
+    // 種類を固定費へ変えても carriesOver は残るが、予算を持たない種類では出さない
+    expect(categoryMeta({ ...c(4, 'fixed', null), carriesOver: true })).toBe('')
   })
 })
 

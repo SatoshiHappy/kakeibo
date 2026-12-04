@@ -48,7 +48,7 @@ export function offScale(block) {
 }
 
 // 注釈(行の注釈・塊の注釈・JSX の注釈)を消した tsx(画面に出る字と書き方だけを見る)
-export const withoutComments = (src) => src.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
+export const withoutComments = (src) => src.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
 /** 決まりの外の言葉(見た目.md §5a: 追加 =「＋ 追加」・決定 =「保存」・消す =「〜を消す」・やめる =「やめる」) */
 const OFF_WORDS = /足す|捨てる|記録する|キャンセル/
 export const offWords = (src) => withoutComments(src).split('\n').filter((l) => OFF_WORDS.test(l))
@@ -74,6 +74,8 @@ function selfTest() {
     offWords("<button>足す</button>").length === 1,
     offWords("// 足す は注釈\n<button>保存</button>").length === 0,
     offWords("{/* 捨てる */}\n<span>消す</span>").length === 0,
+    offWords("<p>{'a//b'} 足す</p>").length === 1,
+    offWords("const u = 'https://x' // 足す").length === 0,
     headingButtons('<h2 id="x">\n<span>商品</span>\n<button className="textbtn">+ 足す</button>\n</h2>').length === 1,
     headingButtons('<h2>\n<span>商品</span>\n</h2>\n<button className="textbtn">x</button>').length === 0,
     plusButtons('          + 足す').length === 1,
@@ -83,6 +85,7 @@ function selfTest() {
   ]
   const i = bad.indexOf(false)
   if (i >= 0) throw new Error(`見た目の検査の見本 ${i + 1} が期待どおりでない(検査が効いていない)`)
+  return bad.length
 }
 
 function tsxFiles(dir) {
@@ -94,7 +97,7 @@ function tsxFiles(dir) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  selfTest()
+  const samples = selfTest()
   const css = readFileSync(join(root, 'src/styles.css'), 'utf8')
   const problems = []
   for (const l of colorLiterals(css)) problems.push(`src/styles.css の色の直書き: ${l.trim()}`)
@@ -118,5 +121,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     for (const p of problems) console.error(`  ${p}`)
     process.exit(1)
   }
-  console.log('見た目の検査: 見本 16 個のとおり・色の直書き 0・ホームの字と角は段のとおり・波は 1 つ・操作の決まりの外 0')
+  console.log(`見た目の検査: 見本 ${samples} 個のとおり・色の直書き 0・ホームの字と角は段のとおり・波は 1 つ・操作の決まりの外 0`)
 }

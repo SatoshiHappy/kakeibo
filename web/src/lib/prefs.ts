@@ -45,8 +45,10 @@ export function categoryGroups(cats: readonly PrefItemCategory[]): CategoryGroup
 
 /** 商品カテゴリの画面の行の下の小さな字: 予算を持てるもの(budgetRows と同じ)は今月の予算か「予算なし」、繰り越すものは「繰り越す」 */
 export function categoryMeta(c: PrefItemCategory): string {
-  const budget = kindRule(c.kind).monthly && c.systemRole !== 'uncategorized' ? (c.budget === null ? '予算なし' : `予算 ${yen(c.budget)}`) : null
-  return [budget, c.carriesOver ? '繰り越す' : null].filter((x) => x !== null).join(' · ')
+  const monthly = kindRule(c.kind).monthly
+  const budget = monthly && c.systemRole !== 'uncategorized' ? (c.budget === null ? '予算なし' : `予算 ${yen(c.budget)}`) : null
+  // 繰り越すは予算を持つ種類だけで効く(種類を固定費などへ変えても carriesOver の値は残るので、種類で見る = 小窓の欄と同じ)
+  return [budget, monthly && c.carriesOver ? '繰り越す' : null].filter((x) => x !== null).join(' · ')
 }
 
 /**

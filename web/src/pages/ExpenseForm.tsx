@@ -18,6 +18,7 @@ import {
   readFieldsOf,
   blankItem,
   isMinusAmount,
+  switchedAdjustment,
   signedText,
   unsignedText,
   parseYen,
@@ -694,12 +695,13 @@ function Adjustments(props: {
         <div key={a.key} className="adjrow" role="group" aria-label={`値引き・外税 ${n + 1}`}>
           <label className="fld">
             <span>種類</span>
-            <select value={a.kind} onChange={(e) => props.onChange(a.key, { kind: e.currentTarget.value as 'tax' | 'discount' })}>
+            <select value={a.kind} onChange={() => props.onChange(a.key, switchedAdjustment(a))}>
               <option value="tax">外税</option>
               <option value="discount">値引き</option>
             </select>
           </label>
-          <YenField label="額" value={a.amount} onChange={(v) => props.onChange(a.key, { amount: v })} />
+          {/* 額の欄には符号を出さず、読んだ符号を残す(返品のレシートの外税は負 = 表 AJ の AJ1) */}
+          <YenField label="額" value={unsignedText(a.amount)} onChange={(v) => props.onChange(a.key, { amount: signedText(isMinusAmount(a.amount), v) })} />
           <button className="iconbtn" type="button" aria-label={`値引き・外税 ${n + 1} を消す`} onClick={() => props.onRemove(a.key)}>
             <Icon name="close" size={18} />
           </button>

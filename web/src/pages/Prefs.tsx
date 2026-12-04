@@ -126,7 +126,7 @@ export function Prefs() {
             ))}
           </ul>
           <div className="cfoot">
-            {/* 予算を持たない商品カテゴリ(固定費・特別費・へそくりから・やめた)は商品カテゴリの画面で直す */}
+            {/* 予算を持たない商品カテゴリ(固定費・特別費・へそくりから)は商品カテゴリの画面で直す(やめたものはどこにも出さない = データと照合 §4.11a) */}
             <Link className="textbtn" to="/item-categories">
               ほかの商品カテゴリ ›
             </Link>

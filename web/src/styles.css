@@ -236,6 +236,8 @@ progress.spinner:indeterminate {
 .frow input, .frow select { border: 0; box-shadow: none; background-color: transparent; text-align: right; padding: 0; height: 40px; width: 100%; max-width: 100%; }
 .frow select { padding-right: 20px; background-position: calc(100% - 10px) 50%, calc(100% - 5px) 50%; }
 .frow select { text-align-last: right; }
+/* 縁の無い欄(行の欄・予算の額)は、選ぶと下に緑の線 1 本(縁の緑の代わり。外の線は上で消しているので、無いと選んだ所が見えない = 手引き accessibility の focus indicators) */
+.frow input:focus-visible, .frow select:focus-visible, .scard .yen input:focus-visible { box-shadow: 0 2px 0 var(--primary); }
 .frow2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-top: 1.5px dashed var(--dash); }
 .frow2 .frow { border-top: 0; }
 .frow2 .frow + .frow { border-left: 1.5px dashed var(--dash); }

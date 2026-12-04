@@ -45,12 +45,18 @@ export function ItemCategories() {
             {g.rows.length === 0 && <p className="note pad top">まだありません。</p>}
             {g.rows.map((c) => {
               const meta = categoryMeta(c)
-              // 行は一覧の行(.erow)と同じ形: [色の点][名前・下に予算や繰り越す][›]
+              const metaId = `cat-meta-${c.id}`
+              // 行は一覧の行(.erow)と同じ形: [色の点][名前・下に予算や繰り越す][›]。
+              // 名前は aria-label、下の字は aria-describedby で読ませる(aria-label が中の字を上書きして予算が読まれなくなるため = 手引き accessibility)
               return (
-                <button key={c.id} type="button" className="erow" aria-label={`${c.name}を直す`} onClick={() => sheet.openEdit(c.id)}>
+                <button key={c.id} type="button" className="erow" aria-label={`${c.name}を直す`} aria-describedby={meta ? metaId : undefined} onClick={() => sheet.openEdit(c.id)}>
                   <span className="emain catgrid">
                     <CategoryName name={c.name} color={colors.get(c.id) ?? OTHER_COLOR} />
-                    {meta && <span className="meta">{meta}</span>}
+                    {meta && (
+                      <span className="meta" id={metaId}>
+                        {meta}
+                      </span>
+                    )}
                   </span>
                   <span className="sub" aria-hidden="true">
                     ›

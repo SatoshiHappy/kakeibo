@@ -3,7 +3,7 @@ import {
   adjustmentSummary,
   canResetToRead,
   readFieldsOf,
-  signedAdjustment,
+  switchedAdjustment,
   isMinusAmount,
   signedText,
   unsignedText,
@@ -139,7 +139,7 @@ describe('表 V 確かめて保存の画面の始まり', () => {
     if (s.row !== 'V6') throw new Error(s.row)
     expect(s.draft).toMatchObject({ storeName: '薬局', occurredOn: '2026-11-02', paymentMethod: 'cash' })
     expect(s.draft.items[0]).toMatchObject({ name: '', itemCategoryId: 2, baseAmount: '-50' })
-    expect(s.draft.adjustments[0]).toMatchObject({ kind: 'discount', amount: '10' }) // 値引きの額は符号なしで出す(符号は種類で決める)
+    expect(s.draft.adjustments[0]).toMatchObject({ kind: 'discount', amount: '-10' }) // AJ1 保存した符号のまま持つ(欄には符号を出さない)
     expect(s.draft.baseUpdatedAt).toBe('2026-11-02T01:00:00Z')
     // 端末に残した入力: 同じ版から始めたものだけ戻す。残した後に支出が直されていたら使わない
     const stored = { ...s.draft, storeName: '直しかけ' }
@@ -227,7 +227,7 @@ describe('額と合計', () => {
     expect(parseYen('-')).toBeNull()
     expect(parseYen('1.5')).toBeNull()
   })
-  it('マイナスの支出の行: 頭の「-」で覚え、欄には符号を出さない(空でも「-」を残す)', () => {
+  it('RF2・RF3 マイナスの支出の行: 頭の「-」で覚え、欄には符号を出さない(空でも「-」を残す)。RF1 ふつうの行は打った「-」を外す', () => {
     expect(isMinusAmount('-')).toBe(true)
     expect(isMinusAmount('−300')).toBe(true)
     expect(isMinusAmount('300')).toBe(false)
@@ -237,12 +237,25 @@ describe('額と合計', () => {
     expect(signedText(false, '-5')).toBe('5')
     expect(parseYen(signedText(true, '1,200'))).toBe(-1200)
   })
-  it('値引き・外税の符号は種類で決める(値引きはマイナス・外税はプラス。打った額の符号は見ない)', () => {
-    expect(signedAdjustment({ kind: 'discount', amount: '100' })).toBe(-100)
-    expect(signedAdjustment({ kind: 'discount', amount: '-100' })).toBe(-100)
-    expect(signedAdjustment({ kind: 'tax', amount: '1,280' })).toBe(1280)
-    expect(signedAdjustment({ kind: 'tax', amount: '-20' })).toBe(20)
-    expect(signedAdjustment({ kind: 'tax', amount: '' })).toBeNull()
+  it('AJ3 値引き・外税の種類を変えると額の符号も逆にする', () => {
+    expect(switchedAdjustment({ kind: 'tax', amount: '80' })).toEqual({ kind: 'discount', amount: '-80' })
+    expect(switchedAdjustment({ kind: 'discount', amount: '-100' })).toEqual({ kind: 'tax', amount: '100' })
+    expect(switchedAdjustment({ kind: 'tax', amount: '-80' })).toEqual({ kind: 'discount', amount: '80' })
+  })
+  it('AJ1 返品のレシートの値引き・外税は読んだ符号のまま送る(種類から符号を付け直さない)', () => {
+    const r = toBody(
+      draft({
+        items: [{ key: 'a', name: '返品', itemCategoryId: 1, taxRate: 8, baseAmount: '-1000' }],
+        adjustments: [
+          { key: 'b', kind: 'tax', taxRate: 8, amount: '-80' },
+          { key: 'c', kind: 'discount', taxRate: null, amount: '50' },
+        ],
+      }),
+    )
+    expect(r.ok && r.body.adjustments).toEqual([
+      { kind: 'tax', amount: -80, taxRate: 8 },
+      { kind: 'discount', amount: 50, taxRate: null },
+    ])
   })
   it('合計 = 商品の額の合計 + 値引き・外税(読めない額は 0)', () => {
     expect(totals(draft())).toEqual({ itemsTotal: 1238, adjustmentsTotal: 19, total: 1257 })
@@ -253,7 +266,7 @@ describe('額と合計', () => {
       adjustmentSummary([
         { key: '1', kind: 'tax', taxRate: 8, amount: '33' },
         { key: '2', kind: 'tax', taxRate: 10, amount: '157' },
-        { key: '3', kind: 'discount', taxRate: null, amount: '100' },
+        { key: '3', kind: 'discount', taxRate: null, amount: '-100' },
       ]),
     ).toBe('外税(¥33 · ¥157) · 値引き(−¥100)')
     expect(adjustmentSummary([])).toBe('')
@@ -261,7 +274,7 @@ describe('額と合計', () => {
 })
 
 describe('保存の体', () => {
-  it('読めれば体を作る(店名と品名の前後の空白を外し、空の品名は null)', () => {
+  it('AJ2 読めれば体を作る(店名と品名の前後の空白を外し、空の品名は null。値引き・外税の税率は読んだまま)', () => {
     const r = toBody(draft({ items: [{ key: 'a', name: '  ', itemCategoryId: 1, taxRate: null, baseAmount: '100' }] }))
     expect(r).toEqual({
       ok: true,
@@ -271,8 +284,8 @@ describe('保存の体', () => {
         paymentMethod: 'cash',
         fromAssetId: null,
         items: [{ name: null, itemCategoryId: 1, taxRate: null, baseAmount: 100 }],
-        // 値引き・外税はいつも商品全部に配る(かかる商品の選びを外した)
-        adjustments: [{ kind: 'tax', amount: 19, taxRate: null }],
+        // AJ2 税率は欄に出さないが、読んだ率のまま送る
+        adjustments: [{ kind: 'tax', amount: 19, taxRate: 8 }],
       },
     })
   })
