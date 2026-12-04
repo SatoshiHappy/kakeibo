@@ -23,8 +23,12 @@ test('MW3・MW5 一覧を右へはらうと前の月、左へはらうと次の�
   await expect(page).toHaveURL(/month=/)
   await drag(page, 340, 60, y)
   await expect(title).toContainText(monthLabel(thisMonth))
-  // MW5 今月から左へはらっても今月のまま
-  await drag(page, 340, 60, y)
+  // MW5 今月から左へはらっても今月のまま。はらう途中も中身は少しも動かない
+  await page.mouse.move(340, y)
+  await page.mouse.down()
+  for (let i = 1; i <= 6; i++) await page.mouse.move(340 - i * 30, y + i)
+  await expect(page.locator('main')).toHaveCSS('transform', /none|matrix\(1, 0, 0, 1, 0, 0\)/)
+  await page.mouse.up()
   await page.waitForTimeout(400)
   await expect(title).toContainText(monthLabel(thisMonth))
 })

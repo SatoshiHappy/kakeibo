@@ -9,8 +9,6 @@ const SIDEWAYS_RATIO = 1.3
 const COMMIT_SHARE = 0.25
 /** 送る: これより速く(px/ms)はらったら、短くても */
 const COMMIT_SPEED = 0.5
-/** 送れない向き(今月より先)は、指の動きのこの割合だけ動いて戻る */
-export const BLOCKED_PULL = 0.25
 
 /** 指の向き(MW1・MW2)。まだ決められなければ null */
 export function swipeAxis(dx: number, dy: number): 'x' | 'y' | null {

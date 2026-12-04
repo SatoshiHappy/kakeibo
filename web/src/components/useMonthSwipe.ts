@@ -2,7 +2,7 @@
 // 縦の動きはブラウザのスクロールのまま(main の touch-action: pan-y)。横に動く所(ToDo の並び・絞り込みの札)・入力欄・小窓から始めた指は見ない(MW6)
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { addMonths } from '../../shared/dates'
-import { BLOCKED_PULL, swipeAxis, swipeResult, swipeStep } from '../lib/monthSwipe'
+import { swipeAxis, swipeResult, swipeStep } from '../lib/monthSwipe'
 import type { MonthNav } from './useMonthParam'
 
 /** はらう指を見ない所: 入力欄・小窓・横に動く入れ物の中 */
@@ -48,8 +48,8 @@ export function useMonthSwipe(nav: MonthNav | undefined) {
         if (s.axis === 'x') el.setPointerCapture(s.id)
       }
       if (s.axis !== 'x') return
-      // 送れない向き(今月より先)は少しだけ動いて戻る(MW5)
-      s.dx = swipeStep(dx) === 1 && !canNext() ? dx * BLOCKED_PULL : dx
+      // 送れない向き(今月より先)には少しも動かさない(MW5。2026-12-04 利用者「次の月がない時には進むフリック一切できないようにしたい」)
+      s.dx = swipeStep(dx) === 1 && !canNext() ? 0 : dx
       el.style.transform = `translateX(${s.dx}px)`
     }
     const up = (e: PointerEvent) => {
