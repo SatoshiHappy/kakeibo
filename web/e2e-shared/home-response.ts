@@ -28,9 +28,9 @@ export const HOME_RESPONSE = {
     weddingShortage: 0,
   },
   todos: [
-    { id: 1, title: '保険の書類を出す', category: 'paper', dueOn: '2026-11-20', priority: false, createdAt: '2026-11-18T01:00:00Z', doneAt: null, notify: null },
-    { id: 2, title: '牛乳も買ってきて', category: 'shop', dueOn: null, priority: true, createdAt: '2026-11-21T01:00:00Z', doneAt: null, notify: { to: [1], at: '2026-11-21T01:00:00Z', sent: true } },
-    { id: 3, title: 'エアコンのフィルターを掃除する', category: 'chore', dueOn: null, priority: false, createdAt: '2026-11-15T01:00:00Z', doneAt: null, notify: null },
+    { id: 1, title: '保険の書類を出す', category: 'paper', dueOn: '2026-11-20', priority: false, memo: null, createdAt: '2026-11-18T01:00:00Z', doneAt: null, notify: null },
+    { id: 2, title: '牛乳も買ってきて', category: 'shop', dueOn: null, priority: true, memo: null, createdAt: '2026-11-21T01:00:00Z', doneAt: null, notify: { to: [1], at: '2026-11-21T01:00:00Z', sent: true } },
+    { id: 3, title: 'エアコンのフィルターを掃除する', category: 'chore', dueOn: null, priority: false, memo: null, createdAt: '2026-11-15T01:00:00Z', doneAt: null, notify: null },
   ],
   members: [
     { id: 1, name: '夫', isMe: false, canNotify: true },

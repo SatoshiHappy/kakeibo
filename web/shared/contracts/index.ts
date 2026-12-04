@@ -59,6 +59,7 @@ const todoRow = z.strictObject({
   category: z.enum(TODO_CATEGORIES),
   dueOn: isoDate.nullable(),
   priority: z.boolean(),
+  memo: z.string().nullable(),
   createdAt: isoTime,
   doneAt: isoTime.nullable(),
   notify: z.strictObject({ to: z.array(int), at: isoTime, sent: z.boolean() }).nullable(),

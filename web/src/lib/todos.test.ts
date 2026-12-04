@@ -9,6 +9,7 @@ const todo = (o: Partial<Todo> = {}): Todo => ({
   category: 'shop',
   dueOn: null,
   priority: false,
+  memo: null,
   createdAt: '2026-12-01T00:00:00Z',
   doneAt: null,
   notify: null,

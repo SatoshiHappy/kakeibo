@@ -3,7 +3,7 @@ import { AddButton } from './AddButton'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { jstDate, nowIso } from '../../shared/dates'
-import { TODO_CATEGORIES, TODO_CATEGORY_LABELS, TODO_TITLE_MAX, todoNotifyAt, type TodoCategory } from '../../shared/todos'
+import { TODO_CATEGORIES, TODO_CATEGORY_LABELS, TODO_MEMO_MAX, TODO_TITLE_MAX, todoNotifyAt, type TodoCategory } from '../../shared/todos'
 import type { Body } from '../../shared/contracts'
 import { Icon, type IconName } from './Icon'
 import { Sheet } from './Sheet'
@@ -54,6 +54,7 @@ function useTodoActions(month: string, setError: (m: string | null) => void) {
         category: b.category,
         dueOn: b.dueOn,
         priority: b.priority,
+        memo: b.memo,
         createdAt: now,
         doneAt: null,
         notify: b.notify && { to: b.notify.to, at: todoNotifyAt(b.notify.at, now), sent: false },
@@ -229,6 +230,8 @@ function TodoRow(props: { todo: Todo; members: Member[]; today: string; checked:
               {t.priority && !done && <span className="pri">優先</span>}
               <span className="ttext">{t.title}</span>
             </span>
+            {/* 詳細は 1 行だけ薄く(はみ出しは …。2026-12-04 利用者がモックを承認) */}
+            {t.memo && <span className="tmemo">{t.memo}</span>}
             {t.notify && !done && (
               <span className="ntf num">
                 <Icon name="bell" size={13} />
@@ -281,6 +284,7 @@ function TodoForm(props: TodoFormProps & { editing: Todo | null }) {
       category: (TODO_CATEGORIES as readonly string[]).includes(String(f.get('category'))) ? (String(f.get('category')) as TodoCategory) : props.defaultCategory,
       dueOn: String(f.get('due') ?? '') || null,
       priority: f.get('priority') === 'on',
+      memo: String(f.get('memo') ?? '').trim() || null,
     }
     if (editing) {
       props.onUpdate(editing.id, fields)
@@ -388,6 +392,11 @@ function TodoForm(props: TodoFormProps & { editing: Todo | null }) {
           )}
         </>
       )}
+      {/* 詳細はふだん入れないので一番下(2026-12-04 利用者「詳細は通常入力しないので1番下でいいかな」) */}
+      <label className="tfield">
+        <span>詳細(なくてもよい)</span>
+        <textarea name="memo" rows={3} maxLength={TODO_MEMO_MAX} defaultValue={editing?.memo ?? ''} />
+      </label>
       {error && (
         <p className="ferr" role="alert">
           {error}

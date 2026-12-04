@@ -231,14 +231,14 @@ test('足した直後で保存の返事が来るまでの行は、完了にも�
 
 /** 決まった ToDo の応答(絞り込み・ページ・写真の比べ) */
 const FIXED_TODOS: HomeResponse['todos'] = [
-  { id: 1, title: '保険の書類を出す', category: 'paper', dueOn: '2026-12-02', priority: false, createdAt: '2026-11-28T01:00:00Z', doneAt: null, notify: null },
-  { id: 2, title: '年賀状の住所を集める', category: 'paper', dueOn: '2026-12-15', priority: false, createdAt: '2026-12-01T01:00:00Z', doneAt: null, notify: { to: [1, 2], at: '2026-12-13T11:00:00Z', sent: false } },
-  { id: 7, title: '車の点検を予約する', category: 'out', dueOn: '2026-12-15', priority: true, createdAt: '2026-12-02T01:00:00Z', doneAt: null, notify: null },
-  { id: 6, title: '牛乳も買ってきて', category: 'shop', dueOn: null, priority: true, createdAt: '2026-12-03T01:00:00Z', doneAt: null, notify: { to: [1], at: '2026-12-03T01:00:00Z', sent: true } },
-  { id: 3, title: 'エアコンのフィルターを掃除する', category: 'chore', dueOn: null, priority: false, createdAt: '2026-11-20T01:00:00Z', doneAt: null, notify: null },
-  { id: 8, title: '電気代の明細を見る', category: 'paper', dueOn: '2026-12-20', priority: false, createdAt: '2026-12-02T02:00:00Z', doneAt: null, notify: null },
-  { id: 9, title: '加湿器のフィルターを買う', category: 'shop', dueOn: null, priority: false, createdAt: '2026-12-01T02:00:00Z', doneAt: null, notify: null },
-  { id: 4, title: 'ゴミの日のカレンダーを貼る', category: 'chore', dueOn: null, priority: false, createdAt: '2026-11-15T01:00:00Z', doneAt: '2026-12-03T00:00:00Z', notify: null },
+  { id: 1, title: '保険の書類を出す', category: 'paper', dueOn: '2026-12-02', priority: false, memo: null, createdAt: '2026-11-28T01:00:00Z', doneAt: null, notify: null },
+  { id: 2, title: '年賀状の住所を集める', category: 'paper', dueOn: '2026-12-15', priority: false, memo: null, createdAt: '2026-12-01T01:00:00Z', doneAt: null, notify: { to: [1, 2], at: '2026-12-13T11:00:00Z', sent: false } },
+  { id: 7, title: '車の点検を予約する', category: 'out', dueOn: '2026-12-15', priority: true, memo: null, createdAt: '2026-12-02T01:00:00Z', doneAt: null, notify: null },
+  { id: 6, title: '牛乳も買ってきて', category: 'shop', dueOn: null, priority: true, memo: null, createdAt: '2026-12-03T01:00:00Z', doneAt: null, notify: { to: [1], at: '2026-12-03T01:00:00Z', sent: true } },
+  { id: 3, title: 'エアコンのフィルターを掃除する', category: 'chore', dueOn: null, priority: false, memo: null, createdAt: '2026-11-20T01:00:00Z', doneAt: null, notify: null },
+  { id: 8, title: '電気代の明細を見る', category: 'paper', dueOn: '2026-12-20', priority: false, memo: null, createdAt: '2026-12-02T02:00:00Z', doneAt: null, notify: null },
+  { id: 9, title: '加湿器のフィルターを買う', category: 'shop', dueOn: null, priority: false, memo: null, createdAt: '2026-12-01T02:00:00Z', doneAt: null, notify: null },
+  { id: 4, title: 'ゴミの日のカレンダーを貼る', category: 'chore', dueOn: null, priority: false, memo: null, createdAt: '2026-11-15T01:00:00Z', doneAt: '2026-12-03T00:00:00Z', notify: null },
 ]
 const FIXED_MEMBERS: HomeResponse['members'] = [
   { id: 1, name: '夫', isMe: false, canNotify: true },
@@ -399,4 +399,31 @@ test('ずれの検知: ホームの写真が承認した写真と同じ(iPhone 1
   await expect(todoCard(page).locator('.ttext').first()).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
   await expect(page).toHaveScreenshot('home-402.png', { fullPage: true, animations: 'disabled', maxDiffPixelRatio: 0.002 })
+})
+
+test('ToDo の詳細: 小窓の一番下の欄に入れると、行の題の下に 1 行で出て、直す小窓に残る。空にすると消える', async ({ page }, info) => {
+  const title = `E2E 詳細 ${info.project.name} ${Date.now()}`
+  await page.goto('/')
+  const card = todoCard(page)
+  await card.getByRole('button', { name: 'ToDo を追加' }).click()
+  const sheet = page.getByRole('dialog', { name: 'ToDo を追加する' })
+  await sheet.getByLabel('やること').fill(title)
+  await sheet.getByLabel('詳細(なくてもよい)').fill('無印の 2 合用')
+  await sheet.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(sheet).toBeHidden()
+  const row = card.locator('.dashlist li').filter({ hasText: title })
+  await expect(row.locator('.tmemo')).toHaveText('無印の 2 合用')
+  await row.getByRole('button', { name: `${title}を直す` }).click()
+  const edit = page.getByRole('dialog', { name: 'ToDo を直す' })
+  await expect(edit.getByLabel('詳細(なくてもよい)')).toHaveValue('無印の 2 合用')
+  await edit.getByLabel('詳細(なくてもよい)').fill('')
+  await edit.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(edit).toBeHidden()
+  await expect(row.locator('.tmemo')).toHaveCount(0)
+  // 後始末
+  await row.getByRole('button', { name: `${title}を直す` }).click()
+  await page.getByRole('dialog', { name: 'ToDo を直す' }).getByRole('button', { name: 'この ToDo を消す' }).click()
+  const confirm = page.getByRole('alertdialog')
+  if (await confirm.count()) await confirm.getByRole('button', { name: '消す' }).click()
+  await expect(card.locator('.dashlist li').filter({ hasText: title })).toHaveCount(0)
 })

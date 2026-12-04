@@ -13,7 +13,7 @@ import { pushClientKeys, TEST_VAPID } from './push'
 let token: string
 const auth = () => ({ 'cf-access-jwt-assertion': token })
 const json = (method: string, body: unknown) => ({ method, headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify(body) })
-const base = { title: '牛乳を買う', category: 'shop', dueOn: null, priority: false, notify: null }
+const base = { title: '牛乳を買う', category: 'shop', dueOn: null, priority: false, memo: null, notify: null }
 
 async function home() {
   const res = await request('/api/home?month=2026-12', { headers: auth() })
@@ -76,7 +76,7 @@ beforeEach(async () => {
 
 describe('足す・直す・完了・消す', () => {
   it('足した ToDo がホームに出る(通知しないなら notify は null)・家族は自分の印と通知を受け取れるかを持つ', async () => {
-    const id = await add({ title: '  保険の書類を出す ', category: 'paper', dueOn: '2026-12-15', priority: true })
+    const id = await add({ title: '  保険の書類を出す ', category: 'paper', dueOn: '2026-12-15', priority: true, memo: null })
     expect(await shown(id)).toMatchObject({ title: '保険の書類を出す', category: 'paper', dueOn: '2026-12-15', priority: true, doneAt: null, notify: null })
     await subscribe('bob@example.com', 'https://push.example/bob')
     const members = (await home()).members
@@ -97,12 +97,19 @@ describe('足す・直す・完了・消す', () => {
   })
   it('直すのは やること・カテゴリ・期限・優先だけ(通知は変えない)', async () => {
     const id = await add({ notify: { to: [me.bob], at: '2030-01-01T00:00:00Z' } })
-    const res = await request(`/api/todos/${id}`, json('PATCH', { title: '牛乳 2 本', category: 'chore', dueOn: '2026-12-10', priority: true }))
+    const res = await request(`/api/todos/${id}`, json('PATCH', { title: '牛乳 2 本', category: 'chore', dueOn: '2026-12-10', priority: true, memo: null }))
     expect(res.status).toBe(200)
     expect(await shown(id)).toMatchObject({ title: '牛乳 2 本', category: 'chore', dueOn: '2026-12-10', priority: true, notify: { to: [me.bob], at: '2030-01-01T00:00:00Z', sent: false } })
   })
+  it('詳細: 前後の空白を外して残し、空にすると null(何も書かない)。1001 字は断る', async () => {
+    const id = await add({ memo: '  無印の 2 合用\n引き出しに入る大きさ ' })
+    expect(await shown(id)).toMatchObject({ memo: '無印の 2 合用\n引き出しに入る大きさ' })
+    expect((await request(`/api/todos/${id}`, json('PATCH', { title: '牛乳を買う', category: 'shop', dueOn: null, priority: false, memo: '   ' }))).status).toBe(200)
+    expect(await shown(id)).toMatchObject({ memo: null })
+    expect((await request('/api/todos', json('POST', { ...base, memo: 'あ'.repeat(1001) }))).status).toBe(400)
+  })
   it('無い ToDo を直す・完了にする・消すと not_found', async () => {
-    expect((await request('/api/todos/99999', json('PATCH', { title: 'x', category: 'shop', dueOn: null, priority: false }))).status).toBe(404)
+    expect((await request('/api/todos/99999', json('PATCH', { title: 'x', category: 'shop', dueOn: null, priority: false, memo: null }))).status).toBe(404)
     expect((await request('/api/todos/99999/done', json('PUT', { done: true }))).status).toBe(404)
     expect((await request('/api/todos/99999', { method: 'DELETE', headers: auth() })).status).toBe(404)
   })

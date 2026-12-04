@@ -31,7 +31,7 @@ async function subscribe(endpoint: string) {
 async function todoToMe() {
   const res = await atTime(ADDED, async () => {
     token = await accessToken()
-    return request('/api/todos', json('POST', { title: '牛乳', category: 'shop', dueOn: null, priority: false, notify: { to: [me], at: null } }))
+    return request('/api/todos', json('POST', { title: '牛乳', category: 'shop', dueOn: null, priority: false, memo: null, notify: { to: [me], at: null } }))
   })
   token = await accessToken()
   expect(res.status).toBe(201)

@@ -47,6 +47,7 @@ home.get('/', async (c) => {
       category: r.category,
       dueOn: r.due_on,
       priority: r.priority === 1,
+      memo: r.memo,
       createdAt: r.created_at,
       doneAt: r.done_at,
       notify:

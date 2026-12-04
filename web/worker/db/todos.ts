@@ -4,21 +4,22 @@ import { flag, int, text, textOrNull } from './columns'
 import { read, write } from './run'
 import { TODO_CATEGORIES } from '../../shared/todos'
 
-type TodoFields = { title: string; category: string; dueOn: string | null; priority: boolean }
+type TodoFields = { title: string; category: string; dueOn: string | null; priority: boolean; memo: string | null }
 
 /** ToDo を足す。notifyAt = 通知する時刻(しないなら null。送るのは後の判定 = notify.ts の deliverTodoNotices) */
 export const insertTodo = write(
-  `INSERT INTO todos (title, category, due_on, priority, created_at, created_by, updated_at, notify_at)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  (f: TodoFields, userId: number, now: string, notifyAt: string | null) => [f.title, f.category, f.dueOn, f.priority ? 1 : 0, now, userId, now, notifyAt],
+  `INSERT INTO todos (title, category, due_on, priority, memo, created_at, created_by, updated_at, notify_at)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  (f: TodoFields, userId: number, now: string, notifyAt: string | null) => [f.title, f.category, f.dueOn, f.priority ? 1 : 0, f.memo, now, userId, now, notifyAt],
 )
 
-/** やること・カテゴリ・期限・優先を直す(通知は変えない = 通知は足すときだけ) */
-export const updateTodo = write('UPDATE todos SET title = ?, category = ?, due_on = ?, priority = ?, updated_at = ? WHERE id = ?', (id: number, f: TodoFields, now: string) => [
+/** やること・カテゴリ・期限・優先・詳細を直す(通知は変えない = 通知は足すときだけ) */
+export const updateTodo = write('UPDATE todos SET title = ?, category = ?, due_on = ?, priority = ?, memo = ?, updated_at = ? WHERE id = ?', (id: number, f: TodoFields, now: string) => [
   f.title,
   f.category,
   f.dueOn,
   f.priority ? 1 : 0,
+  f.memo,
   now,
   id,
 ])
@@ -38,7 +39,7 @@ export const deleteTodo = write('DELETE FROM todos WHERE id = ?', (id: number) =
 
 /** 画面に出す ToDo(まだのものと、完了が cutoff より後のもの = 表 TF の TF3 を除く) */
 export const shownTodos = read(
-  `SELECT id, title, category, due_on, priority, created_at, done_at, notify_at, notified_at FROM todos
+  `SELECT id, title, category, due_on, priority, memo, created_at, done_at, notify_at, notified_at FROM todos
    WHERE done_at IS NULL OR done_at > ? ORDER BY id`,
   z.strictObject({
     id: int,
@@ -46,6 +47,7 @@ export const shownTodos = read(
     category: z.enum(TODO_CATEGORIES),
     due_on: textOrNull,
     priority: flag,
+    memo: textOrNull,
     created_at: text,
     done_at: textOrNull,
     notify_at: textOrNull,

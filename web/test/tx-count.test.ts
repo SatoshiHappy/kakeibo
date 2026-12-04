@@ -50,7 +50,7 @@ async function newExpense() {
 }
 /** ToDo を 1 つ作って id を返す(準備。通知しない) */
 async function newTodo() {
-  return (await (await request('/api/todos', json('POST', { title: `tx-count-t-${++seq}`, category: 'shop', dueOn: null, priority: false, notify: null }))).json<{ id: number }>()).id
+  return (await (await request('/api/todos', json('POST', { title: `tx-count-t-${++seq}`, category: 'shop', dueOn: null, priority: false, memo: null, notify: null }))).json<{ id: number }>()).id
 }
 /** 商品カテゴリを 1 つ作って id を返す(準備。変動費) */
 async function newItemCategory() {
@@ -214,7 +214,7 @@ const EXPECTED: Record<ContractKey, Expected> = {
   // 足した後に DO が時刻の来た通知を送る(tx → 送る → tx = R3。worker/household-store.ts の #afterTodosWrite)
   'GET /api/live': { body: 0, call: () => counted('/api/live', { headers: { ...auth(), upgrade: 'websocket' } }) },
   'POST /api/todos': 'R3',
-  'PATCH /api/todos/:id': { body: 1, call: async () => send('PATCH', `/api/todos/${await newTodo()}`, { title: '直した', category: 'chore', dueOn: '2026-12-10', priority: true }) },
+  'PATCH /api/todos/:id': { body: 1, call: async () => send('PATCH', `/api/todos/${await newTodo()}`, { title: '直した', category: 'chore', dueOn: '2026-12-10', priority: true, memo: null }) },
   'PUT /api/todos/:id/done': { body: 1, call: async () => send('PUT', `/api/todos/${await newTodo()}/done`, { done: true }) },
   'DELETE /api/todos/:id': { body: 1, call: async () => send('DELETE', `/api/todos/${await newTodo()}`) },
 }

@@ -11,6 +11,9 @@ export const TODO_CATEGORY_LABELS: Record<TodoCategory, string> = { shop: '買�
 /** やることの長さの上限(字) */
 export const TODO_TITLE_MAX = 100
 
+/** 詳細の長さの上限(字。表 todos の CHECK と同じ) */
+export const TODO_MEMO_MAX = 1000
+
 /** 完了したものを「完了」に出す時間(見た目.md 表 TF の TF2・TF3。2026-12-03 利用者「残すのは24時間でよい」) */
 export const TODO_DONE_SHOWN_MS = 24 * 60 * 60 * 1000
 
