@@ -291,7 +291,8 @@ describe('探して足す(データと照合 §4.9)', () => {
     // 明細の取り込みで行は未登録の支出になる(同じ額の支出が無い)。その後に人の支出を作る
     const near = await saveExpense(day(11), 1100)
     const exact = await saveExpense(day(20), 900)
-    const farDate = new Date(Date.parse(`${day(10)}T00:00:00Z`) + 32 * 86_400_000).toISOString().slice(0, 10)
+    // 32 日離れたものは前へ取る(後ろへ取ると今日より先の日付になりうる = 支出の口が future_date で断る)
+    const farDate = new Date(Date.parse(`${day(10)}T00:00:00Z`) - 32 * 86_400_000).toISOString().slice(0, 10)
     await saveExpense(farDate, 1000)
     const rejected = await saveExpense(day(12), 1000)
     expect((await send('/api/review/reject', 'POST', { statementRowId: row, expenseId: rejected })).status).toBe(200)
