@@ -47,6 +47,7 @@ const PATHS = {
     </>
   ),
   pencil: <path d="M4 20h4L19 9l-4-4L4 16z" />,
+  plus: <path d="M12 5v14M5 12h14" />,
   card: (
     <>
       <rect x="3" y="6" width="18" height="12" rx="2" />

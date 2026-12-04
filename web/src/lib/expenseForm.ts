@@ -116,7 +116,8 @@ export function loadStoredDraft(read: () => Promise<unknown>): Promise<ExpenseDr
   return read().then((d) => (d === undefined || d === null ? null : fromStoredDraft(d)))
 }
 
-export type Mode = { kind: 'receipt'; receiptId: number } | { kind: 'new' } | { kind: 'expense'; expenseId: number }
+/** new の on = 一覧の日付の「＋」から開いた日(表 V の V5。2026-12-04 利用者の問いの答え「C で作る」) */
+export type Mode = { kind: 'receipt'; receiptId: number } | { kind: 'new'; on?: string } | { kind: 'expense'; expenseId: number }
 
 /** 表 V の結果(V8 = 404 は口の結果なので画面が先に見る) */
 export type Start =
@@ -156,9 +157,12 @@ export function usableStored(row: Start['row'], stored: ExpenseDraft | null, exp
   return stored
 }
 
+/** 手入力の初めの日付(表 V の V5): 一覧の日付の「＋」から開いた日。無い・あり得ない日・今日より後なら今日 */
+export const newEntryDate = (on: string | undefined, today: string) => (on !== undefined && isRealDate(on) && on <= today ? on : today)
+
 /** 表 V(V8 を除く)。manual = 読み取り中に「待たずに手で入力する」を押した */
 export function startOf(mode: Mode, data: FormResponse, now = new Date(), manual = false): Start {
-  if (mode.kind === 'new') return { row: 'V5', draft: blank(jstDate(now), data) }
+  if (mode.kind === 'new') return { row: 'V5', draft: blank(newEntryDate(mode.on, jstDate(now)), data) }
   if (mode.kind === 'expense') {
     const e = must(data.expense, '支出の画面の応答は支出を持つ')
     if (!ORIGIN_RULES[e.origin].byPerson) return { row: 'V7' }

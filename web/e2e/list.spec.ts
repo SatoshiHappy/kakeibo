@@ -72,3 +72,20 @@ test('一覧の月の帯: 前の月へ移ると月が URL に入り、次の月�
   const [sum, nextBox] = await Promise.all([bar.locator('.hsum').boundingBox(), next.boundingBox()])
   expect(sum!.x + sum!.width).toBeLessThanOrEqual(nextBox!.x + 1)
 })
+
+test('V5 日付の見出しの「＋」を押すと、その日の日付で手で入力が開き、戻るとその月の一覧へ', async ({ page }, info) => {
+  await page.goto('/list')
+  const origin = new URL(page.url()).origin
+  const tag = `${info.project.name}-${crypto.randomUUID().slice(0, 6)}`
+  const id = await create(page.request, origin, { occurredOn: '2020-01-20', storeName: `日付の＋ ${tag}`, paymentMethod: 'rakuten_card', itemCategoryId: 1, amount: 500 })
+  try {
+    await page.goto(`/list?month=${MONTH}`)
+    await page.getByRole('link', { name: '1月20日(月)に手で入力' }).click()
+    await expect(page.getByRole('heading', { name: '手で入力', level: 1 })).toBeVisible()
+    await expect(page.getByLabel('日付')).toHaveValue('2020-01-20')
+    await page.getByRole('link', { name: '一覧に戻る' }).click()
+    await expect(page).toHaveURL(new RegExp(`/list\\?month=${MONTH}`))
+  } finally {
+    await deleteExpense(page, id, origin)
+  }
+})

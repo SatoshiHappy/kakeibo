@@ -100,7 +100,13 @@ function ListBody({ data, filter, onFilter }: { data: ListResponse; filter: Filt
           <section key={d.date} aria-label={dayLabel(d.date)}>
             <h2 className="dayhead">
               <span>{dayLabel(d.date)}</span>
-              <span className="num">{yen(d.total)}</span>
+              <span className="dayend">
+                <span className="num">{yen(d.total)}</span>
+                {/* その日の日付で手で入力を開く(イレギュラーな手直し。2026-12-04 利用者がモック C を承認) */}
+                <Link className="dayadd" to={`/expenses/new?on=${d.date}`} aria-label={`${dayLabel(d.date)}に手で入力`}>
+                  <Icon name="plus" size={16} />
+                </Link>
+              </span>
             </h2>
             <ul className="plain group">
               {d.expenses.map((e) => (

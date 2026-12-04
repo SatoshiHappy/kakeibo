@@ -314,6 +314,11 @@ select { appearance: none; padding-right: 28px; background-image: linear-gradien
 .iconlegend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--muted); padding: 0 4px; }
 .iconlegend span { display: inline-flex; align-items: center; gap: 3px; }
 .dayhead { display: flex; justify-content: space-between; font-size: 11px; font-weight: 400; color: var(--muted); margin: 0; padding: 4px 4px 4px; }
+/* 日付の見出しの右の「＋」(その日で手で入力)。見た目は 26px、押せる所は 44px(外に広げる) */
+.dayhead { align-items: center; }
+.dayhead .dayend { display: inline-flex; align-items: center; gap: 6px; }
+.dayadd { position: relative; inline-size: 26px; block-size: 26px; border-radius: var(--r-pill); display: grid; place-items: center; background: var(--soft); color: var(--primary); }
+.dayadd::before { content: ""; position: absolute; inset: -9px; }
 ul.plain.group { overflow: hidden; }
 .group > li:first-child .erow { border-top: 0; }
 .erow { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 4px 12px; color: var(--fg); border-top: 1.5px dashed var(--dash); }

@@ -2,6 +2,7 @@
 import { AddButton } from '../components/AddButton'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { del, get, set } from 'idb-keyval'
+import { isRealDate } from '../../shared/dates'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { shownCategories, type PendingCategory } from '../lib/categoryEdits'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
@@ -45,7 +46,10 @@ export function ReceiptForm() {
   return <ExpenseFormPage key={`r${id}`} mode={{ kind: 'receipt', receiptId: Number(id) }} />
 }
 export function NewExpenseForm() {
-  return <ExpenseFormPage key="new" mode={{ kind: 'new' }} />
+  // ?on=日付 = 一覧の日付の「＋」から開いた(その日で始める)
+  const [search] = useSearchParams()
+  const on = search.get('on') ?? undefined
+  return <ExpenseFormPage key={`new-${on ?? ''}`} mode={{ kind: 'new', on }} />
 }
 export function EditExpenseForm() {
   const { id } = useParams()
@@ -61,13 +65,15 @@ const formParams = (m: Mode) =>
 /** 入力の画面の口の問い合わせの鍵(useApiQuery と同じパス) */
 const formKey = (m: Mode) => pathOf('GET /api/expense-form', formParams(m))
 const storeKey = (m: Mode) => `kakeibo-form:${m.kind === 'receipt' ? `receipt-${m.receiptId}` : m.kind === 'expense' ? `expense-${m.expenseId}` : 'new'}`
-/** 戻る先: 確かめるから開いた直す画面(`?from=review`)は確かめるへ、ほかの直す画面は一覧へ、下書き・手入力は撮るへ */
-const backOf = (m: Mode, from: string | null) =>
+/** 戻る先: 確かめるから開いた直す画面(`?from=review`)は確かめるへ、ほかの直す画面は一覧へ、一覧の日付の「＋」から開いた手入力はその月の一覧へ、下書き・手入力は撮るへ */
+const backOf = (m: Mode, from: string | null): Back =>
   m.kind === 'expense'
     ? from === 'review'
-      ? ({ to: '/review', label: '要確認に戻る' } as const)
-      : ({ to: '/list', label: '一覧に戻る' } as const)
-    : ({ to: '/capture', label: '撮るに戻る' } as const)
+      ? { to: '/review', label: '要確認に戻る' }
+      : { to: '/list', label: '一覧に戻る' }
+    : m.kind === 'new' && m.on !== undefined && isRealDate(m.on)
+      ? { to: `/list?month=${m.on.slice(0, 7)}`, label: '一覧に戻る' }
+      : { to: '/capture', label: '撮るに戻る' }
 
 /** 保存の後に古くなる一覧(撮る・ホーム・一覧・確かめる) */
 const refetchLists = () =>

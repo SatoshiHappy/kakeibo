@@ -5,6 +5,7 @@ import {
   readFieldsOf,
   signedAdjustment,
   signedItem,
+  newEntryDate,
   parseYen,
   readFailure,
   startOf,
@@ -367,5 +368,14 @@ describe('端末に残した入力を読む', () => {
     await expect(loadStoredDraft(async () => undefined)).resolves.toBeNull()
     await expect(loadStoredDraft(async () => ({ clientRequestId: 'k', storeName: '', spentOn: '2026-11-01', paymentMethod: '', items: [], adjustments: [] }))).resolves.toMatchObject({ occurredOn: '2026-11-01' })
     await expect(loadStoredDraft(async () => ({ clientRequestId: 'k' }))).rejects.toThrow()
+  })
+})
+
+describe('手入力の初めの日付(表 V の V5)', () => {
+  it('V5 一覧の日付の「＋」から開いた日で始める。無い・あり得ない日・今日より後なら今日', () => {
+    expect(newEntryDate('2026-11-23', '2026-12-04')).toBe('2026-11-23')
+    expect(newEntryDate(undefined, '2026-12-04')).toBe('2026-12-04')
+    expect(newEntryDate('2026-02-30', '2026-12-04')).toBe('2026-12-04')
+    expect(newEntryDate('2026-12-05', '2026-12-04')).toBe('2026-12-04')
   })
 })
