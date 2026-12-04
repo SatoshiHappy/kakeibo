@@ -357,7 +357,7 @@ describe('表 TR・表 TD 振込', () => {
     const b = (await me(bob)).id
     await send(alice, 'PUT', `/api/contributions/${a}`, { fromMonth: START, contribution: 180000 })
     await send(alice, 'PUT', `/api/contributions/${b}`, { fromMonth: START, contribution: 120000 })
-    const day = `${thisMonth}-05`
+    const day = `${thisMonth}-01` // 今月の 1 日(今日より先にならない日。先の日付は支出の口が future_date で断る)
     // 楽天カードの特別費 1,001 円(6:4 = 600.6・400.4 → 601・400)と、ボブの財布の特別費 64,000 円(38,400・25,600)
     const card = await createId(alice, expenseBody('rakuten_card', null, 1001, day, TRAVEL))
     const wallet = await createId(alice, expenseBody('wallet', await walletOf(bob), 64000, day, TRAVEL))
@@ -385,7 +385,7 @@ describe('表 TR・表 TD 振込', () => {
   it('TS1・TS2: 振込の外で精算済みにした特別費は上乗せしない(1 件ずつ。ほかの特別費は上乗せのまま)。支出を消すと精算済みの印も消える', async () => {
     const a = (await me(alice)).id
     await send(alice, 'PUT', `/api/contributions/${a}`, { fromMonth: START, contribution: 100000 })
-    const day = `${thisMonth}-05`
+    const day = `${thisMonth}-01` // 今月の 1 日(今日より先にならない日。先の日付は支出の口が future_date で断る)
     const settled = await createId(alice, expenseBody('rakuten_card', null, 1000, day, TRAVEL))
     await createId(alice, expenseBody('rakuten_card', null, 300, day, TRAVEL))
     const extra = async () => (await memberOf(a)).next!.extraChange
