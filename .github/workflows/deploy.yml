@@ -1,0 +1,54 @@
+# 本番に出す(手で押したときだけ。main に入っても自動では出ない = 2026-12-04 利用者「C: 今までどおり手元」の後、PC が壊れたので出す所だけ GitHub の上で走らせる)。
+# 手順の正本は docs/運用/本番の手順.md。表を作り直す移行を出すときは、凍結(frozen: "1")→ 書き出し・check:migrate(手元かクラウドのセッション)→
+# 移行を入れた版を凍結のまま出す → 確かめる → 凍結を外して出す(frozen: "0")。毎日の判定の時刻(日本時間 9:00・9:05)から 10 分は出さない。
+name: deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 出すコミット(既定は main の先)
+        required: false
+        default: main
+      frozen:
+        description: '書き込みを止めたまま出すか("1" = 止める・"0" = 戻す)'
+        required: true
+        type: choice
+        options: ['1', '0']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: web
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 662f01ba4fb1aa38ac005011163a6ae4
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - name: 出す(凍結のまま)
+        if: inputs.frozen == '1'
+        run: npx wrangler deploy --var WRITES_FROZEN:1
+      - name: 出す(書き込みを戻す)
+        if: inputs.frozen == '0'
+        run: npx wrangler deploy
