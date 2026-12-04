@@ -22,10 +22,13 @@
   --dash: color-mix(in srgb, var(--line) 50%, var(--muted)); /* 点線(一覧の行の区切りだけ = 見た目.md §4 の 3) */
   --cat-shop: #B8480E; --cat-shop-bg: #FEE7DE; --cat-paper: #316BB0; --cat-paper-bg: #E1EBF8; --cat-chore: #A04A72; --cat-chore-bg: #F6E5EC; --cat-out: #119E6A; --cat-out-bg: #E4FBEE; --cat-other: #66736D; --cat-other-bg: #EBEFED;
   /* 波(見た目.md §4 の 1。山の幅 28px・深さ 14px の半円の連なり) */
-  --wave: linear-gradient(#000 0 0) top / 100% calc(100% - 14px) no-repeat, radial-gradient(circle at 50% 0, #000 70%, transparent 71%) bottom / 28px 14px repeat-x;
+  /* 波: 上の面の地の色を、下の 14px だけ半円の並びで描く。切り抜き(mask)にしない = iOS 26 が一番上の要素を半透明とみなして時刻の帯の下をぼかすため(2026-12-04 利用者「ボカシ直して」) */
+  --wave: linear-gradient(var(--soft) 0 0) top / 100% calc(100% - 14px) no-repeat, radial-gradient(circle at 50% 0, var(--soft) 70%, transparent 71%) bottom / 28px 14px repeat-x;
 }
 
 html, body, #root { height: 100%; margin: 0; }
+/* ページの地(時刻の帯と、上に引いたときに見える所)は上の面と同じ色(iOS は時刻の帯をページの地の色で塗る) */
+html { background: var(--soft); }
 body { background: var(--ground); color: var(--fg); font-family: var(--font); font-size: 14px; line-height: 1.45; -webkit-text-size-adjust: 100%; overflow-wrap: anywhere; }
 /* Dynamic Island の下に地の色を敷く(viewport-fit=cover。基盤 §2.1) */
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--soft); }
@@ -57,12 +60,11 @@ b { font-weight: 700; }
 .setlist { display: flex; flex-direction: column; gap: 12px; }
 /* 上の帯は波の面(薄緑。下の縁だけ波 = 見た目.md §4 の 1。ホームの今月の面と同じで、1 画面に 1 つ。時刻の帯の裏も薄緑 = body::before)。
    固定しない(ホームの今月の面と同じく中身と一緒に流れる。画面を広く使う) */
-/* 上の 18px: iOS 26 は時刻の帯の少し下までぼかすので、題をその下に出す(2026-12-04 利用者の画面の写し「画面上部がなぜかぼやけている」→ 問いの答え「16px」) */
-.bar-top { background: var(--soft); min-height: 44px; display: flex; align-items: center; gap: 4px; padding: 18px max(8px, env(safe-area-inset-right, 0px)) 16px max(4px, env(safe-area-inset-left, 0px)); }
+.bar-top { min-height: 44px; display: flex; align-items: center; gap: 4px; padding: 2px max(8px, env(safe-area-inset-right, 0px)) 16px max(4px, env(safe-area-inset-left, 0px)); }
 .bar-top h1 { font-size: 16px; font-weight: 700; margin: 0; flex: 1; }
 .bar-top .iconbtn:not(.infobtn) { color: var(--primary); }
 .bar-top .iconbtn:disabled { color: color-mix(in srgb, var(--primary) 30%, transparent); }
-.bar-top, .home .hero { -webkit-mask: var(--wave); mask: var(--wave); }
+.bar-top, .home .hero { background: var(--wave); }
 .bar-top > h1:first-child { padding-left: 12px; }
 .iconbtn { position: relative; inline-size: var(--target-size); block-size: var(--target-size); display: grid; place-items: center; border-radius: var(--r-pill); color: var(--fg); flex: none; }
 .textbtn { min-height: var(--target-size); display: flex; align-items: center; padding: 0 8px; font-size: 12px; font-weight: 700; color: var(--primary); }
@@ -526,7 +528,7 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 :root:has(.home) body::before { background: var(--soft); }
 .screen > main:has(> .home) { padding: 0 max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px)); }
 .home { display: flex; flex-direction: column; gap: 12px; }
-.home .hero { margin: calc(-1 * env(safe-area-inset-top, 0px)) calc(-1 * max(16px, env(safe-area-inset-right, 0px))) 0 calc(-1 * max(16px, env(safe-area-inset-left, 0px))); background: var(--soft); padding: calc(env(safe-area-inset-top, 0px) + 12px) max(20px, env(safe-area-inset-right, 0px)) 38px max(20px, env(safe-area-inset-left, 0px)); }
+.home .hero { margin: calc(-1 * env(safe-area-inset-top, 0px)) calc(-1 * max(16px, env(safe-area-inset-right, 0px))) 0 calc(-1 * max(16px, env(safe-area-inset-left, 0px))); padding: calc(env(safe-area-inset-top, 0px) + 12px) max(20px, env(safe-area-inset-right, 0px)) 38px max(20px, env(safe-area-inset-left, 0px)); }
 .home .hdate { font-size: 11px; color: var(--muted); }
 .home .month-row { display: flex; align-items: center; margin-left: -12px; }
 .home .month-row b { font-size: 14px; color: var(--primary); min-inline-size: 3.2em; text-align: center; }
