@@ -15,9 +15,8 @@ import { EFFECTIVE_AHEAD, fromMonthText } from '../lib/effectiveFrom'
 import { monthLabel, yen } from '../lib/format'
 import { fetchedOf } from '../lib/editView'
 import { api, useApiQuery } from '../lib/query'
-import { DEFAULT_KIND } from '../../shared/kinds'
-import { budgetColors, OTHER_COLOR } from '../lib/itemCategories'
-import { budgetRows, budgetTotal, parseBudget, type PrefItemCategory, type PrefsResponse } from '../lib/prefs'
+import { OTHER_COLOR } from '../lib/itemCategories'
+import { budgetRows, budgetTotal, categoryColors, parseBudget, type PrefItemCategory, type PrefsResponse } from '../lib/prefs'
 
 export function Prefs() {
   const nav = useMonthParam({ ahead: EFFECTIVE_AHEAD })
@@ -66,7 +65,7 @@ export function Prefs() {
   const live = q.data?.itemCategories.filter((c) => !c.retired) ?? []
   const total = budgetTotal(live)
   const rows = budgetRows(live)
-  const colors = budgetColors(rows.map((c) => ({ itemCategoryId: c.id, kind: c.kind, budget: c.budget })))
+  const colors = categoryColors(live)
   return (
     <Screen
       label="予算"
@@ -130,7 +129,7 @@ export function Prefs() {
             <Link className="textbtn" to="/item-categories">
               ほかの商品カテゴリ ›
             </Link>
-            <AddButton what="商品カテゴリ" onClick={() => sheet.openAdd(DEFAULT_KIND)} />
+            <AddButton what="商品カテゴリ" onClick={() => sheet.openAdd()} />
           </div>
         </section>
       ) : (

@@ -19,7 +19,6 @@ export const insertItemCategory = write(
   (name: string, kind: string, carriesOver: boolean) => [name, kind, carriesOver ? 1 : 0],
 )
 
-
 export const itemCategoryIds = read('SELECT id FROM item_categories', z.strictObject({ id: int }))
 
 /** その商品カテゴリのやめた時刻と種類(無ければ 0 行) */

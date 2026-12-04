@@ -700,7 +700,7 @@ function Adjustments(props: {
             </select>
           </label>
           {/* 額の欄には符号を出さない(符号は種類とレシートの向きで決まる = 表 AJ) */}
-          <YenField label="額" value={a.amount} onChange={(v) => props.onChange(a.key, { amount: unsignedText(v) })} />
+          <YenField label="額" value={a.amount} onChange={(v) => props.onChange(a.key, { amount: v })} />
           <button className="iconbtn" type="button" aria-label={`値引き・外税 ${n + 1} を消す`} onClick={() => props.onRemove(a.key)}>
             <Icon name="close" size={18} />
           </button>

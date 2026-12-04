@@ -8,8 +8,8 @@ import { useItemCategorySheet } from '../components/useItemCategorySheet'
 import { Screen, TopBar } from '../components/Shell'
 import { currentMonth } from '../lib/format'
 import { fetchedOf } from '../lib/editView'
-import { budgetColors, OTHER_COLOR } from '../lib/itemCategories'
-import { budgetRows, categoryGroups, categoryMeta } from '../lib/prefs'
+import { OTHER_COLOR } from '../lib/itemCategories'
+import { categoryColors, categoryGroups, categoryMeta } from '../lib/prefs'
 import { useApiQuery } from '../lib/query'
 
 export function ItemCategories() {
@@ -17,7 +17,7 @@ export function ItemCategories() {
   const q = useApiQuery('GET /api/prefs', { month: currentMonth() })
   const sheet = useItemCategorySheet(q.data?.itemCategories, fetchedOf(q))
   // 点の色はホーム・推移・予算の画面と同じ(予算のある変動費に並び順で --c1〜。ほかは「ほか」の色)
-  const colors = budgetColors(budgetRows(q.data?.itemCategories ?? []).map((c) => ({ itemCategoryId: c.id, kind: c.kind, budget: c.budget })))
+  const colors = categoryColors(q.data?.itemCategories ?? [])
   return (
     <Screen
       label="商品カテゴリ"

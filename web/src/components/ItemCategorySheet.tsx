@@ -12,15 +12,16 @@ import type { useItemCategorySheet } from './useItemCategorySheet'
 import { EditWaiting } from './EditWaiting'
 import { InfoTip } from './InfoTip'
 import { Sheet } from './Sheet'
+import { useEditDialog } from './useEditDialog'
 
 export function ItemCategorySheet({ sheet }: { sheet: ReturnType<typeof useItemCategorySheet> }) {
   const { edit, addKind } = sheet
   const kindId = useId()
   const [error, setError] = useState<string | null>(null)
-  const close = () => {
-    edit.close()
-    setError(null)
-  }
+  const view = edit.view
+  // 開くたびに前の誤りを消す(描く前 = 前の誤りを一瞬も出さない)
+  const { open, ready } = useEditDialog(view, () => setError(null))
+  const close = edit.close
   const send = useMutation({
     mutationFn: (b: { id: null; body: Body<'POST /api/item-categories'> } | { id: number; body: Body<'PATCH /api/item-categories/:id'> }) =>
       b.id === null ? api.request('POST /api/item-categories', {}, b.body) : api.request('PATCH /api/item-categories/:id', { id: b.id }, b.body),
@@ -29,10 +30,9 @@ export function ItemCategorySheet({ sheet }: { sheet: ReturnType<typeof useItemC
     onError: (e) => setError(categoryErrorText(e)),
     onSettled: refetchAfterCategoryChange,
   })
-  const view = edit.view
   // 入力を作った時の商品カテゴリ(表 E の E6)
   const target = view.kind === 'edit' ? view.item : null
-  const waiting = view.kind === 'waiting' || view.kind === 'failed'
+  const waiting = open && !ready
   const title = waiting ? '商品カテゴリを直す' : target ? `「${target.name}」を直す` : '商品カテゴリを追加する'
   const initialKind = target?.kind ?? addKind
 
@@ -56,10 +56,10 @@ export function ItemCategorySheet({ sheet }: { sheet: ReturnType<typeof useItemC
   }
 
   return (
-    <Sheet open={view.kind !== 'closed'} title={title} onClose={close}>
+    <Sheet open={open} title={title} onClose={close}>
       {waiting ? (
         <EditWaiting failed={view.kind === 'failed'} onClose={close} />
-      ) : view.kind !== 'closed' ? (
+      ) : ready ? (
         <form key={target?.id ?? `new-${addKind}`} onSubmit={submit}>
           <label className="fld">
             <span>名前</span>

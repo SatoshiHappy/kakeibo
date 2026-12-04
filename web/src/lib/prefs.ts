@@ -3,6 +3,7 @@ import type { Res } from '../../shared/contracts'
 import { KIND_CODES, kindRule, kindsWith } from '../../shared/kinds'
 import { parseYen } from './expenseForm'
 import { yen } from './format'
+import { budgetColors } from './itemCategories'
 
 export type PrefsResponse = Res<'GET /api/prefs'>
 export type PrefItemCategory = PrefsResponse['itemCategories'][number]
@@ -17,8 +18,15 @@ export function budgetTotal(cats: PrefItemCategory[]) {
  * (2026-12-03 利用者「固定費は固定なので予算は不要」「特別費も臨時支出なので月々の予算は不要」。直すのは商品カテゴリの画面か、予算の画面のカテゴリ名から)
  */
 export function budgetRows(cats: PrefItemCategory[]) {
-  return cats.filter((c) => !c.retired && kindRule(c.kind).monthly && c.systemRole !== 'uncategorized')
+  return cats.filter((c) => !c.retired && hasBudget(c))
 }
+
+/** 予算を持てる商品カテゴリか(表 M の monthly の種類で、未分類でない)。予算の画面の行と、商品カテゴリの画面の行の下の字が同じ判定を使う */
+const hasBudget = (c: Pick<PrefItemCategory, 'kind' | 'systemRole'>) => kindRule(c.kind).monthly && c.systemRole !== 'uncategorized'
+
+/** 商品カテゴリの点の色(ホーム・推移と同じ: 予算のある変動費に並び順で --c1〜)。予算の画面と商品カテゴリの画面が同じ色を出す */
+export const categoryColors = (cats: PrefItemCategory[]) =>
+  budgetColors(budgetRows(cats).map((c) => ({ itemCategoryId: c.id, kind: c.kind, budget: c.budget })))
 
 /** 予算の入力欄の値: 空なら null(予算なし)、0 以上の整数ならその額、ほかは読めない(undefined) */
 export function parseBudget(s: string): number | null | undefined {
@@ -43,12 +51,11 @@ export function categoryGroups(cats: readonly PrefItemCategory[]): CategoryGroup
     .filter((g) => g.addable || g.rows.length > 0)
 }
 
-/** 商品カテゴリの画面の行の下の小さな字: 予算を持てるもの(budgetRows と同じ)は今月の予算か「予算なし」、繰り越すものは「繰り越す」 */
+/** 商品カテゴリの画面の行の下の小さな字(表 CG の CG5〜CG7): 予算を持てるものは今月の予算か「予算なし」、繰り越すものは「繰り越す」 */
 export function categoryMeta(c: PrefItemCategory): string {
-  const monthly = kindRule(c.kind).monthly
-  const budget = monthly && c.systemRole !== 'uncategorized' ? (c.budget === null ? '予算なし' : `予算 ${yen(c.budget)}`) : null
+  const budget = hasBudget(c) ? (c.budget === null ? '予算なし' : `予算 ${yen(c.budget)}`) : null
   // 繰り越すは予算を持つ種類だけで効く(種類を固定費などへ変えても carriesOver の値は残るので、種類で見る = 小窓の欄と同じ)
-  return [budget, monthly && c.carriesOver ? '繰り越す' : null].filter((x) => x !== null).join(' · ')
+  return [budget, kindRule(c.kind).monthly && c.carriesOver ? '繰り越す' : null].filter((x) => x !== null).join(' · ')
 }
 
 /**

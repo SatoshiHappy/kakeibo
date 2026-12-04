@@ -13,7 +13,7 @@ export function useItemCategorySheet(itemCategories: readonly PrefItemCategory[]
   const [addKind, setAddKind] = useState<string>(DEFAULT_KIND)
   return {
     openEdit: (id: number) => edit.open(id),
-    openAdd: (kind: string) => {
+    openAdd: (kind: string = DEFAULT_KIND) => {
       setAddKind(kind)
       edit.open('new')
     },
