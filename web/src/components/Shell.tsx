@@ -7,15 +7,16 @@ import { useBadgeCounts } from '../lib/home'
 import { ApiError } from '../lib/api'
 import { api } from '../lib/query'
 import { hasRejected, isStalled, useTray } from '../lib/trayStore'
+import { tabOpensCamera } from '../lib/tray'
 import { openCamera } from '../lib/camera'
 import { Icon, type IconName } from './Icon'
 import type { MonthNav } from './useMonthParam'
 
 // 5 つ目の「設定」に、たまに使う機能と設定をしまう(基盤 §2.2。2026-11-17 ユーザーがモックの案 10 を採用。在庫は 2026-11-25 に設定へ移し、振込を置いた。在庫は 2026-12-03 に消した = ToDo で代わる)
-// 「撮る」は押すとすぐカメラを開き、撮る画面へ移る(lib/camera.ts。閉じれば撮る画面 = 下書き・手入力・写真から選ぶがある)
-const TABS: { to: string; icon: IconName; label: string; onClick?: () => void }[] = [
+// 「撮る」は押すとすぐカメラを開き、撮る画面へ移る(lib/camera.ts。閉じれば撮る画面 = 下書き・手入力・写真から選ぶがある)。下書きや送れていないレシートがあれば、カメラを開かずに撮る画面へ(表 CM)
+const TABS: { to: string; icon: IconName; label: string; camera?: true }[] = [
   { to: '/', icon: 'home', label: 'ホーム' },
-  { to: '/capture', icon: 'camera', label: '撮る', onClick: openCamera },
+  { to: '/capture', icon: 'camera', label: '撮る', camera: true },
   { to: '/list', icon: 'list', label: '一覧' },
   { to: '/contributions', icon: 'yen', label: '振込' },
   { to: '/settings', icon: 'gear', label: '設定' },
@@ -39,9 +40,11 @@ export function TabBar() {
   }
   const tray = useTray()
   // 「撮る」の数の印の代わりに、送っている間は回る印、撮る画面を見ないと分からない止まり(表 D の D2・D3・D4)は「!」(データと照合 §2.1)
+  const needsLook = isStalled(tray) || hasRejected(tray)
+  const openCameraOnTab = tabOpensCamera(counts.draft, needsLook)
   const captureMark = tray.sending ? (
     <progress className="spinner" aria-label="レシートを送っています" />
-  ) : isStalled(tray) || hasRejected(tray) ? (
+  ) : needsLook ? (
     <span className="badge" aria-label="送れていないレシートがあります">
       !
     </span>
@@ -52,7 +55,7 @@ export function TabBar() {
         const b = badge[t.to]
         return (
           // NavLink は今いる画面に aria-current="page" を付ける
-          <NavLink key={t.to} to={t.to} end={t.to === '/'} onClick={t.onClick}>
+          <NavLink key={t.to} to={t.to} end={t.to === '/'} onClick={t.camera && openCameraOnTab ? openCamera : undefined}>
             <Icon name={t.icon} size={22} />
             <span>{t.label}</span>
             {(t.to === '/capture' && captureMark) || (b && <Badge {...b} />)}

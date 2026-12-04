@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fitSize } from './photo'
-import { canContinue, failureLabel, groupPhotos, MAX_PHOTOS_PER_RECEIPT, requestIdOf, type TrayPhoto } from './tray'
+import { canContinue, failureLabel, groupPhotos, MAX_PHOTOS_PER_RECEIPT, requestIdOf, tabOpensCamera, type TrayPhoto } from './tray'
 import { whenLabel } from './format'
 
 const photo = (id: string, cont = false, queued = false): TrayPhoto => ({ id, blob: new Blob(), cont, queued })
@@ -69,5 +69,13 @@ describe('撮った時刻', () => {
     expect(whenLabel('2026-11-15T03:10:00Z', now)).toBe('昨日 12:10')
     expect(whenLabel('2026-11-12T09:42:00Z', now)).toBe('11/12 18:42')
     expect(whenLabel('2026-11-15T15:30:00Z', now)).toBe('今日 00:30')
+  })
+})
+
+describe('下のタブの「撮る」(表 CM)', () => {
+  it('CM1・CM2・CM3 下書きか送れていないレシートがあればカメラを開かずに撮る画面へ。どちらも無ければカメラを開く', () => {
+    expect(tabOpensCamera(2, false)).toBe(false) // CM1
+    expect(tabOpensCamera(0, true)).toBe(false) // CM2
+    expect(tabOpensCamera(0, false)).toBe(true) // CM3
   })
 })

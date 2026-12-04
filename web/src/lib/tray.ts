@@ -56,3 +56,11 @@ export function failureLabel(f: SendFailure): string {
   const kind = f.status === null ? '通信の失敗' : `${f.status}`
   return [kind, f.message, `${(f.ms / 1000).toFixed(1)} 秒`, `${(f.bytes / 1_000_000).toFixed(2)} MB`].filter((x) => x !== '').join('・')
 }
+
+/**
+ * 下のタブの「撮る」を押したとき、カメラを開くか(データと照合の表 CM)。撮る画面で見てほしいもの(自動読み取りの下書き・送れていないレシート)が
+ * あれば、カメラを開かずに撮る画面へ移る(2026-12-04 利用者「下書きがある時は、下書きが見られる画面に飛ぼう」)
+ */
+export function tabOpensCamera(draftCount: number, needsLook: boolean): boolean {
+  return draftCount === 0 && !needsLook
+}
