@@ -1,6 +1,6 @@
 # 承認した写真(web/e2e/home.spec.ts-snapshots/)を撮り直して、入力のブランチにコミットする(手で起こす)。
 # 写真は CI の e2e-look と同じ Playwright のコンテナで撮る決まり(web/CLAUDE.md の「検査のコマンド」)。Docker の無い環境(クラウドのセッション)から撮り直すために使う。
-# 写真を書き換えるのは、利用者が新しいモックを承認したときだけ(web/CLAUDE.md の「画面の書き方」)。コミットの説明は入力の message(承認の日と言葉を書く)。
+# 比べのしきい値の中の違い(色相だけの違いなど)でも撮り直すので --update-snapshots=all。写真を書き換えるのは、利用者が新しいモックを承認したときだけ(web/CLAUDE.md の「画面の書き方」)。コミットの説明は入力の message(承認の日と言葉を書く)。
 # コンテナの版は package.json の @playwright/test・ci.yml の e2e-look と同じにする。
 name: update-look
 
@@ -39,7 +39,7 @@ jobs:
           ref: ${{ inputs.branch }}
       - run: npm ci
       - run: npm run dev:setup
-      - run: npx playwright test e2e/home.spec.ts -g 写真 --project iphone-17-402 --update-snapshots
+      - run: npx playwright test e2e/home.spec.ts -g 写真 --project iphone-17-402 --update-snapshots=all
         env:
           LOOK_SNAPSHOT: '1'
       - name: 変わった写真をコミットして push する
