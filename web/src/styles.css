@@ -2,10 +2,10 @@
    明暗はライトに固定(2026-12-03 利用者回答。見た目.md §2)。商品カテゴリの色 --c1〜--c6 は dataviz の検査に通した配色(隣の色の差。並びを変えない) */
 :root {
   color-scheme: light;
-  --bg: #FFFFFF; --ground: #F8FBF9; --fg: #202522; --muted: #5C665F; --faint: #6E7972; --border: #EDEFEC; --input: #8A958E;
-  --primary: #246747; --primary-fg: #FFFFFF; --soft: #E8F5EC; --hover: #F1F8F3; --danger: #A8321F;
-  --warn-bg: #FFF4DF; --warn-fg: #8A5A00; --ng-bg: #FDECEA; --done-bg: #EEF1EF;
-  --c1: #316BB0; --c2: #B8480E; --c3: #119E6A; --c4: #A04A72; --c5: #8A6A00; --c6: #6250D6; --cfix: #8C98A4; --c7: #8A958E; --c8: #CBD3CE;
+  --bg: #FFFFFF; --ground: #F5FAFA; --fg: #1C2526; --muted: #586869; --faint: #697A7B; --border: #E8EFEF; --input: #869394;
+  --primary: #0E6B74; --primary-fg: #FFFFFF; --soft: #DFF2F1; --hover: #EDF8F7; --danger: #A8321F;
+  --warn-bg: #FFF4DF; --warn-fg: #8A5A00; --ng-bg: #FDECEA; --done-bg: #EAF1F1;
+  --c1: #316BB0; --c2: #B8480E; --c3: #119E6A; --c4: #A04A72; --c5: #8A6A00; --c6: #6250D6; --cfix: #8C98A4; --c7: #869394; --c8: #C7D4D4;
   --font: 'Noto Sans JP', 'Hiragino Sans', 'Yu Gothic', system-ui, sans-serif;
   --num: 'Inter', 'Noto Sans JP', system-ui, sans-serif;
   --r: 16px; --r-card: 20px; --r-sm: 14px; --r-xs: 4px; --r-pill: 999px; /* 角(見た目.md §5): ボタンと入力欄 16・面 20・選ぶ札 14・写真の小さな角 4・札と点は丸 */
@@ -18,9 +18,9 @@
   --font-party: 'Mochiy Pop One', var(--font); /* お祝いの文字(@fontsource/mochiy-pop-one。src/main.tsx) */
 
   /* 見た目.md §2 の残り: 面の縁とぷっくりの影・ToDo のカテゴリ(線と地)・選んだ物の縁と影 */
-  --line: #E5EBE7; --soft-edge: #CFE6D7; --soft-shadow: #BFDCC9; --pri-dark: color-mix(in srgb, var(--primary) 65%, #000000); --danger-dark: color-mix(in srgb, var(--danger) 65%, #000000);
+  --line: #DDEAEA; --soft-edge: #BFE2DF; --soft-shadow: #A6D6D2; --pri-dark: color-mix(in srgb, var(--primary) 65%, #000000); --danger-dark: color-mix(in srgb, var(--danger) 65%, #000000);
   --dash: color-mix(in srgb, var(--line) 50%, var(--muted)); /* 点線(一覧の行の区切りだけ = 見た目.md §4 の 3) */
-  --cat-shop: #B8480E; --cat-shop-bg: #FEE7DE; --cat-paper: #316BB0; --cat-paper-bg: #E1EBF8; --cat-chore: #A04A72; --cat-chore-bg: #F6E5EC; --cat-out: #119E6A; --cat-out-bg: #E4FBEE; --cat-other: #66736D; --cat-other-bg: #EBEFED;
+  --cat-shop: #B8480E; --cat-shop-bg: #FEE7DE; --cat-paper: #316BB0; --cat-paper-bg: #E1EBF8; --cat-chore: #A04A72; --cat-chore-bg: #F6E5EC; --cat-out: #119E6A; --cat-out-bg: #E4FBEE; --cat-other: #627071; --cat-other-bg: #E9EFEF;
   /* 波(見た目.md §4 の 1。山の幅 28px・深さ 14px の半円の連なり) */
   /* 波: 上の面の地の色を、下の 14px だけ半円の並びで描く。切り抜き(mask)にしない = iOS 26 が一番上の要素を半透明とみなして時刻の帯の下をぼかすため(2026-12-04 利用者「ボカシ直して」) */
   --wave: linear-gradient(var(--soft) 0 0) top / 100% calc(100% - 14px) no-repeat, radial-gradient(circle at 50% 0, var(--soft) 70%, transparent 71%) bottom / 28px 14px repeat-x;
@@ -43,7 +43,7 @@ input, select, textarea { font: inherit; font-size: 16px; color: var(--fg); back
 input:not([type="checkbox"], [type="radio"]), select, textarea { box-shadow: 0 3px 0 var(--line); }
 input:focus, select:focus, textarea:focus { border-color: var(--primary); }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-/* 字を入れる欄は、選ぶと縁が緑になるだけ(外の線と重ねて二重にしない。2026-12-03 利用者の問いの答え「縁の緑 1 本にそろえる」) */
+/* 字を入れる欄は、選ぶと縁が青緑(--primary)になるだけ(外の線と重ねて二重にしない。2026-12-03 利用者の問いの答え「縁の緑 1 本にそろえる」) */
 input:not([type="checkbox"], [type="radio"]):focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
 h1, h2, h3 { text-wrap: balance; }
 .num { font-family: var(--num); font-variant-numeric: tabular-nums; }
@@ -61,7 +61,7 @@ b { font-weight: 700; }
 .screen > main:last-child { padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
 .screen > main:has(> .savebar) { padding-bottom: 0; }
 .setlist { display: flex; flex-direction: column; gap: 12px; }
-/* 上の帯は波の面(薄緑。下の縁だけ波 = 見た目.md §4 の 1。ホームの今月の面と同じで、1 画面に 1 つ。時刻の帯の裏も薄緑 = .top-edge)。
+/* 上の帯は波の面(薄い青緑。下の縁だけ波 = 見た目.md §4 の 1。ホームの今月の面と同じで、1 画面に 1 つ。時刻の帯の裏も薄い青緑 = .top-edge)。
    固定しない(ホームの今月の面と同じく中身と一緒に流れる。画面を広く使う) */
 .bar-top { min-height: 44px; display: flex; align-items: center; gap: 4px; padding: 2px max(8px, env(safe-area-inset-right, 0px)) 16px max(4px, env(safe-area-inset-left, 0px)); }
 .bar-top h1 { font-size: 16px; font-weight: 700; margin: 0; flex: 1; }
@@ -106,7 +106,7 @@ button.erow { width: 100%; text-align: left; }
 .authbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 12px 8px; padding: 6px 6px 6px 12px; border-radius: var(--r); background: var(--warn-bg); color: var(--warn-fg); font-size: 12px; }
 
 /* 表 K のメンテナンス: 全画面の小窓で中身を覆い、1 行だけを真ん中に出す(display は開いている時だけ上書きする = 閉じた小窓を出さない) */
-/* メンテナンス(表 K): 上に薄い緑の波、真ん中に眠るがま口と一言(2026-12-04 利用者がモックを承認)。動きは「視差効果を減らす」で止める */
+/* メンテナンス(表 K): 上に薄い青緑の波、真ん中に眠るがま口と一言(2026-12-04 利用者がモックを承認)。動きは「視差効果を減らす」で止める */
 dialog.maintenance { position: fixed; inset: 0; inline-size: 100%; block-size: 100%; max-inline-size: none; max-block-size: none; margin: 0; padding: 0; border: 0; background: var(--ground); color: var(--fg); overflow: hidden; }
 dialog.maintenance[open] { display: block; }
 .mt-sky { position: absolute; inset: 0 0 auto; height: 46%; }
@@ -269,7 +269,7 @@ progress.spinner:indeterminate {
 .frow input, .frow select { border: 0; box-shadow: none; background-color: transparent; text-align: right; padding: 0; height: 40px; width: 100%; max-width: 100%; }
 .frow select { padding-right: 20px; background-position: calc(100% - 10px) 50%, calc(100% - 5px) 50%; }
 .frow select { text-align-last: right; }
-/* 縁の無い欄(行の欄・予算の額)は、選ぶと行の縁が緑 1 本(下の線だけだと欄の下半分だけに見えた = 2026-12-04 利用者「フォーカスが下半分しかされないけどバグ?」) */
+/* 縁の無い欄(行の欄・予算の額)は、選ぶと行の縁が青緑 1 本(下の線だけだと欄の下半分だけに見えた = 2026-12-04 利用者「フォーカスが下半分しかされないけどバグ?」) */
 .frow:has(input:focus-visible, select:focus-visible), .scard .yen:has(input:focus-visible) { box-shadow: inset 0 0 0 2px var(--primary); border-radius: var(--r-xs); }
 .frow2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-top: 1.5px dashed var(--dash); }
 .frow2 .frow { border-top: 0; }
@@ -310,7 +310,7 @@ select { appearance: none; padding-right: 28px; background-image: linear-gradien
 .hsum b { font-size: 15px; }
 .hsum .faint { font-size: 11px; color: var(--muted); }
 .hsum .hvar { display: flex; align-items: baseline; gap: 4px; }
-/* 選ぶ札(ぷっくり。選んだ札 = 薄緑の地・緑の字 = 見た目.md §5)。影が切れないよう下を空ける */
+/* 選ぶ札(ぷっくり。選んだ札 = 薄い青緑の地・青緑の字 = 見た目.md §5)。影が切れないよう下を空ける */
 .chips { display: flex; gap: 6px; overflow-x: auto; padding: 0 0 4px; scrollbar-width: none; }
 .chips button { flex: none; min-height: var(--target-size); padding: 0 10px; border-radius: var(--r-sm); border: 2px solid var(--line); box-shadow: 0 3px 0 var(--line); background: var(--bg); color: var(--muted); font-size: 14px; font-weight: 700; box-sizing: border-box; }
 .chips button[aria-pressed="true"] { background: var(--soft); border-color: var(--soft-edge); box-shadow: 0 3px 0 var(--soft-shadow); color: var(--primary); }
@@ -559,7 +559,7 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 .boot-failed-error { color: var(--muted); font-size: 12px; white-space: pre-wrap; }
 
 /* ===== ホーム(見た目.md §6。正のモック = docs/work/2026120302_ホームの見た目とToDo/outputs/モック_ホーム.html)。崩しは 波・蛍光ペン・点線・ぷっくり の 4 つだけ(§4) ===== */
-/* ヘッダーを置かず、今月の面(波)が画面の上の端から始まる。時刻の帯の裏も薄緑 */
+/* ヘッダーを置かず、今月の面(波)が画面の上の端から始まる。時刻の帯の裏も薄い青緑 */
 :root:has(.home) .top-edge { background: var(--soft); }
 .screen > main:has(> .home) { padding: 0 max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px)); }
 .home { display: flex; flex-direction: column; gap: 12px; }
@@ -689,6 +689,6 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 .del-btn { display: block; margin: 14px auto 0; min-height: var(--target-size); padding: 0 12px; color: var(--danger); font-size: 14px; font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { .home li.leaving { animation: none; } }
 
-/* 下のタブ: 今いるタブはアイコンの後ろに薄緑の丸(見た目.md §5) */
+/* 下のタブ: 今いるタブはアイコンの後ろに薄い青緑の丸(見た目.md §5) */
 .tabbar a svg { padding: 3px; border-radius: var(--r-pill); }
 .tabbar a[aria-current="page"] svg { background: var(--soft); }
