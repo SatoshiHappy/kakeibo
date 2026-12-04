@@ -2,7 +2,7 @@
 // 縦の動きはブラウザのスクロールのまま(main の touch-action: pan-y)。横に動く所(ToDo の並び・絞り込みの札)・入力欄・小窓から始めた指は見ない(MW6)
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { addMonths } from '../../shared/dates'
-import { swipeAxis, swipeResult, swipeStep } from '../lib/monthSwipe'
+import { recentSpeed, SPEED_WINDOW_MS, swipeAxis, swipeResult, swipeStep } from '../lib/monthSwipe'
 import type { MonthNav } from './useMonthParam'
 
 /** はらう指を見ない所: 入力欄・小窓・横に動く入れ物の中 */
@@ -29,7 +29,7 @@ export function useMonthSwipe(nav: MonthNav | undefined) {
   useEffect(() => {
     const el = ref.current
     if (!el || !enabled) return
-    let s: { id: number; x: number; y: number; t: number; axis: 'x' | 'y' | null; dx: number } | null = null
+    let s: { id: number; x: number; y: number; axis: 'x' | 'y' | null; dx: number; points: { x: number; t: number }[] } | null = null
     let swallowClick = false
 
     const canNext = () => {
@@ -38,11 +38,14 @@ export function useMonthSwipe(nav: MonthNav | undefined) {
     }
     const down = (e: PointerEvent) => {
       if (!e.isPrimary || e.button !== 0 || ignoresSwipe(e.target, el)) return
-      s = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, axis: null, dx: 0 }
+      s = { id: e.pointerId, x: e.clientX, y: e.clientY, axis: null, dx: 0, points: [{ x: e.clientX, t: e.timeStamp }] }
     }
     const move = (e: PointerEvent) => {
       if (!s || e.pointerId !== s.id) return
       const dx = e.clientX - s.x
+      s.points.push({ x: e.clientX, t: e.timeStamp })
+      // 速さを測るのに要る分だけ残す
+      while (s.points.length > 2 && e.timeStamp - (s.points[1]?.t ?? e.timeStamp) > SPEED_WINDOW_MS) s.points.shift()
       if (s.axis === null) {
         s.axis = swipeAxis(dx, e.clientY - s.y)
         if (s.axis === 'x') el.setPointerCapture(s.id)
@@ -54,11 +57,12 @@ export function useMonthSwipe(nav: MonthNav | undefined) {
     }
     const up = (e: PointerEvent) => {
       if (!s || e.pointerId !== s.id) return
-      const { axis, dx, t } = s
+      const { axis, dx } = s
+      const vx = recentSpeed([...s.points, { x: e.clientX, t: e.timeStamp }])
       s = null
       if (axis !== 'x') return
       swallowClick = true // はらった指を離した所のリンク・ボタンを押したことにしない
-      const step = swipeResult({ dx, ms: e.timeStamp - t, width: el.clientWidth, canNext: canNext() })
+      const step = swipeResult({ dx, vx, width: el.clientWidth, canNext: canNext() })
       const n = navRef.current
       if (step === null || n === undefined) {
         el.style.transform = ''
