@@ -266,8 +266,8 @@ progress.spinner:indeterminate {
 .frow input, .frow select { border: 0; box-shadow: none; background-color: transparent; text-align: right; padding: 0; height: 40px; width: 100%; max-width: 100%; }
 .frow select { padding-right: 20px; background-position: calc(100% - 10px) 50%, calc(100% - 5px) 50%; }
 .frow select { text-align-last: right; }
-/* 縁の無い欄(行の欄・予算の額)は、選ぶと下に緑の線 1 本(縁の緑の代わり。外の線は上で消しているので、無いと選んだ所が見えない = 手引き accessibility の focus indicators) */
-.frow input:focus-visible, .frow select:focus-visible, .scard .yen input:focus-visible { box-shadow: 0 2px 0 var(--primary); }
+/* 縁の無い欄(行の欄・予算の額)は、選ぶと行の縁が緑 1 本(下の線だけだと欄の下半分だけに見えた = 2026-12-04 利用者「フォーカスが下半分しかされないけどバグ?」) */
+.frow:has(input:focus-visible, select:focus-visible), .scard .yen:has(input:focus-visible) { box-shadow: inset 0 0 0 2px var(--primary); border-radius: var(--r-xs); }
 .frow2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-top: 1.5px dashed var(--dash); }
 .frow2 .frow { border-top: 0; }
 .frow2 .frow + .frow { border-left: 1.5px dashed var(--dash); }
@@ -684,8 +684,3 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 /* 下のタブ: 今いるタブはアイコンの後ろに薄緑の丸(見た目.md §5) */
 .tabbar a svg { padding: 3px; border-radius: var(--r-pill); }
 .tabbar a[aria-current="page"] svg { background: var(--soft); }
-/* ホーム画面のアプリでは、iOS 26 が時刻の帯の少し下までぼかすので、上の帯とホームの頭の中身を 24px 下げる(2026-12-04 利用者の画面の写し「なおらなーい」→ 問いの答え「B: 中身を 24px 下げる」。ブラウザで開いたときは変えない)。後に書いた規則が勝つので、ファイルの最後に置く */
-@media (display-mode: standalone) {
-  .bar-top { padding-top: 26px; }
-  .home .hero { padding-top: calc(env(safe-area-inset-top, 0px) + 36px); }
-}
