@@ -1,0 +1,67 @@
+# 承認した写真(web/e2e/home.spec.ts-snapshots/)を撮り直して、入力のブランチにコミットする(手で起こす)。
+# 写真は CI の e2e-look と同じ Playwright のコンテナで撮る決まり(web/CLAUDE.md の「検査のコマンド」)。Docker の無い環境(クラウドのセッション)から撮り直すために使う。
+# 写真を書き換えるのは、利用者が新しいモックを承認したときだけ(web/CLAUDE.md の「画面の書き方」)。コミットの説明は入力の message(承認の日と言葉を書く)。
+# コンテナの版は package.json の @playwright/test・ci.yml の e2e-look と同じにする。
+name: update-look
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 写真を撮り直してコミットするブランチ
+        required: true
+        type: string
+      message:
+        description: コミットの説明(承認の日と言葉)
+        required: true
+        type: string
+        default: 写真の撮り直し(2026-12-04 利用者が青緑のモックを承認(「青緑を採用する」))
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-look-${{ inputs.branch }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: web
+
+jobs:
+  update-look:
+    runs-on: ubuntu-24.04
+    container: mcr.microsoft.com/playwright:v1.57.0-noble
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.branch }}
+      - run: npm ci
+      - run: npm run dev:setup
+      - run: npx playwright test e2e/home.spec.ts -g 写真 --project iphone-17-402 --update-snapshots
+        env:
+          LOOK_SNAPSHOT: '1'
+      - name: 変わった写真をコミットして push する
+        env:
+          BRANCH: ${{ inputs.branch }}
+          MESSAGE: ${{ inputs.message }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add e2e/home.spec.ts-snapshots
+          if git diff --cached --quiet; then
+            echo '写真は変わっていない'
+            exit 0
+          fi
+          git diff --cached --stat
+          git commit -m "$MESSAGE"
+          git push origin "HEAD:refs/heads/$BRANCH"
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-look
+          path: web/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
