@@ -29,10 +29,11 @@ DROP TABLE stock_moves;
 DROP TABLE stock_items;
 
 -- 3. 残した JSON から在庫の 2 つを外す(商品の並びの順は保つ)
+-- 副問い合わせの結果は JSON の印(subtype)を持ち越さない(SQLite 3.45 以後)。外の json() で包み直さないと、配列が文字として入る
 UPDATE receipts SET ai_result = json_set(ai_result, '$.items',
-  (SELECT json_group_array(json(json_remove(j.value, '$.stockItemId', '$.stockQuantity')) ORDER BY j.key) FROM json_each(receipts.ai_result, '$.items') AS j))
+  json((SELECT json_group_array(json(json_remove(j.value, '$.stockItemId', '$.stockQuantity')) ORDER BY j.key) FROM json_each(receipts.ai_result, '$.items') AS j)))
 -- ai_result の列には json_valid の CHECK が無いので、JSON でない値は触らない(CASE で json_type を JSON の時だけ評価する)
 WHERE CASE WHEN json_valid(ai_result) THEN json_type(ai_result, '$.items') = 'array' ELSE 0 END;
 UPDATE entry_history SET snapshot = json_set(snapshot, '$.items',
-  (SELECT json_group_array(json(json_remove(j.value, '$.stockItemId', '$.stockQuantity')) ORDER BY j.key) FROM json_each(entry_history.snapshot, '$.items') AS j))
+  json((SELECT json_group_array(json(json_remove(j.value, '$.stockItemId', '$.stockQuantity')) ORDER BY j.key) FROM json_each(entry_history.snapshot, '$.items') AS j)))
 WHERE json_type(snapshot, '$.items') = 'array';

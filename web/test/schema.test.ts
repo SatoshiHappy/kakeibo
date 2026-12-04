@@ -367,6 +367,14 @@ describe('在庫を消した(移行 0020)', () => {
     const indexes = (await db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'items' AND sql IS NOT NULL").all<{ name: string }>()).results
     expect(indexes.map((i) => i.name)).toEqual(['items_category_id'])
   })
+  it('残した JSON から在庫の 2 つを外す形(移行 0020 の 3)は、配列を文字にしない(副問い合わせを json() で包む。Node の SQLite 3.54 では包まないと文字になった)', async () => {
+    const doc = '{"items":[{"name":"牛乳","stockItemId":2,"stockQuantity":1}]}'
+    const r = await db
+      .prepare("SELECT json_set(?1, '$.items', json((SELECT json_group_array(json(json_remove(j.value, '$.stockItemId', '$.stockQuantity')) ORDER BY j.key) FROM json_each(?1, '$.items') AS j))) AS r")
+      .bind(doc)
+      .first<{ r: string }>()
+    expect(JSON.parse(r!.r)).toEqual({ items: [{ name: '牛乳' }] })
+  })
   it('商品は支出を消すと一緒に消える(CASCADE は作り直した後も効く)', async () => {
     const expenseId = await insertEntry()
     await db.prepare("INSERT INTO items (entry_id, position, name, category_id, base_amount, amount) VALUES (?, 1, 'x', 1, 100, 100)").bind(expenseId).run()
