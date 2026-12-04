@@ -48,7 +48,7 @@ export function offScale(block) {
 }
 
 // 注釈(行の注釈・塊の注釈・JSX の注釈)を消した tsx(画面に出る字と書き方だけを見る)
-export const withoutComments = (src) => src.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
+export const withoutComments = (src) => src.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[\s;,)}\]])\/\/.*$/gm, '$1')
 /** 決まりの外の言葉(見た目.md §5a: 追加 =「＋ 追加」・決定 =「保存」・消す =「〜を消す」・やめる =「やめる」) */
 const OFF_WORDS = /足す|捨てる|記録する|キャンセル/
 export const offWords = (src) => withoutComments(src).split('\n').filter((l) => OFF_WORDS.test(l))
@@ -76,6 +76,7 @@ function selfTest() {
     offWords("{/* 捨てる */}\n<span>消す</span>").length === 0,
     offWords("<p>{'a//b'} 足す</p>").length === 1,
     offWords("const u = 'https://x' // 足す").length === 0,
+    offWords("<button>保存</button>{x}// 足す").length === 0,
     headingButtons('<h2 id="x">\n<span>商品</span>\n<button className="textbtn">+ 足す</button>\n</h2>').length === 1,
     headingButtons('<h2>\n<span>商品</span>\n</h2>\n<button className="textbtn">x</button>').length === 0,
     plusButtons('          + 足す').length === 1,

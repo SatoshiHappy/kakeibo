@@ -18,7 +18,6 @@ import {
   readFieldsOf,
   blankItem,
   isMinusAmount,
-  switchedAdjustment,
   signedText,
   unsignedText,
   parseYen,
@@ -186,7 +185,7 @@ function errorText(e: unknown): string {
   if (!(e instanceof ApiError) || e.status === null) return '通信できませんでした。通信のある所でもう一度押してください。'
   switch (e.code) {
     case 'no_distribution_target':
-      return '値引き・外税を配る商品がありません。値引きはマイナス(「−」のボタン)で入れます(返品のレシートでは逆)。外税は、その率の商品があるかを確かめてください。'
+      return '値引き・外税を配る商品がありません。「値引き・外税を直す」で、その行を消してください。'
     case 'invalid_item_category':
       return '使えない商品カテゴリがあります。商品カテゴリを選び直してください。'
     case 'invalid_payment_method':
@@ -441,7 +440,7 @@ function Editor(props: {
         <div className="adj">
           <span>
             商品 {yen(t.itemsTotal)}
-            {draft.adjustments.length > 0 && ` + ${adjustmentSummary(draft.adjustments)}`}
+            {draft.adjustments.length > 0 && ` + ${adjustmentSummary(draft.adjustments, t.itemsTotal)}`}
           </span>
           <span className="num">{draft.adjustments.length > 0 ? `${t.adjustmentsTotal >= 0 ? '+' : ''}${yen(t.adjustmentsTotal)}` : ''}</span>
         </div>
@@ -695,13 +694,13 @@ function Adjustments(props: {
         <div key={a.key} className="adjrow" role="group" aria-label={`値引き・外税 ${n + 1}`}>
           <label className="fld">
             <span>種類</span>
-            <select value={a.kind} onChange={() => props.onChange(a.key, switchedAdjustment(a))}>
+            <select value={a.kind} onChange={(e) => props.onChange(a.key, { kind: e.currentTarget.value as 'tax' | 'discount' })}>
               <option value="tax">外税</option>
               <option value="discount">値引き</option>
             </select>
           </label>
-          {/* 額の欄には符号を出さず、読んだ符号を残す(返品のレシートの外税は負 = 表 AJ の AJ1) */}
-          <YenField label="額" value={unsignedText(a.amount)} onChange={(v) => props.onChange(a.key, { amount: signedText(isMinusAmount(a.amount), v) })} />
+          {/* 額の欄には符号を出さない(符号は種類とレシートの向きで決まる = 表 AJ) */}
+          <YenField label="額" value={a.amount} onChange={(v) => props.onChange(a.key, { amount: unsignedText(v) })} />
           <button className="iconbtn" type="button" aria-label={`値引き・外税 ${n + 1} を消す`} onClick={() => props.onRemove(a.key)}>
             <Icon name="close" size={18} />
           </button>

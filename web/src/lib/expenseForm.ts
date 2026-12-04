@@ -245,22 +245,26 @@ export const unsignedText = (s: string) => s.replace(MINUS_HEAD, '')
 /** 欄に打った字を、行の符号を付けて持つ(マイナスの行は、空でも「-」を残して行の種類を覚える) */
 export const signedText = (minus: boolean, typed: string) => (minus ? `-${unsignedText(typed)}` : unsignedText(typed))
 
-/**
- * 読んだ・保存した値引き・外税の行の入力(表 AJ の AJ1)。額は符号のまま持ち、税率も持つ(欄には出さない)。
- * 返品のレシートは外税が負・値引きが正(データと照合 §5)なので、種類から符号を付け直さない
- */
+/** 読んだ・保存した値引き・外税の行の入力。額は符号を外して持ち(符号は表 AJ で決める)、税率は欄に出さずに持つ */
 const adjustmentDraftOf = (a: { kind: 'discount' | 'tax'; taxRate: Rate; amount: number }): AdjustmentDraft => ({
   key: newKey(),
   kind: a.kind,
   taxRate: a.taxRate,
-  amount: String(a.amount),
+  amount: String(Math.abs(a.amount)),
 })
 
-/** 値引き・外税の種類を変えた行(表 AJ の AJ3): 外税と値引きは符号が逆なので、額の符号も逆にする */
-export const switchedAdjustment = (a: Pick<AdjustmentDraft, 'kind' | 'amount'>) => ({
-  kind: a.kind === 'tax' ? ('discount' as const) : ('tax' as const),
-  amount: signedText(!isMinusAmount(a.amount), a.amount),
-})
+/**
+ * 値引き・外税の 1 行の符号つきの額(表 AJ の AJ1・AJ2)。買い物のレシート(商品の額の和が 0 以上)は外税がプラス・値引きがマイナス、
+ * 返品のレシート(和が負)は逆(データと照合 §5)。打った・読んだ額の符号は見ない(AI の読み違いの符号も、端末に残した前の形の入力も、ここでそろう)。読めなければ null
+ */
+export function signedAdjustment(a: Pick<AdjustmentDraft, 'kind' | 'amount'>, itemsTotal: number): number | null {
+  const n = parseYen(a.amount)
+  if (n === null) return null
+  const plus = (a.kind === 'tax') === itemsTotal >= 0
+  return plus ? Math.abs(n) : -Math.abs(n)
+}
+
+const itemsTotalOf = (d: Pick<ExpenseDraft, 'items'>) => d.items.reduce((a, i) => a + (parseYen(i.baseAmount) ?? 0), 0)
 
 /** 打った額を整数に。「1,280」「−20」「-20」を読む。読めなければ null */
 export function parseYen(s: string): number | null {
@@ -270,8 +274,8 @@ export function parseYen(s: string): number | null {
 
 /** 合計 = 商品の値札の額の合計 + 値引き・外税の合計(§5 で配っても変わらない)。読めない額は 0 で数える */
 export function totals(d: ExpenseDraft) {
-  const itemsTotal = d.items.reduce((a, i) => a + (parseYen(i.baseAmount) ?? 0), 0)
-  const adjustmentsTotal = d.adjustments.reduce((a, x) => a + (parseYen(x.amount) ?? 0), 0)
+  const itemsTotal = itemsTotalOf(d)
+  const adjustmentsTotal = d.adjustments.reduce((a, x) => a + (signedAdjustment(x, itemsTotal) ?? 0), 0)
   return { itemsTotal, adjustmentsTotal, total: itemsTotal + adjustmentsTotal }
 }
 
@@ -283,13 +287,22 @@ export function totalLine(total: number, printedTotal: number | null): { row: 'T
 }
 
 /** 値引き・外税の 1 行の説明: 「外税(¥33 · ¥157)· 値引き(−¥100)」(税率は出さない = 2026-12-03 利用者「税率とかいう項目いらない」) */
-export function adjustmentSummary(adjs: AdjustmentDraft[]): string {
+export function adjustmentSummary(adjs: AdjustmentDraft[], itemsTotal: number): string {
   const part = (kind: 'tax' | 'discount', label: string) => {
     const xs = adjs.filter((a) => a.kind === kind)
     if (xs.length === 0) return null
-    return `${label}(${xs.map((a) => yen(parseYen(a.amount) ?? 0)).join(' · ')})`
+    return `${label}(${xs.map((a) => yen(signedAdjustment(a, itemsTotal) ?? 0)).join(' · ')})`
   }
   return [part('tax', '外税'), part('discount', '値引き')].filter((x) => x !== null).join(' · ')
+}
+
+/**
+ * 値引き・外税の行の送る税率(表 AJ の AJ3・AJ4)。税率の欄は画面に出さない(2026-12-03 利用者「税率とかいう項目いらない」)。
+ * 読んだ・保存した率は、その率の商品があるときだけ送る(8% の商品だけにかかる外税を全部の商品へ配り直さない)。
+ * その率の商品が無ければ null(全部の商品に配る。率の見えない画面で「配る先が無い」にしない)
+ */
+function adjustmentRate(a: Pick<AdjustmentDraft, 'taxRate'>, items: { taxRate: Rate }[]): Rate {
+  return a.taxRate !== null && items.some((i) => i.taxRate === a.taxRate) ? a.taxRate : null
 }
 
 export type Body = {
@@ -320,12 +333,11 @@ export function toBody(d: ExpenseDraft, today = jstDate(new Date())): { ok: true
       baseAmount: amount ?? 0,
     }
   })
+  const itemsTotal = itemsTotalOf(d)
   const adjustments = d.adjustments.map((a, n) => {
-    const amount = parseYen(a.amount)
+    const amount = signedAdjustment(a, itemsTotal)
     if (amount === null || amount === 0) errors.push(`値引き・外税 ${n + 1}: 0 でない額を数字で入れてください。`)
-    // 税率の欄は画面に出さない(2026-12-03 利用者「税率とかいう項目いらない」)が、AI が読んだ・保存した率はそのまま送る
-    // (null にすると、8% の商品だけにかかる外税が全部の商品へ配り直される = 表 AJ の AJ2)
-    return { kind: a.kind, amount: amount ?? 0, taxRate: a.taxRate }
+    return { kind: a.kind, amount: amount ?? 0, taxRate: adjustmentRate(a, items) }
   })
   if (errors.length > 0) return { ok: false, errors }
   return { ok: true, body: { occurredOn: d.occurredOn, storeName: d.storeName.trim(), paymentMethod: d.paymentMethod, fromAssetId: d.fromAssetId, items, adjustments } }
