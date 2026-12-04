@@ -657,3 +657,8 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 /* 下のタブ: 今いるタブはアイコンの後ろに薄緑の丸(見た目.md §5) */
 .tabbar a svg { padding: 3px; border-radius: var(--r-pill); }
 .tabbar a[aria-current="page"] svg { background: var(--soft); }
+/* ホーム画面のアプリでは、iOS 26 が時刻の帯の少し下までぼかすので、上の帯とホームの頭の中身を 24px 下げる(2026-12-04 利用者の画面の写し「なおらなーい」→ 問いの答え「B: 中身を 24px 下げる」。ブラウザで開いたときは変えない)。後に書いた規則が勝つので、ファイルの最後に置く */
+@media (display-mode: standalone) {
+  .bar-top { padding-top: 26px; }
+  .home .hero { padding-top: calc(env(safe-area-inset-top, 0px) + 36px); }
+}
