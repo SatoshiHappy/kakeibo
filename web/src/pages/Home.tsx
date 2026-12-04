@@ -34,7 +34,7 @@ export function Home() {
     if (queryClient.isMutating() === 0) void refetchHome()
   })
   return (
-    <Screen label="ホーム" tabs top={null}>
+    <Screen label="ホーム" tabs top={null} swipe={nav}>
       <div className="home">
         {q.data ? (
           <HomeBody data={q.data} nav={nav} isCurrent={month === thisMonth} />

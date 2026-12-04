@@ -383,7 +383,8 @@ test('ずれの検知: 押す所は 44px 以上・ボタンは 4 種(と行・�
     kinds,
   )
   expect(odd).toEqual([])
-  const waves = await page.evaluate(() => [...document.querySelectorAll('*')].filter((e) => /radial-gradient/.test(getComputedStyle(e).maskImage || getComputedStyle(e).webkitMaskImage)).length)
+  // 波は背景で描く(切り抜きにしない = iOS 26 の上の端のぼかし。2026-12-04)。見えているものだけ数える(閉じたメンテナンスの小窓の波は数えない)
+  const waves = await page.evaluate(() => [...document.querySelectorAll('*')].filter((e) => e.checkVisibility() && /radial-gradient/.test(getComputedStyle(e).backgroundImage)).length)
   expect(waves).toBe(1)
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
 })

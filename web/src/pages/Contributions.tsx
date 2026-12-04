@@ -63,6 +63,7 @@ export function Contributions() {
     <Screen
       label="振込"
       tabs
+      swipe={nav}
       top={
         <MonthBar
           nav={nav}

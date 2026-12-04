@@ -64,7 +64,7 @@ b { font-weight: 700; }
 .bar-top h1 { font-size: 16px; font-weight: 700; margin: 0; flex: 1; }
 .bar-top .iconbtn:not(.infobtn) { color: var(--primary); }
 .bar-top .iconbtn:disabled { color: color-mix(in srgb, var(--primary) 30%, transparent); }
-.bar-top, .home .hero { background: var(--wave); }
+.bar-top, .home .hero, .mt-sky { background: var(--wave); }
 .bar-top > h1:first-child { padding-left: 12px; }
 .iconbtn { position: relative; inline-size: var(--target-size); block-size: var(--target-size); display: grid; place-items: center; border-radius: var(--r-pill); color: var(--fg); flex: none; }
 .textbtn { min-height: var(--target-size); display: flex; align-items: center; padding: 0 8px; font-size: 12px; font-weight: 700; color: var(--primary); }
@@ -103,12 +103,39 @@ button.erow { width: 100%; text-align: left; }
 .authbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 12px 8px; padding: 6px 6px 6px 12px; border-radius: var(--r); background: var(--warn-bg); color: var(--warn-fg); font-size: 12px; }
 
 /* 表 K のメンテナンス: 全画面の小窓で中身を覆い、1 行だけを真ん中に出す(display は開いている時だけ上書きする = 閉じた小窓を出さない) */
-dialog.maintenance { position: fixed; inset: 0; inline-size: 100%; block-size: 100%; max-inline-size: none; max-block-size: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: var(--fg); }
-dialog.maintenance[open] { display: grid; place-items: center; }
-dialog.maintenance p { font-size: 16px; font-weight: 700; margin: 0; }
+/* メンテナンス(表 K): 上に薄い緑の波、真ん中に眠るがま口と一言(2026-12-04 利用者がモックを承認)。動きは「視差効果を減らす」で止める */
+dialog.maintenance { position: fixed; inset: 0; inline-size: 100%; block-size: 100%; max-inline-size: none; max-block-size: none; margin: 0; padding: 0; border: 0; background: var(--ground); color: var(--fg); overflow: hidden; }
+dialog.maintenance[open] { display: block; }
+.mt-sky { position: absolute; inset: 0 0 auto; height: 46%; }
+.mt-box { position: relative; min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px 28px calc(24px + env(safe-area-inset-bottom, 0px)); gap: 6px; }
+.mt-purse { inline-size: 168px; block-size: 168px; overflow: visible; margin-bottom: 8px; }
+.mt-shadow { fill: var(--fg); opacity: .08; }
+.mt-z { font: 700 20px var(--num); fill: var(--primary); opacity: 0; }
+.mt-box h1 { font-size: 22px; font-weight: 700; margin: 4px 0 6px; background: linear-gradient(transparent 62%, var(--soft) 62%); padding: 0 4px; }
+.mt-box p { margin: 0; font-size: 14px; color: var(--muted); text-wrap: balance; }
+.mt-box .mt-sub { font-size: 13px; color: var(--faint); }
+.mt-dots { display: flex; gap: 8px; margin-top: 18px; }
+.mt-dots i { inline-size: 8px; block-size: 8px; border-radius: var(--r-pill); background: var(--primary); opacity: .25; }
+@media (prefers-reduced-motion: no-preference) {
+  .mt-body { transform-origin: 90px 162px; animation: mt-breathe 3.2s ease-in-out infinite; }
+  .mt-shadow { transform-origin: 90px 168px; animation: mt-shadow 3.2s ease-in-out infinite; }
+  .mt-z { animation: mt-z 3.6s ease-in-out infinite; }
+  .mt-z2 { animation-delay: 1.2s; }
+  .mt-z3 { animation-delay: 2.4s; }
+  .mt-dots i { animation: mt-dot 1.4s ease-in-out infinite; }
+  .mt-dots i:nth-child(2) { animation-delay: .2s; }
+  .mt-dots i:nth-child(3) { animation-delay: .4s; }
+}
+@media (prefers-reduced-motion: reduce) { .mt-z { opacity: .7; } }
+@keyframes mt-breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.03, .97); } }
+@keyframes mt-shadow { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(1.06); } }
+@keyframes mt-z { 0% { opacity: 0; transform: translate(0, 6px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(10px, -14px); } }
+@keyframes mt-dot { 0%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-4px); } }
 
 /* 画面に共通の小さな部品(もとはモック 14 版のホーム) */
 .bar-top h1.center { text-align: center; }
+/* 左右にはらって月を送る画面(表 MW): 縦はブラウザのスクロール、横は指に付いて動かす */
+.screen > main.swipe-month { touch-action: pan-y; }
 .iconbtn:disabled { color: var(--faint); cursor: default; }
 ul.plain { list-style: none; margin: 0; padding: 0; }
 .good { color: var(--primary); font-weight: 700; }

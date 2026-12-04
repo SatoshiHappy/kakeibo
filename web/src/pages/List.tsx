@@ -64,7 +64,7 @@ export function List() {
   )
 
   return (
-    <Screen label="一覧" tabs top={top}>
+    <Screen label="一覧" tabs top={top} swipe={nav}>
       {q.data ? (
         <ListBody data={q.data} filter={filter} onFilter={setFilter} />
       ) : q.isError ? (

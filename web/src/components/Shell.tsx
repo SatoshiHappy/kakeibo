@@ -11,6 +11,7 @@ import { tabOpensCamera } from '../lib/tray'
 import { openCamera } from '../lib/camera'
 import { Icon, type IconName } from './Icon'
 import type { MonthNav } from './useMonthParam'
+import { useMonthSwipe } from './useMonthSwipe'
 
 // 5 つ目の「設定」に、たまに使う機能と設定をしまう(基盤 §2.2。2026-11-17 ユーザーがモックの案 10 を採用。在庫は 2026-11-25 に設定へ移し、振込を置いた。在庫は 2026-12-03 に消した = ToDo で代わる)
 // 「撮る」は押すとすぐカメラを開き、撮る画面へ移る(lib/camera.ts。閉じれば撮る画面 = 下書き・手入力・写真から選ぶがある)。下書きや送れていないレシートがあれば、カメラを開かずに撮る画面へ(表 CM)
@@ -178,6 +179,41 @@ function AuthBar() {
   )
 }
 
+/** メンテナンスの小窓の絵: アプリのアイコンのがま口が、目を閉じて眠る(上に z が浮かぶ) */
+function SleepingPurse() {
+  const body = 'M44 94Q90 40 136 94C178 104 180 162 122 162H58C0 162 2 104 44 94Z'
+  const clasp = 'M44 106V94Q90 40 136 94V106'
+  return (
+    <svg className="mt-purse" viewBox="0 0 180 180" aria-hidden="true">
+      <ellipse className="mt-shadow" cx="90" cy="168" rx="52" ry="7" />
+      <g className="mt-body">
+        <path d={body} transform="translate(0 7)" fill="var(--fg)" opacity=".35" />
+        <path d={body} fill="var(--primary)" />
+        <path d={clasp} fill="none" stroke="var(--soft)" strokeWidth="11" strokeLinecap="round" strokeLinejoin="round" />
+        <path d={clasp} fill="none" stroke="var(--bg)" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="44" cy="108" r="5" fill="var(--bg)" stroke="var(--soft)" strokeWidth="3" />
+        <circle cx="136" cy="108" r="5" fill="var(--bg)" stroke="var(--soft)" strokeWidth="3" />
+        <path d="M86 67L81 58M94 67L99 58" stroke="var(--soft)" strokeWidth="5" strokeLinecap="round" />
+        <circle cx="80" cy="54" r="9" fill="var(--bg)" stroke="var(--soft)" strokeWidth="4" />
+        <circle cx="100" cy="54" r="9" fill="var(--bg)" stroke="var(--soft)" strokeWidth="4" />
+        <ellipse cx="58" cy="132" rx="10" ry="6" fill="var(--party-sky3)" opacity=".55" />
+        <ellipse cx="122" cy="132" rx="10" ry="6" fill="var(--party-sky3)" opacity=".55" />
+        <path d="M66 121Q74 128 82 121M98 121Q106 128 114 121" fill="none" stroke="var(--bg)" strokeWidth="4.5" strokeLinecap="round" />
+        <path d="M84 140Q90 144 96 140" fill="none" stroke="var(--bg)" strokeWidth="4" strokeLinecap="round" />
+      </g>
+      <text className="mt-z mt-z1" x="140" y="62">
+        z
+      </text>
+      <text className="mt-z mt-z2" x="152" y="44">
+        z
+      </text>
+      <text className="mt-z mt-z3" x="164" y="26">
+        Z
+      </text>
+    </svg>
+  )
+}
+
 /** メンテナンスの間に、抜けたかを確かめる間(表 K のメンテナンス) */
 export const MAINTENANCE_CHECK_MS = 30_000
 
@@ -221,17 +257,29 @@ function MaintenanceDialog({ open }: { open: boolean }) {
         if (api.authState() === 'maintenance' && !ref.current?.open) reopen()
       }}
     >
+      <div className="mt-sky" />
       {open && shown > 0 && (
-        <p key={shown} id={titleId} role="alert">
-          メンテナンス中
-        </p>
+        // 眠るがま口と一言(2026-12-04 利用者がモック https://claude.ai/artifact/HdXT2oxRqRQfuCj8EBG2eQ を承認)
+        <div key={shown} className="mt-box" role="alert">
+          <SleepingPurse />
+          <h1 id={titleId}>ただいまメンテナンス中</h1>
+          <p>ちょっとお休みして、手入れをしています。</p>
+          <p className="mt-sub">終わったら、自動でもとの画面にもどります。</p>
+          <span className="mt-dots" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
+        </div>
       )}
     </dialog>
   )
 }
 
 /** 1 画面の形。tabs = 下のタブを出すか(戻る画面には出さない) */
-export function Screen({ label, top, tabs, children }: { label: string; top: ReactNode; tabs: boolean; children: ReactNode }) {
+/** swipe = 月を送る画面の月(渡すと、中身を左右にはらって前後の月へ送れる = 見た目.md の表 MW) */
+export function Screen({ label, top, tabs, swipe, children }: { label: string; top: ReactNode; tabs: boolean; swipe?: MonthNav; children: ReactNode }) {
+  const swipeRef = useMonthSwipe(swipe)
   // 画面を描いた印(index.html の守り = 基盤 表 BF。印が無いまま 6 秒たつと、開き直す道を出す)
   useEffect(() => {
     document.documentElement.setAttribute('data-drawn', '')
@@ -244,7 +292,9 @@ export function Screen({ label, top, tabs, children }: { label: string; top: Rea
       <section className="screen" aria-label={label} inert={maintenance}>
         {top}
         <AuthBar />
-        <main>{children}</main>
+        <main ref={swipeRef} className={swipe ? 'swipe-month' : undefined}>
+          {children}
+        </main>
         {tabs && <TabBar />}
       </section>
     </>
