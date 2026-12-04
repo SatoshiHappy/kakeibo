@@ -125,7 +125,8 @@ export function TodoCard({ todos, members, month }: { todos: Todo[]; members: Me
   )
   const pages = todoPages(view.open)
   return (
-    <section className="card" aria-labelledby="todo-h">
+    // data-noswipe: ToDo の箱の中は、中身が空でも、はらって月を送らない(表 MW の MW6。2026-12-04 利用者)
+    <section className="card" aria-labelledby="todo-h" data-noswipe="">
       <div className="chead">
         <h2 id="todo-h">家族の ToDo</h2>
         <div className={`filters${filter ? ' on' : ''}`} role="group" aria-label="カテゴリで絞り込む">

@@ -8,7 +8,7 @@ import type { MonthNav } from './useMonthParam'
 /** はらう指を見ない所: 入力欄・小窓・横に動く入れ物の中 */
 function ignoresSwipe(target: EventTarget | null, root: HTMLElement): boolean {
   if (!(target instanceof Element)) return true
-  if (target.closest('input, select, textarea, dialog, [role="slider"]')) return true
+  if (target.closest('input, select, textarea, dialog, [role="slider"], [data-noswipe]')) return true
   for (let n: Element | null = target; n && n !== root; n = n.parentElement) {
     const x = getComputedStyle(n).overflowX
     if (x === 'auto' || x === 'scroll') return true
