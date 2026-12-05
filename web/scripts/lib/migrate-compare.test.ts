@@ -16,24 +16,30 @@ const migrated = (db: DatabaseSync) => ls.inTx(db, appliedMigrations)
 const LATER = { name: '9999_later', sql: 'CREATE TABLE later_table (id INTEGER PRIMARY KEY) STRICT;' }
 const fixture = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url).pathname, 'utf8')
 
-/** 合成の写しを開き、対象の移行の前まで当てる(在庫の欄を持つ JSON を足せるように) */
+/** 合成の写しを開き、対象の移行の前まで当てる(作成時の通知と宛先を持つ ToDo と、消した ToDo = 番号の続きが行の最大より大きい、を足す) */
 async function openBefore(): Promise<{ db: DatabaseSync; rest: MigrationFile[] }> {
   const snap = await ls.d1CopySnapshot(fixture('ledger-before-0010.sql'), 'family', NOW)
   const pending = ls.pendingMigrations(snap.head.migrations)
   const db = await ls.openSnapshot(snap, NOW)
   const at = pending.findIndex((m) => m.name === list.MIGRATIONS[0])
   ls.applyMigrations(db, pending.slice(0, at), NOW)
-  // AI の読みの商品に在庫の 2 つを持つレシート(本番の形)
-  db.prepare('UPDATE receipts SET ai_result = ? WHERE id = 3').run(
-    JSON.stringify({ storeName: '店', items: [{ name: '洗剤', baseAmount: 300, stockItemId: 1, stockQuantity: 2 }, { name: '牛乳', baseAmount: 200, stockItemId: null, stockQuantity: null }] }),
+  const add = db.prepare(
+    `INSERT INTO todos (title, category, due_on, priority, created_at, created_by, updated_at, done_at, done_by, notify_at, notified_at, memo)
+     VALUES (?, 'shop', ?, ?, ?, (SELECT min(id) FROM users), ?, ?, (CASE WHEN ? IS NULL THEN NULL ELSE (SELECT min(id) FROM users) END), ?, ?, ?)`,
   )
+  const UPDATED = '2026-12-04T00:00:00.000Z'
+  add.run('牛乳', null, 1, NOW, UPDATED, null, null, NOW, NOW, null)
+  add.run('洗剤', '2026-12-10', 0, NOW, UPDATED, UPDATED, UPDATED, '2030-01-01T00:00:00Z', null, '詰め替え')
+  add.run('消す', null, 0, NOW, NOW, null, null, null, null, null)
+  db.prepare("DELETE FROM todos WHERE title = '消す'").run()
+  db.prepare('INSERT INTO todo_recipients (todo_id, user_id) SELECT t.id, u.id FROM todos t, users u WHERE t.notify_at IS NOT NULL').run()
   return { db, rest: pending.slice(at) }
 }
 
 const withMigration = (rest: MigrationFile[], edit: (sql: string) => string) => rest.map((m) => (m.name === list.MIGRATIONS[0] ? { ...m, sql: edit(m.sql) } : m))
 
 describe('移行の前後の比べ(check:migrate)', () => {
-  it('前の残りの移行を先に当て、正しい移行は全部の確かめを通る。JSON の在庫の 2 つは外れ、ほかの欄と並びは残る', async () => {
+  it('前の残りの移行を先に当て、正しい移行は全部の確かめを通る。作成時の通知の 2 列と宛先の行は消え、番号の続きは残る', async () => {
     const snap = await ls.d1CopySnapshot(fixture('ledger-before-0010.sql'), 'family', NOW)
     const db = await ls.openSnapshot(snap, NOW)
     const result = compareMigration(db, ls.pendingMigrations(snap.head.migrations), NOW, list)
@@ -43,25 +49,43 @@ describe('移行の前後の比べ(check:migrate)', () => {
     db.close()
 
     const before = await openBefore()
-    expect(compareMigration(before.db, before.rest, NOW, list)).toMatchObject({ problems: [] })
-    const ai = before.db.prepare('SELECT ai_result FROM receipts WHERE id = 3').get()
-    assert(typeof ai?.ai_result === 'string')
-    expect(JSON.parse(ai.ai_result)).toEqual({ storeName: '店', items: [{ name: '洗剤', baseAmount: 300 }, { name: '牛乳', baseAmount: 200 }] })
+    const seq = before.db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'todos'").get()
+    const users = Number(before.db.prepare('SELECT count(*) AS n FROM users').get()?.n)
+    expect(before.db.prepare('SELECT count(*) AS n FROM todo_recipients').get()?.n).toBeGreaterThan(0)
+    const done = compareMigration(before.db, before.rest, NOW, list)
+    expect(done).toMatchObject({ problems: [] })
+    assert('lines' in done)
+    expect(done.lines).toContain(`消した記録: 作成時の通知 2 件・宛先 ${2 * users} 行`)
+    expect(before.db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'todos'").get()).toEqual(seq)
+    expect(before.db.prepare('SELECT title, memo FROM todos ORDER BY id').all()).toEqual([
+      { title: '牛乳', memo: null },
+      { title: '洗剤', memo: '詰め替え' },
+    ])
     before.db.close()
   })
 
   it.each([
-    ['商品の外部キーの ON DELETE CASCADE を落とす', (s: string) => s.replace('REFERENCES entries(id, kind) ON DELETE CASCADE', 'REFERENCES entries(id, kind)'), 'items の定義'],
-    ['税率の CHECK を落とす', (s: string) => s.replace('CHECK (tax_rate IS NULL OR tax_rate IN (0, 8, 10))', ''), 'items の定義'],
-    ['索引を降順にする', (s: string) => s.replace('ON items(category_id)', 'ON items(category_id DESC)'), 'items の定義'],
-    ['複合の外部キーを列ごとに割る', (s: string) => s.replace(',\n  FOREIGN KEY (entry_id, entry_kind) REFERENCES entries(id, kind) ON DELETE CASCADE', '').replace('entry_id INTEGER NOT NULL,', 'entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,'), 'items の定義'],
-    ['JSON からほかの欄も外す', (s: string) => s.replaceAll("'$.stockItemId', '$.stockQuantity'", "'$.stockItemId', '$.stockQuantity', '$.name'"), 'receipts(ai_result'],
-    ['商品の額を写し間違える', (s: string) => s.replace('base_amount, amount FROM items', 'base_amount, base_amount FROM items'), 'items(残す列)'],
+    ['やることの長さの CHECK を落とす', (s: string) => s.replace(' CHECK (length(title) BETWEEN 1 AND 100)', ''), 'todos の定義'],
+    ['完了の時刻と人の CHECK を落とす', (s: string) => s.replace(',\n  CHECK ((done_at IS NULL) = (done_by IS NULL))', ''), 'todos の定義'],
+    ['完了の索引を作り忘れる', (s: string) => s.replace('CREATE INDEX todos_done ON todos (done_at);', ''), 'todos の定義'],
+    ['宛先の ON DELETE CASCADE を落とす', (s: string) => s.replace('REFERENCES todos(id) ON DELETE CASCADE', 'REFERENCES todos(id)'), 'todo_recipients の定義'],
+    ['番号の続きを写し忘れる', (s: string) => s.replace(/UPDATE sqlite_sequence SET seq = max[^;]*;/, ''), 'sqlite_sequence'],
+    ['更新の時刻を写し間違える', (s: string) => s.replace('created_by, updated_at, done_at, done_by, memo FROM todos', 'created_by, created_at, done_at, done_by, memo FROM todos'), 'todos(残す列)'],
   ])('壊した移行は落ちる: %s', async (_, edit, name) => {
     const { db, rest } = await openBefore()
     const result = compareMigration(db, withMigration(rest, edit), NOW, list)
     assert('problems' in result)
     expect(result.problems.some((p) => p.startsWith(name))).toBe(true)
+    db.close()
+  })
+
+  it('壊した移行は落ちる: 一度も足していない世帯に番号の続きの行を作る', async () => {
+    const snap = await ls.d1CopySnapshot(fixture('ledger-before-0010.sql'), 'family', NOW)
+    const db = await ls.openSnapshot(snap, NOW)
+    const broken = withMigration(ls.pendingMigrations(snap.head.migrations), (s) => s.replace(/DELETE FROM sqlite_sequence[^;]*;/, ''))
+    const result = compareMigration(db, broken, NOW, list)
+    assert('problems' in result)
+    expect(result.problems.some((p) => p.startsWith('sqlite_sequence'))).toBe(true)
     db.close()
   })
 

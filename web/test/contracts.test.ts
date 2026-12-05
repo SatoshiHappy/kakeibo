@@ -107,7 +107,7 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
   })
 
   it('家族の ToDo と開いている画面への知らせ', async () => {
-    const { id } = await sendJson<{ id: number }>('POST', '/api/todos', { title: '牛乳', category: 'shop', dueOn: null, priority: false, memo: null, notify: null })
+    const { id } = await sendJson<{ id: number }>('POST', '/api/todos', { title: '牛乳', category: 'shop', dueOn: null, priority: false, memo: null, notifyTo: [] })
     await send('PATCH', `/api/todos/${id}`, { title: '牛乳 2 本', category: 'shop', dueOn: '2026-12-10', priority: true, memo: null })
     await send('PUT', `/api/todos/${id}/done`, { done: true })
     await send('DELETE', `/api/todos/${id}`)

@@ -125,10 +125,10 @@ test('ToDo を足す(カテゴリ・優先)→ 優先は上に出る → 完了�
   // 押した時点で一覧へ戻す(前の保存の読み直しと重なると一度ちらつくので、状態は最後の形で確かめる)
   await done.getByRole('checkbox').click()
   await expect(card.locator('.dashlist:not(.donelist) li').filter({ hasText: title })).toBeVisible()
-  // 直す(通知は出さない)
+  // 直す(完了したら知らせる人は出さない = 足すときだけ)
   await card.getByRole('button', { name: `${title}を直す` }).click()
   const edit = page.getByRole('dialog', { name: 'ToDo を直す' })
-  await expect(edit.getByRole('switch', { name: '通知する' })).toHaveCount(0)
+  await expect(edit.getByRole('switch', { name: '完了時に通知' })).toHaveCount(0)
   await edit.getByLabel('やること').fill(`${title} 直した`)
   await edit.getByRole('button', { name: '保存' }).click()
   await expect(card.getByRole('button', { name: `${title} 直したを直す` })).toBeVisible()
@@ -231,14 +231,14 @@ test('足した直後で保存の返事が来るまでの行は、完了にも�
 
 /** 決まった ToDo の応答(絞り込み・ページ・写真の比べ) */
 const FIXED_TODOS: HomeResponse['todos'] = [
-  { id: 1, title: '保険の書類を出す', category: 'paper', dueOn: '2026-12-02', priority: false, memo: null, createdAt: '2026-11-28T01:00:00Z', doneAt: null, notify: null },
-  { id: 2, title: '年賀状の住所を集める', category: 'paper', dueOn: '2026-12-15', priority: false, memo: null, createdAt: '2026-12-01T01:00:00Z', doneAt: null, notify: { to: [1, 2], at: '2026-12-13T11:00:00Z', sent: false } },
-  { id: 7, title: '車の点検を予約する', category: 'out', dueOn: '2026-12-15', priority: true, memo: null, createdAt: '2026-12-02T01:00:00Z', doneAt: null, notify: null },
-  { id: 6, title: '牛乳も買ってきて', category: 'shop', dueOn: null, priority: true, memo: null, createdAt: '2026-12-03T01:00:00Z', doneAt: null, notify: { to: [1], at: '2026-12-03T01:00:00Z', sent: true } },
-  { id: 3, title: 'エアコンのフィルターを掃除する', category: 'chore', dueOn: null, priority: false, memo: null, createdAt: '2026-11-20T01:00:00Z', doneAt: null, notify: null },
-  { id: 8, title: '電気代の明細を見る', category: 'paper', dueOn: '2026-12-20', priority: false, memo: null, createdAt: '2026-12-02T02:00:00Z', doneAt: null, notify: null },
-  { id: 9, title: '加湿器のフィルターを買う', category: 'shop', dueOn: null, priority: false, memo: null, createdAt: '2026-12-01T02:00:00Z', doneAt: null, notify: null },
-  { id: 4, title: 'ゴミの日のカレンダーを貼る', category: 'chore', dueOn: null, priority: false, memo: null, createdAt: '2026-11-15T01:00:00Z', doneAt: '2026-12-03T00:00:00Z', notify: null },
+  { id: 1, title: '保険の書類を出す', category: 'paper', dueOn: '2026-12-02', priority: false, memo: null, createdAt: '2026-11-28T01:00:00Z', doneAt: null, notifyTo: [] },
+  { id: 2, title: '年賀状の住所を集める', category: 'paper', dueOn: '2026-12-15', priority: false, memo: null, createdAt: '2026-12-01T01:00:00Z', doneAt: null, notifyTo: [1, 2] },
+  { id: 7, title: '車の点検を予約する', category: 'out', dueOn: '2026-12-15', priority: true, memo: null, createdAt: '2026-12-02T01:00:00Z', doneAt: null, notifyTo: [] },
+  { id: 6, title: '牛乳も買ってきて', category: 'shop', dueOn: null, priority: true, memo: null, createdAt: '2026-12-03T01:00:00Z', doneAt: null, notifyTo: [1] },
+  { id: 3, title: 'エアコンのフィルターを掃除する', category: 'chore', dueOn: null, priority: false, memo: null, createdAt: '2026-11-20T01:00:00Z', doneAt: null, notifyTo: [] },
+  { id: 8, title: '電気代の明細を見る', category: 'paper', dueOn: '2026-12-20', priority: false, memo: null, createdAt: '2026-12-02T02:00:00Z', doneAt: null, notifyTo: [] },
+  { id: 9, title: '加湿器のフィルターを買う', category: 'shop', dueOn: null, priority: false, memo: null, createdAt: '2026-12-01T02:00:00Z', doneAt: null, notifyTo: [] },
+  { id: 4, title: 'ゴミの日のカレンダーを貼る', category: 'chore', dueOn: null, priority: false, memo: null, createdAt: '2026-11-15T01:00:00Z', doneAt: '2026-12-03T00:00:00Z', notifyTo: [] },
 ]
 const FIXED_MEMBERS: HomeResponse['members'] = [
   { id: 1, name: '夫', isMe: false, canNotify: true },
@@ -266,9 +266,40 @@ test('表 TO・表 TP: 優先 → 期限 → 足した順に並び、6 件以上
   await expect(pages).toHaveCount(2)
   await expect(pages.nth(0).locator('.ttext')).toHaveText(['車の点検を予約する', '牛乳も買ってきて', '保険の書類を出す', '年賀状の住所を集める', '電気代の明細を見る'])
   await expect(pages.nth(1).locator('.ttext')).toHaveText(['エアコンのフィルターを掃除する', '加湿器のフィルターを買う'])
-  await expect(card.getByText('夫に送りました')).toBeVisible()
-  await expect(card.getByText('夫・妻に12/13(日) 20:00')).toBeVisible()
+  await expect(card.getByText('完了時に夫に通知')).toBeVisible()
+  await expect(card.getByText('完了時に夫・妻に通知')).toBeVisible()
   await expect(card.locator('.due.over')).toHaveText('12/2(水)')
+})
+
+test('完了時に通知: 足すときだけ選べ、既定は自分(受け取れる人だけ)。選んだ人を口に送る', async ({ page }) => {
+  await fixedTodos(page)
+  let sent: unknown = null
+  await page.route('**/api/todos', async (route) => {
+    sent = route.request().postDataJSON()
+    await route.fulfill({ status: 201, json: { id: 100 } })
+  })
+  await page.goto('/')
+  const card = todoCard(page)
+  await card.getByRole('button', { name: 'ToDo を追加' }).click()
+  const sheet = page.getByRole('dialog', { name: 'ToDo を追加する' })
+  await sheet.getByLabel('やること').fill('洗剤')
+  await expect(sheet.getByRole('checkbox', { name: /妻/ })).toHaveCount(0) // 知らせないときは選ぶ所を出さない
+  await sheet.getByRole('switch', { name: '完了時に通知' }).check()
+  await expect(sheet.getByRole('checkbox', { name: '妻(自分)' })).toBeChecked()
+  await expect(sheet.getByRole('checkbox', { name: '夫' })).not.toBeChecked()
+  await sheet.getByRole('checkbox', { name: '夫' }).check()
+  await sheet.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(sheet).toBeHidden()
+  await expect.poll(() => sent).toMatchObject({ title: '洗剤', notifyTo: [1, 2] })
+})
+
+test('設定の画面に「通知を受け取る」の行がある(この iPhone の通知の受け取り。受け取れない端末では押せず、わけを出す)', async ({ page }) => {
+  await page.goto('/settings')
+  const sw = page.getByRole('switch', { name: '通知を受け取る' })
+  await expect(sw).toBeVisible()
+  // 端末の状態を読むまでは押せない。読んだ後は、押せるか、押せないわけが出る
+  const note = page.getByText('通知は、ホーム画面に追加したアプリで使えます。')
+  await expect(async () => expect((await sw.isEnabled()) || (await note.isVisible())).toBe(true)).toPass()
 })
 
 test('ToDo のページの並びは焦点が戻っても枠を出さない(中の行が自分の印を出す。iPhone の Safari は触れた並びに焦点を置き、小窓が閉じると戻る)', async ({ page }) => {
@@ -313,7 +344,7 @@ test('ほかの家族が足した ToDo は、開いている画面に読み込�
   await expect(todoCard(page)).toBeVisible()
   // つながるのを待つ(知らせが来る前に足すと、見えたときの読み直しまで出ない)
   await page.waitForTimeout(1500)
-  const res = await request.post('/api/todos', { headers: ORIGIN, data: { title, category: 'shop', dueOn: null, priority: true, notify: null } })
+  const res = await request.post('/api/todos', { headers: ORIGIN, data: { title, category: 'shop', dueOn: null, priority: true, notifyTo: [] } })
   expect(res.status()).toBe(201)
   const { id } = (await res.json()) as { id: number }
   await expect(todoCard(page).getByText(title)).toBeVisible({ timeout: 10_000 })
@@ -347,7 +378,7 @@ test('知らせの WebSocket が切れてつなぎ直したら読み直す(切�
   const before = connections
   // 足した知らせを落とす(切れている間に足したのと同じ)→ 画面の側を切る → つなぎ直したら読み直して出る
   drop = true
-  const res = await request.post('/api/todos', { headers: ORIGIN, data: { title, category: 'shop', dueOn: null, priority: true, notify: null } })
+  const res = await request.post('/api/todos', { headers: ORIGIN, data: { title, category: 'shop', dueOn: null, priority: true, notifyTo: [] } })
   expect(res.status()).toBe(201)
   const { id } = (await res.json()) as { id: number }
   await expect(todoCard(page).getByText(title)).toHaveCount(0)

@@ -1,17 +1,15 @@
-// 通知の送り方(§1.16。送った応答の扱い・書いてから送る)と、購読の口(基盤 §7)。送る判定は ToDo の通知(表 TT = test/todos.test.ts)。
-// 在庫の通知は 2026-12-03 に在庫の機能と一緒に消した(ToDo で代わる)ので、送り方の確かめは ToDo の通知で行う
+// 通知の送り方(§1.16。送った応答の扱い)と、購読の口(基盤 §7)。送る判定は ToDo の完了の通知(表 TT = test/todos.test.ts)。
+// 在庫の通知は 2026-12-03 に在庫の機能と一緒に消した(ToDo で代わる)ので、送り方の確かめは ToDo の完了の通知で行う
 import { env } from 'cloudflare:workers'
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest'
-import { deliverTodoNotices } from '../worker/notify'
+import { sendTodoDoneNotice } from '../worker/notify'
 import { must } from '../shared/must'
 import type { Bindings } from '../worker/types'
 import type { Res } from '../shared/contracts'
-import { accessToken, atTime, request, serveTestCerts } from './helpers'
+import { accessToken, request, serveTestCerts } from './helpers'
 import { addUser, clearTables, withHouseholdDb, pushSubscriptions } from './db'
 import { pushClientKeys, TEST_VAPID } from './push'
 
-const ADDED = '2026-12-03T01:00:00Z'
-const NOW = new Date('2026-12-03T01:00:01Z')
 let token: string
 let me: number
 const json = (method: string, body: unknown) => ({
@@ -27,19 +25,17 @@ async function subscribe(endpoint: string) {
   expect(res.status).toBe(200)
 }
 
-/** 自分に今すぐ通知する ToDo を 1 つ足す(送るのは deliverTodoNotices。足した時刻の証明で呼ぶ) */
-async function todoToMe() {
-  const res = await atTime(ADDED, async () => {
-    token = await accessToken()
-    return request('/api/todos', json('POST', { title: '牛乳', category: 'shop', dueOn: null, priority: false, memo: null, notify: { to: [me], at: null } }))
-  })
-  token = await accessToken()
+/**
+ * 完了したら自分に知らせる ToDo を 1 つ足し、ほかの家族(bob)が完了にする(送るのは sendTodoDoneNotice。口の中の DO は鍵が無いので送らずに記録だけする)
+ */
+async function doneTodoForMe() {
+  const res = await request('/api/todos', json('POST', { title: '牛乳', category: 'shop', dueOn: null, priority: false, memo: null, notifyTo: [me] }))
   expect(res.status).toBe(201)
-  return (await res.json<{ id: number }>()).id
-}
-const sentOf = async (id: number) => {
-  const home = await (await request('/api/home?month=2026-12', json('GET', undefined))).json<Res<'GET /api/home'>>()
-  return home.todos.find((t) => t.id === id)?.notify?.sent
+  const { id } = await res.json<{ id: number }>()
+  const bob = await accessToken({ email: 'bob@example.com' })
+  const done = await request(`/api/todos/${id}/done`, { method: 'PUT', headers: { 'cf-access-jwt-assertion': bob, 'content-type': 'application/json' }, body: JSON.stringify({ done: true }) })
+  expect(done.status).toBe(200)
+  return id
 }
 
 /** 通知の口を差し替える。送り先ごとに返す状態コード(関数なら投げる)。ほかの通信(ログインの証明の鍵)は前の差し替えに渡す */
@@ -61,6 +57,8 @@ afterEach(() => vi.restoreAllMocks())
 beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com')
+  await addUser('bob@example.com')
+  vi.spyOn(console, 'error').mockImplementation(() => {})
   token = await accessToken()
   await clearTables('todo_recipients', 'todos', 'push_subscriptions')
   const members = (await (await request('/api/home?month=2026-12', json('GET', undefined))).json<Res<'GET /api/home'>>()).members
@@ -72,9 +70,9 @@ beforeEach(async () => {
 describe('送った応答の扱い', () => {
   it('Web Push は aes128gcm で暗号化し、VAPID の証明と TTL 1 日を付けて送る(基盤 §7)', async () => {
     await subscribe('https://push.example/ok')
-    await todoToMe()
+    const id = await doneTodoForMe()
     const calls = pushService({})
-    expect(await withHouseholdDb((db) => deliverTodoNotices(vapidEnv, db, NOW))).toMatchObject({ sent: 1 })
+    expect(await withHouseholdDb((db) => sendTodoDoneNotice(vapidEnv, db, id))).toEqual({ sent: 1, removed: 0, failed: 0 })
     expect(calls.map((c) => c.url)).toEqual(['https://push.example/ok'])
     const init = calls[0]?.init
     assert(init?.headers)
@@ -85,8 +83,7 @@ describe('送った応答の扱い', () => {
   })
   it('404・410 は購読を消す。ほかの失敗と通信の失敗は記録だけで残す', async () => {
     for (const name of ['ok', 'gone404', 'gone410', 'err500', 'throw']) await subscribe(`https://push.example/${name}`)
-    await todoToMe()
-    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const id = await doneTodoForMe()
     pushService({
       'https://push.example/gone404': 404,
       'https://push.example/gone410': 410,
@@ -95,17 +92,19 @@ describe('送った応答の扱い', () => {
         throw new TypeError('network')
       },
     })
-    expect(await withHouseholdDb((db) => deliverTodoNotices(vapidEnv, db, NOW))).toMatchObject({ sent: 1, removed: 2, failed: 2 })
+    expect(await withHouseholdDb((db) => sendTodoDoneNotice(vapidEnv, db, id))).toEqual({ sent: 1, removed: 2, failed: 2 })
     expect((await pushSubscriptions()).map((r) => r.endpoint)).toEqual(['https://push.example/ok', 'https://push.example/err500', 'https://push.example/throw'])
   })
-  it('VAPID の鍵が無ければ送った印を書かずに止める(書くと二度と送らない)', async () => {
-    const id = await todoToMe()
-    await expect(withHouseholdDb((db) => deliverTodoNotices({ ...vapidEnv, VAPID_PRIVATE_KEY: undefined }, db, NOW))).rejects.toThrow('vapid_not_configured')
-    expect(await sentOf(id)).toBe(false)
+  it('送る先があるのに VAPID の鍵が無ければ投げる(DO が記録する)。送る先が無ければ鍵を見ない', async () => {
+    const noKey = { ...vapidEnv, VAPID_PRIVATE_KEY: undefined }
+    const id = await doneTodoForMe()
+    expect(await withHouseholdDb((db) => sendTodoDoneNotice(noKey, db, id))).toEqual({ sent: 0, removed: 0, failed: 0 })
+    await subscribe('https://push.example/ok')
+    await expect(withHouseholdDb((db) => sendTodoDoneNotice(noKey, db, id))).rejects.toThrow('vapid_not_configured')
   })
-  it('R3 送るのを待つ間に 2 回目の判定と購読の取り消しが入っても 2 通にならず、購読をやめた宛先を消す後の tx は失敗しない', async () => {
+  it('R3 送るのを待つ間に購読の取り消しが入っても、購読をやめた宛先を消す後の tx は失敗しない', async () => {
     await subscribe('https://push.example/slow')
-    await todoToMe()
+    const id = await doneTodoForMe()
     let release = () => {}
     const gate = new Promise<void>((r) => (release = r))
     let sending = () => {}
@@ -120,9 +119,8 @@ describe('送った応答の扱い', () => {
       await gate
       return new Response(null, { status: 410 })
     })
-    const first = withHouseholdDb((db) => deliverTodoNotices(vapidEnv, db, NOW))
+    const first = withHouseholdDb((db) => sendTodoDoneNotice(vapidEnv, db, id))
     await started
-    expect(await withHouseholdDb((db) => deliverTodoNotices(vapidEnv, db, NOW))).toMatchObject({ notified: [], sent: 0 })
     expect((await request('/api/push/subscriptions', json('DELETE', { endpoint: 'https://push.example/slow' }))).status).toBe(204)
     release()
     expect(await first).toMatchObject({ removed: 1 })

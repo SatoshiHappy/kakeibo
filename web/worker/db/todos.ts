@@ -6,14 +6,14 @@ import { TODO_CATEGORIES } from '../../shared/todos'
 
 type TodoFields = { title: string; category: string; dueOn: string | null; priority: boolean; memo: string | null }
 
-/** ToDo を足す。notifyAt = 通知する時刻(しないなら null。送るのは後の判定 = notify.ts の deliverTodoNotices) */
+/** ToDo を足す(完了したら知らせる人は todo_recipients に入れる) */
 export const insertTodo = write(
-  `INSERT INTO todos (title, category, due_on, priority, memo, created_at, created_by, updated_at, notify_at)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  (f: TodoFields, userId: number, now: string, notifyAt: string | null) => [f.title, f.category, f.dueOn, f.priority ? 1 : 0, f.memo, now, userId, now, notifyAt],
+  `INSERT INTO todos (title, category, due_on, priority, memo, created_at, created_by, updated_at)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  (f: TodoFields, userId: number, now: string) => [f.title, f.category, f.dueOn, f.priority ? 1 : 0, f.memo, now, userId, now],
 )
 
-/** やること・カテゴリ・期限・優先・詳細を直す(通知は変えない = 通知は足すときだけ) */
+/** やること・カテゴリ・期限・優先・詳細を直す(完了したら知らせる人は変えない = 足すときだけ) */
 export const updateTodo = write('UPDATE todos SET title = ?, category = ?, due_on = ?, priority = ?, memo = ?, updated_at = ? WHERE id = ?', (id: number, f: TodoFields, now: string) => [
   f.title,
   f.category,
@@ -23,6 +23,9 @@ export const updateTodo = write('UPDATE todos SET title = ?, category = ?, due_o
   now,
   id,
 ])
+
+/** 完了か(無い ToDo は行が無い。完了の口が、まだ → 完了になったかを決める = 表 TT) */
+export const todoDoneAt = read('SELECT done_at FROM todos WHERE id = ?', z.strictObject({ done_at: textOrNull }), (id: number) => [id])
 
 /** 完了にする・戻す。既に完了なら最初の完了の時刻と人を残す(同じ操作が 2 回来ても 24 時間の数え始めを動かさない) */
 export const setTodoDone = write(
@@ -39,7 +42,7 @@ export const deleteTodo = write('DELETE FROM todos WHERE id = ?', (id: number) =
 
 /** 画面に出す ToDo(まだのものと、完了が cutoff より後のもの = 表 TF の TF3 を除く) */
 export const shownTodos = read(
-  `SELECT id, title, category, due_on, priority, memo, created_at, done_at, notify_at, notified_at FROM todos
+  `SELECT id, title, category, due_on, priority, memo, created_at, done_at FROM todos
    WHERE done_at IS NULL OR done_at > ? ORDER BY id`,
   z.strictObject({
     id: int,
@@ -50,29 +53,6 @@ export const shownTodos = read(
     memo: textOrNull,
     created_at: text,
     done_at: textOrNull,
-    notify_at: textOrNull,
-    notified_at: textOrNull,
   }),
   (doneCutoff: string) => [doneCutoff],
 )
-
-/** 時刻が来たのにまだ判定していない通知(完了したものも返す = 送らずに通知を取り消す。表 TT の TT4) */
-export const dueTodoNotices = read(
-  'SELECT id, title, created_by, done_at FROM todos WHERE notified_at IS NULL AND notify_at <= ? ORDER BY notify_at, id',
-  z.strictObject({ id: int, title: text, created_by: int, done_at: textOrNull }),
-  (now: string) => [now],
-)
-
-/** 送った印(表 TT の TT3) */
-export const markTodosNotified = write('UPDATE todos SET notified_at = ? WHERE id IN (SELECT value FROM json_each(?)) AND notified_at IS NULL', (ids: number[], now: string) => [
-  now,
-  JSON.stringify(ids),
-])
-
-/** 時刻に完了していた ToDo の通知を取り消す(表 TT の TT4。時刻を消す = 通知しない ToDo になる。宛先は todo_recipients の側で消す) */
-export const cancelTodoNotices = write('UPDATE todos SET notify_at = NULL WHERE id IN (SELECT value FROM json_each(?)) AND notified_at IS NULL', (ids: number[]) => [
-  JSON.stringify(ids),
-])
-
-/** まだ判定していない通知の一番早い時刻(無ければ null。Alarm を掛け直す) */
-export const nextTodoNoticeAt = read('SELECT min(notify_at) AS at FROM todos WHERE notified_at IS NULL', z.strictObject({ at: textOrNull }))

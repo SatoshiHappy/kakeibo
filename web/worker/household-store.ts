@@ -14,14 +14,10 @@ import { z } from 'zod'
 import { buildApi } from './app'
 import { opsEntry, storeEntry } from './auth'
 import { STORE_USER_HEADER } from './http/via'
-import { deliverTodoNotices } from './notify'
-import { transactOk } from './db/run'
-import { nextTodoNoticeAt } from './db/todos'
+import { sendTodoDoneNotice } from './notify'
 import { runRecurring } from './recurring'
 import { TODO_LIVE_MESSAGE } from '../shared/todos'
 
-/** ToDo の通知を送れなかった(鍵が無い・投げた)か凍結の間だったときに、次に見るまでの間(ミリ秒)。過ぎた時刻に掛けて投げ続けない */
-const TODO_ALARM_RETRY_MS = 15 * 60 * 1000
 /** 開いている画面の WebSocket を、つないでから知らせを送り続ける長さ(ミリ秒)。過ぎたものは知らせの時に閉じ、画面がつなぎ直す(入口でログインと家族かを確かめ直す) */
 export const LIVE_MAX_MS = 60 * 60 * 1000
 /** WebSocket に持たせる値(休止から起きても残る) */
@@ -116,7 +112,7 @@ export class HouseholdStore extends DurableObject<Bindings> {
 
   /** DO の中のアプリ(使う時に 1 回だけ作る。凍結は一覧の名前の DO だけ = 規則 F: 予行・戻し先は凍結の間も走る。一覧の名前でも Worker と runOp が先に止める) */
   get #api() {
-    return (this.#apiApp ??= buildApi(storeEntry(this.#db), { frozen: this.#frozen, live: () => this.#acceptLive(), afterTodosWrite: (created) => this.#afterTodosWrite(created) }))
+    return (this.#apiApp ??= buildApi(storeEntry(this.#db), { frozen: this.#frozen, live: () => this.#acceptLive(), afterTodosWrite: (doneId) => this.#afterTodosWrite(doneId) }))
   }
   get #opsApi() {
     return (this.#opsApiApp ??= buildApi(opsEntry(this.#db), { frozen: this.#frozen, ops: true }))
@@ -279,54 +275,22 @@ export class HouseholdStore extends DurableObject<Bindings> {
   }
 
   /**
-   * ToDo を書いた後(要求.md「家族の ToDo」): 足したなら時刻の来た通知を送り(今すぐの通知もこの道)、Alarm を次の時刻に掛け直す。開いている画面へ知らせる。
-   * 送れなくても書いた ToDo は確定している(応答は変えない)ので、誤りは記録して進む(Alarm が次に拾う)
+   * ToDo を書いた後(要求.md「家族の ToDo」): まだ → 完了になった ToDo(doneId)の完了の通知を送り、開いている画面へ知らせる。
+   * 送れなくても書いた ToDo は確定している(応答は変えない)ので、誤りは記録して進む(送り直さない = 表 TT の代償)
    */
-  async #afterTodosWrite(created: boolean) {
-    if (created) {
+  async #afterTodosWrite(doneId: number | null) {
+    if (doneId !== null) {
       try {
-        await this.#setTodoAlarm((await deliverTodoNotices(this.env, this.#db, new Date())).next)
+        await sendTodoDoneNotice(this.env, this.#db, doneId)
       } catch (e) {
-        // 送れなくても、間をおいて Alarm がやり直す(送った印は書いていない)
-        await this.#retryTodoAlarm(e)
+        console.error('todo_notice_failed', this.#name, messageOf(e))
       }
     }
     this.#broadcast()
   }
 
-  /** 送れなかった(鍵が無い・DO が起きられない・投げた)ときに記録し、TODO_ALARM_RETRY_MS 後に Alarm を掛ける。掛けるのに失敗しても投げない(書いた ToDo の応答を 500 にしない) */
-  async #retryTodoAlarm(e: unknown) {
-    console.error('todo_notice_failed', this.#name, messageOf(e))
-    try {
-      await this.ctx.storage.setAlarm(Date.now() + TODO_ALARM_RETRY_MS)
-    } catch (e2) {
-      console.error('todo_alarm_retry_failed', this.#name, messageOf(e2))
-    }
-  }
-
-  /** ToDo の通知の Alarm(この DO の Alarm は ToDo の通知だけに使う)。まだの通知が無ければ外す。時刻が過ぎていればすぐ走る */
-  async #setTodoAlarm(next: string | null) {
-    if (next === null) await this.ctx.storage.deleteAlarm()
-    else await this.ctx.storage.setAlarm(Date.parse(next))
-  }
-
-  /** 時刻の来た ToDo の通知を送る(Alarm)。凍結の間と送れなかったときは、間をおいて見直す(投げて Cloudflare のやり直しに任せると、回数が尽きたら Alarm が無くなる) */
-  async alarm(): Promise<void> {
-    let run
-    try {
-      await this.#ready()
-      if (writesFrozen(this.env) && isListedStore(this.#name)) {
-        await this.ctx.storage.setAlarm(Date.now() + TODO_ALARM_RETRY_MS)
-        return
-      }
-      run = await deliverTodoNotices(this.env, this.#db, new Date())
-      await this.#setTodoAlarm(run.next)
-    } catch (e) {
-      await this.#retryTodoAlarm(e)
-      return
-    }
-    if (run.notified.length + run.skipped.length > 0) this.#broadcast()
-  }
+  /** 前の版が掛けた Alarm(作成時の ToDo の通知。2026-12-05 に外した)を受けて何もしない(受ける関数が無いと、Cloudflare がやり直しを続けて誤りを残す) */
+  async alarm(): Promise<void> {}
 
   /** 開いている画面の WebSocket を受ける(休止つき = つないだまま休止でき、休止の間は時間の課金が無い)。入口(利用者の確かめ)はアプリの GET /api/live が先に通す */
   #acceptLive(): Response {
@@ -392,8 +356,6 @@ export class HouseholdStore extends DurableObject<Bindings> {
       console.error('store_boot_failed', this.#name, outcome.error)
       throw outcome.error
     }
-    // ToDo の通知の Alarm を掛け直す(取り込み・移行の後。Alarm は DO と一緒に残るが、取り込んだ記録の通知にはまだ掛かっていない)
-    await this.#setTodoAlarm(transactOk(this.#db, (t) => t.first(nextTodoNoticeAt()))?.at ?? null)
   }
 
   async #boot() {

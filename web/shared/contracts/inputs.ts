@@ -5,7 +5,7 @@ import { BALANCE_MAX } from '../account'
 import { z } from 'zod'
 import { isRealDate } from '../dates'
 import { KIND_CODES, KIND_RULES } from '../kinds'
-import { adjustmentKind, clientRequestId, isoTime, taxRate } from './common'
+import { adjustmentKind, clientRequestId, taxRate } from './common'
 import { TODO_CATEGORIES, TODO_MEMO_MAX, TODO_RECIPIENTS_MAX, TODO_TITLE_MAX } from '../todos'
 
 export const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).describe('YYYY-MM')
@@ -175,13 +175,11 @@ const todoFields = {
     .transform((v) => (v === '' || v === undefined ? null : v))
     .describe('詳細(無ければ null)'),
 }
-/** 通知する時刻(UTC の ISO 8601。秒まで)。過去なら足したときに送る */
-const notifyAt = isoTime.refine((v) => !Number.isNaN(Date.parse(v)), { message: '本当にある時刻' })
 export const createTodoBody = z.strictObject({
   ...todoFields,
-  // 通知しないなら null。to = 宛先の利用者の id(1 人以上)、at = 日時を決めた通知の時刻(今すぐなら null)
-  notify: z.strictObject({ to: z.array(z.number().int()).min(1).max(TODO_RECIPIENTS_MAX), at: notifyAt.nullable() }).nullable(),
+  // 完了したら知らせる人(利用者の id。空 = 知らせない。省いてもよい = 空)。完了にした本人には送らない
+  notifyTo: z.array(z.number().int()).max(TODO_RECIPIENTS_MAX).default([]).describe('完了したら知らせる人の利用者の id(無ければ空)'),
 })
-/** 直す(通知は変えない = 通知は足すときだけ) */
+/** 直す(完了したら知らせる人は変えない = 足すときだけ) */
 export const updateTodoBody = z.strictObject(todoFields)
 export const todoDoneBody = z.strictObject({ done: z.boolean() })

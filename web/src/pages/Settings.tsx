@@ -1,9 +1,69 @@
 // 設定(下のタブの 5 つ目。基盤 §2.2: たまに使う機能と設定をしまう。2026-11-17 ユーザーが上の帯の案 10 を採用)
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { Icon } from '../components/Icon'
 import { Screen, TopBar } from '../components/Shell'
-import { useBadgeCounts } from '../lib/home'
+import { refetchHome, useBadgeCounts } from '../lib/home'
+import { pushState, turnOffPush, turnOnPush, type PushState } from '../lib/push'
 import { useApiQuery } from '../lib/query'
+
+/** 通知の行の下に出す説明(受け取れない・止められているとき。受け取っている・いないときは出さない) */
+const PUSH_NOTES: Partial<Record<PushState, string>> = {
+  unsupported: '通知は、ホーム画面に追加したアプリで使えます。',
+  denied: '通知が止められています。iPhone の設定アプリの「通知」で許可してください。',
+}
+
+/**
+ * この iPhone で ToDo の完了の通知を受け取る(2026-12-05 利用者の回答「設定の画面に行を足す」。前は ToDo の追加シートの中にあった)。
+ * 購読は押したときだけ作る(iOS の決まり = lib/push.ts)。受け取れるかはホームの家族の印(canNotify)にも出るので、変えたらホームを読み直す
+ */
+function PushRow() {
+  const [state, setState] = useState<PushState | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    pushState()
+      .then((s) => live && setState(s))
+      .catch((e: unknown) => {
+        console.error('push_state_failed', e)
+        if (live) setState('off')
+      })
+    return () => {
+      live = false
+    }
+  }, [])
+  const change = async (on: boolean) => {
+    setBusy(true)
+    setError(null)
+    try {
+      setState(on ? await turnOnPush() : await turnOffPush())
+      await refetchHome()
+    } catch (e) {
+      console.error(on ? 'push_enable_failed' : 'push_disable_failed', e)
+      setError(on ? '通知を受け取れるようにできませんでした。通信のある所でもう一度押してください。' : '通知を止められませんでした。通信のある所でもう一度押してください。')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const note = error ?? (state && PUSH_NOTES[state])
+  return (
+    <>
+      <label className="lrow switch-row">
+        <span className="mi">
+          <Icon name="bell" />
+          通知を受け取る
+        </span>
+        <input type="checkbox" role="switch" checked={state === 'on'} disabled={state === null || state === 'unsupported' || busy} onChange={(e) => void change(e.currentTarget.checked)} />
+      </label>
+      {note && (
+        <p className="lnote" role={error ? 'alert' : undefined}>
+          {note}
+        </p>
+      )}
+    </>
+  )
+}
 
 export function Settings() {
   const me = useApiQuery('GET /api/me', {})
@@ -60,6 +120,7 @@ export function Settings() {
             <span className="mi">ログイン中</span>
             <span className="sub">{me.data?.displayName ?? ''}</span>
           </div>
+          <PushRow />
         </section>
       </div>
     </Screen>

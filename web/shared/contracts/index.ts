@@ -52,7 +52,7 @@ const empty = { kind: 'empty' } as const
 const contributionAdvance = z.strictObject({ expenseId: int, occurredOn: isoDate, storeName: z.string(), amount: int })
 // 特別費の上乗せ 1 件(表 TX。amount = 支出の特別費の額・share = その人の分)
 const contributionExtra = z.strictObject({ expenseId: int, occurredOn: isoDate, storeName: z.string(), amount: int, share: int })
-/** 家族の ToDo の 1 件(要求.md「家族の ToDo」)。notify = 通知の宛先・時刻・送ったか(通知しないなら null) */
+/** 家族の ToDo の 1 件(要求.md「家族の ToDo」)。notifyTo = 完了したら知らせる人の id(家族の順。知らせないなら空) */
 const todoRow = z.strictObject({
   id: int,
   title: z.string(),
@@ -62,9 +62,9 @@ const todoRow = z.strictObject({
   memo: z.string().nullable(),
   createdAt: isoTime,
   doneAt: isoTime.nullable(),
-  notify: z.strictObject({ to: z.array(int), at: isoTime, sent: z.boolean() }).nullable(),
+  notifyTo: z.array(int),
 })
-/** 家族の 1 人(ToDo の通知の宛先を選ぶ。canNotify = 通知を受け取れる端末がある) */
+/** 家族の 1 人(ToDo の完了したら知らせる人を選ぶ。canNotify = 通知を受け取れる端末がある) */
 const todoMember = z.strictObject({ id: int, name: z.string(), isMe: z.boolean(), canNotify: z.boolean() })
 const itemCategoryRow = z.strictObject({ id: int, name: z.string(), kind: z.string(), retired: z.boolean(), systemRole })
 

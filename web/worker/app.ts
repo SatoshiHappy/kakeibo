@@ -24,7 +24,7 @@ import type { AppEnv } from './types'
  * API の束ね(基盤 §9.1)。入口(ログインした人と DB を決める)だけを替えて、DO の入口(Worker の入口 worker/front.ts が渡す見出しと DO のストレージ)と
  * 運用のアプリで同じものを使う。契約の版の照合・凍結・CSRF・ルーターは入口によらず同じ
  */
-export function buildApi(entry: MiddlewareHandler<AppEnv>, opts: { frozen: (env: AppEnv['Bindings']) => boolean; ops?: boolean; live?: () => Response; afterTodosWrite?: (created: boolean) => Promise<void> }) {
+export function buildApi(entry: MiddlewareHandler<AppEnv>, opts: { frozen: (env: AppEnv['Bindings']) => boolean; ops?: boolean; live?: () => Response; afterTodosWrite?: (doneId: number | null) => Promise<void> }) {
   const app = new Hono<AppEnv>().basePath('/api')
   const afterTodosWrite = opts.afterTodosWrite ?? (async () => {})
 

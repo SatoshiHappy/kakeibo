@@ -1,6 +1,5 @@
 // 家族の ToDo の並び・絞り込み・ページ・文言(画面が応答から作る規則)。正本: docs/仕様/見た目.md §6 の表 TO・表 TF・表 TP
-import { jstDate, nowIso } from '../../shared/dates'
-import { jstTime, shortDate, weekdayName } from './format'
+import { shortDate, weekdayName } from './format'
 import { TODO_CATEGORY_LABELS, type TodoCategory } from '../../shared/todos'
 import type { HomeResponse } from './home'
 
@@ -59,18 +58,8 @@ export const dayLabel = (date: string) => `${shortDate(date)}(${weekdayName(date
 /** 期限を過ぎたか(今日はまだ過ぎていない) */
 export const isOverdue = (dueOn: string, today: string) => dueOn < today
 
-/** 通知の行: 送った = 「夫に送りました」・まだ = 「夫・妻に12/13(日) 20:00」(時刻は日本時間)。宛先の名前は家族の順 */
-export function notifyText(notify: NonNullable<Todo['notify']>, members: readonly Member[]): string {
-  const names = members.filter((m) => notify.to.includes(m.id)).map((m) => m.name)
-  const who = names.length > 0 ? `${names.join('・')}に` : ''
-  if (notify.sent) return `${who}送りました`
-  const at = new Date(notify.at)
-  return `${who}${dayLabel(jstDate(at))} ${jstTime(at)}`
-}
-
-/** 日時の入力(datetime-local の YYYY-MM-DDTHH:MM。日本時間)を口の時刻(UTC の ISO 8601)にする。読めなければ null */
-export function notifyAtOf(local: string): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local)) return null
-  const t = Date.parse(`${local}:00+09:00`)
-  return Number.isNaN(t) ? null : nowIso(new Date(t))
+/** 通知の行: 「完了時に夫・妻に通知」(完了したら知らせる人の名前を家族の順に。家族に居ない id は出さない = 誰も居なければ null。2026-12-05 モック承認「文言は「完了時に通知」でいいよ」) */
+export function notifyText(notifyTo: readonly number[], members: readonly Member[]): string | null {
+  const names = members.filter((m) => notifyTo.includes(m.id)).map((m) => m.name)
+  return names.length > 0 ? `完了時に${names.join('・')}に通知` : null
 }

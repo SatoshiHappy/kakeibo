@@ -50,10 +50,7 @@ home.get('/', async (c) => {
       memo: r.memo,
       createdAt: r.created_at,
       doneAt: r.done_at,
-      notify:
-        r.notify_at === null
-          ? null
-          : { to: recipients.filter((x) => x.todo_id === r.id).map((x) => x.user_id), at: r.notify_at, sent: r.notified_at !== null },
+      notifyTo: recipients.filter((x) => x.todo_id === r.id).map((x) => x.user_id),
     })),
     members: people.map((p) => ({ id: p.id, name: p.display_name, isMe: p.id === me, canNotify: p.can_notify === 1 })),
   })

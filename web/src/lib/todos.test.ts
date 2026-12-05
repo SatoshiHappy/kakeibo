@@ -1,6 +1,6 @@
 // 家族の ToDo の画面の規則(見た目.md 表 TO・表 TF・表 TP)
 import { describe, expect, it } from 'vitest'
-import { compareTodos, dayLabel, emptyText, filterAfterSave, isOverdue, notifyAtOf, notifyText, todoPages, todoView, type Todo } from './todos'
+import { compareTodos, dayLabel, emptyText, filterAfterSave, isOverdue, notifyText, todoPages, todoView, type Todo } from './todos'
 
 let seq = 0
 const todo = (o: Partial<Todo> = {}): Todo => ({
@@ -12,7 +12,7 @@ const todo = (o: Partial<Todo> = {}): Todo => ({
   memo: null,
   createdAt: '2026-12-01T00:00:00Z',
   doneAt: null,
-  notify: null,
+  notifyTo: [],
   ...o,
 })
 const ids = (xs: Todo[]) => xs.map((x) => x.id)
@@ -94,13 +94,10 @@ describe('文言と日時', () => {
     expect(isOverdue('2026-12-02', '2026-12-03')).toBe(true)
     expect(isOverdue('2026-12-03', '2026-12-03')).toBe(false)
   })
-  it('通知の行: 送った・まだ(日本時間)。宛先は家族の順', () => {
-    expect(notifyText({ to: [1], at: '2026-12-03T01:00:00Z', sent: true }, members)).toBe('夫に送りました')
-    expect(notifyText({ to: [2, 1], at: '2026-12-13T11:00:00Z', sent: false }, members)).toBe('夫・妻に12/13(日) 20:00')
-  })
-  it('日時の入力は日本時間として口の時刻にする。読めなければ null', () => {
-    expect(notifyAtOf('2026-12-13T20:00')).toBe('2026-12-13T11:00:00Z')
-    expect(notifyAtOf('')).toBeNull()
-    expect(notifyAtOf('2026-12-13')).toBeNull()
+  it('通知の行: 完了したら知らせる人を家族の順に。家族に居ない id は出さず、誰も居なければ出さない', () => {
+    expect(notifyText([1], members)).toBe('完了時に夫に通知')
+    expect(notifyText([2, 1], members)).toBe('完了時に夫・妻に通知')
+    expect(notifyText([9], members)).toBeNull()
+    expect(notifyText([], members)).toBeNull()
   })
 })

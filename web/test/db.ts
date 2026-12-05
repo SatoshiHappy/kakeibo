@@ -108,6 +108,11 @@ export async function runHouseholdAlarm() {
   return runDurableObjectAlarm(storeStub(env as unknown as Bindings, CURRENT_STORES.family))
 }
 
+/** 家族の世帯の DO に Alarm を掛ける(前の版が掛けた Alarm の代わり。掛ける口は無い) */
+export async function setHouseholdAlarm(at: number) {
+  await runInDurableObject(storeStub(env as unknown as Bindings, CURRENT_STORES.family), (_i, state) => state.storage.setAlarm(at))
+}
+
 /** 家族の世帯の DO の Alarm の時刻(無ければ null。読む口は無い) */
 export async function householdAlarm() {
   return runInDurableObject(storeStub(env as unknown as Bindings, CURRENT_STORES.family), (_i, state) => state.storage.getAlarm())

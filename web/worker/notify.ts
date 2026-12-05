@@ -1,27 +1,23 @@
-// 通知の判定と送信。正本: docs/設計/データと照合.md §1.16・§4.18・ToDo の通知の表 TT、基盤 §7、docs/仕様/要求.md「家族の ToDo」
-// ToDo の通知は DO(ToDo を足した後と Alarm)から呼ぶ。HTTP の口は持たない(Access と §3.1 の判定を外す経路を作らない)
+// 通知の送信。正本: docs/設計/データと照合.md §1.16・§4.18・ToDo の完了の通知の表 TT、基盤 §7、docs/仕様/要求.md「家族の ToDo」
+// ToDo の完了の通知は DO(ToDo を完了にした後)から呼ぶ。HTTP の口は持たない(Access と §3.1 の判定を外す経路を作らない)
 import { buildPushPayload, type VapidKeys } from '@block65/webcrypto-web-push'
 import { deleteSubscription } from './db/push_subscriptions'
 import { transactOk, type Db } from './db/run'
-import { cancelTodoNotices, dueTodoNotices, markTodosNotified, nextTodoNoticeAt } from './db/todos'
-import { deleteTodoRecipients } from './db/todo_recipients'
-import { todoNoticeTargets } from './db/reads/todos'
-import { nowIso } from '../shared/dates'
+import { todoDoneNoticeTargets } from './db/reads/todos'
 import type { Bindings } from './types'
-import { must } from '../shared/must'
 
-/** 通知の口が受け取りを待つ時間(秒)。翌日の判定より前に切れる */
+/** 通知の口が受け取りを待つ時間(秒)。届かない端末へ翌日まで持ち越さない */
 const TTL_SECONDS = 24 * 60 * 60
 
 function vapidKeys(env: Bindings): VapidKeys {
   const { VAPID_PUBLIC_KEY: publicKey, VAPID_PRIVATE_KEY: privateKey, VAPID_SUBJECT: subject } = env
-  // 鍵の無いまま判定だけ進めると送った印が入って通知が二度と出ないので、書く前に止める
+  // 鍵が無ければ送れない(DO が記録する)
   if (!publicKey || !privateKey || !subject) throw new Error('vapid_not_configured')
   return { publicKey, privateKey, subject }
 }
 
 type PushTarget = { sub: { id: number; endpoint: string; p256dh: string; auth: string }; data: { title: string; body: string; url: string } }
-type SendCount = { sent: number; removed: number; failed: number }
+export type SendCount = { sent: number; removed: number; failed: number }
 
 /**
  * 宛先ごとに送る(tx の外。宛先どうしは並べて送る。送り直さない = データと照合 §0 の代償)。購読をやめた宛先(404・410)を消すのは宛先ごとの tx
@@ -60,41 +56,20 @@ async function sendPush(vapid: VapidKeys, db: Db, { sub, data }: PushTarget): Pr
   return 'failed'
 }
 
-export type TodoNoticeRun = SendCount & { notified: number[]; skipped: number[]; next: string | null }
-
 /**
- * ToDo の通知(表 TT。R3 = tx → 送る)。1 回目の tx で、時刻の来たまだの通知のうち、完了していないものに送った印を書き(書いてから送る = 2 回走っても 2 通にならない)
- * 宛先の購読を読む。完了していたものは通知を取り消す(TT4。時刻と宛先を消す = 画面に「送りました」を出さず、完了を戻しても送らない)。消したものは行が無い。
- * 次に掛ける時刻(まだの通知の一番早い時刻)も同じ tx で読む
+ * ToDo の完了の通知(表 TT。R3 = tx → 送る)。完了の口の tx の後に、tx で送る先(完了したら知らせる人の購読。完了にした本人を除く)を読み、送る。
+ * 読むまでに完了を戻した・消した ToDo には送らない(行が無い)。送り直さない(完了を戻してもう一度完了にしたら、そのときにまた送る = 表 TT の TT2)
  */
-export async function deliverTodoNotices(env: Bindings, db: Db, now: Date): Promise<TodoNoticeRun> {
-  const at = nowIso(now)
-  const { vapid, live, skipped, targets, next } = transactOk(db, (t) => {
-    const due = t.all(dueTodoNotices(at))
-    const live = due.filter((d) => d.done_at === null)
-    const skipped = due.filter((d) => d.done_at !== null).map((d) => d.id)
-    const liveIds = live.map((d) => d.id)
-    // 鍵が無ければ印を書く前に投げて tx ごと戻す(印を書くと二度と送らない)
-    const vapid = live.length > 0 ? vapidKeys(env) : null
-    if (live.length > 0) t.run(markTodosNotified(liveIds, at))
-    if (skipped.length > 0) t.run(cancelTodoNotices(skipped), deleteTodoRecipients(skipped))
-    return {
-      vapid,
-      live,
-      skipped,
-      targets: live.length === 0 ? [] : t.all(todoNoticeTargets(liveIds)),
-      next: t.first(nextTodoNoticeAt())?.at ?? null,
-    }
-  })
-  if (vapid === null) return { sent: 0, removed: 0, failed: 0, notified: [], skipped, next }
-  const titles = new Map(live.map((d) => [d.id, d.title]))
-  const sent = await sendPushes(
-    vapid,
+export async function sendTodoDoneNotice(env: Bindings, db: Db, todoId: number): Promise<SendCount> {
+  const targets = transactOk(db, (t) => t.all(todoDoneNoticeTargets(todoId)))
+  if (targets.length === 0) return { sent: 0, removed: 0, failed: 0 }
+  return sendPushes(
+    vapidKeys(env),
     db,
     targets.map((x) => ({
       sub: { id: x.subscription_id, endpoint: x.endpoint, p256dh: x.p256dh, auth: x.auth },
-      data: { title: `${x.from_name}から`, body: must(titles.get(x.todo_id), '宛先は送る ToDo から読んだ'), url: '/' },
+      // 題は「ToDo 完了」・本文はやること(2026-12-05 モック承認「「夫が完了した」は「todo完了」でいい」)
+      data: { title: 'ToDo 完了', body: x.title, url: '/' },
     })),
   )
-  return { ...sent, notified: live.map((d) => d.id), skipped, next }
 }

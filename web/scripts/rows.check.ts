@@ -165,8 +165,8 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
   }
   direct.push(readsReconcile.reconcileRows(from, to, -1, []), readsReconcile.freeExpensesInRange(from, to), readsReconcile.rejectionsInRange(from, to))
   direct.push(readsRecurring.dueRecurring('2100-12-31'))
-  // ToDo の通知(毎分の判定 = 表 TT。口からは流れない)
-  direct.push(todoRows.dueTodoNotices('2100-12-31T00:00:00Z'), todoRows.nextTodoNoticeAt(), readsTodos.todoNoticeTargets(q<{ id: number }>('SELECT id FROM todos').map((r) => r.id)))
+  // ToDo の完了の通知(表 TT。完了の口の後の DO から流れる = 口の読みには入らない)
+  for (const r of q<{ id: number }>('SELECT id FROM todos')) direct.push(readsTodos.todoDoneNoticeTargets(r.id), todoRows.todoDoneAt(r.id))
   // 口座の内訳(表 AB)。写しに残高の更新が無ければホームの口が読まないので、直接流す
   direct.push(readsContributions.extras(['extra']), weddingFund.weddingFundAmounts(), readsAccount.latestAccount(), emergencyFundDb.emergencyFund())
   direct.push(readsAccount.cardExpensesByBilling(['extra'], '2000-01'))

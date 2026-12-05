@@ -1,19 +1,18 @@
-// 家族の ToDo の口(要求.md「家族の ToDo」・見た目.md §6 表 TF の TF3)と通知(足した後の判定・Alarm・宛先)・開いている画面への知らせ
-import { env } from 'cloudflare:workers'
+// 家族の ToDo の口(要求.md「家族の ToDo」・見た目.md §6 表 TF の TF3)と完了の通知(表 TT・完了したら知らせる人)・開いている画面への知らせ
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest'
-import { deliverTodoNotices } from '../worker/notify'
 import { LIVE_MAX_MS } from '../worker/household-store'
-import type { Bindings } from '../worker/types'
+import { transactOk } from '../worker/db/run'
+import { todoDoneNoticeTargets } from '../worker/db/reads/todos'
 import type { Res } from '../shared/contracts'
 import { accessToken, atTime as atClock, request, serveTestCerts } from './helpers'
-import { addUser, clearTables, householdAlarm, runHouseholdAlarm, todoRecipientCount, withHouseholdDb } from './db'
-import { withStoreEnv } from './store-db'
+import { addUser, clearTables, householdAlarm, runHouseholdAlarm, setHouseholdAlarm, todoRecipientCount } from './db'
+import { withHouseholdDb, withStoreEnv } from './store-db'
 import { pushClientKeys, TEST_VAPID } from './push'
 
 let token: string
 const auth = () => ({ 'cf-access-jwt-assertion': token })
 const json = (method: string, body: unknown) => ({ method, headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify(body) })
-const base = { title: '牛乳を買う', category: 'shop', dueOn: null, priority: false, memo: null, notify: null }
+const base = { title: '牛乳を買う', category: 'shop', dueOn: null, priority: false, memo: null, notifyTo: [] as number[] }
 
 async function home() {
   const res = await request('/api/home?month=2026-12', { headers: auth() })
@@ -39,7 +38,6 @@ async function atTime<T>(at: string, fn: () => Promise<T>): Promise<T> {
   })
 }
 
-const vapidEnv: Bindings = { ...(env as Bindings), ...TEST_VAPID }
 async function subscribe(as: string, endpoint: string) {
   const keys = await pushClientKeys()
   const t = await accessToken({ email: as })
@@ -75,31 +73,32 @@ beforeEach(async () => {
 })
 
 describe('足す・直す・完了・消す', () => {
-  it('足した ToDo がホームに出る(通知しないなら notify は null)・家族は自分の印と通知を受け取れるかを持つ', async () => {
+  it('足した ToDo がホームに出る(知らせないなら notifyTo は空)・家族は自分の印と通知を受け取れるかを持つ', async () => {
     const id = await add({ title: '  保険の書類を出す ', category: 'paper', dueOn: '2026-12-15', priority: true, memo: null })
-    expect(await shown(id)).toMatchObject({ title: '保険の書類を出す', category: 'paper', dueOn: '2026-12-15', priority: true, doneAt: null, notify: null })
+    expect(await shown(id)).toMatchObject({ title: '保険の書類を出す', category: 'paper', dueOn: '2026-12-15', priority: true, doneAt: null, notifyTo: [] })
     await subscribe('bob@example.com', 'https://push.example/bob')
     const members = (await home()).members
     expect(members.find((m) => m.id === me.id)).toMatchObject({ name: '妻', isMe: true, canNotify: false })
     expect(members.find((m) => m.id === me.bob)).toMatchObject({ name: '夫', isMe: false, canNotify: true })
   })
-  it('入力を断る: 空のやること・101 字・知らないカテゴリ・ない日付・宛先が空', async () => {
-    for (const body of [{ title: '  ' }, { title: 'あ'.repeat(101) }, { category: 'fun' }, { dueOn: '2026-02-30' }, { notify: { to: [], at: null } }]) {
+  it('入力を断る: 空のやること・101 字・知らないカテゴリ・ない日付・知らせる人が 21 人・前の形の通知(notify)', async () => {
+    const many = Array.from({ length: 21 }, (_, i) => i + 1)
+    for (const body of [{ title: '  ' }, { title: 'あ'.repeat(101) }, { category: 'fun' }, { dueOn: '2026-02-30' }, { notifyTo: many }, { notify: null }]) {
       expect((await request('/api/todos', json('POST', { ...base, ...body }))).status, JSON.stringify(body)).toBe(400)
     }
     expect((await request('/api/todos', json('POST', { ...base, title: 'あ'.repeat(100) }))).status).toBe(201)
   })
-  it('家族でない宛先は unknown_member で断り、何も書かない', async () => {
-    const res = await request('/api/todos', json('POST', { ...base, notify: { to: [me.bob, 99999], at: null } }))
+  it('家族でない知らせる人は unknown_member で断り、何も書かない', async () => {
+    const res = await request('/api/todos', json('POST', { ...base, notifyTo: [me.bob, 99999] }))
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ error: 'unknown_member' })
     expect((await home()).todos).toEqual([])
   })
-  it('直すのは やること・カテゴリ・期限・優先だけ(通知は変えない)', async () => {
-    const id = await add({ notify: { to: [me.bob], at: '2030-01-01T00:00:00Z' } })
+  it('直すのは やること・カテゴリ・期限・優先・詳細だけ(完了したら知らせる人は変えない)。同じ人を 2 回渡しても 1 人', async () => {
+    const id = await add({ notifyTo: [me.bob, me.bob] })
     const res = await request(`/api/todos/${id}`, json('PATCH', { title: '牛乳 2 本', category: 'chore', dueOn: '2026-12-10', priority: true, memo: null }))
     expect(res.status).toBe(200)
-    expect(await shown(id)).toMatchObject({ title: '牛乳 2 本', category: 'chore', dueOn: '2026-12-10', priority: true, notify: { to: [me.bob], at: '2030-01-01T00:00:00Z', sent: false } })
+    expect(await shown(id)).toMatchObject({ title: '牛乳 2 本', category: 'chore', dueOn: '2026-12-10', priority: true, notifyTo: [me.bob] })
   })
   it('詳細: 前後の空白を外して残し、空にすると null(何も書かない)。1001 字は断る。省くと null', async () => {
     const id = await add({ memo: '  無印の 2 合用\n引き出しに入る大きさ ' })
@@ -107,12 +106,12 @@ describe('足す・直す・完了・消す', () => {
     expect((await request(`/api/todos/${id}`, json('PATCH', { title: '牛乳を買う', category: 'shop', dueOn: null, priority: false, memo: '   ' }))).status).toBe(200)
     expect(await shown(id)).toMatchObject({ memo: null })
     expect((await request('/api/todos', json('POST', { ...base, memo: 'あ'.repeat(1001) }))).status).toBe(400)
-    // 省いた体(MCP・詳細の欄の前の版)は null として足す
-    const { memo: _, ...noMemo } = base
+    // 省いた体(MCP・詳細の欄の前の版)は null として足す。知らせる人も省けば空
+    const { memo: _, notifyTo: _n, ...noMemo } = base
     const res = await request('/api/todos', json('POST', noMemo))
     expect(res.status).toBe(201)
     const { id: plain } = await res.json<{ id: number }>()
-    expect(await shown(plain)).toMatchObject({ memo: null })
+    expect(await shown(plain)).toMatchObject({ memo: null, notifyTo: [] })
   })
   it('無い ToDo を直す・完了にする・消すと not_found', async () => {
     expect((await request('/api/todos/99999', json('PATCH', { title: 'x', category: 'shop', dueOn: null, priority: false, memo: null }))).status).toBe(404)
@@ -127,8 +126,8 @@ describe('足す・直す・完了・消す', () => {
     await request(`/api/todos/${id}/done`, json('PUT', { done: false }))
     expect((await shown(id))?.doneAt).toBeNull()
   })
-  it('消すと宛先も一緒に消え、ホームに出ない', async () => {
-    const id = await add({ notify: { to: [me.id, me.bob], at: '2030-01-01T00:00:00Z' } })
+  it('消すと知らせる人も一緒に消え、ホームに出ない', async () => {
+    const id = await add({ notifyTo: [me.id, me.bob] })
     expect(await todoRecipientCount()).toBe(2)
     expect((await request(`/api/todos/${id}`, { method: 'DELETE', headers: auth() })).status).toBe(204)
     expect(await todoRecipientCount()).toBe(0)
@@ -160,76 +159,69 @@ describe('表 TF(完了から 24 時間)', () => {
   })
 })
 
-describe('通知', () => {
-  it('TT3 今すぐ: 時刻は足した時刻。宛先の購読にだけ、足した人の名前で送り、2 回判定しても 1 通', async () => {
-    await subscribe('bob@example.com', 'https://push.example/bob')
+describe('表 TT 完了の通知', () => {
+  /** as(メール)の人として完了にする・戻す。DO の環境に VAPID の鍵を重ねる(送るのは口の後の DO = household-store.ts) */
+  async function setDone(id: number, done: boolean, as = 'bob@example.com') {
+    const t = await accessToken({ email: as })
+    const res = await withStoreEnv(TEST_VAPID, () =>
+      request(`/api/todos/${id}/done`, { method: 'PUT', headers: { 'cf-access-jwt-assertion': t, 'content-type': 'application/json' }, body: JSON.stringify({ done }) }),
+    )
+    expect(res.status).toBe(200)
+  }
+  beforeEach(async () => {
     await subscribe('alice@example.com', 'https://push.example/alice')
-    const id = await atTime('2026-12-03T01:00:00Z', () => add({ notify: { to: [me.bob], at: null } }))
-    expect((await shown(id))?.notify).toEqual({ to: [me.bob], at: '2026-12-03T01:00:00Z', sent: false })
-    const urls = pushService()
-    const run = await withHouseholdDb((db) => deliverTodoNotices(vapidEnv, db, new Date('2026-12-03T01:00:01Z')))
-    expect(run).toMatchObject({ notified: [id], skipped: [], sent: 1, next: null })
-    expect(urls).toEqual(['https://push.example/bob'])
-    expect((await shown(id))?.notify?.sent).toBe(true)
-    await withHouseholdDb((db) => deliverTodoNotices(vapidEnv, db, new Date('2026-12-03T01:00:02Z')))
-    expect(urls).toHaveLength(1)
-  })
-  it('TT5 送った後に完了して戻しても、送り直さない(送った印のある通知はどの時刻・状態でも何もしない)', async () => {
     await subscribe('bob@example.com', 'https://push.example/bob')
-    const id = await atTime('2026-12-03T01:00:00Z', () => add({ notify: { to: [me.bob], at: null } }))
-    const urls = pushService()
-    await withHouseholdDb((db) => deliverTodoNotices(vapidEnv, db, new Date('2026-12-03T01:00:01Z')))
-    expect(urls).toHaveLength(1)
-    await request(`/api/todos/${id}/done`, json('PUT', { done: true }))
-    await request(`/api/todos/${id}/done`, json('PUT', { done: false }))
-    expect(await withHouseholdDb((db) => deliverTodoNotices(vapidEnv, db, new Date('2026-12-03T02:00:00Z')))).toMatchObject({ notified: [], skipped: [], sent: 0 })
-    expect(urls).toHaveLength(1)
-    expect((await shown(id))?.notify?.sent).toBe(true)
   })
-  it('過去の時刻を選んだら足した時刻にする(今すぐと同じ)', async () => {
-    const id = await atTime('2026-12-03T01:00:00Z', () => add({ notify: { to: [me.bob], at: '2026-12-01T00:00:00Z' } }))
-    expect((await shown(id))?.notify?.at).toBe('2026-12-03T01:00:00Z')
-  })
-  it('TT2 時刻の前は送らず次の時刻を返す・TT3 時刻が来たら送る・TT4 完了したものは送らずに通知を取り消す(完了を戻しても送らない)', async () => {
-    await subscribe('bob@example.com', 'https://push.example/bob')
-    const a = await atTime('2026-12-03T01:00:00Z', () => add({ title: 'a', notify: { to: [me.bob], at: '2026-12-05T11:00:00Z' } }))
-    const b = await atTime('2026-12-03T01:00:00Z', () => add({ title: 'b', notify: { to: [me.bob], at: '2026-12-06T11:00:00Z' } }))
-    const c = await atTime('2026-12-03T01:00:00Z', () => add({ title: 'c', notify: { to: [me.bob], at: '2026-12-05T11:00:00Z' } }))
-    await request(`/api/todos/${c}/done`, json('PUT', { done: true }))
+
+  it('TT1 知らせる人の無い ToDo は、完了にしても送らない', async () => {
+    const id = await add()
     const urls = pushService()
-    expect(await withHouseholdDb((db) => deliverTodoNotices(vapidEnv, db, new Date('2026-12-05T10:59:59Z')))).toMatchObject({ notified: [], next: '2026-12-05T11:00:00Z' })
+    await setDone(id, true)
     expect(urls).toEqual([])
-    expect(await withHouseholdDb((db) => deliverTodoNotices(vapidEnv, db, new Date('2026-12-05T11:00:00Z')))).toMatchObject({ notified: [a], skipped: [c], sent: 1, next: '2026-12-06T11:00:00Z' })
-    expect(b).toBeGreaterThan(a)
-    expect((await shown(a))?.notify?.sent).toBe(true)
-    expect((await shown(c))?.notify).toBeNull()
-    expect(await todoRecipientCount()).toBe(2) // a・b の宛先だけ残る
-    // 完了を戻しても、取り消した通知は送らない
-    await request(`/api/todos/${c}/done`, json('PUT', { done: false }))
-    expect(await withHouseholdDb((db) => deliverTodoNotices(vapidEnv, db, new Date('2026-12-05T12:00:00Z')))).toMatchObject({ notified: [], skipped: [] })
   })
-  it('足した後、まだの通知の一番早い時刻に Alarm を掛ける(鍵が無くて送れなくても掛ける)。TT1 通知しない ToDo だけなら外す', async () => {
-    const id = await add({ notify: { to: [me.bob], at: '2030-01-01T00:00:00Z' } })
-    expect(await householdAlarm()).toBe(Date.parse('2030-01-01T00:00:00Z'))
-    await add({ notify: { to: [me.bob], at: '2029-06-01T00:00:00Z' } })
-    expect(await householdAlarm()).toBe(Date.parse('2029-06-01T00:00:00Z'))
-    await clearTables('todo_recipients', 'todos')
-    expect(id).toBeGreaterThan(0)
-    await add()
-    expect(await householdAlarm()).toBeNull()
+  it('TT2 まだ → 完了: 知らせる人の購読へ、やることを本文に送る。完了にした本人には送らない', async () => {
+    const id = await add({ title: '牛乳', notifyTo: [me.id, me.bob] })
+    expect(await shown(id)).toMatchObject({ notifyTo: [me.id, me.bob] })
+    expect(await withHouseholdDb((db) => transactOk(db, (t) => t.all(todoDoneNoticeTargets(id))))).toEqual([]) // まだのものは送る先が無い
+    const urls = pushService()
+    await setDone(id, true, 'bob@example.com')
+    expect(urls).toEqual(['https://push.example/alice'])
+    expect(await withHouseholdDb((db) => transactOk(db, (t) => t.all(todoDoneNoticeTargets(id))))).toEqual([expect.objectContaining({ title: '牛乳', endpoint: 'https://push.example/alice' })])
   })
-  it('送れなかったら(鍵が無い)、過ぎた時刻でなく 15 分後に掛け直す。Alarm で送れなくても投げずに 15 分後に掛け直す', async () => {
-    const RETRY = 15 * 60 * 1000
-    const before = Date.now()
-    await add({ notify: { to: [me.bob], at: null } })
-    const first = await householdAlarm()
-    expect(first).toBeGreaterThanOrEqual(before + RETRY)
-    expect(first).toBeLessThanOrEqual(Date.now() + RETRY)
-    const beforeAlarm = Date.now()
+  it('TT1 自分だけに知らせる ToDo を自分で完了にしたら送らない(知らせる人から本人を除く)', async () => {
+    const id = await add({ notifyTo: [me.id] })
+    const urls = pushService()
+    await setDone(id, true, 'alice@example.com')
+    expect(urls).toEqual([])
+  })
+  it('TT4 まだのものを戻しても何も変えず送らない。TT3 完了のものをもう一度完了にしても・戻しても送らない。TT2 戻してからもう一度完了にしたら、また送る', async () => {
+    const id = await add({ notifyTo: [me.id] })
+    const urls = pushService()
+    await setDone(id, false)
+    expect((await shown(id))?.doneAt).toBeNull()
+    expect(urls).toEqual([])
+    await setDone(id, true)
+    await setDone(id, true)
+    expect(urls).toHaveLength(1)
+    await setDone(id, false)
+    expect(urls).toHaveLength(1)
+    await setDone(id, true)
+    expect(urls).toEqual(['https://push.example/alice', 'https://push.example/alice'])
+  })
+  it('送れなくても(鍵が無い)完了は確定し、記録だけ残す(送り直さない)', async () => {
+    const id = await add({ notifyTo: [me.id] })
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const bob = await accessToken({ email: 'bob@example.com' })
+    const res = await request(`/api/todos/${id}/done`, { method: 'PUT', headers: { 'cf-access-jwt-assertion': bob, 'content-type': 'application/json' }, body: JSON.stringify({ done: true }) })
+    expect(res.status).toBe(200)
+    expect((await shown(id))?.doneAt).not.toBeNull()
+    expect(errors).toHaveBeenCalledWith('todo_notice_failed', expect.any(String), 'vapid_not_configured')
+  })
+  it('前の版が掛けた Alarm(作成時の通知)が来ても何もせず、Alarm は残らない', async () => {
+    await setHouseholdAlarm(Date.now() + 60_000)
+    expect(await householdAlarm()).not.toBeNull()
     expect(await runHouseholdAlarm()).toBe(true)
-    const again = await householdAlarm()
-    expect(again).toBeGreaterThanOrEqual(beforeAlarm + RETRY)
-    expect(again).toBeLessThanOrEqual(Date.now() + RETRY)
+    expect(await householdAlarm()).toBeNull()
   })
 })
 

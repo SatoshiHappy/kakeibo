@@ -1,31 +1,22 @@
 // 比べるスクリプト(scripts/migrate.check.mjs)の確かめの一覧: 移行の前と後で同じ行の並びになるはずの問い合わせ(SQL の文か、手元の SQLite を受けて行を返す関数)と、移行ごとの確かめ(EXTRA)。
 // 写しは DO と同じ取り込みで戻すので、d1_migrations は無く、器のテーブル(_kakeibo_*)がある
-// 移行を足すたびに、その移行の前後のテーブルの名前で書き直す(今は 0020 = 在庫を消す。items を作り直し、在庫の 2 つのテーブルを消し、残した JSON から在庫の 2 つを外す。
-// 0021 = todos に memo を足す(列を足すだけ。同じ版で出すので一緒に当てる。memo を外して前後を比べ、後で memo が全部 NULL かを確かめる))
+// 移行を足すたびに、その移行の前後のテーブルの名前で書き直す(今は 0022 = ToDo の通知を完了の通知に変える。todos を作り直して作成時の通知の 2 列を外し、
+// 宛先の表 todo_recipients を落として同じ形で作り直す = 行は全部消える(2026-12-05 利用者の回答「全部消す」))
 import type { DatabaseSync } from 'node:sqlite'
 import type { Check, CheckList } from './migrate-compare'
 
 /** この一覧が一緒に確かめる続きの移行(写しが当て済みか、後に一覧に無い移行が残れば、比べるスクリプトは比べずに止まる = 次の移行のときに一覧を書き直す) */
-export const MIGRATIONS = ['0020_drop_stock', '0021_todo_memo']
+export const MIGRATIONS = ['0022_todo_done_notice']
 
-/** 消すテーブル */
-const DROPPED = ['stock_items', 'stock_moves']
-/** 作り直すテーブル(残す列だけを比べる) */
-const REBUILT = 'items'
-const ITEM_COLUMNS = ['id', 'entry_id', 'entry_kind', 'position', 'name', 'category_id', 'tax_rate', 'base_amount', 'amount']
-/** JSON の中から在庫の 2 つを外すテーブルと列 */
-const JSON_COLUMNS = [
-  ['receipts', 'ai_result'],
-  ['entry_history', 'snapshot'],
-] as const
-const STOCK_KEYS = ['stockItemId', 'stockQuantity']
-/** 足す列(0021。前後の比べから外し、後で全部 NULL かを確かめる) */
-const ADDED_TABLE = 'todos'
-const ADDED_COLUMN = 'memo'
-/** 足した列の定義の文の切れ端(CREATE TABLE の文の最後に足される) */
-const ADDED_SQL = /,\s*memo TEXT CHECK \(memo IS NULL OR length\(memo\) BETWEEN 1 AND 1000\)/
+/** 作り直すテーブルと、外す列 */
+const REBUILT = 'todos'
+const DROPPED_COLUMNS = ['notify_at', 'notified_at']
+/** 残す列(並びも保つ) */
+const TODO_COLUMNS = ['id', 'title', 'category', 'due_on', 'priority', 'created_at', 'created_by', 'updated_at', 'done_at', 'done_by', 'memo']
+/** 落として同じ形で作り直すテーブル(行は全部消える) */
+const EMPTIED = 'todo_recipients'
 /** 触らないテーブルから外す物(器のテーブルは internal で外す。sqlite_sequence は別に比べる) */
-const CHANGED: readonly string[] = [...DROPPED, REBUILT, ...JSON_COLUMNS.map(([t]) => t), 'sqlite_sequence']
+const CHANGED: readonly string[] = [REBUILT, EMPTIED, 'sqlite_sequence']
 
 /** SQL の IN (…) に書く名前の並び(名前はこのファイルの定数だけ) */
 const sqlList = (names: readonly string[]) => names.map((n) => `'${n}'`).join(', ')
@@ -36,80 +27,77 @@ const tables = (db: DatabaseSync, exclude: readonly string[]) =>
     .filter((n) => !exclude.includes(n))
 
 /** 触らないテーブルの全部の行(テーブルの名前を頭に付ける) */
-const untouched = (internal: readonly string[]) => (db: DatabaseSync) =>
-  tables(db, [...internal, ...CHANGED]).flatMap((t) =>
-    rows(db, `SELECT * FROM ${t}`).map((r) => {
-      const row: Record<string, unknown> = { t, ...r }
-      if (t === ADDED_TABLE) delete row[ADDED_COLUMN]
-      return row
-    }),
-  )
+const untouched = (internal: readonly string[]) => (db: DatabaseSync) => tables(db, [...internal, ...CHANGED]).flatMap((t) => rows(db, `SELECT * FROM ${t}`).map((r) => ({ t, ...r })))
+
+/** 文の注釈(-- から行の終わり)を外し、空白と名前の引用符を揃える */
+const normalize = (sql: string) =>
+  sql
+    .replace(/--[^\n]*/g, '')
+    .replace(/"(\w+)"/g, '$1')
+    .replace(/\s+/g, ' ')
+    .replace(/\( /g, '(')
+    .replace(/ \)/g, ')')
+    .trim()
+
+/** 文の中の CHECK (…) を括弧の対で切り出す */
+function checksOf(sql: string): string[] {
+  const out: string[] = []
+  for (let i = sql.indexOf('CHECK'); i >= 0; i = sql.indexOf('CHECK', i + 1)) {
+    const open = sql.indexOf('(', i)
+    let depth = 0
+    for (let j = open; j < sql.length; j++) {
+      if (sql[j] === '(') depth++
+      else if (sql[j] === ')' && --depth === 0) {
+        out.push(sql.slice(i, j + 1))
+        break
+      }
+    }
+  }
+  return out
+}
+
+const mentions = (text: string, names: readonly string[]) => names.some((n) => text.includes(n))
 
 /**
- * 作り直すテーブルとその索引の定義の文(CREATE TABLE の文に列・CHECK・外部キー・一意・STRICT が全部入る)。前の文から在庫の行(1 行に 1 つの列か制約で書いてある = 移行 0010)を外し、
- * 空白と名前の引用符を揃えると、後の文と同じになるはず。在庫の列に付いた索引は前の側だけにあるので外す
+ * テーブルの形(列の型・NOT NULL・既定・主キー・外部キー・索引・CHECK・STRICT・AUTOINCREMENT)を行の並びにする。外す列とそれに触れる CHECK・索引は除く
+ * (前の todos は ALTER TABLE ADD COLUMN で memo を足したので、CREATE の文の並びが後の文と違う。文そのものでなく形で比べる)
  */
-const definitionOf = (db: DatabaseSync) =>
-  rows(db, 'SELECT type, name, sql FROM sqlite_master WHERE tbl_name = ? AND sql IS NOT NULL', REBUILT)
-    .map((r) => ({
-      ...r,
-      sql: String(r.sql)
-        .split('\n')
-        .filter((l) => !/stock/i.test(l))
-        .join(' ')
-        .replaceAll(`"${REBUILT}"`, REBUILT)
-        .replace(/\s+/g, ' ')
-        .replace(/\( /g, '(')
-        .replace(/ \)/g, ')')
-        .trim(),
-    }))
-    .filter((r) => r.sql !== '')
+const shapeOf = (table: string, dropped: readonly string[]) => (db: DatabaseSync) => {
+  const sql = normalize(String(rows(db, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", table)[0]?.sql ?? ''))
+  return [
+    ...rows(db, `SELECT cid, name, type, "notnull", dflt_value, pk, hidden FROM pragma_table_xinfo('${table}') ORDER BY cid`)
+      .filter((c) => !dropped.includes(String(c.name)))
+      .map((c, at) => ({ part: 'column', at, name: c.name, type: c.type, notnull: c.notnull, dflt: c.dflt_value, pk: c.pk, hidden: c.hidden })),
+    ...rows(db, `SELECT "table", "from", "to", on_update, on_delete, "match" FROM pragma_foreign_key_list('${table}')`).map((f) => ({ part: 'fk', ...f })),
+    ...rows(db, "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL", table)
+      .filter((i) => !mentions(String(i.sql), dropped))
+      .map((i) => ({ part: 'index', name: i.name, sql: normalize(String(i.sql)) })),
+    ...checksOf(sql)
+      .filter((c) => !mentions(c, dropped))
+      .map((c) => ({ part: 'check', sql: c })),
+    { part: 'flags', strict: sql.endsWith('STRICT'), autoincrement: sql.includes('AUTOINCREMENT') },
+  ]
+}
 
-/** JSON の列の items[] から在庫の 2 つを外した形(前後の両方に掛け、同じ並べ方の JSON の文字にする。後に在庫の 2 つが残っていないかは EXTRA が別に確かめる)。JSON でない値はそのまま */
-const stripped = (table: string, column: string) => (db: DatabaseSync) =>
-  rows(db, `SELECT * FROM ${table}`).map((r) => {
-    const v = r[column]
-    if (typeof v !== 'string') return r
-    let o: unknown
-    try {
-      o = JSON.parse(v)
-    } catch {
-      return r
-    }
-    if (o && typeof o === 'object' && 'items' in o && Array.isArray(o.items))
-      o.items = o.items.map((i: unknown) => (i && typeof i === 'object' ? Object.fromEntries(Object.entries(i).filter(([k]) => !STOCK_KEYS.includes(k))) : i))
-    return { ...r, [column]: JSON.stringify(o) }
-  })
-
-/** テーブル・索引・トリガーの定義(器のテーブルと、作り直す・消すテーブルに付く物を除く) */
+/** テーブル・索引・トリガーの定義(器のテーブルと、作り直すテーブルに付く物を除く) */
 const definitions = (internal: readonly string[]) => (db: DatabaseSync) =>
   rows(
     db,
     `SELECT type, name, tbl_name, sql FROM sqlite_master
      WHERE sql IS NOT NULL AND substr(name, 1, 7) <> 'sqlite_'
        AND NOT (type = 'table' AND name IN (${sqlList(internal)}))
-       AND tbl_name NOT IN (${sqlList([REBUILT, ...DROPPED])})`,
-  ).map((r) => (r.type === 'table' && r.name === ADDED_TABLE ? { ...r, sql: String(r.sql).replace(ADDED_SQL, '') } : r))
+       AND tbl_name NOT IN (${sqlList([REBUILT, EMPTIED])})`,
+  )
 
 /** 確かめの一覧(internal = 器のテーブルの名前。scripts/lib/local-store.ts の INTERNAL_TABLES) */
 export const checks = (internal: readonly string[]): Check[] => [
   { name: '触らないテーブル(全部の行)', query: untouched(internal) },
-  { name: `${REBUILT}(残す列)`, query: `SELECT ${ITEM_COLUMNS.join(', ')} FROM ${REBUILT}` },
-  { name: `${REBUILT} の定義`, query: definitionOf },
-  ...JSON_COLUMNS.map(([t, c]) => ({ name: `${t}(${c} から在庫の 2 つを外した形)`, query: stripped(t, c) })),
-  // 番号の続き(消すテーブルの行は SQLite が sqlite_sequence から外すので、比べから除く)
-  {
-    name: 'sqlite_sequence',
-    query: (db) => (rows(db, "SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'").length > 0 ? rows(db, `SELECT * FROM sqlite_sequence WHERE name NOT IN (${sqlList(DROPPED)})`) : []),
-  },
-  // 導く値(データと照合 §1.0)
-  {
-    name: '支出の額・紐づけの数・差',
-    query: `SELECT e.id, (SELECT SUM(amount) FROM items WHERE entry_id = e.id), (SELECT COUNT(*) FROM statement_rows WHERE entry_id = e.id),
-            (SELECT SUM(amount) FROM statement_rows WHERE entry_id = e.id) - (SELECT SUM(amount) FROM items WHERE entry_id = e.id) FROM entries e`,
-  },
-  { name: '月ごと・商品カテゴリごとの額', query: 'SELECT substr(e.occurred_on, 1, 7), i.category_id, SUM(i.amount) FROM items i JOIN entries e ON e.id = i.entry_id GROUP BY 1, 2' },
-  // 作り直す・消すテーブルのほかの定義は同じ
+  { name: `${REBUILT}(残す列)`, query: `SELECT ${TODO_COLUMNS.join(', ')} FROM ${REBUILT}` },
+  { name: `${REBUILT} の定義`, query: shapeOf(REBUILT, DROPPED_COLUMNS) },
+  { name: `${EMPTIED} の定義`, query: shapeOf(EMPTIED, []) },
+  // 番号の続き(作り直した todos も消した ToDo の番号を使い回さない)
+  { name: 'sqlite_sequence', query: (db) => (rows(db, "SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'").length > 0 ? rows(db, 'SELECT * FROM sqlite_sequence') : []) },
+  // 作り直すテーブルのほかの定義は同じ
   { name: '定義', query: definitions(internal) },
 ]
 
@@ -120,22 +108,17 @@ const expectSame = (out: { problems: string[]; lines: string[] }, label: string,
 }
 
 /** 移行ごとの確かめ: 前の写しから覚える値(before)と、後の写しで確かめて誤りの文を返す(after) */
-export const EXTRA: CheckList<{ stockRows: string }>['EXTRA'] = {
-  before: (db) => ({ stockRows: DROPPED.map((t) => `${t} ${String(rows(db, `SELECT COUNT(*) AS n FROM ${t}`)[0]?.n)} 行`).join('・') }),
+export const EXTRA: CheckList<{ recipients: number; notices: number }>['EXTRA'] = {
+  before: (db) => ({
+    recipients: Number(rows(db, `SELECT COUNT(*) AS n FROM ${EMPTIED}`)[0]?.n),
+    notices: Number(rows(db, `SELECT COUNT(*) AS n FROM ${REBUILT} WHERE notify_at IS NOT NULL`)[0]?.n),
+  }),
   after: (db, remembered) => {
-    const out = { problems: [] as string[], lines: [`消したテーブルの前の行: ${remembered.stockRows}`] }
-    expectSame(out, '残っている消すテーブル', rows(db, `SELECT name FROM sqlite_master WHERE name IN (${sqlList(DROPPED)})`).map((r) => String(r.name)).join(',') || '無い', '無い')
-    expectSame(out, `${REBUILT} の列`, rows(db, `SELECT name FROM pragma_table_info('${REBUILT}') ORDER BY cid`).map((r) => String(r.name)).join(','), ITEM_COLUMNS.join(','))
-    expectSame(out, `${REBUILT} の索引`, rows(db, `SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = '${REBUILT}' AND sql IS NOT NULL ORDER BY name`).map((r) => String(r.name)).join(','), 'items_category_id')
-    for (const [t, c] of JSON_COLUMNS) {
-      const n = rows(
-        db,
-        `SELECT COUNT(*) AS n FROM ${t} WHERE CASE WHEN json_valid(${c}) THEN EXISTS (SELECT 1 FROM json_each(${t}.${c}, '$.items') AS j WHERE json_type(j.value, '$.stockItemId') IS NOT NULL OR json_type(j.value, '$.stockQuantity') IS NOT NULL) ELSE 0 END`,
-      )[0]?.n
-      expectSame(out, `${t}.${c} の在庫の 2 つが残る行`, Number(n), 0)
-    }
-    expectSame(out, `${ADDED_TABLE} の最後の列`, String(rows(db, `SELECT name FROM pragma_table_info('${ADDED_TABLE}') ORDER BY cid DESC LIMIT 1`)[0]?.name), ADDED_COLUMN)
-    expectSame(out, `${ADDED_TABLE}.${ADDED_COLUMN} が NULL でない行`, Number(rows(db, `SELECT COUNT(*) AS n FROM ${ADDED_TABLE} WHERE ${ADDED_COLUMN} IS NOT NULL`)[0]?.n), 0)
+    const out = { problems: [] as string[], lines: [`消した記録: 作成時の通知 ${remembered.notices} 件・宛先 ${remembered.recipients} 行`] }
+    expectSame(out, `${REBUILT} の列`, rows(db, `SELECT name FROM pragma_table_info('${REBUILT}') ORDER BY cid`).map((r) => String(r.name)).join(','), TODO_COLUMNS.join(','))
+    expectSame(out, `${REBUILT} の索引`, rows(db, `SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = '${REBUILT}' AND sql IS NOT NULL ORDER BY name`).map((r) => String(r.name)).join(','), 'todos_done')
+    expectSame(out, `${EMPTIED} の行`, Number(rows(db, `SELECT COUNT(*) AS n FROM ${EMPTIED}`)[0]?.n), 0)
+    expectSame(out, '作り直しの途中のテーブル', rows(db, "SELECT name FROM sqlite_master WHERE name = 'todos_new'").length, 0)
     return out
   },
 }

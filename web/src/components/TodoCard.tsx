@@ -1,15 +1,14 @@
 // ホームの家族の ToDo のカード(要求.md「家族の ToDo」・見た目.md §6 の表 TO・TF・TG・TP)。並び・絞り込み・文言の規則は lib/todos.ts、ここは表示と保存
 import { AddButton } from './AddButton'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { jstDate, nowIso } from '../../shared/dates'
-import { TODO_CATEGORIES, TODO_CATEGORY_LABELS, TODO_MEMO_MAX, TODO_TITLE_MAX, todoNotifyAt, type TodoCategory } from '../../shared/todos'
+import { TODO_CATEGORIES, TODO_CATEGORY_LABELS, TODO_MEMO_MAX, TODO_TITLE_MAX, type TodoCategory } from '../../shared/todos'
 import type { Body } from '../../shared/contracts'
 import { Icon, type IconName } from './Icon'
 import { Sheet } from './Sheet'
 import { homeQueries, refetchHome, type HomeResponse } from '../lib/home'
-import { dayLabel, emptyText, filterAfterSave, isOverdue, notifyAtOf, notifyText, TODO_FIRST_FILTER, todoPages, todoView, type Member, type Todo } from '../lib/todos'
-import { turnOnPush } from '../lib/push'
+import { dayLabel, emptyText, filterAfterSave, isOverdue, notifyText, TODO_FIRST_FILTER, todoPages, todoView, type Member, type Todo } from '../lib/todos'
 import { api } from '../lib/query'
 import { ApiError, BAR_ERROR_TEXT, pathOf, shownInBar } from '../lib/api'
 
@@ -57,7 +56,7 @@ function useTodoActions(month: string, setError: (m: string | null) => void) {
         memo: b.memo ?? null,
         createdAt: now,
         doneAt: null,
-        notify: b.notify && { to: b.notify.to, at: todoNotifyAt(b.notify.at, now), sent: false },
+        notifyTo: b.notifyTo ?? [],
       }
       return optimistic((ts) => [...ts, draft])
     },
@@ -215,6 +214,7 @@ function TodoRow(props: { todo: Todo; members: Member[]; today: string; checked:
   const done = t.doneAt !== null
   // 足した直後で、まだ保存の返事が無い行(仮の id は負)は押せない(id が決まる前に完了・直す・消すを送ると 404 になる)
   const saving = t.id < 0
+  const notify = notifyText(t.notifyTo, members)
   return (
     <li className={props.leaving ? 'leaving' : undefined} aria-busy={saving || undefined}>
       <div className="todo">
@@ -232,10 +232,10 @@ function TodoRow(props: { todo: Todo; members: Member[]; today: string; checked:
             </span>
             {/* 詳細は 1 行だけ薄く(はみ出しは …。2026-12-04 利用者がモックを承認) */}
             {t.memo && <span className="tmemo">{t.memo}</span>}
-            {t.notify && !done && (
-              <span className="ntf num">
+            {notify !== null && !done && (
+              <span className="ntf">
                 <Icon name="bell" size={13} />
-                {notifyText(t.notify, members)}
+                {notify}
               </span>
             )}
           </span>
@@ -246,7 +246,7 @@ function TodoRow(props: { todo: Todo; members: Member[]; today: string; checked:
   )
 }
 
-/** ToDo を追加する・直すシート(決定のボタンは「保存」で固定。2026-12-03 利用者「足すという表現は違和感なので保存するで固定しよう」「新規作成は「追加する」かな」)(下から出る)。直すときは通知を出さず、下に「この ToDo を消す」(確かめずに消す = 利用者の決定) */
+/** ToDo を追加する・直すシート(決定のボタンは「保存」で固定。2026-12-03 利用者「足すという表現は違和感なので保存するで固定しよう」「新規作成は「追加する」かな」)(下から出る)。直すときは完了したら知らせる人を出さず、下に「この ToDo を消す」(確かめずに消す = 利用者の決定) */
 /** シートとその中の入力の共通の props */
 type TodoFormProps = {
   members: Member[]
@@ -267,13 +267,8 @@ function TodoSheet({ state, ...props }: TodoFormProps & { state: { editing: Todo
 
 function TodoForm(props: TodoFormProps & { editing: Todo | null }) {
   const { editing, members } = props
-  const me = members.find((m) => m.isMe)
   const [notify, setNotify] = useState(false)
-  const [when, setWhen] = useState<'now' | 'at'>('now')
-  const [at, setAt] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const [pushNote, setPushNote] = useState<string | null>(null)
-  const dueRef = useRef<HTMLInputElement>(null)
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
@@ -290,30 +285,11 @@ function TodoForm(props: TodoFormProps & { editing: Todo | null }) {
       props.onUpdate(editing.id, fields)
       return props.onClose()
     }
-    let n: TodoInput['notify'] = null
-    if (notify) {
-      const to = f.getAll('to').map(Number)
-      if (to.length === 0) return setError('通知する人を選んでください。')
-      const notifyAt = when === 'at' ? notifyAtOf(at) : null
-      if (when === 'at' && notifyAt === null) return setError('通知する日時を入れてください。')
-      n = { to, at: notifyAt }
-    }
-    props.onAdd({ ...fields, notify: n })
+    const notifyTo = notify ? f.getAll('to').map(Number) : []
+    if (notify && notifyTo.length === 0) return setError('通知する人を選んでください。')
+    props.onAdd({ ...fields, notifyTo })
     props.onClose()
   }
-  const enablePush = async () => {
-    try {
-      const s = await turnOnPush()
-      setPushNote(s === 'on' ? 'この iPhone で受け取れるようにしました。' : s === 'denied' ? '通知が止められています。iPhone の設定アプリの「通知」で許可してください。' : '通知は、ホーム画面に追加したアプリで使えます。')
-      if (s === 'on') await refetchHome()
-    } catch (err) {
-      console.error('push_enable_failed', err)
-      setPushNote('通知を許可できませんでした。通信のある所でもう一度押してください。')
-    }
-  }
-  useEffect(() => {
-    if (when === 'at' && at === '') setAt(`${dueRef.current?.value || jstDate()}T09:00`)
-  }, [when, at])
   return (
     <form onSubmit={submit} noValidate>
       <label className="tfield">
@@ -336,7 +312,7 @@ function TodoForm(props: TodoFormProps & { editing: Todo | null }) {
       </fieldset>
       <label className="tfield">
         <span>期限(なくてもよい)</span>
-        <input ref={dueRef} name="due" type="date" defaultValue={editing?.dueOn ?? ''} />
+        <input name="due" type="date" defaultValue={editing?.dueOn ?? ''} />
       </label>
       <label className="switch-row">
         <span>優先</span>
@@ -344,8 +320,9 @@ function TodoForm(props: TodoFormProps & { editing: Todo | null }) {
       </label>
       {!editing && (
         <>
+          {/* 完了の通知(2026-12-05 利用者「todo完了時通知する機能を追加して」→ 回答「足すときに選んだ人」・モック承認「文言は「完了時に通知」でいいよ」)。完了にした本人には送らない */}
           <label className="switch-row">
-            <span>通知する</span>
+            <span>完了時に通知</span>
             <input type="checkbox" role="switch" checked={notify} onChange={(e) => setNotify(e.currentTarget.checked)} />
           </label>
           {notify && (
@@ -354,7 +331,7 @@ function TodoForm(props: TodoFormProps & { editing: Todo | null }) {
                 <legend>誰に</legend>
                 {members.map((m) => (
                   <label key={m.id} className="pchip">
-                    <input type="checkbox" name="to" value={m.id} defaultChecked={!m.isMe && m.canNotify} disabled={!m.canNotify} />
+                    <input type="checkbox" name="to" value={m.id} defaultChecked={m.isMe && m.canNotify} disabled={!m.canNotify} />
                     <span>
                       {m.name}
                       {m.isMe && '(自分)'}
@@ -362,32 +339,7 @@ function TodoForm(props: TodoFormProps & { editing: Todo | null }) {
                   </label>
                 ))}
               </fieldset>
-              {members.some((m) => !m.canNotify) && <p className="hint">灰色の人は、まだ通知を受け取る設定をしていません。</p>}
-              {me && !me.canNotify && (
-                <p className="hint">
-                  <button className="textbtn green" type="button" onClick={() => void enablePush()}>
-                    この iPhone で通知を受け取る
-                  </button>
-                  {pushNote}
-                </p>
-              )}
-              <fieldset className="pick">
-                <legend>いつ</legend>
-                <label className="pchip">
-                  <input type="radio" name="when" checked={when === 'now'} onChange={() => setWhen('now')} />
-                  <span>今すぐ</span>
-                </label>
-                <label className="pchip">
-                  <input type="radio" name="when" checked={when === 'at'} onChange={() => setWhen('at')} />
-                  <span>日時を決める</span>
-                </label>
-              </fieldset>
-              {when === 'at' && (
-                <label className="tfield">
-                  <span>通知する日時</span>
-                  <input type="datetime-local" value={at} onChange={(e) => setAt(e.currentTarget.value)} />
-                </label>
-              )}
+              {members.some((m) => !m.canNotify) && <p className="hint">灰色の人は、まだ通知を受け取る設定をしていません(設定の画面の「通知を受け取る」)。</p>}
             </>
           )}
         </>
