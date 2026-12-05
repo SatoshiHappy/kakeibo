@@ -293,6 +293,27 @@ test('完了時に通知: 足すときだけ選べ、既定は自分(受け取�
   await expect.poll(() => sent).toMatchObject({ title: '洗剤', notifyTo: [1, 2] })
 })
 
+test('完了時に通知: 家族の誰も受け取れないときは選べず、保存すると設定の画面へ案内する(何も送らない)', async ({ page }) => {
+  await page.route('**/api/home?**', async (route) => {
+    const res = await route.fetch()
+    await route.fulfill({ response: res, json: { ...(await res.json()), todos: FIXED_TODOS, members: FIXED_MEMBERS.map((m) => ({ ...m, canNotify: false })) } })
+  })
+  let posted = false
+  await page.route('**/api/todos', async (route) => {
+    posted = true
+    await route.fulfill({ status: 201, json: { id: 100 } })
+  })
+  await page.goto('/')
+  await todoCard(page).getByRole('button', { name: 'ToDo を追加' }).click()
+  const sheet = page.getByRole('dialog', { name: 'ToDo を追加する' })
+  await sheet.getByLabel('やること').fill('洗剤')
+  await sheet.getByRole('switch', { name: '完了時に通知' }).check()
+  await expect(sheet.getByRole('checkbox', { name: '妻(自分)' })).toBeDisabled()
+  await sheet.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(sheet.getByRole('alert')).toHaveText('通知を受け取れる人がいません。設定の画面の「通知を受け取る」をオンにしてください。')
+  expect(posted).toBe(false)
+})
+
 test('設定の画面に「通知を受け取る」の行がある(この iPhone の通知の受け取り。受け取れない端末では押せず、わけを出す)', async ({ page }) => {
   await page.goto('/settings')
   const sw = page.getByRole('switch', { name: '通知を受け取る' })
