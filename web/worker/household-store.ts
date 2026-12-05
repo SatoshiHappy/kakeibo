@@ -275,18 +275,18 @@ export class HouseholdStore extends DurableObject<Bindings> {
   }
 
   /**
-   * ToDo を書いた後(要求.md「家族の ToDo」): まだ → 完了になった ToDo(doneId)の完了の通知を送り、開いている画面へ知らせる。
+   * ToDo を書いた後(要求.md「家族の ToDo」): 開いている画面へ知らせ、まだ → 完了になった ToDo(doneId)の完了の通知を送る(口が返る前。通知の口ごとに上限 = notify.ts)。
    * 送れなくても書いた ToDo は確定している(応答は変えない)ので、誤りは記録して進む(送り直さない = 表 TT の代償)
    */
   async #afterTodosWrite(doneId: number | null) {
-    if (doneId !== null) {
-      try {
-        await sendTodoDoneNotice(this.env, this.#db, doneId)
-      } catch (e) {
-        console.error('todo_notice_failed', this.#name, messageOf(e))
-      }
-    }
+    // 開いている画面へは先に知らせる(通知の口を待たない)
     this.#broadcast()
+    if (doneId === null) return
+    try {
+      await sendTodoDoneNotice(this.env, this.#db, doneId)
+    } catch (e) {
+      console.error('todo_notice_failed', this.#name, messageOf(e))
+    }
   }
 
   /** 前の版が掛けた Alarm(作成時の ToDo の通知。2026-12-05 に外した)を受けて何もしない(受ける関数が無いと、Cloudflare がやり直しを続けて誤りを残す) */

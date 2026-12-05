@@ -7,6 +7,8 @@ import { todoDoneNoticeTargets } from './db/reads/todos'
 import type { Bindings } from './types'
 
 /** 通知の口が受け取りを待つ時間(秒)。届かない端末へ翌日まで持ち越さない */
+/** 通知の口への 1 つの送信を待つ上限(ミリ秒)。完了の口が返るのを、遅い・止まった通知の口で待たせ続けない(過ぎたら failed = 送り直さない) */
+const PUSH_TIMEOUT_MS = 10_000
 const TTL_SECONDS = 24 * 60 * 60
 
 function vapidKeys(env: Bindings): VapidKeys {
@@ -40,7 +42,7 @@ async function sendPush(vapid: VapidKeys, db: Db, { sub, data }: PushTarget): Pr
       { endpoint: sub.endpoint, expirationTime: null, keys: { p256dh: sub.p256dh, auth: sub.auth } },
       vapid,
     )
-    status = (await fetch(sub.endpoint, payload)).status
+    status = (await fetch(sub.endpoint, { ...payload, signal: AbortSignal.timeout(PUSH_TIMEOUT_MS) })).status
   } catch (e) {
     // 中身は出さず種類だけを記録する
     console.error('push_failed', e instanceof Error ? e.name : 'unknown')

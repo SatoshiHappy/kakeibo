@@ -38,13 +38,15 @@ function PushRow() {
     setError(null)
     try {
       setState(on ? await turnOnPush() : await turnOffPush())
-      await refetchHome()
     } catch (e) {
       console.error(on ? 'push_enable_failed' : 'push_disable_failed', e)
       setError(on ? '通知を受け取れるようにできませんでした。通信のある所でもう一度押してください。' : '通知を止められませんでした。通信のある所でもう一度押してください。')
+      return
     } finally {
       setBusy(false)
     }
+    // 家族の印(canNotify)を読み直す。読めなくても切り替えは済んでいる(次に開いたときに読み直す)
+    await refetchHome().catch((e: unknown) => console.error('home_refetch_failed', e))
   }
   const note = error ?? (state && PUSH_NOTES[state])
   return (

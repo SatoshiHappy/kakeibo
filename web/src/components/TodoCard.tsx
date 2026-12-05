@@ -286,7 +286,8 @@ function TodoForm(props: TodoFormProps & { editing: Todo | null }) {
       return props.onClose()
     }
     const notifyTo = notify ? f.getAll('to').map(Number) : []
-    if (notify && notifyTo.length === 0) return setError('通知する人を選んでください。')
+    if (notify && notifyTo.length === 0)
+      return setError(members.some((m) => m.canNotify) ? '通知する人を選んでください。' : '通知を受け取れる人がいません。設定の画面の「通知を受け取る」をオンにしてください。')
     props.onAdd({ ...fields, notifyTo })
     props.onClose()
   }
