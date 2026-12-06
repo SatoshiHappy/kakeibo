@@ -1,4 +1,4 @@
-// 次に振り込む額(表 TR)と特別費の上乗せ(表 TX)。計算だけ(D1 を読まない)。口が読んだ行を渡す
+// 次に振り込む額(表 TR)と特別費の上乗せ(表 TX)。計算だけ(DB を読まない)。口が読んだ行を渡す
 import { contributionAt, type ContributionAmount } from '../../shared/contributions'
 import { addMonths } from '../../shared/dates'
 

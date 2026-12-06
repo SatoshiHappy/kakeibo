@@ -1,4 +1,4 @@
-// 世帯の DO の名前と移行の段取りの計算(基盤 §9.3・§9.4・表 IM)。D1・DO に触れない
+// 世帯の DO の名前と移行の段取りの計算(基盤 §9.3・§9.4・表 IM)。DO・DB に触れない
 
 /** 世帯のキー(worker/households.ts の HOUSEHOLDS のキーと同じ。test/households.test.ts が比べる) */
 export const HOUSEHOLD_KEYS = ['family', 'mother'] as const

@@ -38,7 +38,7 @@ export function write<A extends unknown[] = []>(sql: string, binds?: (...args: A
 
 /** 世帯の DO のストレージ(DO の中のアプリが c.var.db に入れる。基盤 §9.1) */
 export type StoreDb = { readonly kind: 'store'; readonly store: DurableObjectStorage }
-/** 層の文を流す先(世帯の DO のストレージ。2026-11-29 に D1 から切り替えた = 基盤 §9.7) */
+/** 層の文を流す先(世帯の DO のストレージ) */
 export type Db = StoreDb
 
 // ---- 1 つの API の tx(基盤 §9.2 の R2。2026-11-29 = 案 B) ----
@@ -133,9 +133,9 @@ export type SqlRow = Record<string, SqlValue>
 export type TxDb = {
   /** 文を流して結果の行を返す(複数の文を 1 つの文字にするのは束ねる値の無い文 = 移行のファイル・器の表を作る文だけで、その行は使わない。手元の写しの tx は束ねる値のある複数の文を断る) */
   query(sql: string, ...binds: SqlValue[]): SqlRow[]
-  /** 直前の書く文が変えた行の数(D1 の meta.changes に当たる。DO のカーソルに無いので changes() で取る = R5) */
+  /** 直前の書く文が変えた行の数(DO のカーソルに無いので changes() で取る = R5) */
   changes(): number
-  /** 直前の INSERT の id(D1 の meta.last_row_id に当たる) */
+  /** 直前の INSERT の id(last_insert_rowid()) */
   lastRowId(): number
 }
 

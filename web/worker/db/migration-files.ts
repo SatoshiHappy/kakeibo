@@ -1,4 +1,4 @@
-// 表の形の移行のファイル(正本 = migrations/*.sql。D1 と同じファイルをそのまま当てる = 基盤 §9.4)。名前の順に並べる
+// 表の形の移行のファイル(正本 = migrations/*.sql。世帯の DO が起きるときに当てる = 基盤 §9.4・表 IM)。名前の順に並べる
 import { must } from '../../shared/must'
 
 const files = import.meta.glob<string>('../../migrations/*.sql', { query: '?raw', import: 'default', eager: true })
