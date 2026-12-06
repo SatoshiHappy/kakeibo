@@ -11,3 +11,9 @@ export const carrySettlement = write(
    SELECT ${ENTRY_BY_KEY}, settled_on, created_at FROM extra_settlements WHERE entry_id = ?`,
   (toKey: string, fromEntryId: number) => [toKey, fromEntryId],
 )
+
+/** 精算済みの印を付ける(運用だけの API。表 ES の ES4) */
+export const insertSettlement = write(
+  'INSERT INTO extra_settlements (entry_id, settled_on, created_at) VALUES (?, ?, ?)',
+  (entryId: number, settledOn: string, now: string) => [entryId, settledOn, now],
+)

@@ -2,7 +2,10 @@
 // 画面の契約(shared/contracts)に入れない(画面は呼ばない。入れると契約の版が変わり、開いた画面が読み込み直す)
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { nowIso } from '../../shared/dates'
+import { isRealDate, nowIso } from '../../shared/dates'
+import { kindsWith } from '../../shared/kinds'
+import { insertSettlement } from '../db/extra_settlements'
+import { extraForSettlement } from '../db/reads/ops'
 import { ok, transact } from '../db/run'
 import { insertUser, isDuplicateUserEmail } from '../db/users'
 import type { AppEnv } from '../types'
@@ -27,4 +30,23 @@ ops.post('/users', async (c) => {
   })
   if (!r.ok) return c.json({ error: r.error }, 409)
   return c.json({ id: r.value }, 201)
+})
+
+const settlementBody = z.strictObject({ entryId: z.number().int().positive(), settledOn: z.string().refine(isRealDate) })
+
+// 特別費を精算済みにする(データと照合 §1.25・表 ES。振込の外で精算したと家族に頼まれた 1 件ずつ)。
+// 入れてよいか(その特別費の上乗せを含む振込の記録が無いこと)は、入れる前に書き出しで確かめる(本番の手順)
+ops.post('/extra-settlements', async (c) => {
+  const parsed = settlementBody.safeParse(await c.req.json().catch(() => undefined))
+  if (!parsed.success) return c.json({ error: 'invalid_body' }, 400) // ES1
+  const { entryId, settledOn } = parsed.data
+  const r = transact(c.get('db'), (t) => {
+    const [extra] = t.run(extraForSettlement(entryId, kindsWith('topUp')))[0]
+    if (!extra) return t.refuse('not_extra') // ES2
+    if (extra.settled === 1) return t.refuse('already_settled') // ES3
+    t.run(insertSettlement(entryId, settledOn, nowIso())) // ES4
+    return ok(null)
+  })
+  if (!r.ok) return c.json({ error: r.error }, r.error === 'not_extra' ? 404 : 409)
+  return c.json({ entryId, settledOn }, 201)
 })

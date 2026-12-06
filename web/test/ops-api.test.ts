@@ -256,3 +256,37 @@ describe('DO の中のアプリの入口(DO の fetch。表 HD の DO の側)', 
     expect(await inStore('family-26', "SELECT count(*) AS n FROM users WHERE email = 'x@example.com'")).toEqual([{ n: 0 }])
   })
 })
+
+describe('表 ES 特別費を精算済みにする(運用だけの API。データと照合 §1.25)', () => {
+  const expense = (key: string, itemCategoryId: number) => ({
+    method: 'POST',
+    path: '/api/expenses',
+    body: { clientRequestId: key, receiptId: null, occurredOn: '2026-12-06', storeName: '店', paymentMethod: 'rakuten_card', items: [{ name: 'x', itemCategoryId, taxRate: null, baseAmount: 2990 }], adjustments: [] },
+  })
+  const settle = (body: unknown) => ({ method: 'POST', path: '/api/ops/extra-settlements', body })
+  /** 1 つのファイルを流して応答の状態の番号と体を返す */
+  async function runApi(name: string, file: string, requests: unknown[]) {
+    await put(`ops/${name}/${file}.api`, { as: 'ops@example.com', requests })
+    await runOpsCron(bindings, false)
+    return (await result(`results/${name}/${file}.api.result.json`)).responses as { status: number; body: Record<string, unknown> }[]
+  }
+
+  it('ES1・ES2・ES3・ES4 体の形が違えば 400・特別費でない(変動費だけの支出)は 404・既に印があれば 409・特別費に印が無ければ印を付けて 201', async () => {
+    const name = 'family-40'
+    await prepare(name)
+    // 初めの商品カテゴリ: 1 = 食費(変動費)・14 = 旅行(特別費)
+    const made = await runApi(name, 'a', [addUserRequest, expense('es-extra', 14), expense('es-variable', 1)])
+    expect(made.map((x) => x.status)).toEqual([201, 201, 201])
+    const extraId = made[1]?.body.id as number
+    const variableId = made[2]?.body.id as number
+    // 2xx でない応答の後は流れないので、断られる要求は各ファイルの最後に置く
+    expect(await runApi(name, 'b', [settle({ entryId: extraId, settledOn: '2026-12-06' }), settle({ entryId: extraId, settledOn: '2026-12-07' })])).toMatchObject([
+      { status: 201, body: { entryId: extraId, settledOn: '2026-12-06' } }, // ES4
+      { status: 409, body: { error: 'already_settled' } }, // ES3
+    ])
+    expect(await inStore(name, 'SELECT entry_id, settled_on FROM extra_settlements')).toEqual([{ entry_id: extraId, settled_on: '2026-12-06' }])
+    expect(await runApi(name, 'c', [settle({ entryId: variableId, settledOn: '2026-12-06' })])).toMatchObject([{ status: 404, body: { error: 'not_extra' } }]) // ES2
+    expect(await runApi(name, 'd', [settle({ entryId: extraId, settledOn: '2026-02-30' })])).toMatchObject([{ status: 400, body: { error: 'invalid_body' } }]) // ES1 本当に無い日
+    expect(await inStore(name, 'SELECT entry_id, settled_on FROM extra_settlements')).toEqual([{ entry_id: extraId, settled_on: '2026-12-06' }])
+  }, 60_000) // 運用の操作を 4 回流す(1 回ごとに前後の書き出し)
+})
