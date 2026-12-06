@@ -1,6 +1,6 @@
 // Claude Code からの入力の口(MCP)。正本: docs/設計/基盤.md §5
 // 道具は画面の API を Worker の中から呼ぶ薄い口にする。規則(検査・突き合わせ・按分)は API の 1 か所に置いたまま、ここに書き写さない。
-// ログインの判定は /api/* の入口(auth.ts)がこの要求にも掛かり、中から呼ぶ API にも同じ JWT を渡して同じ判定を通す。
+// ログインの判定は Worker の入口(front.ts)がこの要求にも掛かる。中から呼ぶ API には、DO の入口(auth.ts の storeEntry)が確かめた人を同じ見出しで渡す。
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
@@ -25,14 +25,13 @@ export function jsonOrText(text: string): unknown {
   }
 }
 
-/** 画面の API を、受けた要求と同じログインの証明で呼ぶ。 */
+/** 画面の API を、受けた要求と同じ人として呼ぶ。 */
 function caller(api: Api, c: Context<AppEnv>) {
   const origin = new URL(c.req.url).origin
-  const jwt = c.req.header('cf-access-jwt-assertion') ?? ''
   return async (path: string, init: { method?: string; json?: unknown; form?: FormData } = {}): Promise<CallToolResult> => {
     // 前の内容を残すとき、入口を MCP とする(表 EH の EH8)
-    const headers = new Headers({ 'cf-access-jwt-assertion': jwt, origin, [VIA_HEADER]: 'mcp' })
-    // DO の中のアプリ(基盤 §9.1)では、外の要求の入口が確かめた人を同じ見出しで写す(Worker の入口では付いていない)
+    const headers = new Headers({ origin, [VIA_HEADER]: 'mcp' })
+    // 中の API(DO の入口 = auth.ts の storeEntry・opsEntry)は、この見出しの人として通す。受けた要求の見出し(Worker の入口 front.ts が確かめた人・運用の操作の as)をそのまま写す(無ければ中の API が断る)
     const storeUser = c.req.header(STORE_USER_HEADER)
     if (storeUser !== undefined) headers.set(STORE_USER_HEADER, storeUser)
     let body: BodyInit | undefined

@@ -19,7 +19,7 @@ ops.post('/users', async (c) => {
   const parsed = userBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const now = nowIso()
-  const r = transact(c.get('db'), (t) => {
+  const r = transact(c.var.db, (t) => {
     try {
       return ok(t.run(insertUser(parsed.data.email, parsed.data.displayName, now))[0].lastRowId)
     } catch (e) {
@@ -32,6 +32,9 @@ ops.post('/users', async (c) => {
   return c.json({ id: r.value }, 201)
 })
 
+/** 断りのコード → 状態の番号(表 ES) */
+const SETTLEMENT_STATUS = { not_extra: 404, already_settled: 409 } as const
+
 const settlementBody = z.strictObject({ entryId: z.number().int().positive(), settledOn: z.string().refine(isRealDate) })
 
 // 特別費を精算済みにする(データと照合 §1.25・表 ES。振込の外で精算したと家族に頼まれた 1 件ずつ)。
@@ -40,13 +43,13 @@ ops.post('/extra-settlements', async (c) => {
   const parsed = settlementBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400) // ES1
   const { entryId, settledOn } = parsed.data
-  const r = transact(c.get('db'), (t) => {
+  const r = transact(c.var.db, (t) => {
     const [extra] = t.run(extraForSettlement(entryId, kindsWith('topUp')))[0]
     if (!extra) return t.refuse('not_extra') // ES2
     if (extra.settled === 1) return t.refuse('already_settled') // ES3
     t.run(insertSettlement(entryId, settledOn, nowIso())) // ES4
     return ok(null)
   })
-  if (!r.ok) return c.json({ error: r.error }, r.error === 'not_extra' ? 404 : 409)
+  if (!r.ok) return c.json({ error: r.error }, SETTLEMENT_STATUS[r.error])
   return c.json({ entryId, settledOn }, 201)
 })

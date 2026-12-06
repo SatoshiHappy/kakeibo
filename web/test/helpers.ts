@@ -2,7 +2,7 @@
 // 公開鍵は「チームのドメイン + /cdn-cgi/access/certs」への fetch を差し替えて返す。
 import { env } from 'cloudflare:workers'
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey } from 'jose'
-import { vi } from 'vitest'
+import { expect, vi } from 'vitest'
 import { z } from 'zod'
 import { contracts, type ContractKey } from '../shared/contracts'
 import { front } from '../worker/front'
@@ -153,4 +153,34 @@ export async function uploadReceipt(token: string, clientRequestId: string) {
   const res = await request('/api/receipts', { method: 'POST', headers: { 'cf-access-jwt-assertion': token }, body: form })
   if (res.status !== 201) throw new Error(`receipt upload: ${res.status}`)
   return (await res.json<{ id: number }>()).id
+}
+
+let expenseSeq = 0
+type ExpenseItem = { name: string; itemCategoryId: number; taxRate: number | null; baseAmount: number }
+
+/** 人の支出を口で保存して id と自然な鍵(client_request_id)を返す。既定は商品 1 つ(額 amount)・商品カテゴリ 1・楽天カード(明細データの相手になる)。items を渡すと商品はそれだけになり、amount は使わない */
+export async function saveExpense(token: string, occurredOn: string, amount: number, opts: { paymentMethod?: string; storeName?: string; items?: ExpenseItem[] } = {}) {
+  const key = `save-${++expenseSeq}`
+  const res = await request('/api/expenses', {
+    method: 'POST',
+    headers: { 'cf-access-jwt-assertion': token, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      clientRequestId: key,
+      receiptId: null,
+      occurredOn,
+      storeName: opts.storeName ?? '店',
+      paymentMethod: opts.paymentMethod ?? 'rakuten_card',
+      items: opts.items ?? [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: amount }],
+      adjustments: [],
+    }),
+  })
+  expect(res.status).toBe(201)
+  return { id: (await res.json<{ id: number }>()).id, key }
+}
+
+/** 楽天カードの明細の CSV(statementCsv)を口で取り込む。応答をそのまま返す */
+export function importCsv(token: string, lines: StatementLine[], billingMonth: string) {
+  const form = new FormData()
+  form.set('file', new File([statementCsv(lines, billingMonth)], 'enavi.csv', { type: 'text/csv' }))
+  return request('/api/statements', { method: 'POST', headers: { 'cf-access-jwt-assertion': token }, body: form })
 }

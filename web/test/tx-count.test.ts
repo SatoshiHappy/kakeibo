@@ -1,6 +1,7 @@
 // 要求ごとの本体の tx の回数(基盤 §9.2 の確かめ方 1。S2.5c): 契約のキーごとに期待の値を並べ、本体の DB の仕事が tx 1 回(か 0 回)であることを確かめる。
 // 'R3' = 外を待つ API(tx → 待つ → tx。数えない。レシートの送信 = 行を入れる tx と置けた写真ごとの tx、読み取り = 回を決める tx と結果を書く tx、ToDo を完了にする = 書く tx と完了の通知の送る先を読む tx)、'まだ' = 1 回の形に移していない API(移したら数と呼び方を書く。'まだ' が 0 件で S2.5c の完了)。
 // 入口(worker/auth.ts の storeEntry)が users を引く tx はちょうど 1 回で、本体の数から除く
+import { addMonths, jstDate } from '../shared/dates'
 import { assert, beforeAll, describe, expect, it } from 'vitest'
 import type { ContractKey } from '../shared/contracts'
 import { txStartedForTest } from '../worker/db/run'
@@ -58,9 +59,8 @@ async function newItemCategory() {
 }
 /** 明細データ 1 つ(未登録の支出に紐づく)と、額の違う人の支出を作る(準備。日付は先月) */
 async function rowAndExpense() {
-  const now = new Date(Date.now() + 9 * 3600_000)
-  const month = now.toISOString().slice(0, 7)
-  const prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 7)
+  const month = jstDate().slice(0, 7)
+  const prev = addMonths(month, -1)
   const amount = 700 + (++seq % 200)
   const form = new FormData()
   form.set('file', new File([statementCsv([{ date: `${prev}-08`, shop: `S${seq}`, amount }], month)], 'tx.csv'))

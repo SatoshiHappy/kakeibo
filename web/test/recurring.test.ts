@@ -1,4 +1,5 @@
 // 毎月決まった支出(データと照合 §1.17・表 Q・§4.12)。表 Q の各行と、月末・日 31・止まっていた日の分の境
+import { addMonths, jstDate } from '../shared/dates'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { firstOn } from '../worker/domain/recurring'
@@ -150,9 +151,8 @@ describe('表 Q 毎月決まった支出を作るか', () => {
   })
 
   it('楽天カードで登録すると、人の支出と同じく明細データと突き合わせて紐づける(表 A-1 の 2 行。特別扱いしない)', async () => {
-    const jst = new Date(Date.now() + 9 * 3600_000)
-    const thisMonth = jst.toISOString().slice(0, 7)
-    const prev = new Date(Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth() - 1, 5)).toISOString().slice(0, 10)
+    const thisMonth = jstDate().slice(0, 7)
+    const prev = `${addMonths(thisMonth, -1)}-05`
     const csv = statementCsv([{ date: prev, shop: 'NET', amount: 3980 }], thisMonth)
     await clearTables('match_rejections', 'statement_rows', 'statement_imports')
     const form = new FormData()
@@ -171,9 +171,8 @@ describe('表 Q 毎月決まった支出を作るか', () => {
   })
 
   it('突き合わせの最後の守り(書く時の照らし)に当たったら、その登録は failed で何も作らず次に作る日も進めない(重ねた評価の誤りを黙って書かない)', async () => {
-    const jst = new Date(Date.now() + 9 * 3600_000)
-    const thisMonth = jst.toISOString().slice(0, 7)
-    const prev = new Date(Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth() - 1, 6)).toISOString().slice(0, 10)
+    const thisMonth = jstDate().slice(0, 7)
+    const prev = `${addMonths(thisMonth, -1)}-06`
     await clearTables('match_rejections', 'statement_rows', 'statement_imports')
     const form = new FormData()
     form.set('file', new File([statementCsv([{ date: prev, shop: 'NET', amount: 4180 }], thisMonth)], 'a.csv'))
@@ -191,9 +190,8 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     expect(await nextOn(id)).toBe(prev)
   })
   it('PF7: 支払元が人の財布(立て替え)の登録から作った支出は、同じ日・同じ額の自由な明細データにも紐づけない', async () => {
-    const jst = new Date(Date.now() + 9 * 3600_000)
-    const thisMonth = jst.toISOString().slice(0, 7)
-    const prev = new Date(Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth() - 1, 6)).toISOString().slice(0, 10)
+    const thisMonth = jstDate().slice(0, 7)
+    const prev = `${addMonths(thisMonth, -1)}-06`
     await clearTables('match_rejections', 'statement_rows', 'statement_imports')
     const form = new FormData()
     form.set('file', new File([statementCsv([{ date: prev, shop: 'NET', amount: 2980 }], thisMonth)], 'a.csv'))

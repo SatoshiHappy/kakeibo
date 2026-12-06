@@ -11,7 +11,7 @@ import { jstDate, nowIso } from '../shared/dates'
 import { nextAfter } from './domain/recurring'
 import type { Bindings } from './types'
 
-/** 1 回の判定で作る支出の数の上限(全部の登録で合わせて)。1 つ作るのに D1 を 3 回呼ぶので、Worker の 1 回の呼び出しの上限(無料の 50 回)の分を残す */
+/** 1 回の判定で作る支出の数の上限(全部の登録で合わせて。止まっていた日の分が多いときは残りを次の日に作る = データと照合 §1.17 の 3) */
 export const MAX_TOTAL_PER_RUN = 10
 
 export type RecurringRun = { created: number; skipped: number; failed: number }
@@ -23,7 +23,7 @@ export async function runRecurring(env: Bindings, db: Db, now: Date): Promise<Re
   const today = jstDate(now)
   const results = transactOk(db, (t) => t.all(dueRecurring(today)))
   const out: RecurringRun = { created: 0, skipped: 0, failed: 0 }
-  // 日付の古い順に 1 つずつ作る(上限に当たっても、1 つの登録だけが進み続けない)。上限は試した回数で数える(D1 の呼び出しの上限のため)
+  // 日付の古い順に 1 つずつ作る(上限に当たっても、1 つの登録だけが進み続けない)。上限は試した回数で数える
   const queue = results.map((r) => ({ r, on: r.next_on, updatedAt: r.updated_at }))
   for (let tries = 0; tries < MAX_TOTAL_PER_RUN; tries++) {
     const live = queue.filter((q) => q.on <= today)

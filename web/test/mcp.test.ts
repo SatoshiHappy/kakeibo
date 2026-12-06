@@ -1,4 +1,5 @@
 // Claude Code からの入力の口(基盤 §5)。入口の判定(基盤 §3.1)が掛かること・範囲(M1)・画面の API と同じ規則が掛かることを通す
+import { addMonths, jstDate } from '../shared/dates'
 import { assert, beforeEach, describe, expect, it } from 'vitest'
 import { front } from '../worker/front'
 import { jsonOrText } from '../worker/mcp'
@@ -8,10 +9,8 @@ import { addUser, clearTables, countRows } from './db'
 let token: string
 let rpcId = 0
 
-const now = new Date(Date.now() + 9 * 3600_000)
-const thisMonth = now.toISOString().slice(0, 7)
-const prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))
-const prevMonth = prev.toISOString().slice(0, 7)
+const thisMonth = jstDate().slice(0, 7)
+const prevMonth = addMonths(thisMonth, -1)
 const day = (d: number) => `${prevMonth}-${String(d).padStart(2, '0')}`
 type Line = { date: string; amount: number | '-' }
 const csvOf = (lines: Line[]) => statementCsv(lines, thisMonth)

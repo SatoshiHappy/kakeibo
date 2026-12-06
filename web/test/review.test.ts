@@ -1,13 +1,12 @@
 // 確かめる一覧(表 L)と表 A-2・表 A-3、一覧での人の操作
+import { addMonths, jstDate } from '../shared/dates'
 import { assert, beforeEach, describe, expect, it } from 'vitest'
-import { accessToken, request, serveTestCerts, statementCsv, versionOf } from './helpers'
+import { accessToken, importCsv as importCsvOf, request, saveExpense as saveExpenseOf, serveTestCerts, statementCsv, versionOf } from './helpers'
 import { addUser, clearTables, expenseRows, statementRowsInDb } from './db'
 
 let token: string
-let seq = 0
-const now = new Date(Date.now() + 9 * 3600_000)
-const thisMonth = now.toISOString().slice(0, 7)
-const prevMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 7)
+const thisMonth = jstDate().slice(0, 7)
+const prevMonth = addMonths(thisMonth, -1)
 const day = (d: number) => `${prevMonth}-${String(d).padStart(2, '0')}`
 
 beforeEach(async () => {
@@ -24,27 +23,10 @@ const send = (path: string, method: string, body?: unknown) =>
     body: body === undefined ? undefined : JSON.stringify(body),
   })
 
-async function importCsv(lines: { date: string; amount: number; shop?: string }[]) {
-  const text = statementCsv(lines.map((l) => ({ ...l, shop: l.shop ?? 'S' })), thisMonth)
-  const form = new FormData()
-  form.set('file', new File([text], 'a.csv'))
-  const res = await request('/api/statements', { method: 'POST', headers: { 'cf-access-jwt-assertion': token }, body: form })
-  expect(res.status).toBe(201)
-}
+const importCsv = async (lines: { date: string; amount: number; shop?: string }[]) =>
+  expect((await importCsvOf(token, lines.map((l) => ({ ...l, shop: l.shop ?? 'S' })), thisMonth)).status).toBe(201)
 
-async function saveExpense(occurredOn: string, amount: number, paymentMethod = 'rakuten_card') {
-  const res = await send('/api/expenses', 'POST', {
-    clientRequestId: `v-${++seq}`,
-    receiptId: null,
-    occurredOn,
-    storeName: '店',
-    paymentMethod,
-    items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: amount }],
-    adjustments: [],
-  })
-  expect(res.status).toBe(201)
-  return (await res.json<{ id: number }>()).id
-}
+const saveExpense = async (occurredOn: string, amount: number, paymentMethod = 'rakuten_card') => (await saveExpenseOf(token, occurredOn, amount, { paymentMethod })).id
 
 type Item = { type: string; statementRow?: { id: number }; expense?: { id: number }; candidates?: { id: number }[]; statementRows?: { id: number }[]; diff?: number; duplicateSuspects?: unknown[] }
 const list = async () => (await (await send('/api/review', 'GET')).json<{ items: Item[] }>()).items

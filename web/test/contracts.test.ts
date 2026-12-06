@@ -8,9 +8,9 @@ import { contracts, type ContractKey } from '../shared/contracts'
 import { models } from '../worker/ai/model'
 import { buildApi } from '../worker/app'
 import { CELEBRATION_PHOTO_KEY } from '../worker/routes/celebration'
-import { jstDate } from '../shared/dates'
+import { jstDate, addMonths } from '../shared/dates'
 import { addUser, clearTables, statementRowsInDb } from './db'
-import { accessToken, calledContracts, deletePathOf, request, serveTestCerts, statementCsv, uploadReceipt, versionOf } from './helpers'
+import { accessToken, calledContracts, deletePathOf, importCsv as importCsvOf, request, saveExpense as saveExpenseOf, serveTestCerts, uploadReceipt, versionOf } from './helpers'
 
 let token: string
 let seq = 0
@@ -26,28 +26,11 @@ const send = async (method: string, path: string, body?: unknown) => {
 const sendJson = async <T,>(method: string, path: string, body?: unknown) => (await (await send(method, path, body)).json()) as T
 
 const thisMonth = jstDate().slice(0, 7)
-const [y, m] = thisMonth.split('-').map(Number) as [number, number]
-const prevMonth = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7)
+const prevMonth = addMonths(thisMonth, -1)
 const day = (d: number) => `${prevMonth}-${String(d).padStart(2, '0')}`
 
-const saveExpense = async (occurredOn: string, amount: number, paymentMethod = 'rakuten_card') =>
-  (
-    await sendJson<{ id: number }>('POST', '/api/expenses', {
-      clientRequestId: `c-${++seq}`,
-      receiptId: null,
-      occurredOn,
-      storeName: '店',
-      paymentMethod,
-      items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: amount }],
-      adjustments: [],
-    })
-  ).id
-const importCsv = async (lines: { date: string; amount: number }[]) => {
-  const form = new FormData()
-  form.set('file', new File([statementCsv(lines, thisMonth)], 'a.csv'))
-  const res = await request('/api/statements', { method: 'POST', headers: { 'cf-access-jwt-assertion': token }, body: form })
-  expect(res.status).toBe(201)
-}
+const saveExpense = async (occurredOn: string, amount: number, paymentMethod = 'rakuten_card') => (await saveExpenseOf(token, occurredOn, amount, { paymentMethod })).id
+const importCsv = async (lines: { date: string; amount: number }[]) => expect((await importCsvOf(token, lines, thisMonth)).status).toBe(201)
 
 beforeAll(async () => {
   serveTestCerts()

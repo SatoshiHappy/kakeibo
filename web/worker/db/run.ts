@@ -81,7 +81,7 @@ function runIn<const Q extends readonly Query[]>(t: TxDb, queries: Q): { -readon
  * 1 つの API の tx(R2): callback の中で「読む → 判定 → 書く」を同期で行い、結果か断りを返す。
  * 断り(ok: false)を返すと、それまでに書いた分も全部戻して、同じ値を返す。callback の例外は全部戻して同じ誤りで投げ返す
  */
-export function transact<T, E extends string>(db: Db, fn: (t: Tx) => TxResult<T, E> extends PromiseLike<unknown> ? never : TxResult<T, E>): TxResult<T, E> {
+export function transact<T, E extends string>(db: Db, fn: (t: Tx) => TxResult<T, E>): TxResult<T, E> {
   try {
     return tx(db.store, (t) => {
       let refused = false

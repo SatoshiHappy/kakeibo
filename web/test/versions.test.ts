@@ -1,20 +1,18 @@
 // 表 VR: 読んだ後に変わった記録への書き込み(消す・商品カテゴリだけ直す・固定費入力の直し・紐づける・別の買い物・自動の紐づけ・予算)。
 // 正本: docs/設計/データと照合.md の表 VR。口の断りは口で確かめる。読みと書きが 1 回の tx になって起きなくなった行は test/tx-count.test.ts が題に持つ。
 // 突き合わせの書く時の照らし(VR21・VR22 = 最後の守り。呼び手は全部 tx 1 回なので割り込みでは当たらない)と、読んだときのままの紐づけ(VR24)は、層の文に古い読みの値を渡して流して確かめる(runWrites)
-import { addMonths } from '../shared/dates'
+import { addMonths, jstDate } from '../shared/dates'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { clearBudgetOnChange } from '../worker/db/budgets'
 import { linkKeyToPerson, refuseStaleAutoLink } from '../worker/db/statement_rows'
-import { accessToken, deletePathOf, request, serveTestCerts, statementCsv, versionOf } from './helpers'
+import { accessToken, deletePathOf, importCsv as importCsvOf, request, saveExpense as saveExpenseOf, serveTestCerts, versionOf } from './helpers'
 import { addUser, budgetRowCount, clearTables, runWrites, statementRowKey, statementRowsInDb } from './db'
 
 let token: string
 let seq = 0
 
-const now = new Date(Date.now() + 9 * 3600_000)
-const thisMonth = now.toISOString().slice(0, 7)
-const prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))
-const prevMonth = prev.toISOString().slice(0, 7)
+const thisMonth = jstDate().slice(0, 7)
+const prevMonth = addMonths(thisMonth, -1)
 const day = (d: number) => `${prevMonth}-${String(d).padStart(2, '0')}`
 
 beforeEach(async () => {
@@ -31,34 +29,15 @@ const STALE = '2000-01-01T00:00:00Z'
 /** 口の応答の状態と誤りの名前 */
 const outcome = async (res: Response) => ({ status: res.status, error: res.status >= 400 ? (await res.json<{ error: string }>()).error : null })
 
-/** 人の支出を保存して id と自然な鍵を返す(商品 2 つ。商品カテゴリ 1。楽天カード = 明細データの相手になる) */
-async function saveExpense(occurredOn: string, amount: number) {
-  const key = `v-${++seq}`
-  const res = await request(
-    '/api/expenses',
-    json('POST', {
-      clientRequestId: key,
-      receiptId: null,
-      occurredOn,
-      storeName: '店',
-      paymentMethod: 'rakuten_card',
-      fromAssetId: null,
-      items: [
-        { name: 'a', itemCategoryId: 1, taxRate: null, baseAmount: amount - 1 },
-        { name: 'b', itemCategoryId: 1, taxRate: null, baseAmount: 1 },
-      ],
-      adjustments: [],
-    }),
-  )
-  expect(res.status).toBe(201)
-  return { id: (await res.json<{ id: number }>()).id, key }
-}
-
-async function importCsv(lines: { date: string; amount: number }[]) {
-  const form = new FormData()
-  form.set('file', new File([statementCsv(lines, thisMonth)], 'enavi.csv', { type: 'text/csv' }))
-  return request('/api/statements', { method: 'POST', headers: auth(), body: form })
-}
+/** 人の支出を保存して id と自然な鍵を返す(商品 2 つ = 2 つ目の商品の直しを通す。商品カテゴリ 1。楽天カード = 明細データの相手になる) */
+const saveExpense = (occurredOn: string, amount: number) =>
+  saveExpenseOf(token, occurredOn, amount, {
+    items: [
+      { name: 'a', itemCategoryId: 1, taxRate: null, baseAmount: amount - 1 },
+      { name: 'b', itemCategoryId: 1, taxRate: null, baseAmount: 1 },
+    ],
+  })
+const importCsv = (lines: { date: string; amount: number }[]) => importCsvOf(token, lines, thisMonth)
 
 const itemCategoriesOf = async (id: number) => (await get<{ items: { itemCategoryId: number }[] }>(`/api/expenses/${id}`)).items.map((i) => i.itemCategoryId)
 const patch = (id: number, position: number, itemCategoryId: number, baseUpdatedAt: string) =>

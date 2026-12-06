@@ -2,59 +2,38 @@
 import { env } from 'cloudflare:workers'
 import { assert, beforeEach, describe, expect, it } from 'vitest'
 import { matchWindowDays, reconcileStatements } from '../worker/services/reconcile'
-import { addMonths } from '../shared/dates'
+import { addMonths, jstDate } from '../shared/dates'
 import { transactOk } from '../worker/db/run'
-import { accessToken, deletePathOf, request, serveTestCerts, statementCsv, type StatementLine, versionOf } from './helpers'
+import { accessToken, deletePathOf, importCsv as importCsvOf, request, saveExpense as saveExpenseOf, serveTestCerts, statementCsv, type StatementLine, versionOf } from './helpers'
 import { addUser, setItemCategorySortOrder, clearTables, withHouseholdDb, deleteUncategorizedRole, expenseRows, integrityCounts, runWrites, statementRowsInDb, withoutUncategorized, statementRawCells } from './db'
 
 let token: string
 let seq = 0
 
 // 今日から見た「先月の日付」と請求月(今月)を作る。見出しの M は今月の月
-const now = new Date(Date.now() + 9 * 3600_000)
-const thisMonth = now.toISOString().slice(0, 7)
-const prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))
-const prevMonth = prev.toISOString().slice(0, 7)
+const thisMonth = jstDate().slice(0, 7)
+const prevMonth = addMonths(thisMonth, -1)
 const day = (d: number) => `${prevMonth}-${String(d).padStart(2, '0')}`
 type Line = StatementLine
-const csv = (lines: Line[]) => statementCsv(lines, thisMonth)
 
 beforeEach(async () => {
   serveTestCerts()
   await addUser('alice@example.com', 'アリス')
   token = await accessToken()
-  // テストごとに明細とすべての支出を消して始める(D1 はファイルの中でテストどうし共有されるため)
+  // テストごとに明細とすべての支出を消して始める(世帯の DO の記録はファイルの中でテストどうし共有されるため)
   await clearTables('match_rejections', 'entries', 'statement_rows', 'statement_imports', 'budgets')
 })
 
 const auth = () => ({ 'cf-access-jwt-assertion': token })
 
 async function importCsv(lines: Line[]) {
-  const form = new FormData()
-  form.set('file', new File([csv(lines)], 'enavi.csv', { type: 'text/csv' }))
-  const res = await request('/api/statements', { method: 'POST', headers: auth(), body: form })
+  const res = await importCsvOf(token, lines, thisMonth)
   return { status: res.status, body: await res.json<Record<string, unknown>>() }
 }
 
 /** 人の支出を保存して id と自然な鍵(client_request_id)を返す */
-async function saveExpenseWithKey(occurredOn: string, amount: number, paymentMethod = 'rakuten_card') {
-  const key = `e-${++seq}`
-  const res = await request('/api/expenses', {
-    method: 'POST',
-    headers: { ...auth(), 'content-type': 'application/json' },
-    body: JSON.stringify({
-      clientRequestId: key,
-      receiptId: null,
-      occurredOn,
-      storeName: 'レシートの店',
-      paymentMethod,
-      items: [{ name: '品物', itemCategoryId: 1, taxRate: null, baseAmount: amount }],
-      adjustments: [],
-    }),
-  })
-  expect(res.status).toBe(201)
-  return { id: (await res.json<{ id: number }>()).id, key }
-}
+const saveExpenseWithKey = (occurredOn: string, amount: number, paymentMethod = 'rakuten_card') =>
+  saveExpenseOf(token, occurredOn, amount, { paymentMethod, storeName: 'レシートの店', items: [{ name: '品物', itemCategoryId: 1, taxRate: null, baseAmount: amount }] })
 
 const saveExpense = async (occurredOn: string, amount: number, paymentMethod = 'rakuten_card') => (await saveExpenseWithKey(occurredOn, amount, paymentMethod)).id
 

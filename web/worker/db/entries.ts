@@ -60,9 +60,6 @@ export const updateExpenseHead = write(
 )
 type EditedHead = { occurredOn: string; storeName: string; paymentMethod: string; fromAssetId: number | null }
 
-/** 作る tx が、同じ要求の ID(client_request_id)の入出金がもうあって断られた誤りか(送り直し・同じ日の固定費入力) */
-export const isDuplicateEntryRequest = (e: unknown) => e instanceof Error && e.message.includes('UNIQUE constraint failed: entries.client_request_id')
-
 /** 支出の版を進める(商品カテゴリだけ直すとき。読んだ版 = 表 VR の VR8 は、同じ tx の中で口が読んで確かめる) */
 export const bumpVersion = write(`UPDATE entries SET updated_at = ${BUMP_VERSION_SQL} WHERE id = ?`, (id: number, now: string) => [now, now, id])
 
@@ -91,7 +88,7 @@ export const deleteOrphanUnregisteredExpense = write(
 
 /**
  * この tx で作った未登録の支出(鍵 keys)のうち、どの明細データからも指されないものを消す(他の人が先に同じ明細データを紐づけたとき)。
- * 鍵は json_each で 1 つの値として渡す(D1 は 1 つの文に束ねる値が 100 まで。作る件数に上限が無く、金融機関の明細の取り込みでは 100 件を超えうる)
+ * 鍵は json_each で 1 つの値として渡す(作る件数に上限が無く、金融機関の明細の取り込みでは 100 件を超えうるので、束ねる値の数を件数で変えない = web/CLAUDE.md「Worker の SQL」)
  */
 export const deleteUnlinkedCreated = write(
   `DELETE FROM entries WHERE client_request_id IN (SELECT value FROM json_each(?))

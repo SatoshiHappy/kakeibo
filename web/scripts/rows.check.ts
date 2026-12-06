@@ -6,6 +6,7 @@
 // 2. 1 で流れなかった読む文(書く口だけが使う確かめ)を、写しの値を渡して直接流す
 // 3. 1・2 のどちらでも流れなかった読む文が残れば落とす(全部の読む文を通したことを確かめる)
 import { readFileSync } from 'node:fs'
+import { jstDate } from '../shared/dates'
 import type { DatabaseSync } from 'node:sqlite'
 import { Hono } from 'hono'
 import { expect, it, onTestFinished } from 'vitest'
@@ -103,7 +104,7 @@ it('本番の写しで、全部の読む文の結果が行の schema に通る',
     if (res.status !== 200 && !failures.some((f) => f.startsWith(path))) failures.push(`${path}: ${res.status} ${await res.text()}`)
   }
   const months = q<{ m: string }>(`SELECT DISTINCT substr(occurred_on, 1, 7) AS m FROM entries ORDER BY m`).map((r) => r.m)
-  const thisMonth = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 7)
+  const thisMonth = jstDate().slice(0, 7)
   if (!months.includes(thisMonth)) months.push(thisMonth)
   const expenseIds = q<{ id: number }>("SELECT id FROM entries WHERE kind = 'expense' ORDER BY id").map((r) => r.id)
   const receiptIds = q<{ id: number }>('SELECT id FROM receipts ORDER BY id').map((r) => r.id)

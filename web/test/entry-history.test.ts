@@ -1,5 +1,6 @@
 // 表 EH: 消した・直した支出の前の内容を残す(データと照合 §1.21)。読む API は無い(戻すのは手順)ので、残った行は test/db.ts で読む。
 // 書く時の割り込み(EH2・EH3・EH5・EH6・EH8・EH9)は、読みと書きが 1 回の tx なので起きない(test/tx-count.test.ts)。後の文が制約で断られる(EH10)はテストの間だけ置くトリガーで起こす(withInterrupt)。
+import { addMonths, jstDate } from '../shared/dates'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { VIA_HEADER } from '../worker/http/via'
 import { accessToken, deletePathOf, request, serveTestCerts, statementCsv, versionOf } from './helpers'
@@ -9,10 +10,9 @@ let token: string
 let alice: number
 let rpcId = 0
 
-const now = new Date(Date.now() + 9 * 3600_000)
-const thisMonth = now.toISOString().slice(0, 7)
-const prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))
-const day = (d: number) => `${prev.toISOString().slice(0, 7)}-${String(d).padStart(2, '0')}`
+const thisMonth = jstDate().slice(0, 7)
+const prevMonth = addMonths(thisMonth, -1)
+const day = (d: number) => `${prevMonth}-${String(d).padStart(2, '0')}`
 
 afterEach(() => vi.restoreAllMocks())
 beforeEach(async () => {

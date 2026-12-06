@@ -63,7 +63,7 @@ expenses.get('/', async (c) => {
   const m = month.safeParse(c.req.query('month'))
   if (!m.success) return c.json({ error: 'invalid_month' }, 400)
   // 一覧の画面(データと照合 §4.8)が 1 回で出せるよう、各商品の商品カテゴリの並び・商品カテゴリ・決済方法を添える
-  const [[rows, items, itemCategories, methods, walletRows], amounts] = transactOk(c.var.db, (t) => [
+  const [[rows, items, itemCategories, methods, walletRows], categoryAmounts] = transactOk(c.var.db, (t) => [
     t.run(expensesInMonth(m.data), itemCategoriesInMonth(m.data), itemCategoriesWithRole(), methodsWithStatementExpected(), wallets()),
     itemCategoryAmounts(t, { from: m.data, to: m.data }, m.data),
   ] as const)
@@ -78,7 +78,7 @@ expenses.get('/', async (c) => {
     itemCategories: itemCategories.map((r) => ({ id: r.id, name: r.name, kind: r.kind, retired: r.retired === 1, systemRole: r.systemRole })),
     paymentMethods: methods.map((r) => ({ code: r.code, label: r.label, statementExpected: r.statement_expected === 1 })),
     wallets: walletRows.map((w) => ({ id: w.id, name: w.name })),
-    amounts,
+    amounts: categoryAmounts,
   })
 })
 

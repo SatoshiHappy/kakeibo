@@ -1,4 +1,4 @@
-// 結果の行の schema に使う列の型(D1 は INTEGER を number、TEXT を string、真偽の式を 0・1 で返す)
+// 結果の行の schema に使う列の型(SQLite は INTEGER を number、TEXT を string、真偽の式を 0・1 で返す)
 import { z } from 'zod'
 import { ORIGIN_CODES } from '../../shared/origins'
 

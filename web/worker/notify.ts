@@ -6,9 +6,9 @@ import { transactOk, type Db } from './db/run'
 import { todoDoneNoticeTargets } from './db/reads/todos'
 import type { Bindings } from './types'
 
-/** 通知の口が受け取りを待つ時間(秒)。届かない端末へ翌日まで持ち越さない */
 /** 通知の口への 1 つの送信を待つ上限(ミリ秒)。完了の口が返るのを、遅い・止まった通知の口で待たせ続けない(過ぎたら failed = 送り直さない) */
 const PUSH_TIMEOUT_MS = 10_000
+/** 通知の口が受け取りを待つ時間(秒)。届かない端末へ翌日まで持ち越さない */
 const TTL_SECONDS = 24 * 60 * 60
 
 function vapidKeys(env: Bindings): VapidKeys {

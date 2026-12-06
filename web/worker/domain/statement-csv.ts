@@ -77,7 +77,6 @@ export function parseStatementCsv(bytes: ArrayBuffer, todayJst: string): ParseOu
   } catch {
     return { ok: false, reason: 'bad_format', check: 'C1' }
   }
-  if (text.startsWith('﻿')) text = text.slice(1)
   const parsed = Papa.parse<string[]>(text, { skipEmptyLines: true })
   if (parsed.errors.some((e) => e.type === 'Quotes')) return { ok: false, reason: 'bad_format', check: 'C1' }
   const [header, ...data] = parsed.data
