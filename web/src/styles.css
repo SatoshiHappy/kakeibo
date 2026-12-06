@@ -10,6 +10,9 @@
   --num: 'Inter', 'Noto Sans JP', system-ui, sans-serif;
   --r: 16px; --r-card: 20px; --r-sm: 14px; --r-xs: 4px; --r-pill: 999px; /* 角(見た目.md §5): ボタンと入力欄 16・面 20・選ぶ札 14・写真の小さな角 4・札と点は丸 */
   --target-size: 44px; /* 押す所(基盤 §2.1) */
+  /* 画面の上の端の余白(上の帯・ホームの今月の面の頭)。iOS 26 のホーム画面のアプリは画面の上から約 40pt をぼかすので、題・日付をその下に出す。
+     開き方によらず同じ値(safe-area に連動させた前の直しは、画面が時刻の帯の下から始まる開き方で 0 になり効かなかった)(2026-12-06 利用者「日付の上で既に配色されている部分の要素を少し広げたら」) */
+  --top-gap: 32px;
   /* 振込のお祝いの絵(components/Celebration.tsx)。光る空・教会・文字の縁。明暗で同じ絵にする(暗い画面でも明るく光らせる) */
   --party-sky1: #FFF8DC; --party-sky2: #FFD6E6; --party-sky3: #F49AC1; --party-shine: #FFFFFF;
   --party-wall: #FFFDF8; --party-roof: #F28DB2; --party-roof-dark: #D9668F; --party-line: #B98A9C;
@@ -61,7 +64,7 @@ b { font-weight: 700; }
 .setlist { display: flex; flex-direction: column; gap: 12px; }
 /* 上の帯は波の面(薄い青緑。下の縁だけ波 = 見た目.md §4 の 1。ホームの今月の面と同じで、1 画面に 1 つ。時刻の帯の裏も薄い青緑 = body::before)。
    固定しない(ホームの今月の面と同じく中身と一緒に流れる。画面を広く使う) */
-.bar-top { min-height: 44px; display: flex; align-items: center; gap: 4px; padding: 2px max(8px, env(safe-area-inset-right, 0px)) 16px max(4px, env(safe-area-inset-left, 0px)); }
+.bar-top { min-height: 44px; display: flex; align-items: center; gap: 4px; padding: calc(2px + var(--top-gap)) max(8px, env(safe-area-inset-right, 0px)) 16px max(4px, env(safe-area-inset-left, 0px)); }
 .bar-top h1 { font-size: 16px; font-weight: 700; margin: 0; flex: 1; }
 .bar-top .iconbtn:not(.infobtn) { color: var(--primary); }
 .bar-top .iconbtn:disabled { color: color-mix(in srgb, var(--primary) 30%, transparent); }
@@ -562,7 +565,7 @@ details.retired > summary { min-height: var(--target-size); display: flex; align
 :root:has(.home) body::before { background: var(--soft); }
 .screen > main:has(> .home) { padding: 0 max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px)); }
 .home { display: flex; flex-direction: column; gap: 12px; }
-.home .hero { margin: calc(-1 * env(safe-area-inset-top, 0px)) calc(-1 * max(16px, env(safe-area-inset-right, 0px))) 0 calc(-1 * max(16px, env(safe-area-inset-left, 0px))); padding: calc(env(safe-area-inset-top, 0px) + 12px) max(20px, env(safe-area-inset-right, 0px)) 38px max(20px, env(safe-area-inset-left, 0px)); }
+.home .hero { margin: calc(-1 * env(safe-area-inset-top, 0px)) calc(-1 * max(16px, env(safe-area-inset-right, 0px))) 0 calc(-1 * max(16px, env(safe-area-inset-left, 0px))); padding: calc(env(safe-area-inset-top, 0px) + 12px + var(--top-gap)) max(20px, env(safe-area-inset-right, 0px)) 38px max(20px, env(safe-area-inset-left, 0px)); }
 .home .hdate { font-size: 11px; color: var(--muted); }
 .home .month-row { display: flex; align-items: center; margin-left: -12px; }
 .home .month-row b { font-size: 14px; color: var(--primary); min-inline-size: 3.2em; text-align: center; }
