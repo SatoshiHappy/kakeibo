@@ -290,3 +290,38 @@ describe('表 ES 特別費を精算済みにする(運用だけの API。デー�
     expect(await inStore(name, 'SELECT entry_id, settled_on FROM extra_settlements')).toEqual([{ entry_id: extraId, settled_on: '2026-12-06' }])
   }, 60_000) // 運用の操作を 4 回流す(1 回ごとに前後の書き出し)
 })
+
+describe('振込のお祝いの印を全部消す(運用だけの API。データと照合 §1.27)', () => {
+  async function runApi(name: string, file: string, requests: unknown[]) {
+    await put(`ops/${name}/${file}.api`, { as: 'ops@example.com', requests })
+    await runOpsCron(bindings, false)
+    return (await result(`results/${name}/${file}.api.result.json`)).responses as { status: number; body: Record<string, unknown> }[]
+  }
+  type Members = { members: { userId: number; next: { month: string } | null; payments: { month: string; createdAt: string }[] }[] }
+
+  it('印を全部消して消した数を返し、取り消して入れ直した同じ月分でもまたお祝いが出る', async () => {
+    const name = 'family-41'
+    await prepare(name)
+    const [added] = await runApi(name, 'a', [addUserRequest])
+    const userId = added?.body.id as number
+    const [, read] = await runApi(name, 'b', [{ method: 'PUT', path: `/api/contributions/${userId}`, body: { fromMonth: '2026-01', contribution: 1000 } }, { method: 'GET', path: '/api/contributions' }])
+    assert(read)
+    const month = (read.body as unknown as Members).members.find((m) => m.userId === userId)?.next?.month
+    assert(month)
+    const pay = { method: 'POST', path: `/api/contributions/${userId}/payments`, body: { month, paid: 1000 } }
+    const reset = { method: 'DELETE', path: '/api/ops/contribution-celebrations' }
+    const c = await runApi(name, 'c', [pay, reset, reset, { method: 'GET', path: '/api/contributions' }])
+    expect(c.slice(0, 3)).toMatchObject([
+      { status: 200, body: { ok: true, firstRecord: true } },
+      { status: 200, body: { deleted: 1 } },
+      { status: 200, body: { deleted: 0 } }, // 無ければ 0
+    ])
+    expect(await inStore(name, 'SELECT count(*) AS n FROM contribution_celebrations')).toEqual([{ n: 0 }])
+    const [, , , listed] = c
+    assert(listed)
+    const p = (listed.body as unknown as Members).members.find((m) => m.userId === userId)?.payments.find((x) => x.month === month)
+    assert(p)
+    const d = await runApi(name, 'd', [{ method: 'DELETE', path: `/api/contributions/${userId}/payments/${month}?createdAt=${encodeURIComponent(p.createdAt)}` }, pay])
+    expect(d).toMatchObject([{ status: 204 }, { status: 200, body: { ok: true, firstRecord: true } }])
+  }, 60_000) // 運用の操作を 4 回流す(1 回ごとに前後の書き出し)
+})
