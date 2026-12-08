@@ -23,6 +23,12 @@ async function result(key: string): Promise<Record<string, unknown>> {
   return obj.json<Record<string, unknown>>()
 }
 const stub = (name: string) => env.HOUSEHOLD.getByName(name)
+/** ops@example.com として api の操作のファイルを 1 つ流し、応答の状態の番号と体を返す */
+async function runApi(name: string, file: string, requests: unknown[]) {
+  await put(`ops/${name}/${file}.api`, { as: 'ops@example.com', requests })
+  await runOpsCron(bindings, false)
+  return (await result(`results/${name}/${file}.api.result.json`)).responses as { status: number; body: Record<string, unknown> }[]
+}
 const addUserRequest = { method: 'POST', path: '/api/ops/users', body: { email: 'ops@example.com', displayName: '運用' } }
 
 describe('表 OW 運用の操作の api', () => {
@@ -264,12 +270,6 @@ describe('表 ES 特別費を精算済みにする(運用だけの API。デー�
     body: { clientRequestId: key, receiptId: null, occurredOn: '2026-12-06', storeName: '店', paymentMethod: 'rakuten_card', items: [{ name: 'x', itemCategoryId, taxRate: null, baseAmount: 2990 }], adjustments: [] },
   })
   const settle = (body: unknown) => ({ method: 'POST', path: '/api/ops/extra-settlements', body })
-  /** 1 つのファイルを流して応答の状態の番号と体を返す */
-  async function runApi(name: string, file: string, requests: unknown[]) {
-    await put(`ops/${name}/${file}.api`, { as: 'ops@example.com', requests })
-    await runOpsCron(bindings, false)
-    return (await result(`results/${name}/${file}.api.result.json`)).responses as { status: number; body: Record<string, unknown> }[]
-  }
 
   it('ES1・ES2・ES3・ES4 体の形が違えば 400・特別費でない(変動費だけの支出)は 404・既に印があれば 409・特別費に印が無ければ印を付けて 201', async () => {
     const name = 'family-40'
@@ -292,21 +292,21 @@ describe('表 ES 特別費を精算済みにする(運用だけの API。デー�
 })
 
 describe('振込のお祝いの印を全部消す(運用だけの API。データと照合 §1.27)', () => {
-  async function runApi(name: string, file: string, requests: unknown[]) {
-    await put(`ops/${name}/${file}.api`, { as: 'ops@example.com', requests })
-    await runOpsCron(bindings, false)
-    return (await result(`results/${name}/${file}.api.result.json`)).responses as { status: number; body: Record<string, unknown> }[]
+  type Member = { userId: number; next: { month: string } | null; payments: { month: string; createdAt: string }[] }
+  /** GET /api/contributions の応答の体からその人の行を取る */
+  const memberIn = (body: unknown, userId: number) => {
+    assert(typeof body === 'object' && body !== null && 'members' in body && Array.isArray(body.members))
+    return (body.members as Member[]).find((m) => m.userId === userId)
   }
-  type Members = { members: { userId: number; next: { month: string } | null; payments: { month: string; createdAt: string }[] }[] }
 
   it('印を全部消して消した数を返し、取り消して入れ直した同じ月分でもまたお祝いが出る', async () => {
     const name = 'family-41'
     await prepare(name)
     const [added] = await runApi(name, 'a', [addUserRequest])
-    const userId = added?.body.id as number
+    const userId = added?.body.id
+    assert(typeof userId === 'number')
     const [, read] = await runApi(name, 'b', [{ method: 'PUT', path: `/api/contributions/${userId}`, body: { fromMonth: '2026-01', contribution: 1000 } }, { method: 'GET', path: '/api/contributions' }])
-    assert(read)
-    const month = (read.body as unknown as Members).members.find((m) => m.userId === userId)?.next?.month
+    const month = memberIn(read?.body, userId)?.next?.month
     assert(month)
     const pay = { method: 'POST', path: `/api/contributions/${userId}/payments`, body: { month, paid: 1000 } }
     const reset = { method: 'DELETE', path: '/api/ops/contribution-celebrations' }
@@ -317,9 +317,7 @@ describe('振込のお祝いの印を全部消す(運用だけの API。デー�
       { status: 200, body: { deleted: 0 } }, // 無ければ 0
     ])
     expect(await inStore(name, 'SELECT count(*) AS n FROM contribution_celebrations')).toEqual([{ n: 0 }])
-    const [, , , listed] = c
-    assert(listed)
-    const p = (listed.body as unknown as Members).members.find((m) => m.userId === userId)?.payments.find((x) => x.month === month)
+    const p = memberIn(c[3]?.body, userId)?.payments.find((x) => x.month === month)
     assert(p)
     const d = await runApi(name, 'd', [{ method: 'DELETE', path: `/api/contributions/${userId}/payments/${month}?createdAt=${encodeURIComponent(p.createdAt)}` }, pay])
     expect(d).toMatchObject([{ status: 204 }, { status: 200, body: { ok: true, firstRecord: true } }])

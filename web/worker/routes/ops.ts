@@ -55,7 +55,7 @@ ops.post('/extra-settlements', async (c) => {
   return c.json({ entryId, settledOn }, 201)
 })
 
-// 振込のお祝いの印を全部消す(データと照合 §1.27。家族に「お祝いのカウントをリセットして」と頼まれたとき)。消した数を返す
+// 振込のお祝いの印を全部消す(データと照合 §1.27。2026-12-08 利用者「振り込んだボタンのカウントリセットして」)。消した数を返す
 ops.delete('/contribution-celebrations', (c) => {
   const [{ changes }] = transactOk(c.var.db, (t) => t.run(deleteAllCelebrations()))
   return c.json({ deleted: changes })

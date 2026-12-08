@@ -16,5 +16,5 @@ export const insertCelebration = write('INSERT INTO contribution_celebrations (u
   now,
 ])
 
-/** 印を全部消す(運用だけの API。消すと、記録の無い月分も取り消して入れ直した月分も、次の記録でまたお祝いが出る) */
+/** 印を全部消す(運用だけの API。記録済みの月分も、取り消して入れ直せばまたお祝いが出る) */
 export const deleteAllCelebrations = write('DELETE FROM contribution_celebrations', () => [])
