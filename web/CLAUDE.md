@@ -31,7 +31,7 @@
 | グラフ | Recharts |
 | Web Push | `@block65/webcrypto-web-push`(`worker/notify.ts`) |
 | E2E | Playwright の WebKit(390px・402px。基盤 §6) |
-| ミューテーションテスト | StrykerJS(`@stryker-mutator/core`・`vitest-runner`。`stryker.config.json`・`vitest.mutation.config.ts`。基盤 §8.3 のステップ 0)。バージョンを固定する(理由は `stryker.config.json` の `tsconfigFile_comment`)。中の `minimatch`・`qs` は脆弱性の直った版を `package.json` の `overrides` で入れている(2026-12-10。`minimatch` は Stryker の求める `~10.2.4` に直った版が無く、`qs` は Stryker の下の `typed-rest-client` 2.3 が 6.15.1 に固定しているため。それぞれ、Stryker・`typed-rest-client` の新しい版が直った版を求めるようになったら外す) |
+| ミューテーションテスト | StrykerJS(`@stryker-mutator/core`・`vitest-runner`。`stryker.config.json`・`vitest.mutation.config.ts`。基盤 §8.3 のステップ 0)。バージョンを固定する(理由は `stryker.config.json` の `tsconfigFile_comment`)。中の `minimatch`・`qs` は脆弱性の直ったバージョンを `package.json` の `overrides` で入れている(2026-12-10。`minimatch` は Stryker の求める `~10.2.4` に直ったバージョンが無く、`qs` は Stryker の求める `typed-rest-client` `~2.3.0` が 6.15.1 に固定しているため。`minimatch` は Stryker が直ったバージョンを求めるようになったら、`qs` は Stryker が `typed-rest-client` 3 以上を求めるか、2.3 が `qs` の固定を外したら外す) |
 | Service Worker | 自前の `public/sw.js`(部品を足さない)。本番のビルドだけで登録する |
 | 設定の読み | wrangler の `unstable_readConfig`(`scripts/backup.mjs` の運用のバケットの名前・`vitest.config.ts` の毎日の判定の時刻)。wrangler のバージョンを固定する(上げるときは `npm run backup:do -- <予行の DO の名前>`・`npm test` で確かめる)。`.mjs` のスクリプトが Worker の TS を読むのは Vite の `runnerImport`(`scripts/lib/load.mjs`) |
 | 字体 | `@fontsource/noto-sans-jp`・`@fontsource/inter`(同梱。`src/main.tsx` で読む。外のオリジンから読まない) |
