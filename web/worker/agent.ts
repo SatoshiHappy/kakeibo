@@ -2,6 +2,7 @@
 // 公開の URL と Access を通らないので、誰が入れるかを秘密の値 AGENT_EMAILS の一覧で決める。一覧を通った後は、公開の入口と同じに表 HD の HD3〜HD9 を通す
 import { WorkerEntrypoint } from 'cloudflare:workers'
 import { Hono } from 'hono'
+import { secureHeaders } from 'hono/secure-headers'
 import { forwardToHousehold } from './front'
 import { AGENT_MEMBER_HEADER } from './http/via'
 import type { Bindings } from './types'
@@ -12,10 +13,13 @@ export function isAgentEmail(email: string, list: string | undefined): boolean {
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter((s) => s !== '')
-  return allowed.includes(email)
+  return allowed.includes(email.trim().toLowerCase())
 }
 
 export const agentFront = new Hono<{ Bindings: Bindings }>()
+
+// 公開の入口と同じ応答の見出し(Worker が作る断りの応答にも付ける)
+agentFront.use('*', secureHeaders())
 
 agentFront.all('*', async (c) => {
   // AG1: 中身は MCP だけ(道具は画面の API を DO の中から呼ぶので、ほかのパスは要らない)

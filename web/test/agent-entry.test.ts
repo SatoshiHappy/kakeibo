@@ -61,7 +61,7 @@ describe('表 AG', () => {
   })
 
   it('AG3 一覧との比べ方: 前後の空白を除き、大小の字を区別しない(一覧の側も、渡すメールの側も)', () => {
-    expect(isAgentEmail('dave@example.com', LIST)).toBe(true)
+    expect(isAgentEmail(' DAVE@example.COM ', LIST)).toBe(true)
     expect(isAgentEmail('carol@example.com', LIST)).toBe(false)
     expect(isAgentEmail(ALICE, undefined)).toBe(false)
   })
@@ -78,8 +78,15 @@ describe('表 AG', () => {
     expect(await toolStatus(await agentRpc('tools/call', listCategories))).toBe(200)
   })
 
-  it('AG4 一覧にあっても世帯の対応に無い → 403(表 HD の HD4)。要求が付けた x-kakeibo-user は効かない(見出しのメールで上書きする)', async () => {
-    const res = await agentRpc('tools/call', listCategories, { email: DAVE, headers: { [STORE_USER_HEADER]: ALICE } })
+  it('AG4 一覧にあっても世帯の対応に無い → 403(表 HD の HD4)', async () => {
+    const res = await agentRpc('tools/call', listCategories, { email: DAVE })
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual({ error: 'forbidden' })
+  })
+
+  it('AG4 世帯の対応にあるが世帯の DO の users に無い → DO が 403(表 HD の HD7)。要求が付けた x-kakeibo-user は効かない(見出しのメールで上書きする = 付けた ALICE として通らない)', async () => {
+    const map = JSON.stringify({ [ALICE]: 'family', [DAVE]: 'family' })
+    const res = await agentRpc('tools/call', listCategories, { email: DAVE, headers: { [STORE_USER_HEADER]: ALICE }, vars: { HOUSEHOLD_MAP: map } })
     expect(res.status).toBe(403)
     expect(await res.json()).toEqual({ error: 'forbidden' })
   })
@@ -91,10 +98,12 @@ describe('表 AG', () => {
 })
 
 describe('名前つきの入口の配線と、公開の入口から専用の入口の扱いを受けられないこと(chatpimaru の基盤 §6 の守る条件)', () => {
-  it('AgentEntry は index.ts から出ていて、表 AG の入口に届く(一覧の判定まで)', async () => {
+  it('AgentEntry は index.ts から出ていて、Worker の環境を渡して表 AG の入口に届く(テストの環境の一覧を通り、世帯の対応が無いので HD3 の 500)', async () => {
     const entry = (exports as unknown as { AgentEntry: Fetcher }).AgentEntry
-    const res = await entry.fetch(new Request(`${ORIGIN}/api/mcp`, { method: 'POST', headers: rpcHeaders(null), body: rpcBody('tools/list', {}) }))
-    expect(res.status).toBe(401)
+    expect((await entry.fetch(new Request(`${ORIGIN}/api/mcp`, { method: 'POST', headers: rpcHeaders(null), body: rpcBody('tools/list', {}) }))).status).toBe(401)
+    const res = await entry.fetch(new Request(`${ORIGIN}/api/mcp`, { method: 'POST', headers: rpcHeaders(ALICE), body: rpcBody('tools/list', {}) }))
+    expect(res.status).toBe(500)
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff')
   })
 
   it('Worker の既定の入口(index.ts の fetch)に見出し x-agent-member-email を付けても、Access の証明が無ければ 401', async () => {

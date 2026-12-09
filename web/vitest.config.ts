@@ -13,7 +13,8 @@ export default defineConfig({
     cloudflareTest({
       wrangler: { configPath: './wrangler.jsonc' },
       miniflare: {
-        bindings: { TEST_CRONS: crons, TEST_DURABLE_OBJECTS: durableObjects },
+        // AGENT_EMAILS = エージェント専用の入口で通すメールの一覧(作り物。表 AG。test/agent-entry.test.ts が名前つきの入口の配線を通す)
+        bindings: { TEST_CRONS: crons, TEST_DURABLE_OBJECTS: durableObjects, AGENT_EMAILS: 'alice@example.com' },
       },
     }),
   ],
