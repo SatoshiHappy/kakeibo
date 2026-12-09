@@ -7,6 +7,8 @@ import { writesFrozen, type Bindings } from './types'
 
 // 世帯ごとの SQLite の DO(基盤 §9)。要求は front.ts が世帯の今の DO に渡す
 export { HouseholdStore } from './household-store'
+// エージェント専用の入口(表 AG)。サービスバインディングからだけ届く
+export { AgentEntry } from './agent'
 
 export default {
   // Worker の入口(表 HD)。API の本体は DO の中のアプリ

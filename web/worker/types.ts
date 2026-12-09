@@ -20,6 +20,8 @@ export type Bindings = Omit<Env, 'VAPID_PUBLIC_KEY' | 'HOUSEHOLD_MAP'> & {
   WRITES_FROZEN?: string
   // 世帯の対応(メール → 世帯のキーの JSON。基盤 §9.3・表 HD)。`wrangler secret` と `.dev.vars` だけに置く(メールをリポジトリに入れない)
   HOUSEHOLD_MAP?: string
+  // エージェント専用の入口で通すメールの一覧(コンマ区切り。表 AG)。`wrangler secret` だけに置く。無ければ誰も通さない(AG3)
+  AGENT_EMAILS?: string
 }
 
 export const writesFrozen = (env: Pick<Bindings, 'WRITES_FROZEN'>) => env.WRITES_FROZEN === '1'
