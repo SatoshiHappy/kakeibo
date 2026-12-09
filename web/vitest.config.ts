@@ -5,6 +5,7 @@ import { defineConfig } from 'vitest/config'
 // 毎日の判定の時刻(test/households.test.ts が worker/households.ts の一覧と比べる。wrangler の読み方で読む)
 const wranglerConfig = unstable_readConfig({ config: './wrangler.jsonc' })
 const crons = wranglerConfig.triggers.crons
+if (!crons) throw new Error('wrangler.jsonc に毎日の判定の時刻(triggers.crons)が無い')
 // DO の宣言(test/household-store.test.ts が固める。名前はデータの宛先 = 基盤 §9.3)
 const durableObjects = { durable_objects: wranglerConfig.durable_objects, migrations: wranglerConfig.migrations }
 
