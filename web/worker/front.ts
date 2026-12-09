@@ -1,6 +1,6 @@
-// Worker の入口(表 HD。基盤 §9.1・§9.3): JWT の検証 → 世帯の対応 → 凍結 → その世帯の今の DO に要求を渡す。
+// Worker の入口(表 HD。基盤 §9.1・§9.3): JWT の検証 → 世帯の対応 → 凍結 → その世帯の今の DO に要求を渡す(JWT の後は forwardToHousehold。エージェント専用の入口 = 表 AG も使う)。
 // API の本体(契約の版の照合・CSRF・ルーター)は DO の中のアプリ(worker/app.ts の buildApi)。DO が応答を返したら、そのまま返す
-import { Hono } from 'hono'
+import { type Context, Hono } from 'hono'
 import { secureHeaders } from 'hono/secure-headers'
 import { verifiedEmail } from './auth'
 import { CURRENT_STORES, parseHouseholdMap } from './domain/store'
@@ -23,6 +23,14 @@ front.all('*', async (c) => {
   // HD1・HD2(公開鍵を取れないなどは投げて onError の 500)
   const email = await verifiedEmail(c.req.header('cf-access-jwt-assertion'), c.env.ACCESS_TEAM_DOMAIN, c.env.ACCESS_AUD)
   if (!email) return c.json({ error: 'unauthenticated' }, 401)
+  return forwardToHousehold(c, email)
+})
+
+/**
+ * 人(メール)を決めた要求を、表 HD の HD3〜HD9 で世帯の今の DO に渡す(公開の入口と、エージェント専用の入口 = 表 AG の AG4 が共に使う)。
+ * DO が応答を返したら、そのまま返す
+ */
+export async function forwardToHousehold(c: Context<{ Bindings: Bindings }>, email: string): Promise<Response> {
   // HD3
   const map = parseHouseholdMap(c.env.HOUSEHOLD_MAP)
   if (!map) {
@@ -50,7 +58,7 @@ front.all('*', async (c) => {
   if (res.webSocket) return res
   // HD7〜HD9 と DO の中の応答はそのまま返す(凍結の間は読む応答にも見出し = 表 K の K9)
   return frozen ? withWritesFrozen(res) : new Response(res.body, res)
-})
+}
 
 front.onError((err, c) => {
   console.error('unhandled', err.name)
