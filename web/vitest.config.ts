@@ -2,7 +2,7 @@ import { cloudflareTest } from '@cloudflare/vitest-plugin'
 import { unstable_readConfig } from 'wrangler'
 import { defineConfig } from 'vitest/config'
 
-// 毎日の判定の時刻(test/households.test.ts が worker/households.ts の一覧と比べる。wrangler の読み方で読む)
+// Cron の宣言(test/households.test.ts が運用の操作の 1 つだけであることを確かめる。wrangler の読み方で読む)
 const wranglerConfig = unstable_readConfig({ config: './wrangler.jsonc' })
 const crons = wranglerConfig.triggers.crons
 // DO の宣言(test/household-store.test.ts が固める。名前はデータの宛先 = 基盤 §9.3)

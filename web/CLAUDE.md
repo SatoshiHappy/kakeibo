@@ -33,7 +33,7 @@
 | E2E | Playwright の WebKit(390px・402px。基盤 §6) |
 | ミューテーションテスト | StrykerJS(`@stryker-mutator/core`・`vitest-runner`。`stryker.config.json`・`vitest.mutation.config.ts`。基盤 §8.3 のステップ 0)。バージョンを固定する(理由は `stryker.config.json` の `tsconfigFile_comment`) |
 | Service Worker | 自前の `public/sw.js`(部品を足さない)。本番のビルドだけで登録する |
-| 設定の読み | wrangler の `unstable_readConfig`(`scripts/backup.mjs` の運用のバケットの名前・`vitest.config.ts` の毎日の判定の時刻)。wrangler のバージョンを固定する(上げるときは `npm run backup:do -- <予行の DO の名前>`・`npm test` で確かめる)。`.mjs` のスクリプトが Worker の TS を読むのは Vite の `runnerImport`(`scripts/lib/load.mjs`) |
+| 設定の読み | wrangler の `unstable_readConfig`(`scripts/backup.mjs` の運用のバケットの名前・`vitest.config.ts` の Cron の宣言)。wrangler のバージョンを固定する(上げるときは `npm run backup:do -- <予行の DO の名前>`・`npm test` で確かめる)。`.mjs` のスクリプトが Worker の TS を読むのは Vite の `runnerImport`(`scripts/lib/load.mjs`) |
 | 字体 | `@fontsource/noto-sans-jp`・`@fontsource/inter`(同梱。`src/main.tsx` で読む。外のオリジンから読まない) |
 
 ## API の呼び方
@@ -67,7 +67,7 @@
 - `shared/` は画面と口の両方が読む。置くのは依存を持たない計算と、`shared/contracts/` の口の契約(zod の schema)と、契約の版の定数 `shared/contract-version.ts`(zod を持たない = 画面が値で読む)だけ(基盤 §8.1)。
 
 ## 世帯(基盤 §3.3)
-- 世帯ごとに SQLite の DO(`HouseholdStore`)を 1 つ持つ。今の DO の名前は `worker/domain/store.ts` の `CURRENT_STORES`、世帯の一覧(キー → 毎日の判定の時刻 = `triggers.crons` と同じ値。ずれは `test/households.test.ts` が落とす)は `worker/households.ts` の `HOUSEHOLDS` だけ。ログインした人の世帯は秘密の値 `HOUSEHOLD_MAP`(Worker の入口 `worker/front.ts` = 基盤の表 HD。作り直すのは `npm run household-map`。入れるのは `-- --put` = 秘密を入れるので先に聞く)。
+- 世帯ごとに SQLite の DO(`HouseholdStore`)を 1 つ持つ。今の DO の名前は `worker/domain/store.ts` の `CURRENT_STORES`、世帯の一覧(キー → 毎日の判定の時刻(UTC の時:分)。Cron は運用の操作の 1 つ(`triggers.crons`)だけで、その回の予定の時刻で世帯を振り分ける。時刻が Cron の回る分か・重ならないかは `test/households.test.ts` が落とす)は `worker/households.ts` の `HOUSEHOLDS` だけ。ログインした人の世帯は秘密の値 `HOUSEHOLD_MAP`(Worker の入口 `worker/front.ts` = 基盤の表 HD。作り直すのは `npm run household-map`。入れるのは `-- --put` = 秘密を入れるので先に聞く)。
 - 口は DO の中の入口(`worker/auth.ts` の `storeEntry`)が渡す `c.var.db` だけを使う。毎日の判定は DO の `runDaily`(表 DJ)。D1 の束縛は 2026-11-30 に外した(D1 そのものは消すまで残る。ID は `../docs/運用/本番の手順.md`)。services・突き合わせの関数は呼び手の tx のハンドル `Tx` を引数で受ける(`env` から DB を取らない)。
 - 移行は DO が起きるときに当てる(表 IM。テストは `test/apply-migrations.ts` が一覧の全部の今の DO に空の取り込みファイルを置く)。世帯を足すときは `npm run dev:setup` を走らせ、落ちる検査(`test/households.test.ts`・`test/store.unit.test.ts`・型)に従って足す。本番の写しの確かめ(`check:migrate`・`check:rows`)も世帯ごとに、世帯ごとの写し(下の「Worker の SQL」の check:migrate の行と同じ写し)を 1 つずつ渡して走らせる。
 
