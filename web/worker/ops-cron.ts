@@ -6,7 +6,7 @@ import { storeStub } from './household-store'
 import type { Bindings } from './types'
 
 /** 運用の操作を流す Cron の時刻(wrangler.jsonc の triggers.crons にも書く。test/households.test.ts が比べる) */
-// 毎日の判定(0 0・5 0)と同じ分に当てない(同じ分に 2 つの式が当たったときの届き方は公式の文書に書いていない)
+// Cron はこれ 1 つだけ(毎日の判定もこの回が予定の時刻で振り分ける = worker/index.ts・worker/households.ts)
 export const OPS_CRON = '3,13,23,33,43,53 * * * *'
 
 /** R2 の一覧を全部のページで読む(1 回の一覧は 1000 件まで) */

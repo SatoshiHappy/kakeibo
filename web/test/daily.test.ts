@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CURRENT_STORES } from '../worker/domain/store'
 import { storeStub } from '../worker/household-store'
 import worker from '../worker/index'
+import { OPS_CRON } from '../worker/ops-cron'
 import type { Bindings } from '../worker/types'
 import { accessToken, atTime, request, serveTestCerts } from './helpers'
 import { addUser, clearTables } from './db'
@@ -68,9 +69,9 @@ describe('表 DJ 毎日の判定', () => {
     const down = { getByName: () => ({ runDaily: () => Promise.reject(new Error('import_missing')) }) } as unknown as Bindings['HOUSEHOLD']
     const waits: Promise<unknown>[] = []
     const ctx = { waitUntil: (p: Promise<unknown>) => waits.push(p), passThroughOnException: () => {} } as unknown as ExecutionContext
-    await worker.scheduled({ cron: '0 0 * * *', scheduledTime: AT, noRetry: () => {} } as ScheduledController, { ...bindings, HOUSEHOLD: down }, ctx)
-    const [result] = await Promise.allSettled(waits)
-    expect(result?.status).toBe('rejected')
+    await worker.scheduled({ cron: OPS_CRON, scheduledTime: Date.parse('2026-11-20T00:03:00Z'), noRetry: () => {} } as ScheduledController, { ...bindings, HOUSEHOLD: down }, ctx)
+    // 運用の操作(ファイルが無いので何もしない)と、家族の毎日の判定
+    expect((await Promise.allSettled(waits)).map((r) => r.status)).toEqual(['fulfilled', 'rejected'])
     expect(log).toHaveBeenCalledWith('daily_do_failed', 'family', 'import_missing')
   })
 

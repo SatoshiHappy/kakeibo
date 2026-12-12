@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import worker from '../worker/index'
 import { HOUSEHOLD_KEYS } from '../worker/domain/store'
 import { OPS_CRON } from '../worker/ops-cron'
-import { HOUSEHOLDS, householdForCron } from '../worker/households'
+import { HOUSEHOLDS, householdForTime } from '../worker/households'
 import { WRITES_FROZEN_HEADER } from '../shared/contract-version'
 import { STORE_USER_HEADER } from '../worker/http/via'
 import type { Bindings } from '../worker/types'
@@ -210,20 +210,30 @@ describe('HD8 その世帯の DO の利用者の表にあるが、状態を変�
 })
 
 describe('世帯の一覧(基盤 §9.3・表 DJ)', () => {
-  it('毎日の判定の時刻は世帯ごとに 1 つで、wrangler.jsonc の triggers.crons と同じ', () => {
-    const crons = Object.values(HOUSEHOLDS).map((h) => h.cron)
-    expect(new Set(crons).size).toBe(crons.length)
-    const declared = (env as unknown as { TEST_CRONS: string[] }).TEST_CRONS
-    // ほかに運用の操作の Cron が 1 つ(基盤 §9.5)
-    expect([...declared].sort()).toEqual([...crons, OPS_CRON].sort())
+  it('Cron は運用の操作の 1 つだけ(wrangler.jsonc の triggers.crons。Workers Free の Cron はアカウントで 5 つまで)', () => {
+    expect((env as unknown as { TEST_CRONS: string[] }).TEST_CRONS).toEqual([OPS_CRON])
+  })
+  it('毎日の判定の時刻は世帯ごとに別で、どれも運用の操作の Cron が回る分(回らない時刻だと、その世帯の判定が来ない)', () => {
+    const times = Object.values(HOUSEHOLDS).map((h) => h.dailyAtUtc)
+    expect(new Set(times).size).toBe(times.length)
+    const [minutes = '', hours] = OPS_CRON.split(' ')
+    expect(hours).toBe('*')
+    for (const t of times) {
+      expect(t).toMatch(/^([01]\d|2[0-3]):[0-5]\d$/)
+      expect(minutes.split(',').map(Number)).toContain(Number(t.slice(3)))
+    }
   })
   it('世帯の一覧のキーは DO の世帯のキー(worker/domain/store.ts)と同じ(片方だけに足すと、その世帯の DO が起きない)', () => {
     expect([...HOUSEHOLD_KEYS].sort()).toEqual(Object.keys(HOUSEHOLDS).sort())
   })
-  it('毎日の判定の時刻から、その世帯のキーを選ぶ。一覧に無い時刻は選ばない', () => {
-    expect(householdForCron('0 0 * * *')).toBe('family')
-    expect(householdForCron('5 0 * * *')).toBe('mother')
-    expect(householdForCron('0 1 * * *')).toBeUndefined()
+  it('回の予定の時刻(UTC の時:分。秒は見ない)から、その世帯のキーを選ぶ。毎日の判定の時刻でない回は選ばない', () => {
+    expect(householdForTime(Date.parse('2026-11-20T00:03:00Z'))).toBe('family')
+    expect(householdForTime(Date.parse('2026-11-20T00:03:59.999Z'))).toBe('family')
+    expect(householdForTime(Date.parse('2026-11-20T00:02:59.999Z'))).toBeUndefined()
+    expect(householdForTime(Date.parse('2026-11-20T00:04:00Z'))).toBeUndefined()
+    expect(householdForTime(Date.parse('2026-11-21T00:13:00Z'))).toBe('mother')
+    expect(householdForTime(Date.parse('2026-11-20T00:23:00Z'))).toBeUndefined()
+    expect(householdForTime(Date.parse('2026-11-20T12:03:00Z'))).toBeUndefined()
   })
 })
 
@@ -236,25 +246,44 @@ describe('世帯の外の入口も、その世帯の DO だけを使う(表 DJ�
   const countIn = async (email: string) =>
     (await (await request('/api/expenses?month=2026-11', { headers: await as(email) })).json<{ expenses: unknown[] }>()).expenses.length
 
-  it('母の世帯の時刻の毎日の判定は、母の世帯の固定費入力だけを作る(家族の世帯の分は家族の時刻まで作らない)', async () => {
+  const fire = async (cron: string, at: string) => {
+    const waits: Promise<unknown>[] = []
+    const ctx = { waitUntil: (p: Promise<unknown>) => waits.push(p), passThroughOnException: () => {} } as unknown as ExecutionContext
+    await worker.scheduled({ cron, scheduledTime: Date.parse(at), noRetry: () => {} } as ScheduledController, env as unknown as Bindings, ctx)
+    await Promise.allSettled(waits)
+    return waits.length
+  }
+  const registerBoth = async () => {
     await clearTables('recurring_entries')
     expect((await register(FAMILY)).status).toBe(201)
     expect((await register(MOTHER)).status).toBe(201)
-    const waits: Promise<unknown>[] = []
-    const ctx = { waitUntil: (p: Promise<unknown>) => waits.push(p), passThroughOnException: () => {} } as unknown as ExecutionContext
-    await worker.scheduled({ cron: '5 0 * * *', scheduledTime: Date.parse('2026-11-20T00:05:00Z'), noRetry: () => {} } as ScheduledController, env as unknown as Bindings, ctx)
-    await Promise.allSettled(waits)
+  }
+
+  it('母の世帯の時刻の回は、母の世帯の固定費入力だけを作る(家族の世帯の分は家族の時刻まで作らない)', async () => {
+    await registerBoth()
+    expect(await fire(OPS_CRON, '2026-11-20T00:13:00Z')).toBe(2) // 運用の操作と母の毎日の判定
     expect(await countIn(MOTHER)).toBe(1)
     expect(await countIn(FAMILY)).toBe(0)
   })
 
-  it('一覧に無い時刻の毎日の判定は、どの世帯も回さない(記録だけ残す)', async () => {
+  it('家族の世帯の時刻の回は、家族の世帯の固定費入力だけを作る', async () => {
+    await registerBoth()
+    expect(await fire(OPS_CRON, '2026-11-20T00:03:00Z')).toBe(2)
+    expect(await countIn(FAMILY)).toBe(1)
+    expect(await countIn(MOTHER)).toBe(0)
+  })
+
+  it('毎日の判定の時刻でない回は、運用の操作だけを流し、どの世帯の判定も回さない', async () => {
+    await registerBoth()
+    expect(await fire(OPS_CRON, '2026-11-20T00:23:00Z')).toBe(1)
+    expect(await countIn(FAMILY)).toBe(0)
+    expect(await countIn(MOTHER)).toBe(0)
+  })
+
+  it('宣言に無い Cron の式の回は、何も回さない(記録だけ残す)', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const waits: Promise<unknown>[] = []
-    const ctx = { waitUntil: (p: Promise<unknown>) => waits.push(p), passThroughOnException: () => {} } as unknown as ExecutionContext
-    await worker.scheduled({ cron: '0 1 * * *', scheduledTime: Date.parse('2026-11-20T01:00:00Z'), noRetry: () => {} } as ScheduledController, env as unknown as Bindings, ctx)
-    expect(waits).toHaveLength(0)
-    expect(log).toHaveBeenCalledWith('scheduled_unknown_cron', '0 1 * * *')
+    expect(await fire('0 0 * * *', '2026-11-20T00:00:00Z')).toBe(0)
+    expect(log).toHaveBeenCalledWith('scheduled_unknown_cron', '0 0 * * *')
   })
 
   it('外の AI の口(MCP)も、ログインした人の世帯の支出だけを読む', async () => {

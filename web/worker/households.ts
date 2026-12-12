@@ -3,15 +3,17 @@
 import type { HouseholdKey } from './domain/store'
 
 /**
- * 毎日の判定の時刻(wrangler.jsonc の triggers.crons の 1 つ)。世帯ごとに別の呼び出しにする(1 つの世帯の失敗でほかの世帯を止めない)。
- * 一覧と triggers.crons のずれは test/households.test.ts が落とす
+ * 毎日の判定の時刻(UTC の「時:分」)。Cron は運用の操作の 1 つ(OPS_CRON)だけで、その回の予定の時刻(controller.scheduledTime)がこの時刻の世帯を回す
+ * (Workers Free の Cron はアカウントで 5 つまで = 2026-12-13 利用者の決定で 1 つにまとめた)。世帯ごとに別の時刻にする(1 つの世帯の失敗でほかの世帯を止めない)。
+ * OPS_CRON が回る分であること・時刻が重ならないことは test/households.test.ts が落とす
  */
 export const HOUSEHOLDS = {
-  family: { cron: '0 0 * * *' },
-  mother: { cron: '5 0 * * *' },
-} as const satisfies Record<HouseholdKey, { cron: string }>
+  family: { dailyAtUtc: '00:03' },
+  mother: { dailyAtUtc: '00:13' },
+} as const satisfies Record<HouseholdKey, { dailyAtUtc: string }>
 
-/** 毎日の判定の時刻(controller.cron)の世帯のキー。一覧に無い時刻なら undefined */
-export function householdForCron(cron: string): HouseholdKey | undefined {
-  return (Object.keys(HOUSEHOLDS) as HouseholdKey[]).find((k) => HOUSEHOLDS[k].cron === cron)
+/** Cron の回の予定の時刻(ミリ秒)の世帯のキー。毎日の判定の時刻でなければ undefined(秒は見ない) */
+export function householdForTime(scheduledTime: number): HouseholdKey | undefined {
+  const at = new Date(scheduledTime).toISOString().slice(11, 16)
+  return (Object.keys(HOUSEHOLDS) as HouseholdKey[]).find((k) => HOUSEHOLDS[k].dailyAtUtc === at)
 }

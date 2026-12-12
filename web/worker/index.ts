@@ -1,7 +1,7 @@
 import { CURRENT_STORES } from './domain/store'
 import { front } from './front'
 import { storeStub } from './household-store'
-import { householdForCron } from './households'
+import { householdForTime } from './households'
 import { OPS_CRON, runOpsCron } from './ops-cron'
 import { writesFrozen, type Bindings } from './types'
 
@@ -15,17 +15,16 @@ export default {
   fetch: front.fetch,
   // Access と表 HD を通らない入口は、HTTP の口を持たないここだけ
   async scheduled(controller, env, ctx) {
-    // 運用の操作(基盤 §9.5 の規則 W)。凍結の間も書き出しは流す(凍結が止める種類は ops-cron.ts が飛ばす = 規則 F)
-    if (controller.cron === OPS_CRON) {
-      ctx.waitUntil(runOpsCron(env, writesFrozen(env)))
-      return
-    }
-    // 毎日の判定(表 DJ): 時刻の世帯の今の DO の runDaily を呼ぶ(凍結の間も呼ぶ = DO が判定を飛ばして書き出しだけをする)
-    const key = householdForCron(controller.cron)
-    if (!key) {
+    if (controller.cron !== OPS_CRON) {
       console.error('scheduled_unknown_cron', controller.cron)
       return
     }
+    // 運用の操作(基盤 §9.5 の規則 W)。凍結の間も書き出しは流す(凍結が止める種類は ops-cron.ts が飛ばす = 規則 F)
+    ctx.waitUntil(runOpsCron(env, writesFrozen(env)))
+    // 毎日の判定(表 DJ): 回の予定の時刻が世帯の毎日の判定の時刻なら、その世帯の今の DO の runDaily も呼ぶ(凍結の間も呼ぶ = DO が判定を飛ばして書き出しだけをする)。
+    // 同じ DO の運用の操作と重なったら、書き出しは先に始めた方だけ(DJ3・DJ6・DJ9・表 OW の OW10)
+    const key = householdForTime(controller.scheduledTime)
+    if (!key) return
     ctx.waitUntil(
       storeStub(env, CURRENT_STORES[key])
         .runDaily(controller.scheduledTime)

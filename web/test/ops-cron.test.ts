@@ -137,7 +137,7 @@ describe('運用の操作の Cron の振り分け(worker/index.ts)', () => {
     await put('ops/mother-1/w.api', '[]')
     const waits: Promise<unknown>[] = []
     const ctx = { waitUntil: (p: Promise<unknown>) => waits.push(p), passThroughOnException: () => {}, props: {} } as unknown as ExecutionContext
-    const controller = { scheduledTime: Date.parse('2026-11-28T00:03:00Z'), cron: OPS_CRON, noRetry: () => {} } as ScheduledController
+    const controller = { scheduledTime: Date.parse('2026-11-28T00:23:00Z'), cron: OPS_CRON, noRetry: () => {} } as ScheduledController
     await worker.scheduled(controller, { ...bindings, WRITES_FROZEN: '1' }, ctx)
     await Promise.all(waits)
     expect(await result('results/mother-1/e.export.result.json')).toMatchObject({ ok: true })
