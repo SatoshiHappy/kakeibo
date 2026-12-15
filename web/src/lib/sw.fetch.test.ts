@@ -64,7 +64,7 @@ function load(deps: Deps) {
       respondWith: (p: Promise<unknown>) => {
         // 画面が受け取ったら体を読む(写しを先に取っていないと、置くときに投げる)
         response = p.then((r) => {
-          if (r !== null && typeof r === 'object' && 'bodyUsed' in r) (r as Fake).bodyUsed = true
+          if (r !== null && typeof r === 'object' && 'bodyUsed' in r && !(r instanceof Response)) (r as Fake).bodyUsed = true
           return r
         })
       },
@@ -234,6 +234,38 @@ describe('表 SW Service Worker の読み込みの答え方', () => {
     const at2 = watch(miss.send('/', NAV).response)
     expect(await at2(1499)).toBe('pending')
     expect(await at2(1)).toBe('rejected')
+  })
+
+  it('SW10: 画面の読み込みは 6 秒までに答えが決まらなければ、開き直す道の画面を出す(網が答えないまま真っ白で待たせない)', async () => {
+    for (const match of [after(NEVER, undefined), after(0, undefined)]) {
+      const { send } = load({ match, fetch: after(NEVER, undefined) })
+      const at = watch(send('/', NAV).response)
+      expect(await at(5999)).toBe('pending')
+      const page = await at(1)
+      expect(page).toBeInstanceOf(Response)
+      const html = await (page as Response).text()
+      for (const text of ['画面を開けませんでした', 'href="/"', 'href="/?_login=1"', 'sw_nav_timeout']) expect(html).toContain(text)
+      expect(console.error).toHaveBeenCalledWith('nav_timeout')
+    }
+  })
+
+  it('SW10: 6 秒の手前で網が答えればその応答、過ぎてからなら開き直す道の画面(遅れた網の応答は裏で置く)', async () => {
+    const network = fakeResponse('網')
+    const inTime = load({ match: after(0, undefined), fetch: after(5999, network) })
+    expect(await watch(inTime.send('/', NAV).response)(5999)).toBe(network)
+
+    const late = load({ match: after(0, undefined), fetch: after(6001, fakeResponse('遅れた網')) })
+    const r = late.send('/', NAV)
+    const at = watch(r.response)
+    expect(await at(6000)).toBeInstanceOf(Response)
+    await at(1)
+    expect(late.put).toHaveBeenCalledWith('/', expect.objectContaining({ name: '遅れた網(写し)' }))
+    expect(r.waitedOut()).toBe(true)
+  })
+
+  it('SW10: /assets/* には上限を付けない(画面が読めていれば表 BF が出す)', async () => {
+    const { send } = load({ match: after(NEVER, undefined), fetch: after(NEVER, undefined) })
+    expect(await watch(send(JS).response)(6001)).toBe('pending')
   })
 
   it('SW9: GET でない・別のオリジン・/api/*・/cdn-cgi/*・ほかのファイルには答えない', () => {

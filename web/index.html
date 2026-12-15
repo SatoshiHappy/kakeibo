@@ -12,6 +12,9 @@
          (真っ黒のまま止めない)。ログインし直すは _login=1 = src/lib/login.ts の LOGIN_PARAM(Service Worker を通らず網から読む = public/sw.js の SW1。login.test.ts が一致を確かめる)。
          中身を変えたら public/_headers の CSP の sha256 も変える -->
     <script>(function(){var errs=[],shown='';function n(t){errs.push(t);if(errs.length>3)errs.shift()}addEventListener('error',function(v){var t=v.target;n(t&&t!==window&&(t.src||t.href)?'load_failed '+String(t.src||t.href).replace(location.origin,''):((v.error&&v.error.name)||'Error')+' '+String(v.message||'').slice(0,80))},true);addEventListener('unhandledrejection',function(v){var r=v.reason;n('rejection '+((r&&r.name)||'')+' '+String((r&&r.message)||r||'').slice(0,80))});function check(){var r=document.getElementById('root'),b=document.getElementById('boot-failed');if(!r||!b)return;var ok=document.documentElement.hasAttribute('data-drawn')&&r.childElementCount>0;if(!ok){var t=errs.join('\n')||'no_error';if(t!==shown){shown=t;document.getElementById('boot-error').textContent=t}}b.hidden=ok}setTimeout(function(){check();var o=new MutationObserver(check);o.observe(document.getElementById('root'),{childList:true});o.observe(document.documentElement,{attributes:true,attributeFilter:['data-drawn']})},6000)})()</script>
+    <!-- 表 BF5: 上の script が動かない(画面の JS が止まった)ときも、6 秒たったら同じ守りを出す。誤りの名前は既定の script_stopped のまま。
+         中身を変えたら public/_headers の CSP の style-src の sha256 も変える -->
+    <style>html:not([data-drawn]) #boot-failed[hidden],#root:empty~#boot-failed[hidden]{z-index:100;padding:calc(env(safe-area-inset-top,0px) + 24px) 16px 24px;color:canvastext;background:canvas;font-size:16px;animation:6s step-end boot-late;display:block;position:fixed;inset:0}@keyframes boot-late{0%{visibility:hidden}}</style>
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>家計簿</title>
@@ -22,7 +25,7 @@
       <p>画面を開けませんでした。</p>
       <a class="boot-failed-open" href="/">開き直す</a>
       <a class="boot-failed-open" href="/?_login=1">ログインし直す</a>
-      <p class="boot-failed-error" id="boot-error"></p>
+      <p class="boot-failed-error" id="boot-error">script_stopped</p>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

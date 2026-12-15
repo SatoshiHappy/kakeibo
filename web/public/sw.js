@@ -1,7 +1,7 @@
 // Service Worker。正本: docs/設計/基盤.md §2.3 の 1(画面のファイルを端末に置く)・表 SW(読み込みの答え方)・§7(通知を受け取る)
 // 本番のビルドだけで登録する(src/main.tsx)。CACHE の名前は、この名前を除いた sw.js の sha256 の頭 12 字(中身を変えたら名前も変わり、古いキャッシュは activate で消す。
 // 違えば test/version-hash.test.ts が落ちて入れる値を出す)
-const CACHE = 'kakeibo-shell-3b3bcd117ab1'
+const CACHE = 'kakeibo-shell-de4ae1a5700e'
 const SHELL = '/' // 画面(SPA の HTML)は 1 つなので、この鍵に置く
 
 /**
@@ -12,6 +12,11 @@ const SHELL = '/' // 画面(SPA の HTML)は 1 つなので、この鍵に置く
 const CACHE_WAIT_MS = 1000
 /** キャッシュに置き終えるのを待つ上限。答えないキャッシュに書くと終わらず、Service Worker を入れ終えられない(install の waitUntil) */
 const STORE_WAIT_MS = 30_000
+/**
+ * 画面の読み込みに答えるまでの上限(表 SW の SW10)。過ぎたら「画面を開けませんでした」と開き直す道の小さな画面を出す(画面の表 BF と同じ文)。
+ * 裏から戻したアプリが、誤りの画面も出さずに真っ白のまま止まった(2026-12-15。キャッシュは 2 秒で諦めるが、網は答えるまで待っていた)
+ */
+const NAV_WAIT_MS = 6000
 const TIMED_OUT = Symbol('timed_out')
 
 /** p が ms までに終わらなければ TIMED_OUT で終える(p のその後の結果は使わない) */
@@ -140,6 +145,16 @@ async function storeShell(res) {
   for (const url of held) if (new URL(url).pathname.startsWith('/assets/') && !keep.has(url)) await cache.delete(url)
 }
 
+/** SW10 の答え: 画面の表 BF と同じ文と 2 つの道。誤りの名前 sw_nav_timeout は、止まったのが Service Worker の待ちだと分ける手がかり */
+function waitedOutPage() {
+  const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="light"><title>家計簿</title>
+<style>body{margin:0;padding:calc(env(safe-area-inset-top,0px) + 24px) 16px 24px;font:16px system-ui,sans-serif;background:Canvas;color:CanvasText}a{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;margin:0 0 12px;border:1px solid;border-radius:999px;color:inherit;text-decoration:none;font-weight:600}small{display:block;font-size:12px}</style></head>
+<body role="alert"><p>画面を開けませんでした。</p><p><a href="/">開き直す</a></p><p><a href="/?_login=1">ログインし直す</a></p><small>sw_nav_timeout</small></body></html>`
+  return new Response(html, {
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" },
+  })
+}
+
 const storeAsset = (request) => (res) => caches.open(CACHE).then((cache) => cache.put(request, res))
 
 self.addEventListener('fetch', (event) => {
@@ -157,7 +172,14 @@ self.addEventListener('fetch', (event) => {
     // SW2〜SW8: キャッシュの画面を先に出し、裏で網から取り直す。網の応答を出すときは、置き終えるのを待たない
     // (その画面の /assets/* は置き終える前に別に網から取りうる。初めて開いたときかキャッシュが答えないときだけの代償)
     const { response, done } = cacheFirst(SHELL, () => fromNetwork(req, storeShell), { refresh: true })
-    event.respondWith(response)
+    // SW10: 上限までに答えが決まらなければ、真っ白のまま待たせずに開き直す道を出す(網の応答は裏で置き続ける = done)
+    event.respondWith(
+      within(response, NAV_WAIT_MS).then((r) => {
+        if (r !== TIMED_OUT) return r
+        logTimeout('nav_timeout')
+        return waitedOutPage()
+      }),
+    )
     event.waitUntil(done)
     return
   }
