@@ -65,8 +65,9 @@ function vendorError(err: unknown): string {
   if (!APICallError.isInstance(err)) return err instanceof Error ? err.message.slice(0, 200) : ''
   let type = ''
   try {
-    const body = JSON.parse(err.responseBody ?? '') as { error?: { type?: string } }
-    type = body.error?.type ?? ''
+    // Anthropic は error.type、Gemini は error.status に誤りの種類を入れる
+    const body = JSON.parse(err.responseBody ?? '') as { error?: { type?: string; status?: string } }
+    type = body.error?.type ?? body.error?.status ?? ''
   } catch {
     // 本文が JSON でない(途中で切れた など)ときは型を出さない
   }

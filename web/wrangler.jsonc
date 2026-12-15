@@ -26,9 +26,10 @@
     // Access のチームのドメインと、Worker に掛けた Access のアプリの AUD タグ(秘密ではない。2026-11-16 に本番の値を入れた)
     "ACCESS_TEAM_DOMAIN": "https://late-grass-b8f3.cloudflareaccess.com",
     "ACCESS_AUD": "0f0cf965e03b35e1686924bb76a99a2bd87851a273ef90410abe600e7ac2626a",
-    // AI のベンダーとモデル(基盤 §4)。API キーは `wrangler secret put ANTHROPIC_API_KEY` だけに置く
-    "AI_VENDOR": "anthropic",
-    "AI_MODEL": "claude-sonnet-5-5",
+    // AI のベンダーとモデル(基盤 §4)。API キーは `wrangler secret put GOOGLE_GENERATIVE_AI_API_KEY` だけに置く
+    // (2026-12-15 Anthropic のクレジットが切れたので Gemini に切り替えた。利用者の決定)
+    "AI_VENDOR": "google",
+    "AI_MODEL": "gemini-3.8-flash",
     // 照合の日の幅(設計 §3.0)
     "MATCH_WINDOW_DAYS": "30",
     // Web Push の VAPID の公開鍵(基盤 §7。2026-11-16 に本番の鍵の組を作った)。秘密鍵と subject は
