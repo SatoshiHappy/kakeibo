@@ -21,7 +21,9 @@ export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],
     setupFiles: ['./test/apply-migrations.ts'],
-    // 結合テストは HTTP と DO の往復を何度も含み、重いときに既定の 5 秒を超える(時間切れで別のテストが落ちていた)
+    // 結合テストは HTTP と DO の往復を何度も含み、重いときに既定の 5 秒を超える(時間切れで別のテストが落ちていた)。
+    // 準備(beforeEach)もファイルの最初の 1 回は DO を起こすので、全部を並べて走らせると既定の 10 秒を超える(2026-12-18 households の HD9 が 10.5 秒)
     testTimeout: 20_000,
+    hookTimeout: 20_000,
   },
 })

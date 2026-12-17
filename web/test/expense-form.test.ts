@@ -41,7 +41,7 @@ async function expense(receiptId: number | null, itemCategoryId: number) {
       occurredOn: '2026-11-03',
       storeName: 's',
       paymentMethod: 'household_other', fromAssetId: null,
-      items: [{ name: 'x', itemCategoryId, taxRate: null, baseAmount: 100 }],
+      items: [{ name: 'x', itemCategoryId, burden: 'household', burdenUserId: null, taxRate: null, baseAmount: 100 }],
       adjustments: [],
     }),
   })
@@ -63,7 +63,7 @@ describe('確かめて保存の画面の口', () => {
       request('/api/expenses', {
         method: 'POST',
         headers: headers(),
-        body: JSON.stringify({ clientRequestId: `fe-${++seq}`, receiptId, occurredOn: '2026-11-03', storeName: 's', paymentMethod: 'household_other', fromAssetId: null, items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 100 }], adjustments: [] }),
+        body: JSON.stringify({ clientRequestId: `fe-${++seq}`, receiptId, occurredOn: '2026-11-03', storeName: 's', paymentMethod: 'household_other', fromAssetId: null, items: [{ name: 'x', itemCategoryId: 1, burden: 'household', burdenUserId: null, taxRate: null, baseAmount: 100 }], adjustments: [] }),
       })
     const outcome = async (res: Response) => ({ status: res.status, body: await res.json() })
     expect(await outcome(await save(999999))).toEqual({ status: 404, body: { error: 'receipt_not_found' } })
@@ -115,7 +115,7 @@ describe('保存の送り直し(§4.7)', () => {
       occurredOn: '2026-11-03',
       storeName: 's',
       paymentMethod: 'household_other', fromAssetId: null,
-      items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 100 }],
+      items: [{ name: 'x', itemCategoryId: 1, burden: 'household', burdenUserId: null, taxRate: null, baseAmount: 100 }],
       adjustments: [],
     }
     const send = (b: unknown) => request('/api/expenses', { method: 'POST', headers: headers(), body: JSON.stringify(b) })
@@ -136,7 +136,7 @@ describe('保存の口の検査(§1.6)', () => {
     occurredOn: '2026-11-03',
     storeName: 's',
     paymentMethod: 'household_other', fromAssetId: null,
-    items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 100 }],
+    items: [{ name: 'x', itemCategoryId: 1, burden: 'household', burdenUserId: null, taxRate: null, baseAmount: 100 }],
     adjustments: [],
     ...over,
   })
@@ -184,8 +184,8 @@ describe('保存の口の検査(§1.6)', () => {
     const created = await post(
       base({
         items: [
-          { name: 'a', itemCategoryId: 1, taxRate: null, baseAmount: 100 },
-          { name: 'b', itemCategoryId: 3, taxRate: null, baseAmount: 100 },
+          { name: 'a', itemCategoryId: 1, burden: 'household', burdenUserId: null, taxRate: null, baseAmount: 100 },
+          { name: 'b', itemCategoryId: 3, burden: 'household', burdenUserId: null, taxRate: null, baseAmount: 100 },
         ],
       }),
     )

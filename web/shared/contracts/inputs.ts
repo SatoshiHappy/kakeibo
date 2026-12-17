@@ -34,17 +34,23 @@ const fromAssetIdOf = (create: boolean) => {
     )
   return create ? t.default(null) : t
 }
-const itemSchema = z.strictObject({
-  name: z.string().max(200).nullable().describe('品名'),
-  itemCategoryId: z.number().int().describe('商品カテゴリの id(商品カテゴリの一覧の id。やめた商品カテゴリは使えない)'),
-  burden: z
-    .enum(BURDEN_CODES)
-    .default(DEFAULT_BURDEN)
-    .describe('負担(誰のお金から出すか): household 家計費・personal 自費(burdenUserId の人の次の振込に全額)・savings へそくりから・extra 特別費(負担額の比で全員の次の振込に上乗せ)。省けば household'),
-  burdenUserId: z.number().int().nullable().default(null).describe('自費の人の利用者 id(list_payment_methods の people。burden = personal のときだけ。ほかは null)'),
-  taxRate: taxRate.describe('商品の税率(%)。不明なら null'),
-  baseAmount: z.number().int().describe('値札の額から、その商品の直下の値引き行を引いた額(円)。値引き行は単独の商品にせず真上の商品から引く。返品は負'),
-})
+/**
+ * 商品の入力。負担は作るときだけ省ける(省けば家計費)。直すとき(全部を置き換える PUT)は省けない: 省いた呼び手が特別費・自費・へそくりからの商品を黙って家計費に戻さないため(fromAssetId と同じ形)
+ */
+const itemSchemaOf = (create: boolean) => {
+  const burden = z.enum(BURDEN_CODES)
+  const burdenUserId = z.number().int().nullable()
+  return z.strictObject({
+    name: z.string().max(200).nullable().describe('品名'),
+    itemCategoryId: z.number().int().describe('商品カテゴリの id(商品カテゴリの一覧の id。やめた商品カテゴリは使えない)'),
+    burden: (create ? burden.default(DEFAULT_BURDEN) : burden).describe(
+      `負担(誰のお金から出すか): household 家計費・personal 自費(burdenUserId の人の次の振込に全額)・savings へそくりから・extra 特別費(負担額の比で全員の次の振込に上乗せ)。${create ? '省けば household' : '直すときは省けない(get_expense の値をそのまま写す)'}`,
+    ),
+    burdenUserId: (create ? burdenUserId.default(null) : burdenUserId).describe('自費の人の利用者 id(list_payment_methods の people。burden = personal のときだけ。ほかは null)'),
+    taxRate: taxRate.describe('商品の税率(%)。不明なら null'),
+    baseAmount: z.number().int().describe('値札の額から、その商品の直下の値引き行を引いた額(円)。値引き行は単独の商品にせず真上の商品から引く。返品は負'),
+  })
+}
 const adjustmentSchema = z.strictObject({
   kind: adjustmentKind.describe('レシート全体にかかる値引き(discount)か外税(tax)。内税・ポイントで払った分は入れない'),
   amount: z
@@ -60,7 +66,7 @@ const expenseContentOf = (create: boolean) =>
     storeName: z.string().max(200).describe('店の名前(レシートの表記。支店名があれば含める)'),
     paymentMethod: z.string().describe('支払元の決済方法のコード(支払元の一覧の paymentMethod)'),
     fromAssetId: fromAssetIdOf(create),
-    items: z.array(itemSchema).min(1).max(200),
+    items: z.array(itemSchemaOf(create)).min(1).max(200),
     adjustments: z.array(adjustmentSchema).max(20).describe('レシート全体にかかる値引き・外税。無ければ []'),
   })
 /** 読んだ記録の版(updatedAt)。今の版と違えば口が 409 changed で断る(データと照合の表 VR・§4.7) */

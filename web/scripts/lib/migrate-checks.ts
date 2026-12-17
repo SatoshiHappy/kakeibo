@@ -127,6 +127,8 @@ type Remembered = {
   /** 商品カテゴリの id → 後の種類と、やめたものか */
   categories: Map<string, { kind: string; retired: boolean; retiredAt: unknown }>
   kinds: string[]
+  /** 移す種類の商品カテゴリを使う、続いている固定費入力(移行の後は家計費の商品を作るので、0 件でなければ出す前に扱いを決める) */
+  recurring: number
 }
 
 /** 移行ごとの確かめ: 前の写しから覚える値(before)と、後の写しで確かめて誤りの文を返す(after) */
@@ -136,16 +138,24 @@ export const EXTRA: CheckList<Remembered>['EXTRA'] = {
       rows(db, `SELECT i.id, k.kind FROM ${ITEMS} i JOIN ${CATEGORIES} k ON k.id = i.category_id`).map((r) => [String(r.id), MOVED_KINDS.includes(String(r.kind)) ? String(r.kind) : 'household']),
     ),
     categories: new Map(
-      rows(db, `SELECT id, kind, retired_at FROM ${CATEGORIES}`).map((r) => {
+      rows(
+        db,
+        `SELECT id, kind, retired_at, EXISTS (SELECT 1 FROM recurring_entries r WHERE r.category_id = k.id AND r.ended_at IS NULL) AS recurring FROM ${CATEGORIES} k`,
+      ).map((r) => {
         const kind = String(r.kind)
-        const retire = RETIRED_KINDS.includes(kind) && r.retired_at === null
+        // 続いている固定費入力が使う商品カテゴリはやめない(移行の守り)
+        const retire = RETIRED_KINDS.includes(kind) && r.retired_at === null && r.recurring === 0
         return [String(r.id), { kind: MOVED_KINDS.includes(kind) ? 'variable' : kind, retired: r.retired_at !== null || retire, retiredAt: retire ? undefined : r.retired_at }]
       }),
     ),
     kinds: rows(db, `SELECT code FROM ${KINDS} ORDER BY code`).map((r) => String(r.code)),
+    recurring: Number(
+      rows(db, `SELECT COUNT(*) AS n FROM recurring_entries r JOIN ${CATEGORIES} k ON k.id = r.category_id WHERE r.ended_at IS NULL AND k.kind IN (${sqlList(MOVED_KINDS)})`)[0]?.n,
+    ),
   }),
   after: (db, remembered) => {
     const out = { problems: [] as string[], lines: [] as string[] }
+    expectSame(out, '特別費・へそくりからの商品カテゴリを使う続いている固定費入力', remembered.recurring, 0)
     const items = rows(db, `SELECT id, burden, burden_user_id FROM ${ITEMS}`)
     const wrongBurden = items.filter((r) => remembered.burdens.get(String(r.id)) !== r.burden || r.burden_user_id !== null)
     expectSame(out, '負担が前の商品カテゴリの種類と違う商品', wrongBurden.length, 0)

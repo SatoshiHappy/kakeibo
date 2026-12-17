@@ -76,7 +76,7 @@ const putBody = async (id: number, paymentMethod: string, fromAssetId: number | 
   storeName: '店',
   paymentMethod,
   fromAssetId,
-  items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: amount }],
+  items: [{ name: 'x', itemCategoryId: 1, burden: 'household', burdenUserId: null, taxRate: null, baseAmount: amount }],
   adjustments: [],
 })
 const members = async () => (await (await send(alice, 'GET', '/api/contributions')).json<Members>()).members

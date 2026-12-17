@@ -98,9 +98,10 @@ test('商品カテゴリの画面: 種類ごとの箱の行を押すと直す小
     await expect(dialog).toBeHidden()
     await expect(fixed.getByRole('button', { name: `${name} E2Eを直す` })).toBeVisible()
 
-    await page.getByRole('region', { name: '特別費' }).getByRole('button', { name: '特別費の商品カテゴリを追加' }).click()
+    // 選べる種類は変動費・固定費だけ(特別費は負担で選ぶ = データと照合 表 BD。2026-12-18)
+    await page.getByRole('region', { name: '変動費' }).getByRole('button', { name: '変動費の商品カテゴリを追加' }).click()
     await expect(dialog.getByRole('heading')).toHaveText('商品カテゴリを追加する')
-    await expect(dialog.getByLabel('種類')).toHaveValue('extra')
+    await expect(dialog.getByLabel('種類')).toHaveValue('variable')
     await dialog.getByRole('button', { name: 'やめる' }).click()
     await expect(dialog).toBeHidden()
   } finally {

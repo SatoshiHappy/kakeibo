@@ -1,7 +1,8 @@
 // 次に振り込む額(表 TR)。正本: docs/設計/データと照合.md 表 TR
 import { describe, expect, it } from 'vitest'
 import { contributionAt, effectiveAmountRow } from '../shared/contributions'
-import { extraShares, extrasTotalOf, nextContribution, nextMonth, pendingExtraShares, recordedContributions, splitExtra, type Advance, type ExtraShare, type Payment } from '../worker/domain/contributions'
+import { extraShares, extrasTotalOf,
+  personalTotalOf, nextContribution, nextMonth, pendingExtraShares, recordedContributions, splitExtra, type Advance, type ExtraShare, type Payment } from '../worker/domain/contributions'
 
 const adv = (id: number, amount: number, updatedAt: string): Advance => ({ expenseId: id, occurredOn: '2026-11-01', storeName: `店${id}`, amount, updatedAt })
 const pay = (month: string, due: number, paid: number, advancesTotal: number, createdAt: string, extrasTotal = 0, personalTotal = 0): Payment => ({ month, due, paid, advancesTotal, extrasTotal, personalTotal, createdAt })
@@ -220,6 +221,23 @@ describe('表 TX 特別費の上乗せの分け方', () => {
     expect(by.get(2)!.map((x) => [x.expenseId, x.share])).toEqual([[2, 400]])
     expect(by.get(3)).toEqual([])
     expect(extrasTotalOf(by.get(1)!)).toBe(1600)
+  })
+  it('BD4: 自費は負担額の比によらず、その人に全額(その月の負担額が無い・0 の人でも落とさない)。同じ支出の特別費とは別の行', () => {
+    const extras = [
+      { expenseId: 1, occurredOn: '2026-10-30', storeName: 'a', burdenUserId: 3, amount: 700, updatedAt: 'x', createdAt: 'x' },
+      { expenseId: 2, occurredOn: '2026-11-08', storeName: 'b', burdenUserId: 2, amount: 500, updatedAt: 'x', createdAt: 'x' },
+      { expenseId: 2, occurredOn: '2026-11-08', storeName: 'b', burdenUserId: null, amount: 1000, updatedAt: 'x', createdAt: 'x' },
+    ]
+    const by = extraShares(extras, [
+      { userId: 2, amounts: [{ fromMonth: '2026-11', amount: 60000 }] },
+      { userId: 3, amounts: [] },
+    ])
+    expect(by.get(3)!.map((x) => [x.expenseId, x.share])).toEqual([[1, 700]])
+    expect(by.get(2)!.map((x) => [x.expenseId, x.share, x.burdenUserId])).toEqual([
+      [2, 500, 2],
+      [2, 1000, null],
+    ])
+    expect(personalTotalOf(by.get(2)!)).toBe(500)
   })
 })
 

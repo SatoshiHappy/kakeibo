@@ -33,7 +33,7 @@ async function importCsv(lines: Line[]) {
 
 /** 人の支出を保存して id と自然な鍵(client_request_id)を返す */
 const saveExpenseWithKey = (occurredOn: string, amount: number, paymentMethod = 'rakuten_card') =>
-  saveExpenseOf(token, occurredOn, amount, { paymentMethod, storeName: 'レシートの店', items: [{ name: '品物', itemCategoryId: 1, taxRate: null, baseAmount: amount }] })
+  saveExpenseOf(token, occurredOn, amount, { paymentMethod, storeName: 'レシートの店', items: [{ name: '品物', itemCategoryId: 1, burden: 'household', burdenUserId: null, taxRate: null, baseAmount: amount }] })
 
 const saveExpense = async (occurredOn: string, amount: number, paymentMethod = 'rakuten_card') => (await saveExpenseWithKey(occurredOn, amount, paymentMethod)).id
 
@@ -197,7 +197,7 @@ describe('人の支出を消す・直す(§2.2)', () => {
         occurredOn: day(10),
         storeName: 'x',
         paymentMethod: 'rakuten_card', fromAssetId: null,
-        items: [{ name: '品物', itemCategoryId: 1, taxRate: null, baseAmount: 999 }], // 額を変えた
+        items: [{ name: '品物', itemCategoryId: 1, burden: 'household', burdenUserId: null, taxRate: null, baseAmount: 999 }], // 額を変えた
         adjustments: [],
       }),
     })

@@ -75,6 +75,21 @@ describe('移行の前後の比べ(check:migrate)', () => {
     db.close()
   })
 
+  it('特別費の商品カテゴリを使う続いている固定費入力があれば落とす(移行の後は家計費で作るので、出す前に扱いを決める)。へそくりからの商品カテゴリを使っていても移行は止まらない', async () => {
+    const { db, rest } = await openBefore()
+    const add = db.prepare(
+      `INSERT INTO recurring_entries (client_request_id, kind, name, category_id, amount, payment_method, day_of_month, next_on, created_by, created_at, updated_at)
+       SELECT ?, 'expense', '年払い', (SELECT min(id) FROM item_categories WHERE kind = ?), 1000, 'rakuten_card', 1, '2027-01-01', min(id), ?, ? FROM users`,
+    )
+    add.run('r-extra', 'extra', NOW, NOW)
+    add.run('r-savings', 'savings', NOW, NOW)
+    const result = compareMigration(db, rest, NOW, list)
+    assert('problems' in result)
+    expect(result.problems).toEqual([expect.stringMatching(/^特別費・へそくりからの商品カテゴリを使う続いている固定費入力: 2/)])
+    expect(db.prepare("SELECT c.retired_at FROM item_categories c JOIN recurring_entries r ON r.category_id = c.id WHERE r.client_request_id = 'r-savings'").get()).toEqual({ retired_at: null })
+    db.close()
+  })
+
   it('一覧に無い後の移行が残る写しは、何も当てずに止める(確かめない移行を通さない)。一覧に足せば一緒に当てて確かめる', async () => {
     const { db, rest } = await openBefore()
     const later = LATER

@@ -156,7 +156,7 @@ export async function uploadReceipt(token: string, clientRequestId: string) {
 }
 
 let expenseSeq = 0
-type ExpenseItem = { name: string; itemCategoryId: number; taxRate: number | null; baseAmount: number }
+type ExpenseItem = { name: string; itemCategoryId: number; burden?: string; burdenUserId?: number | null; taxRate: number | null; baseAmount: number }
 
 /** 人の支出を口で保存して id と自然な鍵(client_request_id)を返す。既定は商品 1 つ(額 amount)・商品カテゴリ 1・楽天カード(明細データの相手になる)。items を渡すと商品はそれだけになり、amount は使わない */
 export async function saveExpense(token: string, occurredOn: string, amount: number, opts: { paymentMethod?: string; storeName?: string; items?: ExpenseItem[] } = {}) {
@@ -170,7 +170,7 @@ export async function saveExpense(token: string, occurredOn: string, amount: num
       occurredOn,
       storeName: opts.storeName ?? '店',
       paymentMethod: opts.paymentMethod ?? 'rakuten_card',
-      items: opts.items ?? [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: amount }],
+      items: opts.items ?? [{ name: 'x', itemCategoryId: 1, burden: 'household', burdenUserId: null, taxRate: null, baseAmount: amount }],
       adjustments: [],
     }),
   })

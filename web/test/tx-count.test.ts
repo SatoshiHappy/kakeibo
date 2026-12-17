@@ -45,7 +45,7 @@ async function myContribution() {
   return { id: me.id, ...mine }
 }
 /** 支出を 1 つ作って id を返す(準備) */
-const expenseBody = (clientRequestId: string) => ({ clientRequestId, receiptId: null, occurredOn: '2026-11-10', storeName: '店', paymentMethod: 'rakuten_card', fromAssetId: null, items: [{ name: 'a', itemCategoryId: 1, taxRate: null, baseAmount: 300 }], adjustments: [] })
+const expenseBody = (clientRequestId: string) => ({ clientRequestId, receiptId: null, occurredOn: '2026-11-10', storeName: '店', paymentMethod: 'rakuten_card', fromAssetId: null, items: [{ name: 'a', itemCategoryId: 1, burden: 'household', burdenUserId: null, taxRate: null, baseAmount: 300 }], adjustments: [] })
 async function newExpense() {
   return (await (await request('/api/expenses', json('POST', expenseBody(`tx-count-e-${++seq}`)))).json<{ id: number }>()).id
 }
@@ -67,7 +67,7 @@ async function rowAndExpense() {
   await request('/api/statements', { method: 'POST', headers: auth(), body: form })
   const [row] = (await statementRowsInDb()).filter((r) => r.amount === amount)
   assert(row)
-  const body = { clientRequestId: `tx-count-e-${++seq}`, receiptId: null, occurredOn: `${prev}-08`, storeName: '店', paymentMethod: 'rakuten_card', fromAssetId: null, items: [{ name: 'a', itemCategoryId: 1, taxRate: null, baseAmount: amount + 1 }], adjustments: [] }
+  const body = { clientRequestId: `tx-count-e-${++seq}`, receiptId: null, occurredOn: `${prev}-08`, storeName: '店', paymentMethod: 'rakuten_card', fromAssetId: null, items: [{ name: 'a', itemCategoryId: 1, burden: 'household', burdenUserId: null, taxRate: null, baseAmount: amount + 1 }], adjustments: [] }
   const expense = (await (await request('/api/expenses', json('POST', body))).json<{ id: number }>()).id
   return { row, expense }
 }

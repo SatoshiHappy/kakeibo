@@ -42,15 +42,20 @@ export function splitExtra(amount: number, contributions: { userId: number; cont
 /** 自費の上乗せか(負担の人がある = 表 BD の BD4) */
 export const isPersonal = (e: Pick<Extra, 'burdenUserId'>) => e.burdenUserId !== null
 
-/** 表 TX を全部の上乗せに掛け、人ごとの上乗せの一覧(分が 0 の件は除く)を返す。amounts = 人ごとの負担額の履歴。負担の人があれば分ける人はその人だけ(自費) */
+/** 表 TX を全部の上乗せに掛け、人ごとの上乗せの一覧(分が 0 の件は除く)を返す。amounts = 人ごとの負担額の履歴。負担の人があれば(自費)その人に全額 */
 export function extraShares(extras: Extra[], people: { userId: number; amounts: ContributionAmount[] }[]): Map<number, ExtraShare[]> {
   const byUser = new Map<number, ExtraShare[]>(people.map((p) => [p.userId, []]))
   for (const e of extras) {
     const month = e.occurredOn.slice(0, 7)
-    const contributions = people
-      .filter((p) => e.burdenUserId === null || p.userId === e.burdenUserId)
-      .map((p) => ({ userId: p.userId, contribution: contributionAt(p.amounts, month) ?? 0 }))
-    for (const [userId, share] of splitExtra(e.amount, contributions)) {
+    // 自費はその人に全額(負担額の比で分けないので、その月の負担額が無くても落とさない = 表 TX の注)。特別費は負担額の比(表 TX)
+    const shares: Iterable<[number, number]> =
+      e.burdenUserId === null
+        ? splitExtra(
+            e.amount,
+            people.map((p) => ({ userId: p.userId, contribution: contributionAt(p.amounts, month) ?? 0 })),
+          )
+        : [[e.burdenUserId, e.amount]]
+    for (const [userId, share] of shares) {
       if (share === 0) continue
       const list = byUser.get(userId)
       // 同じ支出・同じ種類(特別費か自費か)の上乗せは 1 件にまとめる(額も分も和。一覧の 1 行 = 支出 1 件。特別費と自費は別の行 = 2026-12-18 利用者「自費の上乗せで分けたら」)

@@ -78,6 +78,11 @@ describe('表 BD 商品の負担', () => {
     const put = await request(`/api/expenses/${id}`, json('PUT', { ...body([bad[0]!]), baseUpdatedAt: base.updatedAt, clientRequestId: undefined, receiptId: undefined, fromAssetId: null }))
     expect(put.status).toBe(400)
     expect(await put.json()).toEqual({ error: 'invalid_burden' })
+    // 直す(全部を置き換える)ときは負担を省けない: 省いた呼び手が特別費・自費を黙って家計費に戻さない
+    const { burden: _b, burdenUserId: _u, ...noBurden } = { ...bad[1]!, burden: 'household', burdenUserId: null }
+    const omitted = await request(`/api/expenses/${id}`, json('PUT', { ...body([noBurden as Item]), baseUpdatedAt: base.updatedAt, clientRequestId: undefined, receiptId: undefined, fromAssetId: null }))
+    expect(omitted.status).toBe(400)
+    expect(await omitted.json()).toEqual({ error: 'invalid_body' })
   })
   it('BD4: 商品カテゴリだけ直す口(PATCH)は負担も直せる。負担を省けば今の負担のまま。表 BD に無い組は 400 invalid_burden', async () => {
     const a = await me()

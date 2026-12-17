@@ -82,7 +82,7 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
       occurredOn: day(3),
       storeName: '店',
       paymentMethod: 'household_other', fromAssetId: null,
-      items: [{ name: 'x', itemCategoryId: 1, taxRate: null, baseAmount: 600 }],
+      items: [{ name: 'x', itemCategoryId: 1, burden: 'household', burdenUserId: null, taxRate: null, baseAmount: 600 }],
       adjustments: [],
     })
     await send('PATCH', `/api/expenses/${id}/items/1`, { itemCategoryId: 2, baseUpdatedAt: await versionOf(id, token) })

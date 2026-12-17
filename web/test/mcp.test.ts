@@ -46,7 +46,7 @@ const expense = (over: Record<string, unknown> = {}) => ({
   occurredOn: day(10),
   storeName: 'スーパー',
   paymentMethod: 'household_other', fromAssetId: null,
-  items: [{ name: '牛乳', itemCategoryId: 1, taxRate: 8, baseAmount: 200 }],
+  items: [{ name: '牛乳', itemCategoryId: 1, burden: 'household', burdenUserId: null, taxRate: 8, baseAmount: 200 }],
   adjustments: [],
   ...over,
 })

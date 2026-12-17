@@ -11,7 +11,10 @@ UPDATE items SET burden = 'extra' WHERE category_id IN (SELECT id FROM item_cate
 UPDATE items SET burden = 'savings' WHERE category_id IN (SELECT id FROM item_categories WHERE kind = 'savings');
 
 -- へそくりからの商品カテゴリは何を買ったかを表さないので、やめる(前の商品はそのまま指す)
-UPDATE item_categories SET retired_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE kind = 'savings' AND retired_at IS NULL;
+-- 続いている固定費入力が使う商品カテゴリはやめない(やめるとトリガー recurring_category_not_retired が移行ごと止める。2026-12-18 の本番の写しでは両方の世帯とも 0 件 = check:migrate が確かめる)
+UPDATE item_categories SET retired_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+WHERE kind = 'savings' AND retired_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM recurring_entries r WHERE r.category_id = item_categories.id AND r.ended_at IS NULL);
 -- 商品カテゴリの種類は変動費・固定費だけにする(旅行・家電などは何を買ったかの商品カテゴリとして残る)
 UPDATE item_categories SET kind = 'variable' WHERE kind IN ('extra', 'savings');
 
