@@ -433,6 +433,15 @@ describe('表 TR・表 TD 振込', () => {
     expect(after.payments[0]).toMatchObject({ extraChange: 600, personalChange: 700 })
     expect(after.next).toMatchObject({ extraChange: 0, personalChange: 0, carried: 0 })
   })
+  it('BD4・TX1: 負担額の無い人の自費は、その人の次の振込が無い間は出ず、負担額を入れると次の振込の自費の上乗せに全額出る(消えない)', async () => {
+    const b = (await me(bob)).id
+    const own = await createId(alice, expenseBody('rakuten_card', null, 800, `${thisMonth}-01`, 1, 'personal', b))
+    expect((await memberOf(b)).next).toBeNull()
+    await send(alice, 'PUT', `/api/contributions/${b}`, { fromMonth: START, contribution: 100000 })
+    const nb = (await memberOf(b)).next!
+    expect(nb).toMatchObject({ amount: 100000 + 800, extraChange: 0, personalChange: 800 })
+    expect(nb.extras.map((x) => [x.expenseId, x.share, x.personal])).toEqual([[own, 800, true]])
+  })
   it('TD13・TD14(§1.26 もしもの時のお金): 形の誤り(負・小数・1 億超・欄の過不足)は 400、正しければ 1 つの額を置き換える。入れていなければ 0', async () => {
     const amount = async () => (await (await send(alice, 'GET', '/api/contributions')).json<{ emergencyFund: number }>()).emergencyFund
     expect(await amount()).toBe(0)

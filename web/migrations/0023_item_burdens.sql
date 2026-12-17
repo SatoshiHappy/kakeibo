@@ -7,6 +7,10 @@ ALTER TABLE items ADD COLUMN burden TEXT NOT NULL DEFAULT 'household' CHECK (bur
 ALTER TABLE items ADD COLUMN burden_user_id INTEGER REFERENCES users(id) CHECK ((burden = 'personal') = (burden_user_id IS NOT NULL));
 
 -- 前は商品カテゴリの種類で決めていた額の行き先を負担へ移す(前後で同じ行き先: 特別費 → 特別費、へそくりから → へそくりから)
+-- 固定費入力にも負担(作る商品の負担)。特別費・へそくりからの商品カテゴリの固定費入力は、商品カテゴリを変動費にした後も前と同じ行き先で作る(自費は人を持つので固定費入力では選べない)
+ALTER TABLE recurring_entries ADD COLUMN burden TEXT NOT NULL DEFAULT 'household' CHECK (burden IN ('household', 'extra', 'savings'));
+UPDATE recurring_entries SET burden = 'extra' WHERE category_id IN (SELECT id FROM item_categories WHERE kind = 'extra');
+UPDATE recurring_entries SET burden = 'savings' WHERE category_id IN (SELECT id FROM item_categories WHERE kind = 'savings');
 UPDATE items SET burden = 'extra' WHERE category_id IN (SELECT id FROM item_categories WHERE kind = 'extra');
 UPDATE items SET burden = 'savings' WHERE category_id IN (SELECT id FROM item_categories WHERE kind = 'savings');
 

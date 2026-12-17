@@ -229,12 +229,13 @@ describe('表 IM DO が起きるときの取り込み', () => {
     expect(last).toBe('0023_item_burdens') // 下で手で戻す移行(商品に負担の 2 列・振込の記録に自費の和の列を足し、区分の code に自費を足す)
     await putImport('family-12', blank('family'))
     await stub('family-12').exportNow()
-    // 最後の移行の前の形に戻す(DO が古い版のまま止まっていて、新しい版を出した場面)。足した負担の 2 列・振込の記録の自費の和の列と自費の code を外す(当て直すと足し直す。商品カテゴリの書き換えは当て直しても同じ)
+    // 最後の移行の前の形に戻す(DO が古い版のまま止まっていて、新しい版を出した場面)。足した負担の列(商品の 2 列・固定費入力)・振込の記録の自費の和の列と自費の code を外す(当て直すと足し直す。商品カテゴリの書き換えは当て直しても同じ)
     await inStore(
       'family-12',
       'ALTER TABLE items DROP COLUMN burden_user_id',
       'ALTER TABLE items DROP COLUMN burden',
       'ALTER TABLE contribution_payments DROP COLUMN personal_total',
+      'ALTER TABLE recurring_entries DROP COLUMN burden',
       "DELETE FROM item_category_kinds WHERE code = 'personal'",
       `DELETE FROM _kakeibo_migrations WHERE name = '${last}'`,
     )

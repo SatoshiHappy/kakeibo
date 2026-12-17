@@ -16,7 +16,7 @@ const migrated = (db: DatabaseSync) => ls.inTx(db, appliedMigrations)
 const LATER = { name: '9999_later', sql: 'CREATE TABLE later_table (id INTEGER PRIMARY KEY) STRICT;' }
 const fixture = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url).pathname, 'utf8')
 
-/** 合成の写しを開き、対象の移行の前まで当てる(写しにある特別費の商品のほか、へそくりからの商品と振込の記録を 1 つずつ足す) */
+/** 合成の写しを開き、対象の移行の前まで当てる(写しにある特別費の商品のほか、へそくりからの商品・特別費の止めた固定費入力・振込の記録を 1 つずつ足す) */
 async function openBefore(): Promise<{ db: DatabaseSync; rest: MigrationFile[] }> {
   const snap = await ls.d1CopySnapshot(fixture('ledger-before-0010.sql'), 'family', NOW)
   const pending = ls.pendingMigrations(snap.head.migrations)
@@ -28,6 +28,11 @@ async function openBefore(): Promise<{ db: DatabaseSync; rest: MigrationFile[] }
      SELECT entry_id, (SELECT max(position) + 1 FROM items x WHERE x.entry_id = i.entry_id), 'へそくりで', (SELECT min(id) FROM item_categories WHERE kind = 'savings'), NULL, 500, 500
      FROM items i ORDER BY id LIMIT 1`,
   ).run()
+  // 特別費の商品カテゴリの固定費入力(止めたもの = 商品カテゴリをやめる守りに掛からない)
+  db.prepare(
+    `INSERT INTO recurring_entries (client_request_id, kind, name, category_id, amount, payment_method, day_of_month, next_on, ended_at, created_by, created_at, updated_at)
+     SELECT 'r-ended', 'expense', '旅行の積み立て', (SELECT min(id) FROM item_categories WHERE kind = 'extra'), 1000, 'rakuten_card', 1, '2027-01-01', ?, min(id), ?, ? FROM users`,
+  ).run(NOW, NOW, NOW)
   // 振込の記録(自費の和の列を足す前の形)
   db.prepare(
     `INSERT INTO contribution_payments (user_id, month, due, paid, advances_total, extras_total, registered_by, created_at)
@@ -63,6 +68,7 @@ describe('移行の前後の比べ(check:migrate)', () => {
     ['特別費の商品を移し忘れる', (s: string) => s.replace(/UPDATE items SET burden = 'extra'[^;]*;/, ''), '負担が前の商品カテゴリの種類と違う商品'],
     ['商品カテゴリの種類を変動費にし忘れる', (s: string) => s.replace(/UPDATE item_categories SET kind = 'variable'[^;]*;/, ''), '種類・やめた時刻が期待と違う商品カテゴリ'],
     ['へそくりからの商品カテゴリをやめたものにし忘れる', (s: string) => s.replace(/UPDATE item_categories SET retired_at[^;]*;/, ''), '種類・やめた時刻が期待と違う商品カテゴリ'],
+    ['固定費入力の負担を移し忘れる', (s: string) => s.replace(/UPDATE recurring_entries SET burden = 'extra'[^;]*;/, ''), '負担が前の商品カテゴリの種類と違う固定費入力'],
     ['自費の種類を足し忘れる', (s: string) => s.replace(/INSERT INTO item_category_kinds[^;]*;/, ''), 'item_category_kinds の行'],
     ['前からある列を書き換える', (s: string) => `${s}\nUPDATE items SET name = NULL;`, 'items(前からある列)'],
     ['振込の記録の自費の和の既定を 0 でなくする', (s: string) => s.replace('personal_total INTEGER NOT NULL DEFAULT 0', 'personal_total INTEGER NOT NULL DEFAULT 1'), 'contribution_payments の自費の和が 0 でない記録'],
@@ -75,7 +81,7 @@ describe('移行の前後の比べ(check:migrate)', () => {
     db.close()
   })
 
-  it('特別費の商品カテゴリを使う続いている固定費入力があれば落とす(移行の後は家計費で作るので、出す前に扱いを決める)。へそくりからの商品カテゴリを使っていても移行は止まらない', async () => {
+  it('特別費・へそくりからの商品カテゴリの固定費入力は、負担がその値になる(移行の後も前と同じ行き先で作る)。へそくりからの商品カテゴリを使っていても移行は止まらず、その商品カテゴリはやめない', async () => {
     const { db, rest } = await openBefore()
     const add = db.prepare(
       `INSERT INTO recurring_entries (client_request_id, kind, name, category_id, amount, payment_method, day_of_month, next_on, created_by, created_at, updated_at)
@@ -84,8 +90,10 @@ describe('移行の前後の比べ(check:migrate)', () => {
     add.run('r-extra', 'extra', NOW, NOW)
     add.run('r-savings', 'savings', NOW, NOW)
     const result = compareMigration(db, rest, NOW, list)
-    assert('problems' in result)
-    expect(result.problems).toEqual([expect.stringMatching(/^特別費・へそくりからの商品カテゴリを使う続いている固定費入力: 2/)])
+    expect(result).toMatchObject({ problems: [] })
+    assert('lines' in result)
+    expect(result.lines).toContain('負担 extra の固定費入力\t2')
+    expect(result.lines).toContain('負担 savings の固定費入力\t1')
     expect(db.prepare("SELECT c.retired_at FROM item_categories c JOIN recurring_entries r ON r.category_id = c.id WHERE r.client_request_id = 'r-savings'").get()).toEqual({ retired_at: null })
     db.close()
   })

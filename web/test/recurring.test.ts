@@ -36,7 +36,7 @@ beforeEach(async () => {
   await unretireItemCategories()
 })
 
-const seed = (o: { day: number; nextOn: string; ended?: boolean; amount?: number; payment?: string; fromAssetId?: number; itemCategory?: number }) => seedRecurring({ ...o, key: `seed-${++seq}` })
+const seed = (o: { day: number; nextOn: string; ended?: boolean; amount?: number; payment?: string; fromAssetId?: number; itemCategory?: number; burden?: string }) => seedRecurring({ ...o, key: `seed-${++seq}` })
 const made = recurringMade
 const nextOn = recurringNextOn
 
@@ -45,9 +45,14 @@ describe('表 Q 毎月決まった支出を作るか', () => {
     const id = await seed({ day: 27, nextOn: '2026-10-27' })
     expect(await withHouseholdDb((db) => runRecurring(env as unknown as Bindings, db, at('2026-10-27')))).toEqual({ created: 1, skipped: 0, failed: 0 })
     expect(await made(id)).toEqual([
-      { spent_on: '2026-10-27', store_name: '家賃', payment_method: 'bank_transfer', origin: 'person', category_id: 4, amount: 101500 },
+      { spent_on: '2026-10-27', store_name: '家賃', payment_method: 'bank_transfer', origin: 'person', category_id: 4, burden: 'household' as const, amount: 101500 },
     ])
     expect(await nextOn(id)).toBe('2026-11-27')
+  })
+  it('Q1・BD2: 固定費入力の負担(移行 0023 で特別費の商品カテゴリの固定費入力に付けた)で商品を作る', async () => {
+    const id = await seed({ day: 27, nextOn: '2026-10-27', itemCategory: 1, burden: 'extra' })
+    expect(await withHouseholdDb((db) => runRecurring(env as unknown as Bindings, db, at('2026-10-27')))).toEqual({ created: 1, skipped: 0, failed: 0 })
+    expect((await made(id)).map((r) => r.burden)).toEqual(['extra'])
   })
 
   it('Q1: 止まっていた日の分は続けて作り、1 回の判定の上限(全部の登録で 10 件)で止める(残りは次の判定)', async () => {
@@ -74,7 +79,7 @@ describe('表 Q 毎月決まった支出を作るか', () => {
   it('途中の書き込みが失敗したら tx ごと戻る(支出も next_on の進みも残らない)。ほかの登録は続ける', async () => {
     const bad = await seed({ day: 27, nextOn: '2026-10-27' })
     const good = await seed({ day: 27, nextOn: '2026-10-27' })
-    const row = { id: bad, name: '家賃', category_id: 99999, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-10-27', updated_at: '2026-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
+    const row = { id: bad, name: '家賃', category_id: 99999, burden: 'household' as const, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-10-27', updated_at: '2026-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
     // 商品の商品カテゴリが無い(外部キー)= tx の書く文の 3 つ目で落ちる
     await expect(withHouseholdDb((db) => createOne(env as unknown as Bindings, db, row, { on: '2026-10-27', updatedAt: '2026-01-01T00:00:00Z' }, at('2026-10-27')))).rejects.toThrow()
     expect(await recurringExpenseCount(bad)).toBe(0)
@@ -98,7 +103,7 @@ describe('表 Q 毎月決まった支出を作るか', () => {
 
   it('Q1: 読んだ後に直された・止められた登録からは作らない(何も書かず next_on も変えない)', async () => {
     const id = await seed({ day: 27, nextOn: '2026-10-27' })
-    const row = { id, name: '家賃', category_id: 4, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-10-27', updated_at: '2000-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
+    const row = { id, name: '家賃', category_id: 4, burden: 'household' as const, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-10-27', updated_at: '2000-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
     // 読んだ時の updated_at と違う = 読んだ後に直された
     expect(await withHouseholdDb((db) => createOne(env as unknown as Bindings, db, row, { on: '2026-10-27', updatedAt: '2000-01-01T00:00:00Z' }, at('2026-10-27')))).toEqual({ kind: 'changed' })
     // 止められた
@@ -109,7 +114,7 @@ describe('表 Q 毎月決まった支出を作るか', () => {
   })
   it('Q1: 版は同じで次に作る日だけが読んだ時と違う(読んだ日が古い)登録からは作らない', async () => {
     const id = await seed({ day: 27, nextOn: '2026-10-27' })
-    const row = { id, name: '家賃', category_id: 4, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-09-27', updated_at: '2026-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
+    const row = { id, name: '家賃', category_id: 4, burden: 'household' as const, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-09-27', updated_at: '2026-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
     expect(await withHouseholdDb((db) => createOne(env as unknown as Bindings, db, row, { on: '2026-09-27', updatedAt: '2026-01-01T00:00:00Z' }, at('2026-10-27')))).toEqual({ kind: 'changed' })
     expect(await made(id)).toEqual([])
     expect(await nextOn(id)).toBe('2026-10-27')
@@ -140,7 +145,7 @@ describe('表 Q 毎月決まった支出を作るか', () => {
 
   it('同じ時刻の判定が 2 回走り(同じ行を読んだ)、間に作った支出を人が消しても作り直さない', async () => {
     const id = await seed({ day: 27, nextOn: '2026-10-27' })
-    const row = { id, name: '家賃', category_id: 4, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-10-27', updated_at: '2026-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
+    const row = { id, name: '家賃', category_id: 4, burden: 'household' as const, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-10-27', updated_at: '2026-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
     const read = { on: '2026-10-27', updatedAt: '2026-01-01T00:00:00Z' }
     expect((await withHouseholdDb((db) => createOne(env as unknown as Bindings, db, row, { ...read }, at('2026-10-27')))).kind).toBe('created')
     await deleteMade('2026-10')

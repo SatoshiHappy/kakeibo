@@ -11,7 +11,8 @@ export const MIGRATIONS = ['0023_item_burdens']
 /** 列を足すテーブルと、足す列 */
 const ITEMS = 'items'
 const PAYMENTS = 'contribution_payments'
-const ADDED: Record<string, readonly string[]> = { [ITEMS]: ['burden', 'burden_user_id'], [PAYMENTS]: ['personal_total'] }
+const RECURRING = 'recurring_entries'
+const ADDED: Record<string, readonly string[]> = { [ITEMS]: ['burden', 'burden_user_id'], [PAYMENTS]: ['personal_total'], [RECURRING]: ['burden'] }
 /** 値を書き換えるテーブルと、書き換える列 */
 const CATEGORIES = 'item_categories'
 const REWRITTEN_COLUMNS = ['kind', 'retired_at']
@@ -127,8 +128,8 @@ type Remembered = {
   /** 商品カテゴリの id → 後の種類と、やめたものか */
   categories: Map<string, { kind: string; retired: boolean; retiredAt: unknown }>
   kinds: string[]
-  /** 移す種類の商品カテゴリを使う、続いている固定費入力(移行の後は家計費の商品を作るので、0 件でなければ出す前に扱いを決める) */
-  recurring: number
+  /** 固定費入力の id → 後の負担(商品と同じく前の商品カテゴリの種類から) */
+  recurring: Map<string, string>
 }
 
 /** 移行ごとの確かめ: 前の写しから覚える値(before)と、後の写しで確かめて誤りの文を返す(after) */
@@ -149,13 +150,15 @@ export const EXTRA: CheckList<Remembered>['EXTRA'] = {
       }),
     ),
     kinds: rows(db, `SELECT code FROM ${KINDS} ORDER BY code`).map((r) => String(r.code)),
-    recurring: Number(
-      rows(db, `SELECT COUNT(*) AS n FROM recurring_entries r JOIN ${CATEGORIES} k ON k.id = r.category_id WHERE r.ended_at IS NULL AND k.kind IN (${sqlList(MOVED_KINDS)})`)[0]?.n,
+    recurring: new Map(
+      rows(db, `SELECT r.id, k.kind FROM ${RECURRING} r LEFT JOIN ${CATEGORIES} k ON k.id = r.category_id`).map((r) => [String(r.id), MOVED_KINDS.includes(String(r.kind)) ? String(r.kind) : 'household']),
     ),
   }),
   after: (db, remembered) => {
     const out = { problems: [] as string[], lines: [] as string[] }
-    expectSame(out, '特別費・へそくりからの商品カテゴリを使う続いている固定費入力', remembered.recurring, 0)
+    const recurring = rows(db, `SELECT id, burden FROM ${RECURRING}`)
+    expectSame(out, '負担が前の商品カテゴリの種類と違う固定費入力', recurring.filter((r) => remembered.recurring.get(String(r.id)) !== r.burden).length, 0)
+    for (const b of MOVED_KINDS) out.lines.push(`負担 ${b} の固定費入力\t${recurring.filter((r) => r.burden === b).length}`)
     const items = rows(db, `SELECT id, burden, burden_user_id FROM ${ITEMS}`)
     const wrongBurden = items.filter((r) => remembered.burdens.get(String(r.id)) !== r.burden || r.burden_user_id !== null)
     expectSame(out, '負担が前の商品カテゴリの種類と違う商品', wrongBurden.length, 0)
