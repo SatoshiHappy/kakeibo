@@ -264,18 +264,18 @@ describe('DO の中のアプリの入口(DO の fetch。表 HD の DO の側)', 
 })
 
 describe('表 ES 特別費を精算済みにする(運用だけの API。データと照合 §1.25)', () => {
-  const expense = (key: string, itemCategoryId: number) => ({
+  const expense = (key: string, itemCategoryId: number, burden = 'household') => ({
     method: 'POST',
     path: '/api/expenses',
-    body: { clientRequestId: key, receiptId: null, occurredOn: '2026-12-06', storeName: '店', paymentMethod: 'rakuten_card', items: [{ name: 'x', itemCategoryId, taxRate: null, baseAmount: 2990 }], adjustments: [] },
+    body: { clientRequestId: key, receiptId: null, occurredOn: '2026-12-06', storeName: '店', paymentMethod: 'rakuten_card', items: [{ name: 'x', itemCategoryId, burden, burdenUserId: null, taxRate: null, baseAmount: 2990 }], adjustments: [] },
   })
   const settle = (body: unknown) => ({ method: 'POST', path: '/api/ops/extra-settlements', body })
 
   it('ES1・ES2・ES3・ES4 体の形が違えば 400・特別費でない(変動費だけの支出)は 404・既に印があれば 409・特別費に印が無ければ印を付けて 201', async () => {
     const name = 'family-40'
     await prepare(name)
-    // 初めの商品カテゴリ: 1 = 食費(変動費)・14 = 旅行(特別費)
-    const made = await runApi(name, 'a', [addUserRequest, expense('es-extra', 14), expense('es-variable', 1)])
+    // 初めの商品カテゴリ: 1 = 食費・14 = 旅行(どちらも変動費)。特別費は負担で選ぶ(表 BD)
+    const made = await runApi(name, 'a', [addUserRequest, expense('es-extra', 14, 'extra'), expense('es-variable', 14)])
     expect(made.map((x) => x.status)).toEqual([201, 201, 201])
     const extraId = made[1]?.body.id as number
     const variableId = made[2]?.body.id as number

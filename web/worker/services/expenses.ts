@@ -38,6 +38,8 @@ export function expenseDetail(t: Tx, id: number) {
       position: i.position,
       name: i.name,
       itemCategoryId: i.category_id,
+      burden: i.burden,
+      burdenUserId: i.burden_user_id,
       taxRate: i.tax_rate,
       baseAmount: i.base_amount,
       amount: i.amount,

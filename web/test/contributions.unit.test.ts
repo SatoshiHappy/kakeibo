@@ -4,9 +4,10 @@ import { contributionAt, effectiveAmountRow } from '../shared/contributions'
 import { extraShares, extrasTotalOf, nextContribution, nextMonth, pendingExtraShares, recordedContributions, splitExtra, type Advance, type ExtraShare, type Payment } from '../worker/domain/contributions'
 
 const adv = (id: number, amount: number, updatedAt: string): Advance => ({ expenseId: id, occurredOn: '2026-11-01', storeName: `店${id}`, amount, updatedAt })
-const pay = (month: string, due: number, paid: number, advancesTotal: number, createdAt: string, extrasTotal = 0): Payment => ({ month, due, paid, advancesTotal, extrasTotal, createdAt })
+const pay = (month: string, due: number, paid: number, advancesTotal: number, createdAt: string, extrasTotal = 0, personalTotal = 0): Payment => ({ month, due, paid, advancesTotal, extrasTotal, personalTotal, createdAt })
 /** 内訳の和: 負担額 + 繰り越し − 立て替えの増減 = 次に振り込む額 */
-const sums = (c: number, n: { amount: number; carried: number; advanceChange: number; extraChange: number }) => expect(c + n.carried - n.advanceChange + n.extraChange).toBe(n.amount)
+const sums = (c: number, n: { amount: number; carried: number; advanceChange: number; extraChange: number; personalChange: number }) =>
+  expect(c + n.carried - n.advanceChange + n.extraChange + n.personalChange).toBe(n.amount)
 
 describe('表 TR 振込の画面の人ごとの行', () => {
   it('TR2: 記録が無いとき(次の月は負担額のある最初の月)は、負担額 − 立て替えの全部。立て替えは全部が一覧に出る', () => {
@@ -17,6 +18,7 @@ describe('表 TR 振込の画面の人ごとの行', () => {
       carried: 0,
       advanceChange: 3500,
       extraChange: 0,
+      personalChange: 0,
       advances: [
         { expenseId: 1, occurredOn: '2026-11-01', storeName: '店1', amount: 3000 },
         { expenseId: 2, occurredOn: '2026-11-01', storeName: '店2', amount: 500 },
@@ -68,6 +70,7 @@ describe('表 TR の記録の内訳', () => {
         carried: 0,
         advanceChange: 18000,
         extraChange: 0,
+        personalChange: 0,
         expected: 162000,
         advances: [{ expenseId: 1, occurredOn: '2026-11-01', storeName: '店1', amount: 18000 }],
         extras: [],
@@ -157,7 +160,7 @@ describe('月に効く行(画面の負担額の画面も使う。データと照
   })
 })
 
-const ext = (id: number, amount: number, share: number, updatedAt: string, createdAt = updatedAt): ExtraShare => ({ expenseId: id, occurredOn: '2026-11-08', storeName: `店${id}`, amount, share, updatedAt, createdAt })
+const ext = (id: number, amount: number, share: number, updatedAt: string, createdAt = updatedAt): ExtraShare => ({ expenseId: id, occurredOn: '2026-11-08', storeName: `店${id}`, burdenUserId: null, amount, share, updatedAt, createdAt })
 const people2 = [
   { userId: 1, contribution: 180000 },
   { userId: 2, contribution: 120000 },
@@ -201,9 +204,9 @@ describe('表 TX 特別費の上乗せの分け方', () => {
     const amounts1 = [{ fromMonth: '2026-11', amount: 90000 }, { fromMonth: '2026-12', amount: 180000 }]
     const amounts2 = [{ fromMonth: '2026-11', amount: 60000 }, { fromMonth: '2026-12', amount: 0 }]
     const extras = [
-      { expenseId: 1, occurredOn: '2026-10-30', storeName: 'a', amount: 500000, updatedAt: 'x', createdAt: 'x' },
-      { expenseId: 2, occurredOn: '2026-11-08', storeName: 'b', amount: 1000, updatedAt: 'x', createdAt: 'x' },
-      { expenseId: 3, occurredOn: '2026-12-01', storeName: 'c', amount: 1000, updatedAt: 'x', createdAt: 'x' },
+      { expenseId: 1, occurredOn: '2026-10-30', storeName: 'a', burdenUserId: null, amount: 500000, updatedAt: 'x', createdAt: 'x' },
+      { expenseId: 2, occurredOn: '2026-11-08', storeName: 'b', burdenUserId: null, amount: 1000, updatedAt: 'x', createdAt: 'x' },
+      { expenseId: 3, occurredOn: '2026-12-01', storeName: 'c', burdenUserId: null, amount: 1000, updatedAt: 'x', createdAt: 'x' },
     ]
     const by = extraShares(extras, [
       { userId: 1, amounts: amounts1 },
@@ -224,7 +227,7 @@ describe('表 TR の上乗せ(表 TX の分を次の振込に足す)', () => {
   it('記録が無ければ上乗せの全部を足し、全部が一覧に出る', () => {
     const n = nextContribution('2026-11', 90000, [], [adv(1, 64000, '2026-11-23T00:00:00Z')], [ext(2, 64000, 38400, '2026-11-23T00:00:00Z')])
     expect(n).toMatchObject({ amount: 64400, carried: 0, advanceChange: 64000, extraChange: 38400 })
-    expect(n.extras).toEqual([{ expenseId: 2, occurredOn: '2026-11-08', storeName: '店2', amount: 64000, share: 38400 }])
+    expect(n.extras).toEqual([{ expenseId: 2, occurredOn: '2026-11-08', storeName: '店2', amount: 64000, share: 38400, personal: false }])
     sums(90000, n)
   })
   it('上乗せの列の無かった記録(extras_total = 0)の後は、その前の特別費も全部次に足す(2026-11-26 の移行)', () => {
@@ -254,7 +257,7 @@ describe('表 TR の上乗せ(表 TX の分を次の振込に足す)', () => {
 })
 
 describe('表 AB まだ振り込まれていない上乗せ(pendingExtraShares)', () => {
-  const pay = (createdAt: string) => ({ month: '2026-11', due: 1, paid: 1, advancesTotal: 0, extrasTotal: 0, createdAt })
+  const pay = (createdAt: string) => ({ month: '2026-11', due: 1, paid: 1, advancesTotal: 0, extrasTotal: 0, personalTotal: 0, createdAt })
   it('記録が無ければ全部。記録があれば、その時刻以後に入れた特別費だけ(記録の前に入れて後で直したものは数えない。境の同じ秒は後に数える)', () => {
     const xs = [ext(1, 100, 60, '2026-12-05T00:00:00Z', '2026-11-20T00:00:00Z'), ext(2, 200, 120, '2026-11-26T00:00:00Z', '2026-11-26T00:00:00Z'), ext(3, 300, 180, '2026-11-25T23:59:59Z', '2026-11-25T23:59:59Z')]
     expect(pendingExtraShares([], xs).map((x) => x.expenseId)).toEqual([1, 2, 3])

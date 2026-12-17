@@ -2,7 +2,7 @@
 // 文の検査(基盤 §8.1): 層(worker/db/)に置いた全部の定数の文を、移行を当てた D1 にコンパイルさせ、表・列の名前と値の数の誤りを落とす。
 // 手元の D1(miniflare)で測るので、本番の D1 との版の違いは拾わない(基盤 §8.1 の代償)
 import { describe, expect, it } from 'vitest'
-import { AMOUNT_BY_CATEGORY_SQL, AMOUNT_OF_KINDS_SQL, AMOUNT_SQL, COUNTED_SQL, DIFF_SQL, FREE_STATEMENT_ROW_SQL, UNREGISTERED_EXPENSE_OF_ROW_SQL } from '../worker/db/parts'
+import { AMOUNT_BY_BURDEN_SQL, AMOUNT_BY_CATEGORY_SQL, AMOUNT_OF_KINDS_SQL, AMOUNT_SQL, COUNTED_SQL, DIFF_SQL, FREE_STATEMENT_ROW_SQL, UNREGISTERED_EXPENSE_OF_ROW_SQL } from '../worker/db/parts'
 import { allStatements } from '../worker/db/run'
 import { insertItem } from '../worker/db/items'
 import { explainError, queryPlan } from './db'
@@ -30,7 +30,7 @@ describe('文の検査', () => {
     expect(failures).toEqual([])
   })
 
-  // 基盤 §8.4 の E3: 商品の額を足すのは額の部品(AMOUNT_SQL・AMOUNT_BY_CATEGORY_SQL・COUNTED_SQL)だけ。
+  // 基盤 §8.4 の E3: 商品の額を足すのは額の部品(AMOUNT_SQL・AMOUNT_BY_CATEGORY_SQL・AMOUNT_BY_BURDEN_SQL・AMOUNT_OF_KINDS_SQL・COUNTED_SQL)だけ。
   // 部品を除いた文に、商品の表の名前と、引数に amount を含む SUM( か TOTAL( が両方残れば落とす(明細データの額の足し算も含めて広めに落とし、当たれば部品に寄せる)。
   // 列の名前を変えて足す・集計を使わず足すなどの形は拾わない(規約とレビューで守る)
   /** SUM( か TOTAL( の引数(括弧の対応を数えて切り出す) */
@@ -42,7 +42,7 @@ describe('文の検査', () => {
       return sql.slice(m.index + m[0].length, i - 1)
     })
   const sumsItemAmount = (sql: string) => {
-    const rest = [AMOUNT_SQL, AMOUNT_BY_CATEGORY_SQL, AMOUNT_OF_KINDS_SQL, COUNTED_SQL].reduce((t, part) => t.replaceAll(part, ''), sql)
+    const rest = [AMOUNT_SQL, AMOUNT_BY_CATEGORY_SQL, AMOUNT_BY_BURDEN_SQL, AMOUNT_OF_KINDS_SQL, COUNTED_SQL].reduce((t, part) => t.replaceAll(part, ''), sql)
     return /\bitems\b/i.test(rest) && aggregateArgs(rest).some((arg) => /\bamount\b/i.test(arg))
   }
 
@@ -102,7 +102,7 @@ describe('文の検査', () => {
   })
 
   it('商品を入れる文(手数料の商品カテゴリの推定を含む)は商品の表を全部読まない(支出の索引で引く)', async () => {
-    const { sql } = insertItem('k', { position: 1, name: null, itemCategoryId: null, taxRate: null, baseAmount: 1, amount: 1 })
+    const { sql } = insertItem('k', { position: 1, name: null, itemCategoryId: null, taxRate: null, baseAmount: 1, amount: 1, burden: null, burdenUserId: null })
     const plan = await queryPlan(sql)
     expect(plan.some((d) => d.includes('SEARCH items'))).toBe(true)
     expect(plan.filter((d) => /^SCAN items\b/.test(d))).toEqual([])

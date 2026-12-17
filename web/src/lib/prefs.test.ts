@@ -31,14 +31,14 @@ describe('商品カテゴリの画面の箱', () => {
     expect(groups.map((g) => [g.kind, g.label, g.addable, g.rows.map((r) => r.id)])).toEqual([
       ['variable', '変動費', true, [1, 3]],
       ['fixed', '固定費', true, [4]],
-      ['extra', '特別費', true, [14]],
+      ['extra', '特別費', false, [14]], // 2026-12-18 から選べない種類(負担で選ぶ = 表 BD)。移行の前の端末の応答に残る分だけ足せない箱で出す
       ['savings', 'へそくりから', false, [21]],
     ])
   })
-  it('CG1・CG2 選べる種類は空でも箱を出す(足せるように)。選べない種類(結婚資金から・へそくりから)は、やめていないものがあるときだけ足せない箱で出す', () => {
-    expect(categoryGroups([]).map((g) => g.kind)).toEqual(['variable', 'fixed', 'extra'])
+  it('CG1・CG2 選べる種類は空でも箱を出す(足せるように)。選べない種類(特別費・結婚資金から・へそくりから・自費)は、やめていないものがあるときだけ足せない箱で出す', () => {
+    expect(categoryGroups([]).map((g) => g.kind)).toEqual(['variable', 'fixed'])
     const groups = categoryGroups([c(16, 'wedding', null)])
-    expect(groups.map((g) => [g.kind, g.addable])).toEqual([['variable', true], ['fixed', true], ['extra', true], ['wedding', false]])
+    expect(groups.map((g) => [g.kind, g.addable])).toEqual([['variable', true], ['fixed', true], ['wedding', false]])
   })
   it('M0・CG3: 表 M に無い種類は、code の名前の足せない箱で最後に出す', () => {
     const groups = categoryGroups([c(30, 'loan', null), c(9, 'variable', null, true)])
@@ -59,18 +59,18 @@ describe('商品カテゴリの画面の行の下の字', () => {
 })
 
 describe('商品カテゴリの小窓の種類の選択肢(表 M)', () => {
-  it('足すとき・選べる種類の商品カテゴリを直すときは、表 M の並びの選べる種類だけ(結婚資金から・へそくりからは出さない)', () => {
-    const selectable = [['variable', '変動費'], ['fixed', '固定費'], ['extra', '特別費']]
+  it('足すとき・選べる種類の商品カテゴリを直すときは、表 M の並びの選べる種類だけ(特別費・結婚資金から・へそくりから・自費は出さない)', () => {
+    const selectable = [['variable', '変動費'], ['fixed', '固定費']]
     expect(kindOptions(null).map((k) => [k.code, k.label])).toEqual(selectable)
     expect(kindOptions('fixed').map((k) => [k.code, k.label])).toEqual(selectable)
   })
   it('M5: 選べない種類(結婚資金から)の商品カテゴリを直すときは、その code も選択肢の最後に残す', () => {
     expect(kindOptions('wedding').at(-1)).toEqual({ code: 'wedding', label: '結婚資金から' })
-    expect(kindOptions('wedding')).toHaveLength(4)
+    expect(kindOptions('wedding')).toHaveLength(3)
     expect(kindOptions('savings').at(-1)).toEqual({ code: 'savings', label: 'へそくりから' })
   })
   it('M0: 表 M に無い種類の商品カテゴリを直すときは、その code も選択肢に残す(名前だけ直して種類を書き換えないため)', () => {
     expect(kindOptions('loan').at(-1)).toEqual({ code: 'loan', label: 'loan' })
-    expect(kindOptions('loan')).toHaveLength(4)
+    expect(kindOptions('loan')).toHaveLength(3)
   })
 })

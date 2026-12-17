@@ -1,0 +1,36 @@
+// 負担の印の表(shared/burdens.ts。データと照合 表 BD)
+import { describe, expect, it } from 'vitest'
+import { BURDEN_CODES, BURDEN_RULES, burdenLabel, burdenOptions, burdenPairOk, burdensByCategoryKind, DEFAULT_BURDEN } from '../shared/burdens'
+
+describe('表 BD 負担の印', () => {
+  it('並びは表 BD の行の順。区分を商品カテゴリの種類にするのは家計費だけ。初めの値は家計費', () => {
+    expect(BURDEN_CODES).toEqual(['household', 'extra', 'savings', 'personal'])
+    expect(burdensByCategoryKind()).toEqual(['household'])
+    expect(DEFAULT_BURDEN).toBe('household')
+  })
+  it('人を持つのは自費だけ(BD4 と、BD5・BD6 の起きない組)', () => {
+    expect(BURDEN_CODES.filter((b) => BURDEN_RULES[b].perPerson)).toEqual(['personal'])
+    expect(burdenPairOk('personal', 1)).toBe(true)
+    expect(burdenPairOk('personal', null)).toBe(false)
+    expect(burdenPairOk('household', null)).toBe(true)
+    expect(burdenPairOk('extra', 1)).toBe(false)
+  })
+  it('名前: 自費は「{呼び名}自費」(呼び名が無ければ「自費」)。ほかは名前のまま', () => {
+    expect(burdenLabel('personal', 'さと')).toBe('さと自費')
+    expect(burdenLabel('personal', null)).toBe('自費')
+    expect(burdenLabel('savings', 'さと')).toBe('へそくりから')
+    expect(burdenLabel('extra', null)).toBe('特別費')
+    expect(burdenLabel('household', null)).toBe('家計費')
+  })
+  it('選択肢の並び: 家計費・人ごとの自費(渡した順)・へそくりから・特別費', () => {
+    expect(burdenOptions([{ userId: 1, name: 'さと' }, { userId: 2, name: 'みさ' }])).toEqual([
+      { burden: 'household', userId: null, label: '家計費' },
+      { burden: 'personal', userId: 1, label: 'さと自費' },
+      { burden: 'personal', userId: 2, label: 'みさ自費' },
+      { burden: 'savings', userId: null, label: 'へそくりから' },
+      { burden: 'extra', userId: null, label: '特別費' },
+    ])
+    // 利用者が居なければ自費は出ない(人を選べないため)
+    expect(burdenOptions([]).map((o) => o.burden)).toEqual(['household', 'savings', 'extra'])
+  })
+})

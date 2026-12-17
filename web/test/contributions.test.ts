@@ -28,7 +28,7 @@ type Members = {
     name: string
     contribution: number | null
     amounts: { fromMonth: string; amount: number | null }[]
-    next: { month: string; amount: number; carried: number; advanceChange: number; extraChange: number; advances: { expenseId: number; amount: number }[]; extras: { expenseId: number; amount: number; share: number }[] } | null
+    next: { month: string; amount: number; carried: number; advanceChange: number; extraChange: number; personalChange: number; advances: { expenseId: number; amount: number }[]; extras: { expenseId: number; amount: number; share: number; personal: boolean }[] } | null
     payments: {
       month: string
       due: number
@@ -37,9 +37,10 @@ type Members = {
       carried: number
       advanceChange: number
       extraChange: number
+      personalChange: number
       expected: number
       advances: { expenseId: number; amount: number }[]
-      extras: { expenseId: number; amount: number; share: number }[]
+      extras: { expenseId: number; amount: number; share: number; personal: boolean }[]
     }[]
   }[]
 }
@@ -51,17 +52,17 @@ const walletOf = async (token: string) => {
   const name = (await me(token)).displayName
   return (await options(token)).wallets.find((w) => w.name === `${name}の財布`)!.id
 }
-const expenseBody = (paymentMethod: string, fromAssetId: number | null | undefined, amount = 1000, occurredOn = '2026-11-10', itemCategoryId = 1) => ({
+const expenseBody = (paymentMethod: string, fromAssetId: number | null | undefined, amount = 1000, occurredOn = '2026-11-10', itemCategoryId = 1, burden = 'household', burdenUserId: number | null = null) => ({
   clientRequestId: `pf-${++seq}`,
   receiptId: null,
   occurredOn,
   storeName: '店',
   paymentMethod,
   ...(fromAssetId === undefined ? {} : { fromAssetId }),
-  items: [{ name: 'x', itemCategoryId, taxRate: null, baseAmount: amount }],
+  items: [{ name: 'x', itemCategoryId, burden, burdenUserId, taxRate: null, baseAmount: amount }],
   adjustments: [],
 })
-/** 初めの商品カテゴリ「旅行」(種類 = 特別費。移行 0001) */
+/** 初めの商品カテゴリ「旅行」(移行 0001。0023 から変動費。特別費は負担で選ぶ = 表 BD) */
 const TRAVEL = 14
 const create = (token: string, body: unknown) => send(token, 'POST', '/api/expenses', body)
 const createId = async (token: string, body: unknown) => {
@@ -359,10 +360,10 @@ describe('表 TR・表 TD 振込', () => {
     await send(alice, 'PUT', `/api/contributions/${b}`, { fromMonth: START, contribution: 120000 })
     const day = `${thisMonth}-01` // 今月の 1 日(今日より先にならない日。先の日付は支出の口が future_date で断る)
     // 楽天カードの特別費 1,001 円(6:4 = 600.6・400.4 → 601・400)と、ボブの財布の特別費 64,000 円(38,400・25,600)
-    const card = await createId(alice, expenseBody('rakuten_card', null, 1001, day, TRAVEL))
-    const wallet = await createId(alice, expenseBody('wallet', await walletOf(bob), 64000, day, TRAVEL))
+    const card = await createId(alice, expenseBody('rakuten_card', null, 1001, day, TRAVEL, 'extra'))
+    const wallet = await createId(alice, expenseBody('wallet', await walletOf(bob), 64000, day, TRAVEL, 'extra'))
     // 負担額の始まる前の月の特別費は上乗せしない(口座のお金から出たもの)
-    await createId(alice, expenseBody('rakuten_card', null, 500000, `${addMonths(thisMonth, -1)}-20`, TRAVEL))
+    await createId(alice, expenseBody('rakuten_card', null, 500000, `${addMonths(thisMonth, -1)}-20`, TRAVEL, 'extra'))
     const na = (await memberOf(a)).next!
     const nb = (await memberOf(b)).next!
     expect(na).toMatchObject({ amount: 180000 + 601 + 38400, advanceChange: 0, extraChange: 39001 })
@@ -386,8 +387,8 @@ describe('表 TR・表 TD 振込', () => {
     const a = (await me(alice)).id
     await send(alice, 'PUT', `/api/contributions/${a}`, { fromMonth: START, contribution: 100000 })
     const day = `${thisMonth}-01` // 今月の 1 日(今日より先にならない日。先の日付は支出の口が future_date で断る)
-    const settled = await createId(alice, expenseBody('rakuten_card', null, 1000, day, TRAVEL))
-    await createId(alice, expenseBody('rakuten_card', null, 300, day, TRAVEL))
+    const settled = await createId(alice, expenseBody('rakuten_card', null, 1000, day, TRAVEL, 'extra'))
+    await createId(alice, expenseBody('rakuten_card', null, 300, day, TRAVEL, 'extra'))
     const extra = async () => (await memberOf(a)).next!.extraChange
     expect(await extra()).toBe(1300)
     await seedExtraSettlement(settled, day)
@@ -396,6 +397,41 @@ describe('表 TR・表 TD 振込', () => {
     const del = await send(alice, 'DELETE', `/api/expenses/${settled}?baseUpdatedAt=${encodeURIComponent(await versionOf(settled, alice))}`)
     expect(del.status).toBe(204)
     expect(await countRows('extra_settlements')).toBe(0)
+  })
+  it('BD4・M6: 自費はその人の次の振込に全額足す(負担額の比で分けない)。特別費の上乗せと自費の上乗せは別の行(同じ支出でも)。財布で払った自費は立て替えと打ち消す。記録の後は自費の増減も 0 から', async () => {
+    const a = (await me(alice)).id
+    const b = (await me(bob)).id
+    await send(alice, 'PUT', `/api/contributions/${a}`, { fromMonth: START, contribution: 180000 })
+    await send(alice, 'PUT', `/api/contributions/${b}`, { fromMonth: START, contribution: 120000 })
+    const day = `${thisMonth}-01`
+    // 楽天カードの 1 件に、家計費 2,000・アリスの自費 700・特別費 1,000(6:4 = 600・400)
+    const mixed = await createId(alice, {
+      ...expenseBody('rakuten_card', null, 0, day),
+      items: [
+        { name: '米', itemCategoryId: 1, burden: 'household', burdenUserId: null, taxRate: null, baseAmount: 2000 },
+        { name: '化粧品', itemCategoryId: 1, burden: 'personal', burdenUserId: a, taxRate: null, baseAmount: 700 },
+        { name: '鍋', itemCategoryId: TRAVEL, burden: 'extra', burdenUserId: null, taxRate: null, baseAmount: 1000 },
+      ],
+    })
+    // ボブが自分の財布でボブの自費 500 を払った: 立て替え 500 と自費 500 で差し引き 0
+    const own = await createId(alice, expenseBody('wallet', await walletOf(bob), 500, day, 1, 'personal', b))
+    const na = (await memberOf(a)).next!
+    const nb = (await memberOf(b)).next!
+    expect(na).toMatchObject({ amount: 180000 + 700 + 600, extraChange: 600, personalChange: 700 })
+    expect(na.extras.map((x) => [x.expenseId, x.amount, x.share, x.personal])).toEqual([
+      [mixed, 1000, 600, false],
+      [mixed, 700, 700, true],
+    ])
+    expect(nb).toMatchObject({ amount: 120000 + 400 + 500 - 500, advanceChange: 500, extraChange: 400, personalChange: 500 })
+    expect(nb.extras.map((x) => [x.expenseId, x.amount, x.share, x.personal])).toEqual([
+      [mixed, 1000, 400, false],
+      [own, 500, 500, true],
+    ])
+    // 記録すると、記録の内訳に同じ分け方で残り、次の振込の増減は特別費も自費も 0(記録に自費の和を持つ)
+    expect((await send(alice, 'POST', `/api/contributions/${a}/payments`, { month: na.month, paid: na.amount })).status).toBe(200)
+    const after = await memberOf(a)
+    expect(after.payments[0]).toMatchObject({ extraChange: 600, personalChange: 700 })
+    expect(after.next).toMatchObject({ extraChange: 0, personalChange: 0, carried: 0 })
   })
   it('TD13・TD14(§1.26 もしもの時のお金): 形の誤り(負・小数・1 億超・欄の過不足)は 400、正しければ 1 つの額を置き換える。入れていなければ 0', async () => {
     const amount = async () => (await (await send(alice, 'GET', '/api/contributions')).json<{ emergencyFund: number }>()).emergencyFund

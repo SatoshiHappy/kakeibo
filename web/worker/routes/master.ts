@@ -11,6 +11,7 @@ import { itemCategoryNames, itemCategoryState, insertItemCategory, isDuplicateIt
 import { kindExists } from '../db/item_category_kinds'
 import { firstOccurredOn } from '../db/entries'
 import { methodLabels } from '../db/payment_methods'
+import { members } from '../db/users'
 import { paidFromChoices, paidFromReads } from '../services/paidFrom'
 import { itemCategoriesWithRole } from '../db/reads/expenses'
 import { itemCategoryPrefs, trendPoints } from '../db/reads/master'
@@ -22,8 +23,13 @@ export const master = new Hono<AppEnv>()
 
 // 外の AI の道具の一覧: 支払元の選択肢(表 PF)と、過去の支出が持つ決済方法の名前
 master.get('/payment-methods', async (c) => {
-  const [paymentMethods, selectable, walletRows] = transactOk(c.var.db, (t) => t.run(methodLabels(), ...paidFromReads()))
-  return c.json({ paymentMethods, paidFrom: paidFromChoices(selectable, walletRows, c.get('user').id).paidFrom })
+  const [paymentMethods, people, selectable, walletRows] = transactOk(c.var.db, (t) => t.run(methodLabels(), members(), ...paidFromReads()))
+  return c.json({
+    paymentMethods,
+    paidFrom: paidFromChoices(selectable, walletRows, c.get('user').id).paidFrom,
+    // 負担の自費の人(表 BD。外の AI が burdenUserId を選ぶ)
+    people: people.map((p) => ({ userId: p.id, name: p.display_name })),
+  })
 })
 
 master.get('/item-categories', async (c) => {

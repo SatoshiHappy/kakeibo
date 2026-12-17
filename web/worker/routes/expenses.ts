@@ -24,6 +24,14 @@ import { itemCategoriesWithRole, expensesInMonth, itemCategoriesInMonth, receipt
 import { ok, transact, transactOk, type Tx } from '../db/run'
 import { expenseDetail, presentRow } from '../services/expenses'
 import { must } from '../../shared/must'
+import { burdenPairOk, type BurdenCode } from '../../shared/burdens'
+import { members } from '../db/users'
+
+/** 負担と負担の人の組が表 BD の起きる行で、負担の人が世帯の利用者か(BD5・BD6 と、世帯に居ない人 = 400 invalid_burden) */
+function validBurdens(t: Tx, items: readonly { burden: BurdenCode; burdenUserId: number | null }[]) {
+  const people = new Set(t.all(members()).map((p) => p.id))
+  return items.every((it) => burdenPairOk(it.burden, it.burdenUserId) && (it.burdenUserId === null || people.has(it.burdenUserId)))
+}
 
 function validItemCategoryIds(t: Tx, ids: number[], allowRetired: Set<number>) {
   const usable = new Set(t.all(itemCategoryRetirements()).filter((r) => r.retired_at === null || allowRetired.has(r.id)).map((r) => r.id))
@@ -93,6 +101,7 @@ const STATUS = {
   not_found: 404,
   receipt_not_found: 404,
   invalid_item_category: 400,
+  invalid_burden: 400,
   invalid_payment_method: 400,
   images_not_stored: 409,
   receipt_already_saved: 409,
@@ -122,6 +131,7 @@ expenses.post('/', async (c) => {
     // 画面はこの版で今の入力を直す(PUT)ので、作った後にほかの人が直していれば 409 changed で断られる(§4.7)
     if (existing) return ok<Created>({ id: existing.id, reused: { updatedAt: existing.created_at } })
     if (!validItemCategoryIds(t, body.items.map((i) => i.itemCategoryId), new Set())) return t.refuse('invalid_item_category')
+    if (!validBurdens(t, body.items)) return t.refuse('invalid_burden')
     if (body.receiptId !== null) {
       const receipt = t.first(receiptForSave(body.receiptId))
       if (!receipt) return t.refuse('receipt_not_found')
@@ -185,6 +195,7 @@ expenses.put('/:id{[0-9]+}', async (c) => {
     const current = t.all(itemRefsOfExpense(id))
     const keep = new Set(current.map((x) => x.category_id)) // やめた商品カテゴリでも、すでに付いている商品はそのまま直せる
     if (!validItemCategoryIds(t, body.items.map((i) => i.itemCategoryId), keep)) return t.refuse('invalid_item_category')
+    if (!validBurdens(t, body.items)) return t.refuse('invalid_burden')
     if (!dist) return t.refuse('no_distribution_target')
     const paid = checkPaidFrom(body, t.run(...paidFromCheckReads(body)), { paymentMethod: row.payment_method, fromAssetId: row.from_asset_id })
     if (paid === null) return t.refuse('invalid_payment_method')
@@ -211,13 +222,14 @@ expenses.put('/:id{[0-9]+}', async (c) => {
   return c.json({ id: r.value })
 })
 
-// 商品カテゴリだけを直す(未登録の支出・手数料の支出で直せるのはここだけ。§6 の J6)
+// 商品カテゴリと負担だけを直す(未登録の支出・手数料の支出で直せるのはここだけ。§6 の J6。負担は表 BD)
 expenses.patch('/:id{[0-9]+}/items/:position{[0-9]+}', async (c) => {
   const parsed = await parse(c, itemCategoryBody)
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const id = Number(c.req.param('id'))
   const position = Number(c.req.param('position'))
   const { itemCategoryId, baseUpdatedAt } = parsed.data
+  const burden = parsed.data.burden === undefined ? null : { burden: parsed.data.burden, burdenUserId: parsed.data.burdenUserId ?? null }
   const by = historyBy(c)
   const now = nowIso()
   const r = transact(c.var.db, (t) => {
@@ -227,8 +239,9 @@ expenses.patch('/:id{[0-9]+}/items/:position{[0-9]+}', async (c) => {
     if (row.updated_at !== baseUpdatedAt) return t.refuse('changed')
     // やめた商品カテゴリは、この支出の商品にすでに付いているものなら使える(PUT と同じ支出の単位。§1.6)
     if (!validItemCategoryIds(t, [itemCategoryId], new Set(onExpense.map((x) => x.category_id)))) return t.refuse('invalid_item_category')
+    if (burden && !validBurdens(t, [burden])) return t.refuse('invalid_burden')
     // 表 EH の EH7: 直す前の内容を残す。最後の文(直した後の支出の読み)の結果 = 進めた後の版
-    const [, , , [after]] = t.run(insertHistory(id, 'set_item_category', by, now), bumpVersion(id, now), setItemCategory(id, position, itemCategoryId), expenseForEdit(id))
+    const [, , , [after]] = t.run(insertHistory(id, 'set_item_category', by, now), bumpVersion(id, now), setItemCategory(id, position, itemCategoryId, burden), expenseForEdit(id))
     return ok(must(after, '同じ tx で読んだ支出はある').updated_at)
   })
   if (!r.ok) return c.json({ error: r.error }, STATUS[r.error])

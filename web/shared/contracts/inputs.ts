@@ -5,6 +5,7 @@ import { BALANCE_MAX } from '../account'
 import { z } from 'zod'
 import { isRealDate } from '../dates'
 import { KIND_CODES, KIND_RULES } from '../kinds'
+import { BURDEN_CODES, DEFAULT_BURDEN } from '../burdens'
 import { adjustmentKind, clientRequestId, taxRate } from './common'
 import { TODO_CATEGORIES, TODO_MEMO_MAX, TODO_RECIPIENTS_MAX, TODO_TITLE_MAX } from '../todos'
 
@@ -36,6 +37,11 @@ const fromAssetIdOf = (create: boolean) => {
 const itemSchema = z.strictObject({
   name: z.string().max(200).nullable().describe('品名'),
   itemCategoryId: z.number().int().describe('商品カテゴリの id(商品カテゴリの一覧の id。やめた商品カテゴリは使えない)'),
+  burden: z
+    .enum(BURDEN_CODES)
+    .default(DEFAULT_BURDEN)
+    .describe('負担(誰のお金から出すか): household 家計費・personal 自費(burdenUserId の人の次の振込に全額)・savings へそくりから・extra 特別費(負担額の比で全員の次の振込に上乗せ)。省けば household'),
+  burdenUserId: z.number().int().nullable().default(null).describe('自費の人の利用者 id(list_payment_methods の people。burden = personal のときだけ。ほかは null)'),
   taxRate: taxRate.describe('商品の税率(%)。不明なら null'),
   baseAmount: z.number().int().describe('値札の額から、その商品の直下の値引き行を引いた額(円)。値引き行は単独の商品にせず真上の商品から引く。返品は負'),
 })
@@ -70,9 +76,11 @@ export const createBody = expenseContentOf(true).extend({
   clientRequestId: clientRequestId.describe('この支出を表す一意の文字列(UUID など)。送り直すときは同じ値。recurring-・import-・stmt-fee-・stmt-purchase- で始めない(口が作る鍵の前置き)'),
   receiptId: z.number().int().nullable(),
 })
-/** 商品カテゴリだけ直す(PATCH・MCP の set_item_category)。baseUpdatedAt は直す口と同じ(表 VR の VR8) */
+/** 商品カテゴリ(と負担)だけ直す(PATCH・MCP の set_item_category)。baseUpdatedAt は直す口と同じ(表 VR の VR8) */
 export const itemCategoryBody = z.strictObject({
   itemCategoryId: z.number().int().describe('商品カテゴリの id(やめた商品カテゴリは、この支出の商品にすでに付いているものだけ使える)'),
+  burden: z.enum(BURDEN_CODES).optional().describe('負担(household 家計費・personal 自費・savings へそくりから・extra 特別費)。省けば今の負担のまま。送るときは burdenUserId も送る'),
+  burdenUserId: z.number().int().nullable().optional().describe('自費の人の利用者 id(list_payment_methods の people。burden = personal のときだけ。ほかは null)。burden を省けば無視'),
   baseUpdatedAt: baseUpdatedAt.describe('読んだ支出の updatedAt(ほかの人が後から直していたら断る。続けて直すときは前の応答の updatedAt)'),
 })
 /** 消す(DELETE・MCP の delete_expense)。baseUpdatedAt は直す口と同じ(表 VR の VR3) */

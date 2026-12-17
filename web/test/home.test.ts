@@ -33,7 +33,7 @@ beforeEach(async () => {
   await clearTables('entries', 'statement_rows', 'statement_imports', 'receipt_images', 'receipts', 'budgets')
 })
 
-async function expense(occurredOn: string, itemCategoryId: number, amount: number, paymentMethod = 'household_other') {
+async function expense(occurredOn: string, itemCategoryId: number, amount: number, paymentMethod = 'household_other', burden = 'household') {
   const res = await request(
     '/api/expenses',
     json('POST', {
@@ -42,7 +42,7 @@ async function expense(occurredOn: string, itemCategoryId: number, amount: numbe
       occurredOn,
       storeName: 's',
       paymentMethod,
-      items: [{ name: 'x', itemCategoryId, taxRate: null, baseAmount: amount }],
+      items: [{ name: 'x', itemCategoryId, burden, burdenUserId: null, taxRate: null, baseAmount: amount }],
       adjustments: [],
     }),
   )
@@ -102,7 +102,7 @@ describe('へそくりの積み上げ(表 P)', () => {
     await expense(`${shift(-2)}-04`, 8, 500) // 予算の無い変動費の商品カテゴリ(ホームの「ほか」)→ −500
     await expense(`${shift(-1)}-03`, 1, 12000) // −2000
     await expense(`${shift(-1)}-04`, 4, 80000) // 固定費は入れない
-    await expense(`${shift(-1)}-05`, 14, 50000) // 特別費は入れない
+    await expense(`${shift(-1)}-05`, 1, 50000, 'household_other', 'extra') // 負担が特別費の商品は入れない(予算のある食費でも = 表 BD)
     expect(await savingsOf()).toMatchObject({ total: 500, months: 2 })
   })
   it('予算を入れた最初の月は額が NULL でない行のいちばん古い月(それより古い「予算なし」の行と、その月の支出は数えない)', async () => {
@@ -201,40 +201,33 @@ describe('月を足す(addMonths)', () => {
 })
 
 describe('表 Z へそくりの累計から引く支出', () => {
-  const savingsId = async () => {
-    const { itemCategories } = await (await get('/api/item-categories')).json<{ itemCategories: { id: number; kind: string }[] }>()
-    return Math.min(...itemCategories.filter((c) => c.kind === 'savings').map((c) => c.id))
-  }
   it('Z1: 前の月にへそくりから使った分を累計から引く(予算を入れる前の月でも)', async () => {
-    const sid = await savingsId()
-    await expense(`${shift(-3)}-05`, sid, 2000) // 予算を入れる前の月
+    await expense(`${shift(-3)}-05`, 1, 2000, 'household_other', 'savings') // 予算を入れる前の月
     await budget(1, shift(-2), 10000)
     await expense(`${shift(-2)}-03`, 1, 7000) // +3000
-    await expense(`${shift(-1)}-08`, sid, 30000)
+    await expense(`${shift(-1)}-08`, 1, 30000, 'household_other', 'savings')
     // 前々月 +3000、前の月 +10000、引く 32000
     expect(await savingsOf()).toMatchObject({ total: 3000 + 10000 - 32000, months: 2 })
   })
   it('Z2: 今月にへそくりから使った分も月の終わりを待たずに引き、今月の見込み(変動費)には入れない', async () => {
-    const sid = await savingsId()
     await budget(1, shift(-1), 10000)
-    await expense(`${thisMonth}-01`, sid, 4000)
+    await expense(`${thisMonth}-01`, 1, 4000, 'household_other', 'savings')
     await expense(`${thisMonth}-01`, 1, 1000)
     expect(await savingsOf()).toEqual({ total: 10000 - 4000, months: 1, current: 9000 })
   })
   it('§4.13: 予算が無くても、へそくりから使えば累計は負になる(推移の累計)', async () => {
-    await expense(`${thisMonth}-01`, await savingsId(), 4000)
+    await expense(`${thisMonth}-01`, 1, 4000, 'household_other', 'savings')
     expect(await savingsOf()).toEqual({ total: -4000, months: 0, current: null })
   })
   it('Z2: 返品(負の額)は引いた分を戻す', async () => {
-    const sid = await savingsId()
-    await expense(`${thisMonth}-01`, sid, 4000)
-    await expense(`${thisMonth}-02`, sid, -1500)
+    await expense(`${thisMonth}-01`, 1, 4000, 'household_other', 'savings')
+    await expense(`${thisMonth}-02`, 1, -1500, 'household_other', 'savings')
     expect((await savingsOf()).total).toBe(-2500)
   })
   it('Z3: 先の月の支出は起きない(支出の口が今日より後の日付を断る)', async () => {
     const res = await request(
       '/api/expenses',
-      json('POST', { clientRequestId: `h-${++seq}`, receiptId: null, occurredOn: `${shift(1)}-01`, storeName: 's', paymentMethod: 'household_other', fromAssetId: null, items: [{ name: 'x', itemCategoryId: await savingsId(), taxRate: null, baseAmount: 1 }], adjustments: [] }),
+      json('POST', { clientRequestId: `h-${++seq}`, receiptId: null, occurredOn: `${shift(1)}-01`, storeName: 's', paymentMethod: 'household_other', fromAssetId: null, items: [{ name: 'x', itemCategoryId: 1, burden: 'savings', burdenUserId: null, taxRate: null, baseAmount: 1 }], adjustments: [] }),
     )
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ error: 'future_date' })
@@ -242,32 +235,28 @@ describe('表 Z へそくりの累計から引く支出', () => {
   it('Z4: 固定費・特別費の支出は引かない(変動費は表 P で数える)', async () => {
     await budget(1, shift(-1), 10000)
     await expense(`${shift(-1)}-03`, 4, 80000) // 固定費
-    await expense(`${thisMonth}-01`, 14, 50000) // 特別費
+    await expense(`${thisMonth}-01`, 1, 50000, 'household_other', 'extra') // 負担が特別費
     expect(await savingsOf()).toEqual({ total: 10000, months: 1, current: 10000 })
   })
-  it('へそくりからの商品カテゴリは予算を持てない(表 M の monthly でない = 409)', async () => {
-    const res = await request('/api/budgets', json('PUT', { itemCategoryId: await savingsId(), fromMonth: thisMonth, amount: 1000 }))
-    expect(res.status).toBe(409)
-    expect(await res.json()).toEqual({ error: 'budget_not_variable' })
-  })
-  it('ホームの応答はへそくりからの商品カテゴリの額を返し、予算は持たない(行・合計から外すのは画面 = 表 H の H2 の単体テスト)', async () => {
-    await expense(`${thisMonth}-01`, await savingsId(), 4000)
-    const h = await home(thisMonth)
-    expect(h.itemCategories.find((c) => c.kind === 'savings')).toMatchObject({ amount: 4000, budget: null })
+  it('BD3: ホームの応答は、へそくりからの商品を商品カテゴリの区分 savings の行で返し(予算は null)、家計費の行には足さない(行・合計から外すのは画面 = 表 H の H2)', async () => {
+    await budget(1, thisMonth, 10000)
+    await expense(`${thisMonth}-01`, 1, 4000, 'household_other', 'savings')
+    await expense(`${thisMonth}-01`, 1, 1000)
+    const rows = (await home(thisMonth)).itemCategories.filter((c) => c.itemCategoryId === 1)
+    expect(rows).toEqual([
+      { itemCategoryId: 1, name: '食費', kind: 'variable', amount: 1000, budget: 10000 },
+      { itemCategoryId: 1, name: '食費', kind: 'savings', amount: 4000, budget: null },
+    ])
   })
 })
 
 describe('推移のへそくり(§4.1・表 I の元)', () => {
   const trendOf = async (from: string, to: string) => (await (await get(`/api/summary/trend?from=${from}&to=${to}`)).json<{ savings: SavingsMonth[]; savingsTotal: number }>())
-  const savingsId = async () => {
-    const { itemCategories } = await (await get('/api/item-categories')).json<{ itemCategories: { id: number; kind: string }[] }>()
-    return Math.min(...itemCategories.filter((c) => c.kind === 'savings').map((c) => c.id))
-  }
   it('月ごとのへそくりと累計。期間の前の分も累計に入り、今月は見込み。累計の題はホームの累計と同じ', async () => {
     await budget(1, shift(-3), 10000)
     await expense(`${shift(-3)}-03`, 1, 8000) // +2000(期間の前)
     await expense(`${shift(-2)}-03`, 1, 12000) // −2000
-    await expense(`${shift(-1)}-03`, await savingsId(), 5000) // 前の月: +10000、へそくりから −5000
+    await expense(`${shift(-1)}-03`, 1, 5000, 'household_other', 'savings') // 前の月: +10000、へそくりから −5000
     await expense(`${thisMonth}-01`, 1, 4000) // 今月の見込み +6000
     const t = await trendOf(shift(-2), thisMonth)
     expect(t.savings).toEqual([
@@ -292,16 +281,15 @@ describe('推移のへそくり(§4.1・表 I の元)', () => {
   })
   it('今月のへそくりから使った分は、ホームの累計と今月の見込みの点の両方から引く', async () => {
     await budget(1, shift(-1), 10000)
-    await expense(`${thisMonth}-01`, await savingsId(), 3000)
+    await expense(`${thisMonth}-01`, 1, 3000, 'household_other', 'savings')
     const t = await trendOf(shift(-1), thisMonth)
     expect(t.savings.map((m) => m.cumulative)).toEqual([10000, 10000 - 3000 + 10000])
     expect(t.savingsTotal).toBe(7000)
     expect(await savingsOf()).toEqual({ total: 7000, months: 1, current: 10000 })
   })
   it('へそくりからの返品が上回った月は withdrawn が負で、累計は増える', async () => {
-    const sid = await savingsId()
-    await expense(`${shift(-1)}-03`, sid, 5000)
-    await expense(`${thisMonth}-02`, sid, -2000)
+    await expense(`${shift(-1)}-03`, 1, 5000, 'household_other', 'savings')
+    await expense(`${thisMonth}-02`, 1, -2000, 'household_other', 'savings')
     const t = await trendOf(shift(-1), thisMonth)
     expect(t.savings.map((m) => [m.withdrawn, m.cumulative])).toEqual([[5000, -5000], [-2000, -3000]])
     expect(t.savingsTotal).toBe(-3000)

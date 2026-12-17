@@ -26,7 +26,7 @@ export const latestAccount = read(
 )
 
 /**
- * カードの支出(決済方法の account_flow = card)1 件ずつの id・請求月・額と、その中の種類が extraKinds(表 M の topUp)の商品の額の和(請求月が fromMonth 以後)。
+ * カードの支出(決済方法の account_flow = card)1 件ずつの id・請求月・額と、その中の区分が extraKinds(表 M の topUp。表 BD)の商品の額の和(請求月が fromMonth 以後)。
  * 請求月 = 紐づいた明細データの請求月(手数料の支出は元の明細データの請求月)。明細データが無ければ利用月の翌月(楽天カードの月末締め)
  */
 export const cardExpensesByBilling = read(
@@ -44,7 +44,7 @@ export const cardExpensesByBilling = read(
 )
 
 /**
- * 取り置き = 繰り越す商品カテゴリ(種類が kinds = 表 M の monthly)の、予算を入れた最初の月から thisMonth までの効く予算の計 − 同じ期間の支出の計。
+ * 取り置き = 繰り越す商品カテゴリ(種類が kinds = 表 M の monthly)の、予算を入れた最初の月から thisMonth までの効く予算の計 − 同じ期間の支出の計(区分が kinds の商品 = 家計費だけ。表 BD)。
  * 効く予算は BUDGET_OF_MONTH_SQL(予算を入れる前の月は NULL で数えない)。最初の月が thisMonth より後の商品カテゴリ(先の月にだけ予算を入れた)は月の並びの始まりに使わない
  */
 export const carriedReserve = read(
@@ -59,9 +59,10 @@ export const carriedReserve = read(
    )
    SELECT COALESCE((SELECT SUM(${BUDGET_OF_MONTH_SQL}) FROM months JOIN item_categories c ON c.id IN (SELECT id FROM carry) WHERE months.m IS NOT NULL), 0)
         - COALESCE((SELECT SUM(n.amount) FROM ${COUNTED_SQL} n JOIN carry ON carry.id = n.category_id
-                    WHERE carry.first_month IS NOT NULL AND n.occurred_on >= carry.first_month || '-01' AND n.occurred_on < date(? || '-01', '+1 month')), 0) AS reserved`,
+                    WHERE carry.first_month IS NOT NULL AND n.kind IN (SELECT value FROM json_each(?))
+                      AND n.occurred_on >= carry.first_month || '-01' AND n.occurred_on < date(? || '-01', '+1 month')), 0) AS reserved`,
   z.strictObject({ reserved: int }),
-  (kinds: string[], thisMonth: string) => [JSON.stringify(kinds), thisMonth, thisMonth, thisMonth],
+  (kinds: string[], thisMonth: string) => [JSON.stringify(kinds), thisMonth, thisMonth, JSON.stringify(kinds), thisMonth],
 )
 
 /**

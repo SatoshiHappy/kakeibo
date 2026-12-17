@@ -57,9 +57,9 @@ describe('商品カテゴリ', () => {
     const res = await request('/api/item-categories', json('POST', { name: 'ペット', kind: 'variable' }))
     expect(res.status).toBe(201)
     const { id } = await res.json<{ id: number }>()
-    expect((await request(`/api/item-categories/${id}`, json('PATCH', { name: 'ペット用品', kind: 'extra', retired: true }))).status).toBe(200)
+    expect((await request(`/api/item-categories/${id}`, json('PATCH', { name: 'ペット用品', kind: 'fixed', retired: true }))).status).toBe(200)
     const { itemCategories } = await (await get('/api/item-categories')).json<{ itemCategories: { id: number; name: string; kind: string; retired: boolean }[] }>()
-    expect(itemCategories.find((c) => c.id === id)).toMatchObject({ name: 'ペット用品', kind: 'extra', retired: true })
+    expect(itemCategories.find((c) => c.id === id)).toMatchObject({ name: 'ペット用品', kind: 'fixed', retired: true })
   })
   it('種類が無い・知らない種類は 400', async () => {
     expect((await request('/api/item-categories', json('POST', { name: '犬' }))).status).toBe(400)
@@ -68,6 +68,11 @@ describe('商品カテゴリ', () => {
     // 表 M の M5: 参照の表にあっても、選べない種類(結婚資金から)には足す・変えるとも 400
     expect(await (await request('/api/item-categories', json('POST', { name: '犬', kind: 'wedding' }))).json()).toEqual({ error: 'invalid_kind' })
     expect(await (await request('/api/item-categories/1', json('PATCH', { kind: 'wedding' }))).json()).toEqual({ error: 'invalid_kind' })
+    // M3・M6(2026-12-18): 特別費・自費は負担で選ぶので、商品カテゴリの種類には足す・変えるとも 400(表 BD)
+    for (const kind of ['extra', 'personal']) {
+      expect(await (await request('/api/item-categories', json('POST', { name: '犬', kind }))).json()).toEqual({ error: 'invalid_kind' })
+      expect(await (await request('/api/item-categories/1', json('PATCH', { kind }))).json()).toEqual({ error: 'invalid_kind' })
+    }
     // へそくりからも 2026-12-03 から選べない(利用者の問いの答え「へそくりからの追加を外す」)
     expect(await (await request('/api/item-categories', json('POST', { name: '犬', kind: 'savings' }))).json()).toEqual({ error: 'invalid_kind' })
     expect(await (await request('/api/item-categories/1', json('PATCH', { kind: 'savings' }))).json()).toEqual({ error: 'invalid_kind' })
@@ -148,7 +153,7 @@ describe('集計と予算', () => {
       itemCategories: { id: number; name: string; kind: string }[]
     }>()
     expect(body.lastMonth.find((c) => c.itemCategoryId === 1)).toMatchObject({ amount: 200, budget: 30000 })
-    expect(body.itemCategories.find((c) => c.id === 14)).toEqual({ id: 14, name: '旅行', kind: 'extra' })
+    expect(body.itemCategories.find((c) => c.id === 14)).toEqual({ id: 14, name: '旅行', kind: 'variable' })
   })
   it('12 月の集計と推移は翌年の 1/1 を含まない(境の前後)', async () => {
     await expense('2024-11-30', [[14, 1]])
@@ -156,7 +161,7 @@ describe('集計と予算', () => {
     await expense('2024-12-31', [[14, 100]])
     await expense('2025-01-01', [[14, 1000]])
     const dec = await (await get('/api/summary?month=2024-12')).json<{ itemCategories: { itemCategoryId: number; kind: string; amount: number }[] }>()
-    expect(dec.itemCategories.find((c) => c.itemCategoryId === 14)).toMatchObject({ kind: 'extra', amount: 110 })
+    expect(dec.itemCategories.find((c) => c.itemCategoryId === 14)).toMatchObject({ kind: 'variable', amount: 110 })
     const { points } = await (await get('/api/summary/trend?from=2024-12&to=2024-12')).json<{ points: { amount: number }[] }>()
     expect(points.map((p) => p.amount)).toEqual([110])
   })
@@ -172,7 +177,7 @@ describe('集計と予算', () => {
     const amount = (r: T, id: number) => r.itemCategories.find((c) => c.itemCategoryId === id)?.amount
     const jan = await (await get('/api/summary/totals?from=2024-01&to=2024-02')).json<T>()
     expect(jan).toMatchObject({ from: '2024-01', to: '2024-02' })
-    expect(jan.itemCategories.find((c) => c.itemCategoryId === 14)).toMatchObject({ kind: 'extra', amount: 3000 })
+    expect(jan.itemCategories.find((c) => c.itemCategoryId === 14)).toMatchObject({ kind: 'variable', amount: 3000 })
     expect(amount(jan, 1)).toBe(50)
     expect(amount(await (await get('/api/summary/totals?from=2024-02&to=2024-02')).json<T>(), 14)).toBe(2000)
     expect(amount(await (await get('/api/summary/totals?from=2023-12&to=2024-03')).json<T>(), 14)).toBe(7100)
@@ -201,19 +206,18 @@ describe('集計と予算', () => {
 })
 
 describe('予算は変動費の商品カテゴリだけ(§4.11)', () => {
-  it('固定費・特別費の商品カテゴリへの予算は 409 budget_not_variable(額を消す null も)。無い商品カテゴリは 400 invalid_item_category が先', async () => {
+  it('固定費の商品カテゴリへの予算は 409 budget_not_variable(額を消す null も)。無い商品カテゴリは 400 invalid_item_category が先', async () => {
     const put = async (itemCategoryId: number, amount: number | null) => {
       const res = await request('/api/budgets', json('PUT', { itemCategoryId, fromMonth: '2026-11', amount }))
       return [res.status, (await res.json<{ error?: string; ok?: boolean }>()).error ?? 'ok']
     }
     expect(await put(4, 101500)).toEqual([409, 'budget_not_variable']) // 家賃(固定費)
-    expect(await put(14, 30000)).toEqual([409, 'budget_not_variable']) // 特別費
     expect(await put(4, null)).toEqual([409, 'budget_not_variable'])
     expect(await put(9999, 100)).toEqual([400, 'invalid_item_category'])
     expect(await put(1, 30000)).toEqual([200, 'ok'])
     type P = { itemCategories: { id: number; budget: number | null }[] }
     const p = await (await get('/api/prefs?month=2026-11')).json<P>()
-    expect([4, 14, 1].map((id) => p.itemCategories.find((c) => c.id === id)!.budget)).toEqual([null, null, 30000])
+    expect([4, 1].map((id) => p.itemCategories.find((c) => c.id === id)!.budget)).toEqual([null, 30000])
     // 断った分は額が NULL の行も書いていない(読む口は NULL の行と行の無いことを分けない)
     expect(await budgetRowCount([4, 14], '2026-11')).toBe(0)
   })

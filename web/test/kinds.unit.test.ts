@@ -10,14 +10,17 @@ describe('表 M 商品カテゴリの種類ごとの扱い', () => {
   it('M2: fixed は固定費の 1 行に入れる', () => {
     expect(KIND_RULES.fixed).toEqual({ label: '固定費', monthly: false, fixedLine: true, extraColumn: false, withdraw: false, topUp: false, selectable: true, totalsOrder: 3 })
   })
-  it('M3: extra は特別費の列に足す', () => {
-    expect(KIND_RULES.extra).toEqual({ label: '特別費', monthly: false, fixedLine: false, extraColumn: true, withdraw: false, topUp: true, selectable: true, totalsOrder: 1 })
+  it('M3: extra は特別費の列に足し、振込に上乗せする。商品カテゴリの種類には選べない(負担で選ぶ = 表 BD)', () => {
+    expect(KIND_RULES.extra).toEqual({ label: '特別費', monthly: false, fixedLine: false, extraColumn: true, withdraw: false, topUp: true, selectable: false, totalsOrder: 1 })
   })
   it('M4: savings はへそくりの累計から引く(変動費・固定費の 1 行・特別費の列のどれにも入れない)', () => {
     expect(KIND_RULES.savings).toEqual({ label: 'へそくりから', monthly: false, fixedLine: false, extraColumn: false, withdraw: true, topUp: false, selectable: false, totalsOrder: 4 })
   })
   it('M5: wedding は選べず、扱いの印も立てない(結婚資金から払うことは無い)', () => {
     expect(KIND_RULES.wedding).toEqual({ label: '結婚資金から', monthly: false, fixedLine: false, extraColumn: false, withdraw: false, topUp: false, selectable: false, totalsOrder: 5 })
+  })
+  it('M6: personal(自費)は振込に上乗せするだけで、商品カテゴリの種類には選べない', () => {
+    expect(KIND_RULES.personal).toEqual({ label: '自費', monthly: false, fixedLine: false, extraColumn: false, withdraw: false, topUp: true, selectable: false, totalsOrder: 6 })
   })
   it('1 つの種類で行き先の印(monthly・fixedLine・extraColumn・withdraw)のうち立つのは多くて 1 つ', () => {
     for (const k of KIND_CODES) {
@@ -38,7 +41,7 @@ describe('表 M 商品カテゴリの種類ごとの扱い', () => {
     expect(kindsWith('fixedLine')).toEqual(['fixed'])
     expect(kindsWith('extraColumn')).toEqual(['extra'])
     expect(kindsWith('withdraw')).toEqual(['savings'])
-    expect(kindsWith('topUp')).toEqual(['extra'])
-    expect(kindsWith('selectable')).toEqual(['variable', 'fixed', 'extra'])
+    expect(kindsWith('topUp')).toEqual(['extra', 'personal'])
+    expect(kindsWith('selectable')).toEqual(['variable', 'fixed'])
   })
 })

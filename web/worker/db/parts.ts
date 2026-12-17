@@ -1,5 +1,6 @@
 // いくつもの文が埋めて使う SQL の部品(モジュールを読み込む時に決まる定数。基盤 §8.1)
 import { originsWith } from '../../shared/origins'
+import { burdensByCategoryKind } from '../../shared/burdens'
 
 /** 出所の印の表(shared/origins.ts)から作る出所の値の並び `('a', 'b')`。出所で分ける文は `origin IN ${...}` で埋める(出所の名前を文に書かない) */
 const originList = (flag: Parameters<typeof originsWith>[0]) => `(${originsWith(flag).map((o) => `'${o}'`).join(', ')})`
@@ -46,6 +47,12 @@ export const UNREGISTERED_EXPENSE_OF_ROW_SQL = `CASE WHEN sr.entry_origin IN ${S
 // 額の部品(基盤 §8.4 の E3: 商品の額を足すのはこの部品だけ。文の検査のテストが部品の外の足し算を落とす)
 
 /** 商品の額の和(cond で商品を絞る)。支出の額とその内訳は、この 1 つの式から作る(足し方を変えるときはここだけ) */
+/**
+ * 商品 i(商品カテゴリ k)の区分(データと照合 表 BD): 負担が商品カテゴリの種類で分ける負担(家計費)なら商品カテゴリの種類、ほかは負担の code。
+ * 集計・振込・へそくりが分ける値(表 M の印を当てる値)を作るのはこの式だけ。`i` は items・`k` は item_categories の別名
+ */
+const CLASS_SQL = `CASE WHEN i.burden IN (${burdensByCategoryKind().map((b) => `'${b}'`).join(', ')}) THEN k.kind ELSE i.burden END`
+
 const itemAmount = (cond: string) => `(SELECT SUM(amount) FROM items WHERE ${cond})`
 
 /** 支出の額 = 支出 e の商品の額の和(データと照合 §0。列に持たず導く)。`e` は entries の別名 */
@@ -57,14 +64,17 @@ export const AMOUNT_SQL = itemAmount('entry_id = e.id')
  */
 export const AMOUNT_BY_CATEGORY_SQL = itemAmount('entry_id = n.entry_id AND +category_id = n.category_id')
 
-/** 支出 e の商品のうち、商品カテゴリの種類が json_each(?)(束ねる値 = 種類の code の JSON の配列)の額の和(無ければ 0)。`e` は entries の別名 */
-export const AMOUNT_OF_KINDS_SQL = `COALESCE(${itemAmount('entry_id = e.id AND category_id IN (SELECT id FROM item_categories WHERE kind IN (SELECT value FROM json_each(?)))')}, 0)`
+/** 支出 g.entry_id の商品のうち、負担と負担の人が g.burden・g.burden_user_id の額の和(手数料の支出が負担を引き継ぐ = 表 F の注)。`g` は負担の組の別名 */
+export const AMOUNT_BY_BURDEN_SQL = itemAmount('entry_id = g.entry_id AND burden = g.burden AND burden_user_id IS g.burden_user_id')
+
+/** 支出 e の商品のうち、区分(表 BD)が json_each(?)(束ねる値 = 種類の code の JSON の配列)の額の和(無ければ 0)。`e` は entries の別名 */
+export const AMOUNT_OF_KINDS_SQL = `COALESCE((SELECT SUM(i.amount) FROM items i JOIN item_categories k ON k.id = i.category_id WHERE i.entry_id = e.id AND ${CLASS_SQL} IN (SELECT value FROM json_each(?))), 0)`
 
 /**
- * 数える額の行: 月の合計・予算残・へそくり・推移・総計が足す商品の行(商品 1 つごとの支出・日付・商品カテゴリ・種類・額)。
+ * 数える額の行: 月の合計・予算残・へそくり・推移・総計・上乗せが足す商品の行(商品 1 つごとの支出・日付・商品カテゴリ・区分(`kind`。表 BD)・負担の人・額)。
  * FROM に別名を付けて置き、外の WHERE で日付・種類を絞る(SQLite が中に畳むので日付の索引が効く)
  */
-export const COUNTED_SQL = `(SELECT i.entry_id, e.occurred_on, i.category_id, k.kind, i.amount
+export const COUNTED_SQL = `(SELECT i.entry_id, e.occurred_on, i.category_id, ${CLASS_SQL} AS kind, i.burden_user_id, i.amount
   FROM items i JOIN entries e ON e.id = i.entry_id JOIN item_categories k ON k.id = i.category_id)`
 
 /**

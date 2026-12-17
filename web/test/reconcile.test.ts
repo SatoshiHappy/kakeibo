@@ -213,8 +213,8 @@ describe('人の支出を消す・直す(§2.2)', () => {
 })
 
 describe('手数料の支出の商品カテゴリ(表 F)', () => {
-  // 楽天カードで払った人の支出を、商品ごとの [商品カテゴリ, 額] で作る
-  async function saveItems(occurredOn: string, items: [number, number][]) {
+  // 楽天カードで払った人の支出を、商品ごとの [商品カテゴリ, 額, 負担?, 負担の人?] で作る
+  async function saveItems(occurredOn: string, items: [number, number, string?, number?][]) {
     const res = await request('/api/expenses', {
       method: 'POST',
       headers: { ...auth(), 'content-type': 'application/json' },
@@ -224,7 +224,7 @@ describe('手数料の支出の商品カテゴリ(表 F)', () => {
         occurredOn,
         storeName: 'レシートの店',
         paymentMethod: 'rakuten_card',
-        items: items.map(([itemCategoryId, baseAmount]) => ({ name: '品物', itemCategoryId, taxRate: null, baseAmount })),
+        items: items.map(([itemCategoryId, baseAmount, burden = 'household', burdenUserId = null]) => ({ name: '品物', itemCategoryId, burden, burdenUserId, taxRate: null, baseAmount })),
         adjustments: [],
       }),
     })
@@ -281,6 +281,29 @@ describe('手数料の支出の商品カテゴリ(表 F)', () => {
     } finally {
       await setItemCategorySortOrder(3, 3)
     }
+  })
+  // 手数料の支出の商品の負担と人を、元にした行の店の名前ごとに返す
+  const feeBurdens = async () => {
+    type L = { expenses: { id: number; origin: string; storeName: string }[] }
+    type D = { items: { burden: string; burdenUserId: number | null }[] }
+    const { expenses } = await (await request(`/api/expenses?month=${thisMonth}`, { headers: auth() })).json<L>()
+    const fees = expenses.filter((e) => e.origin === 'statement_fee')
+    return Object.fromEntries(
+      await Promise.all(fees.map(async (e) => [e.storeName, (await (await request(`/api/expenses/${e.id}`, { headers: auth() })).json<D>()).items.map((i) => [i.burden, i.burdenUserId])[0]])),
+    )
+  }
+  it('表 F の注(BD2・BD4): 手数料の支出は、元の支出の商品で額の和が最も大きい負担と人を引き継ぐ。同じ額なら表 BD の行の順。紐づけが無ければ家計費', async () => {
+    const me = (await (await request('/api/me', { headers: auth() })).json<{ id: number }>()).id
+    await saveItems(day(5), [[1, 200], [14, 500, 'extra']]) // 特別費 500 > 家計費 200
+    await saveItems(day(6), [[1, 300, 'personal', me], [1, 300]]) // 同じ額: 家計費(BD1)が自費(BD4)より先
+    await saveItems(day(7), [[1, 100], [1, 400, 'personal', me]]) // 自費 400
+    await importCsv([
+      { date: day(5), amount: 700, fee: 30, shop: 'A' },
+      { date: day(6), amount: 600, fee: 30, shop: 'B' },
+      { date: day(7), amount: 500, fee: 30, shop: 'C' },
+      { date: day(8), amount: 900, fee: 40, shop: 'D' },
+    ])
+    expect(await feeBurdens()).toEqual({ A: ['extra', null], B: ['household', null], C: ['personal', me], D: ['household', null] })
   })
   it('F9: 選んだ商品カテゴリがやめた商品カテゴリなら未分類', async () => {
     await saveItems(day(5), [[12, 700]])

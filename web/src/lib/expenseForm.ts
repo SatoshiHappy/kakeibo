@@ -5,6 +5,7 @@ import { ORIGIN_RULES, type OriginCode } from '../../shared/origins'
 import { yen } from './format'
 import { defaultPaidFrom, type PaidFromOption } from './paidFrom'
 import { must } from '../../shared/must'
+import { DEFAULT_BURDEN, type BurdenCode } from '../../shared/burdens'
 
 export type Rate = 0 | 8 | 10 | null
 export type ItemCategory = { id: number; name: string; kind: string; retired: boolean; systemRole: string | null }
@@ -53,6 +54,8 @@ export type ExpenseDetail = {
     position: number
     name: string | null
     itemCategoryId: number
+    burden: BurdenCode
+    burdenUserId: number | null
     taxRate: Rate
     baseAmount: number
     amount: number
@@ -69,13 +72,15 @@ export type FormResponse = {
   paymentMethods: PaymentMethod[]
   paidFrom: PaidFromOption[]
   wallets: { id: number; name: string }[]
+  /** 負担の自費の人の選択肢(表 BD) */
+  people: { userId: number; name: string }[]
   receipt: ReceiptDetail | null
   expense: ExpenseDetail | null
 }
 
 /** 入力中の値。額は打ちかけ(「-」だけ等)を持てるよう文字で持つ */
-/** minus = 返金の行(マイナスの支出 = 表 RF)。額の字(baseAmount)は符号を持たない */
-export type ItemDraft = { key: string; name: string; itemCategoryId: number | null; taxRate: Rate; baseAmount: string; minus: boolean }
+/** minus = 返金の行(マイナスの支出 = 表 RF)。額の字(baseAmount)は符号を持たない。burden・burdenUserId = 負担と自費の人(表 BD) */
+export type ItemDraft = { key: string; name: string; itemCategoryId: number | null; burden: BurdenCode; burdenUserId: number | null; taxRate: Rate; baseAmount: string; minus: boolean }
 /** 値引き・外税の 1 行。amount は符号なしで打った額(符号は種類で決める: 値引きはマイナス・外税はプラス。2026-12-03 利用者「入り口で分けよう」= 「−」のボタンを外した) */
 export type AdjustmentDraft = { key: string; kind: 'discount' | 'tax'; taxRate: Rate; amount: string }
 export type ExpenseDraft = {
@@ -103,10 +108,18 @@ export function fromStoredDraft(stored: unknown): ExpenseDraft {
     fromAssetId: d.fromAssetId ?? null,
     occurredOn: d.occurredOn ?? spentOn ?? '',
     items: d.items.map((item) => {
-      const { categoryId, ...it } = item as Omit<ItemDraft, 'minus'> & { categoryId?: number | null; minus?: boolean }
+      const { categoryId, ...it } = item as Omit<ItemDraft, 'minus' | 'burden' | 'burdenUserId'> & { categoryId?: number | null; minus?: boolean; burden?: BurdenCode; burdenUserId?: number | null }
       // 返金の印を足す前(2026-12-04)の入力は、額の字の頭の「-」で返金の行を表していた
       const minus = it.minus ?? MINUS_HEAD.test(it.baseAmount)
-      return { ...it, minus, baseAmount: it.baseAmount.replace(MINUS_HEAD, ''), itemCategoryId: it.itemCategoryId !== undefined ? it.itemCategoryId : (categoryId ?? null) }
+      // 負担を足す前(2026-12-18)の入力は家計費(表 BD の初めの値)
+      return {
+        ...it,
+        minus,
+        baseAmount: it.baseAmount.replace(MINUS_HEAD, ''),
+        itemCategoryId: it.itemCategoryId !== undefined ? it.itemCategoryId : (categoryId ?? null),
+        burden: it.burden ?? DEFAULT_BURDEN,
+        burdenUserId: it.burdenUserId ?? null,
+      }
     }),
   }
 }
@@ -132,6 +145,8 @@ export const blankItem = (uncategorized: number | null): ItemDraft => ({
   key: newKey(),
   name: '',
   itemCategoryId: uncategorized,
+  burden: DEFAULT_BURDEN,
+  burdenUserId: null,
   taxRate: null,
   baseAmount: '',
   minus: false,
@@ -233,11 +248,16 @@ const isRead = (r: NonNullable<FormResponse['receipt']>) => r.read === 'read' &&
 /** 頭のマイナスの字(前の形の端末の入力の返金の印) */
 const MINUS_HEAD = /^\s*[-−ー–]/
 
-/** 読んだ・保存した商品の行の入力。マイナスの額は返金の行(表 RF の RF3)にし、額の字は符号を外す */
-const itemDraftOf = (i: { name: string | null; itemCategoryId: number; taxRate: Rate; baseAmount: number }, itemCategoryId: number | null = i.itemCategoryId): ItemDraft => ({
+/** 読んだ・保存した商品の行の入力。マイナスの額は返金の行(表 RF の RF3)にし、額の字は符号を外す。負担は保存した値(AI の読みは持たないので家計費 = 表 BD) */
+const itemDraftOf = (
+  i: { name: string | null; itemCategoryId: number; taxRate: Rate; baseAmount: number; burden?: BurdenCode; burdenUserId?: number | null },
+  itemCategoryId: number | null = i.itemCategoryId,
+): ItemDraft => ({
   key: newKey(),
   name: i.name ?? '',
   itemCategoryId,
+  burden: i.burden ?? DEFAULT_BURDEN,
+  burdenUserId: i.burdenUserId ?? null,
   taxRate: i.taxRate,
   baseAmount: String(Math.abs(i.baseAmount)),
   minus: i.baseAmount < 0,
@@ -318,7 +338,7 @@ export type Body = {
   storeName: string
   paymentMethod: string
   fromAssetId: number | null
-  items: { name: string | null; itemCategoryId: number; taxRate: Rate; baseAmount: number }[]
+  items: { name: string | null; itemCategoryId: number; burden: BurdenCode; burdenUserId: number | null; taxRate: Rate; baseAmount: number }[]
   adjustments: { kind: 'discount' | 'tax'; amount: number; taxRate: Rate }[]
 }
 
@@ -337,6 +357,8 @@ export function toBody(d: ExpenseDraft, today = jstDate(new Date())): { ok: true
     return {
       name: i.name.trim() === '' ? null : i.name.trim(),
       itemCategoryId: i.itemCategoryId ?? 0,
+      burden: i.burden,
+      burdenUserId: i.burdenUserId,
       taxRate: i.taxRate,
       baseAmount: amount ?? 0,
     }

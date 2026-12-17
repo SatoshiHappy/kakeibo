@@ -1,4 +1,5 @@
 // 毎月決まった支出を作る(Cron Trigger。正本: docs/設計/データと照合.md §1.17・表 Q)
+import { DEFAULT_BURDEN } from '../shared/burdens'
 import { WALLET } from './domain/paidFrom'
 import { expenseCreatedByRequest, insertExpense } from './db/entries'
 import { insertItem } from './db/items'
@@ -108,6 +109,8 @@ export function createOne(env: Bindings, db: Db, r: Row, cur: { on: string; upda
         taxRate: null,
         baseAmount: r.amount,
         amount: r.amount,
+        burden: DEFAULT_BURDEN,
+        burdenUserId: null,
       }),
       ...matching,
     )

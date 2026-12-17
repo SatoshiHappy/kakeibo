@@ -16,6 +16,7 @@ import {
   isoTime,
   ok,
   paidFromOption,
+  person,
   walletName,
   readDisplay,
   receiptDetail,
@@ -51,7 +52,7 @@ const empty = { kind: 'empty' } as const
 /** 振込の画面の立て替えの一覧の 1 行(表 TR) */
 const contributionAdvance = z.strictObject({ expenseId: int, occurredOn: isoDate, storeName: z.string(), amount: int })
 // 特別費の上乗せ 1 件(表 TX。amount = 支出の特別費の額・share = その人の分)
-const contributionExtra = z.strictObject({ expenseId: int, occurredOn: isoDate, storeName: z.string(), amount: int, share: int })
+const contributionExtra = z.strictObject({ expenseId: int, occurredOn: isoDate, storeName: z.string(), amount: int, share: int, personal: z.boolean() })
 /** 家族の ToDo の 1 件(要求.md「家族の ToDo」)。notifyTo = 完了したら知らせる人の id(家族の順。知らせないなら空) */
 const todoRow = z.strictObject({
   id: int,
@@ -103,6 +104,7 @@ export const contracts = {
         paymentMethods: z.array(z.strictObject({ code: z.string(), label: z.string(), cardCompatible: z.boolean() })),
         paidFrom: z.array(paidFromOption),
         wallets: z.array(walletName),
+        people: z.array(person),
         receipt: receiptDetail.nullable(),
         expense: expenseDetail.nullable(),
       }),
@@ -129,7 +131,7 @@ export const contracts = {
   'PATCH /api/expenses/:id/items/:position': { body: input.itemCategoryBody, response: json(z.strictObject({ id: int, updatedAt: isoTime })) },
   'DELETE /api/expenses/:id': { query: input.deleteExpenseQuery, response: empty },
 
-  'GET /api/payment-methods': { response: json(z.strictObject({ paymentMethods: z.array(codeLabel), paidFrom: z.array(paidFromOption) })) },
+  'GET /api/payment-methods': { response: json(z.strictObject({ paymentMethods: z.array(codeLabel), paidFrom: z.array(paidFromOption), people: z.array(person) })) },
   'GET /api/item-categories': {
     response: json(
       z.strictObject({
@@ -219,6 +221,7 @@ export const contracts = {
                 carried: int,
                 advanceChange: int,
                 extraChange: int,
+                personalChange: int,
                 advances: z.array(contributionAdvance),
                 extras: z.array(contributionExtra),
               })
@@ -233,6 +236,7 @@ export const contracts = {
                 carried: int,
                 advanceChange: int,
                 extraChange: int,
+                personalChange: int,
                 expected: int,
                 advances: z.array(contributionAdvance),
                 extras: z.array(contributionExtra),

@@ -226,11 +226,18 @@ describe('表 IM DO が起きるときの取り込み', () => {
 
   it('IM1 表がある DO にまだ当てていない移行がある → 書き出してから(戻しの元)、1 ファイルずつ当てる', async () => {
     const last = codeMigrations.at(-1)
-    expect(last).toBe('0022_todo_done_notice') // 下で手で戻す移行(作成時の通知の 2 列を外して todos を作り直す)
+    expect(last).toBe('0023_item_burdens') // 下で手で戻す移行(商品に負担の 2 列・振込の記録に自費の和の列を足し、区分の code に自費を足す)
     await putImport('family-12', blank('family'))
     await stub('family-12').exportNow()
-    // 最後の移行の前の形に戻す(DO が古い版のまま止まっていて、新しい版を出した場面)。外した作成時の通知の 2 列を足し戻す(当て直すと作り直しで外れる)
-    await inStore('family-12', 'ALTER TABLE todos ADD COLUMN notify_at TEXT', 'ALTER TABLE todos ADD COLUMN notified_at TEXT', `DELETE FROM _kakeibo_migrations WHERE name = '${last}'`)
+    // 最後の移行の前の形に戻す(DO が古い版のまま止まっていて、新しい版を出した場面)。足した負担の 2 列・振込の記録の自費の和の列と自費の code を外す(当て直すと足し直す。商品カテゴリの書き換えは当て直しても同じ)
+    await inStore(
+      'family-12',
+      'ALTER TABLE items DROP COLUMN burden_user_id',
+      'ALTER TABLE items DROP COLUMN burden',
+      'ALTER TABLE contribution_payments DROP COLUMN personal_total',
+      "DELETE FROM item_category_kinds WHERE code = 'personal'",
+      `DELETE FROM _kakeibo_migrations WHERE name = '${last}'`,
+    )
     // 起こし直すと、起動が当てる前に書き出す(戻した形 = 最後の前の一覧を持つ履歴は、この起動の書き出しだけが作る)
     await evictDurableObject(stub('family-12'))
     await stub('family-12').exportNow()

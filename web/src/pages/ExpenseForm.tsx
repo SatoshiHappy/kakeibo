@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { del, get, set } from 'idb-keyval'
 import { isRealDate } from '../../shared/dates'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { shownCategories, type PendingCategory } from '../lib/categoryEdits'
+import { shownCategories, type ItemChoice, type PendingCategory } from '../lib/categoryEdits'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { Confirm } from '../components/Confirm'
 import { useModal } from '../components/useModal'
@@ -37,6 +37,7 @@ import {
 import { shortDate, yen } from '../lib/format'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import { must } from '../../shared/must'
+import { burdenLabel, burdenOptions, DEFAULT_BURDEN, type BurdenCode } from '../../shared/burdens'
 
 const POLL_MS = 5000
 const MAX_ITEMS = 200
@@ -436,6 +437,8 @@ function Editor(props: {
             <button key={it.key} className="irow" type="button" onClick={() => setOpen(it.key)}>
               <span className="iname">{it.name || `商品 ${n + 1}`}</span>
               <span className="chip">{it.itemCategoryId === null ? '商品カテゴリなし' : (catName.get(it.itemCategoryId) ?? '?')}</span>
+              {/* 負担は初めの値(家計費)でないときだけ札で出す(表 BD) */}
+              {it.burden !== DEFAULT_BURDEN && <span className="chip">{burdenLabel(it.burden, data.people.find((p) => p.userId === it.burdenUserId)?.name ?? null)}</span>}
               <b className="num">{it.minus && it.baseAmount.trim() === '' ? '−' : yenOrDash(signedItem(it))}</b>
             </button>
           ),
@@ -520,13 +523,13 @@ function Editor(props: {
   )
 }
 
-/** 表 V の V7: 明細データから作った支出(未登録の支出と手数料の支出)は商品カテゴリだけ。選んだ時点で画面を変えて保存し、失敗したら戻して知らせる(基盤 §2.3) */
+/** 表 V の V7: 明細データから作った支出(未登録の支出と手数料の支出)は商品カテゴリと負担だけ。選んだ時点で画面を変えて保存し、失敗したら戻して知らせる(基盤 §2.3) */
 function StatementEditor({ mode, data }: { mode: Mode; data: FormResponse }) {
   const e = must(data.expense, 'V7 は支出の画面')
   // 出すのは口の値に送っている途中の値を重ねたもの(選んだ時点で出す = 基盤 §2.3)。送り終えたら読み直してから途中の値を外す
   const [pending, setPending] = useState<(PendingCategory & { gen: number })[]>([])
   const cats = shownCategories(
-    e.items.map((i) => i.itemCategoryId),
+    e.items.map((i) => ({ itemCategoryId: i.itemCategoryId, burden: i.burden, burdenUserId: i.burdenUserId })),
     pending,
   )
   const [error, setError] = useState<string | null>(null)
@@ -539,16 +542,16 @@ function StatementEditor({ mode, data }: { mode: Mode; data: FormResponse }) {
   // 断られた後の読み直しも送る順番の中で済ませるので、その間に選んだ直しは読み直した版で送る
   const generation = useRef(0)
   const seq = useRef(0)
-  const change = async (index: number, itemCategoryId: number) => {
+  const change = async (index: number, choice: ItemChoice) => {
     const gen = generation.current
-    const mine = { seq: ++seq.current, gen, index, itemCategoryId }
+    const mine = { seq: ++seq.current, gen, index, choice }
     setPending((p) => [...p, mine])
     setError(null)
     const send = sending.current.then(async () => {
       if (generation.current !== gen) return 'cancelled' as const
       try {
         const base = version.current ?? qc.getQueryData<FormResponse>([formKey(mode)])?.expense?.updatedAt ?? e.updatedAt
-        const r = await api.request('PATCH /api/expenses/:id/items/:position', { id: e.id, position: must(e.items[index], '出している商品の位置').position }, { itemCategoryId, baseUpdatedAt: base })
+        const r = await api.request('PATCH /api/expenses/:id/items/:position', { id: e.id, position: must(e.items[index], '出している商品の位置').position }, { ...choice, baseUpdatedAt: base })
         version.current = r.updatedAt
         return 'saved' as const
       } catch (err) {
@@ -600,21 +603,27 @@ function StatementEditor({ mode, data }: { mode: Mode; data: FormResponse }) {
         <h2 id="sitems-title">
           <span>商品({e.items.length})</span>
         </h2>
-        {e.items.map((it, i) => (
-          <label key={it.position} className="frow">
-            <span>
-              {it.name ?? `商品 ${i + 1}`} <span className="num">{yen(it.amount)}</span>
-            </span>
-            <select value={cats[i]} onChange={(ev) => void change(i, Number(ev.currentTarget.value))}>
-              {data.itemCategories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                  {c.retired ? '(やめた商品カテゴリ)' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
+        {e.items.map((it, i) => {
+          const cur = must(cats[i], '商品ごとに出す値を作った')
+          return (
+            <div key={it.position} role="group" aria-label={it.name ?? `商品 ${i + 1}`}>
+              <label className="frow">
+                <span>
+                  {it.name ?? `商品 ${i + 1}`} <span className="num">{yen(it.amount)}</span>
+                </span>
+                <select value={cur.itemCategoryId} onChange={(ev) => void change(i, { ...cur, itemCategoryId: Number(ev.currentTarget.value) })}>
+                  {data.itemCategories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                      {c.retired ? '(やめた商品カテゴリ)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <BurdenSelect row people={data.people} value={cur} onChange={(v) => void change(i, { ...cur, ...v })} />
+            </div>
+          )
+        })}
       </section>
     </>
   )
@@ -653,6 +662,7 @@ function ItemEditor(props: { no: number; item: ItemDraft; data: FormResponse; on
             ))}
           </select>
         </label>
+        <BurdenSelect people={data.people} value={item} onChange={(v) => onChange(v)} />
       </div>
       <div className="iacts">
         <button className="textbtn danger" type="button" onClick={props.onRemove}>
@@ -663,6 +673,30 @@ function ItemEditor(props: { no: number; item: ItemDraft; data: FormResponse; on
         </button>
       </div>
     </div>
+  )
+}
+
+/** 負担の欄(表 BD。誰のお金から出すか)。値は負担と自費の人の組 */
+function BurdenSelect(props: { people: FormResponse['people']; value: { burden: BurdenCode; burdenUserId: number | null }; onChange: (v: { burden: BurdenCode; burdenUserId: number | null }) => void; row?: boolean }) {
+  const options = burdenOptions(props.people)
+  const keyOf = (o: { burden: BurdenCode; burdenUserId?: number | null; userId?: number | null }) => `${o.burden}:${o.burdenUserId ?? o.userId ?? ''}`
+  return (
+    <label className={props.row ? 'frow' : 'fld'}>
+      <span>負担</span>
+      <select
+        value={keyOf(props.value)}
+        onChange={(e) => {
+          const o = options.find((x) => keyOf(x) === e.currentTarget.value)
+          if (o) props.onChange({ burden: o.burden, burdenUserId: o.userId })
+        }}
+      >
+        {options.map((o) => (
+          <option key={keyOf(o)} value={keyOf(o)}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
   )
 }
 

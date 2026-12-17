@@ -70,7 +70,7 @@ contributions.post('/:userId{[0-9]+}/payments', async (c) => {
     if (member.next === null || member.contribution === null) return t.refuse('no_contribution') // TD2
     if (parsed.data.month !== member.next.month) return t.refuse('month_mismatch') // TD3
     // due = その月(次の月)に効く負担額 = 表 TR の負担額(§1.20)
-    t.run(insertContributionPayment(userId, parsed.data.month, member.contribution, parsed.data.paid, found.extrasTotal, by, now))
+    t.run(insertContributionPayment(userId, parsed.data.month, member.contribution, parsed.data.paid, found.totals, by, now))
     // 表 CB: その人のその月分の初めての記録なら印を入れてお祝いを出させる(取り消しても印は残る = 入れ直しでは出さない)
     const firstRecord = t.first(celebrationOf(userId, parsed.data.month)) === null
     if (firstRecord) t.run(insertCelebration(userId, parsed.data.month, now))

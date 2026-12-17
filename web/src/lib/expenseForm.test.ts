@@ -38,6 +38,7 @@ const base: FormResponse = {
     { paymentMethod: 'household_other', fromAssetId: null, label: 'その他の家計' },
   ],
   wallets: [{ id: 5, name: 'さとの財布' }],
+  people: [{ userId: 1, name: 'さと' }],
   receipt: null,
   expense: null,
 }
@@ -129,7 +130,7 @@ describe('表 V 確かめて保存の画面の始まり', () => {
       storeName: '薬局',
       paymentMethod: 'cash',
       fromAssetId: null,
-      items: [{ position: 1, name: null, itemCategoryId: 2, taxRate: 10 as const, baseAmount: -50, amount: -50 }],
+      items: [{ position: 1, name: null, itemCategoryId: 2, burden: 'household' as const, burdenUserId: null, taxRate: 10 as const, baseAmount: -50, amount: -50 }],
       amount: -60,
       adjustments: [{ kind: 'discount' as const, amount: -10, taxRate: null }],
       updatedAt: '2026-11-02T01:00:00Z',
@@ -212,7 +213,7 @@ const draft = (over: Partial<ExpenseDraft> = {}): ExpenseDraft => ({
   occurredOn: '2026-11-15',
   paymentMethod: 'cash',
   fromAssetId: null,
-  items: [{ key: 'a', name: '牛乳', itemCategoryId: 1, taxRate: 8, baseAmount: '1,238', minus: false }],
+  items: [{ key: 'a', name: '牛乳', itemCategoryId: 1, burden: 'household' as const, burdenUserId: null, taxRate: 8, baseAmount: '1,238', minus: false }],
   adjustments: [{ key: 'b', kind: 'tax', taxRate: 8, amount: '19' }],
   ...over,
 })
@@ -233,7 +234,7 @@ describe('額と合計', () => {
     expect(signedItem({ baseAmount: '', minus: true })).toBeNull()
   })
   it('RF3 前の形の端末の入力(額の字の頭の「-」で返金の行)は、返金の印に直して読む', () => {
-    const old = { clientRequestId: 'k', storeName: '', occurredOn: '2026-11-01', paymentMethod: 'cash', fromAssetId: null, items: [{ key: 'a', name: '', itemCategoryId: 1, taxRate: null, baseAmount: '-300' }, { key: 'b', name: '', itemCategoryId: 1, taxRate: null, baseAmount: '200' }], adjustments: [] }
+    const old = { clientRequestId: 'k', storeName: '', occurredOn: '2026-11-01', paymentMethod: 'cash', fromAssetId: null, items: [{ key: 'a', name: '', itemCategoryId: 1, burden: 'household' as const, burdenUserId: null, taxRate: null, baseAmount: '-300' }, { key: 'b', name: '', itemCategoryId: 1, burden: 'household' as const, burdenUserId: null, taxRate: null, baseAmount: '200' }], adjustments: [] }
     expect(fromStoredDraft(old).items.map((i) => [i.minus, i.baseAmount])).toEqual([[true, '300'], [false, '200']])
   })
 
@@ -250,7 +251,7 @@ describe('額と合計', () => {
   it('AJ2 返品のレシートを直して保存すると、値引き・外税は返品の向きの符号で送る', () => {
     const r = toBody(
       draft({
-        items: [{ key: 'a', name: '返品', itemCategoryId: 1, taxRate: 8, baseAmount: '1000', minus: true }],
+        items: [{ key: 'a', name: '返品', itemCategoryId: 1, burden: 'household' as const, burdenUserId: null, taxRate: 8, baseAmount: '1000', minus: true }],
         adjustments: [
           { key: 'b', kind: 'tax', taxRate: 8, amount: '80' },
           { key: 'c', kind: 'discount', taxRate: null, amount: '50' },
@@ -264,8 +265,8 @@ describe('額と合計', () => {
   })
   it('AJ3・AJ4 税率は欄に出さず、その率の商品があるときだけ読んだ率で送る(無ければ全部の商品に配る)', () => {
     const items = [
-      { key: 'a', name: '食品', itemCategoryId: 1, taxRate: 8 as const, baseAmount: '1000', minus: false },
-      { key: 'b', name: '手で足した', itemCategoryId: 1, taxRate: null, baseAmount: '500', minus: false },
+      { key: 'a', name: '食品', itemCategoryId: 1, burden: 'household' as const, burdenUserId: null, taxRate: 8 as const, baseAmount: '1000', minus: false },
+      { key: 'b', name: '手で足した', itemCategoryId: 1, burden: 'household' as const, burdenUserId: null, taxRate: null, baseAmount: '500', minus: false },
     ]
     const tax = (taxRate: 8 | 10 | null) => ({ key: 't', kind: 'tax' as const, taxRate, amount: '80' })
     const sent = (taxRate: 8 | 10 | null) => {
@@ -294,7 +295,7 @@ describe('額と合計', () => {
 
 describe('保存の体', () => {
   it('AJ4 読めれば体を作る(店名と品名の前後の空白を外し、空の品名は null。8% の商品の無い外税の率は null)', () => {
-    const r = toBody(draft({ items: [{ key: 'a', name: '  ', itemCategoryId: 1, taxRate: null, baseAmount: '100', minus: false }] }))
+    const r = toBody(draft({ items: [{ key: 'a', name: '  ', itemCategoryId: 1, burden: 'household' as const, burdenUserId: null, taxRate: null, baseAmount: '100', minus: false }] }))
     expect(r).toEqual({
       ok: true,
       body: {
@@ -302,7 +303,7 @@ describe('保存の体', () => {
         storeName: 'まるや',
         paymentMethod: 'cash',
         fromAssetId: null,
-        items: [{ name: null, itemCategoryId: 1, taxRate: null, baseAmount: 100 }],
+        items: [{ name: null, itemCategoryId: 1, burden: 'household', burdenUserId: null, taxRate: null, baseAmount: 100 }],
         // AJ4 8% の外税だが 8% の商品が無いので、全部の商品に配る
         adjustments: [{ kind: 'tax', amount: 19, taxRate: null }],
       },
@@ -313,7 +314,7 @@ describe('保存の体', () => {
       draft({
         occurredOn: '',
         paymentMethod: '',
-        items: [{ key: 'a', name: 'x', itemCategoryId: null, taxRate: null, baseAmount: 'a', minus: false }],
+        items: [{ key: 'a', name: 'x', itemCategoryId: null, burden: 'household' as const, burdenUserId: null, taxRate: null, baseAmount: 'a', minus: false }],
         adjustments: [{ key: 'b', kind: 'discount', taxRate: null, amount: '0' }],
       }),
     )

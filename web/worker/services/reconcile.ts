@@ -140,7 +140,7 @@ export function reconcileStatements(t: Tx, w: number, dates: string[], overlay: 
           },
           now,
         ),
-        insertItem(key, { position: 1, name: null, itemCategoryId: null, taxRate: null, baseAmount: statementRow.amount, amount: statementRow.amount }),
+        insertItem(key, { position: 1, name: null, itemCategoryId: null, taxRate: null, baseAmount: statementRow.amount, amount: statementRow.amount, burden: null, burdenUserId: null }),
         linkToUnregisteredExpense(key, r),
       )
     }

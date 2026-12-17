@@ -73,6 +73,7 @@ export function Contributions() {
             <InfoTip label="振込の説明">
               <p>負担額から、自分の財布で立て替えた分を引いた額が、家計の口座へ振り込む額です。</p>
               <p>旅行・引っ越しなどの特別費は、誰が払ったかによらず、その月の負担額の比で分けた自分の分を足します。</p>
+              <p>自費の商品は、誰が払ったかによらず、その人の振込に全額を足します。</p>
               <p>振り込んだら「振り込んだ」で実際の額を記録します。多く・少なく振り込んだ差と、後から入れた立て替えは次の振込に入ります。</p>
               <p>負担額は設定の「負担額」で、何月から効くかを付けて入れます。</p>
             </InfoTip>
@@ -216,9 +217,9 @@ function MemberCard({ m, month, go, onAction, onRecorded }: { m: Member; month: 
   )
 }
 
-type Parts = Pick<Member['payments'][number], 'carried' | 'advanceChange' | 'extraChange' | 'advances' | 'extras'>
+type Parts = Pick<Member['payments'][number], 'carried' | 'advanceChange' | 'extraChange' | 'personalChange' | 'advances' | 'extras'>
 
-/** 内訳(負担額・繰り越し・特別費の上乗せ・立て替え)。上乗せ・立て替えの一覧はその場で開く(表 TM の注) */
+/** 内訳(負担額・繰り越し・特別費の上乗せ・自費の上乗せ・立て替え)。上乗せ・立て替えの一覧はその場で開く(表 TM の注) */
 function Breakdown({ name, due, prevMonth, b }: { name: string; due: number; prevMonth: string | null; b: Parts }) {
   const label = carriedLabel(b.carried, prevMonth)
   return (
@@ -233,14 +234,22 @@ function Breakdown({ name, due, prevMonth, b }: { name: string; due: number; pre
           <span className="num">{signedYen(b.carried)}</span>
         </div>
       )}
-      {/* 表 TX: 増減も一覧も無ければ出さない(特別費の無い月) */}
-      {(b.extraChange !== 0 || b.extras.length > 0) && (
-        <ListRow
-          title="特別費の上乗せ"
-          amount={b.extraChange}
-          listLabel={`${name}の特別費の上乗せ`}
-          rows={b.extras.map((x) => ({ id: x.expenseId, occurredOn: x.occurredOn, storeName: x.storeName, value: `${yen(x.share)} / ${yen(x.amount)}` }))}
-        />
+      {/* 表 TX: 特別費と自費の上乗せは別の行(2026-12-18 利用者「自費の上乗せで分けたら」)。増減も一覧も無ければ出さない(特別費・自費の無い月) */}
+      {[
+        { title: '特別費の上乗せ', change: b.extraChange, rows: b.extras.filter((x) => !x.personal), value: (x: Parts['extras'][number]) => `${yen(x.share)} / ${yen(x.amount)}` },
+        // 自費は全額がその人の分なので、分と額を並べない
+        { title: '自費の上乗せ', change: b.personalChange, rows: b.extras.filter((x) => x.personal), value: (x: Parts['extras'][number]) => yen(x.share) },
+      ].map(
+        (g) =>
+          (g.change !== 0 || g.rows.length > 0) && (
+            <ListRow
+              key={g.title}
+              title={g.title}
+              amount={g.change}
+              listLabel={`${name}の${g.title}`}
+              rows={g.rows.map((x) => ({ id: x.expenseId, occurredOn: x.occurredOn, storeName: x.storeName, value: g.value(x) }))}
+            />
+          ),
       )}
       <ListRow
         title="立て替え"

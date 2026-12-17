@@ -8,6 +8,7 @@ import { methodsWithCardCompatible } from '../db/payment_methods'
 import { itemCategoriesWithRole } from '../db/reads/expenses'
 import { ok, transact } from '../db/run'
 import { paidFromChoices, paidFromReads } from '../services/paidFrom'
+import { members } from '../db/users'
 
 export const expenseForm = new Hono<AppEnv>()
 
@@ -22,10 +23,10 @@ expenseForm.get('/', async (c) => {
     const receiptId = receiptQuery ?? expense?.receiptId ?? null
     const receipt = receiptId === null ? null : receiptDetail(t, receiptId, now)
     if (receiptQuery !== undefined && !receipt) return t.refuse('not_found')
-    return ok({ expense, receipt, lists: t.run(itemCategoriesWithRole(), methodsWithCardCompatible(), ...paidFromReads()) })
+    return ok({ expense, receipt, people: t.all(members()), lists: t.run(itemCategoriesWithRole(), methodsWithCardCompatible(), ...paidFromReads()) })
   })
   if (!r.ok) return c.json({ error: r.error }, 404)
-  const { expense, receipt } = r.value
+  const { expense, receipt, people } = r.value
   const [itemCategories, methods, selectable, walletRows] = r.value.lists
   // やめた商品カテゴリは、直す支出に今付いているものだけ選べる(§1.6)
   const usedItemCategories = new Set(expense?.items.map((i) => i.itemCategoryId) ?? [])
@@ -36,6 +37,8 @@ expenseForm.get('/', async (c) => {
       .map((r) => ({ id: r.id, name: r.name, kind: r.kind, retired: r.retired === 1, systemRole: r.systemRole })),
     paymentMethods: methods.map((r) => ({ code: r.code, label: r.label, cardCompatible: r.card_compatible === 1 })),
     ...choices,
+    // 負担の自費の人の選択肢(表 BD。利用者の id の順)
+    people: people.map((p) => ({ userId: p.id, name: p.display_name })),
     receipt,
     expense,
   })

@@ -4,6 +4,7 @@
 import { isServerKey } from '../server-keys'
 import { z } from 'zod'
 import { ORIGIN_CODES } from '../origins'
+import { BURDEN_CODES } from '../burdens'
 
 export const int = z.number().int()
 /** 利用者・外の AI が送る要求の鍵。口の鍵の前置き(shared/server-keys.ts)では始められない */
@@ -57,6 +58,8 @@ export const itemCategoryTotal = z.strictObject({ itemCategoryId: int, name: z.s
 
 /** 支払元の選択肢の 1 つ(表 PF。worker/domain/paidFrom.ts の paidFromOptions) */
 export const paidFromOption = z.strictObject({ paymentMethod: z.string(), fromAssetId: int.nullable(), label: z.string() })
+/** 家族の 1 人(負担の自費の人の選択肢 = 表 BD) */
+export const person = z.strictObject({ userId: int, name: z.string() })
 /** 人の財布(名前を引く) */
 export const walletName = z.strictObject({ id: int, name: z.string() })
 
@@ -87,6 +90,8 @@ export const expenseDetail = z.strictObject({
       position: int,
       name: z.string().nullable(),
       itemCategoryId: int,
+      burden: z.enum(BURDEN_CODES),
+      burdenUserId: int.nullable(),
       taxRate,
       baseAmount: int,
       amount: int,

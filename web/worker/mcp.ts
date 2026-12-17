@@ -61,7 +61,7 @@ function buildServer(call: ReturnType<typeof caller>) {
     'list_payment_methods',
     {
       description:
-        '支払元の一覧 paidFrom(paymentMethod・fromAssetId・名前。支出を足す・直すときはこの組から選び、2 つの値をそのまま渡す。家計の買い物は楽天カード、家族が自分の財布で立て替えたら「〇〇の財布」)と、過去の支出が持つ決済方法の名前 paymentMethods。',
+        '支払元の一覧 paidFrom(paymentMethod・fromAssetId・名前。支出を足す・直すときはこの組から選び、2 つの値をそのまま渡す。家計の買い物は楽天カード、家族が自分の財布で立て替えたら「〇〇の財布」)と、過去の支出が持つ決済方法の名前 paymentMethods、家族の一覧 people(userId・名前。商品の負担を自費にするときの burdenUserId)。',
       annotations: read,
     },
     () => call('/payment-methods'),
@@ -104,7 +104,7 @@ function buildServer(call: ReturnType<typeof caller>) {
     'set_item_category',
     {
       description:
-        '商品 1 つの商品カテゴリを直す。どの支出(明細データから作った未分類の支出を含む)にも使える。先に支出を読み、その updatedAt を baseUpdatedAt に渡す(後からほかの人が直していたら 409 changed で断られるので、読み直してやり直す)。続けて同じ支出を直すときは、前の応答の updatedAt を渡す。',
+        '商品 1 つの商品カテゴリ(と、渡せば負担)を直す。どの支出(明細データから作った未分類の支出を含む)にも使える。先に支出を読み、その updatedAt を baseUpdatedAt に渡す(後からほかの人が直していたら 409 changed で断られるので、読み直してやり直す)。続けて同じ支出を直すときは、前の応答の updatedAt を渡す。',
       inputSchema: { id: z.number().int().describe('支出の id'), position: z.number().int().describe('商品の位置(1 から)'), ...itemCategoryBody.shape },
       // 書くたびに版が進むので、同じ呼び出しの送り直しは 409 changed になる(冪等ではない)
       annotations: { idempotentHint: false },

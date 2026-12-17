@@ -39,7 +39,7 @@ type Account = {
   weddingShortage: number
 }
 const accountOf = (when = T) => at(async () => (await (await send(alice, 'GET', `/api/home?month=${when.slice(0, 7)}`)).json<{ account: Account | null }>()).account, when)
-const expense = (occurredOn: string, itemCategoryId: number, amount: number, paymentMethod: string, when = T) =>
+const expense = (occurredOn: string, itemCategoryId: number, amount: number, paymentMethod: string, when = T, burden = 'household') =>
   at(
     () =>
       ok(
@@ -50,14 +50,15 @@ const expense = (occurredOn: string, itemCategoryId: number, amount: number, pay
           storeName: '店',
           paymentMethod,
           fromAssetId: null,
-          items: [{ name: 'x', itemCategoryId, taxRate: null, baseAmount: amount }],
+          items: [{ name: 'x', itemCategoryId, burden, burdenUserId: null, taxRate: null, baseAmount: amount }],
           adjustments: [],
         }),
       ),
     when,
   )
 const balance = (amount: number, when = T) => at(() => send(alice, 'POST', '/api/account/balance', { amount }), when)
-const me = async (token: string) => (await (await send(token, 'GET', '/api/me')).json<{ id: number }>()).id
+// 証明はテストの時刻で作るので、実時間で期限が切れないよう偽の時計の中で読む
+const me = (who: 'alice' | 'bob') => at(async () => (await (await send(who === 'alice' ? alice : bob, 'GET', '/api/me')).json<{ id: number }>()).id)
 
 beforeAll(async () => {
   serveTestCerts()
@@ -66,9 +67,8 @@ beforeAll(async () => {
 })
 beforeEach(async () => {
   await clearTables('entries', 'statement_rows', 'statement_imports', 'receipt_images', 'receipts', 'recurring_entries', 'budgets', 'contribution_payments', 'contribution_amounts', 'wedding_fund_amounts', 'account_snapshots', 'asset_balances', 'emergency_fund')
-  // 繰り越す・種類は前のテストの値を戻す
+  // 繰り越すは前のテストの値を戻す
   await at(() => ok(send(alice, 'PATCH', '/api/item-categories/5', { carriesOver: false })))
-  await at(() => ok(send(alice, 'PATCH', '/api/item-categories/16', { kind: 'extra' })))
 })
 
 describe('表 AD 残高の更新', () => {
@@ -90,8 +90,8 @@ describe('表 AD 残高の更新', () => {
 
 describe('表 AB 口座の内訳', () => {
   it('口座残高 − 結婚資金 − 固定費 − 今月の支出 + 振込予定 − 取り置き − 残り予算 = へそくり。引き落とし前のカードの特別費は今月の支出から全部除き、まだの上乗せは振込予定からも除く。結婚資金は月の額の計だけ', async () => {
-    const a = await me(alice)
-    const b = await me(bob)
+    const a = await me('alice')
+    const b = await me('bob')
     await at(() => ok(send(alice, 'PUT', `/api/contributions/${a}`, { fromMonth: '2026-11', contribution: 180000 })))
     await at(() => ok(send(alice, 'PUT', `/api/contributions/${b}`, { fromMonth: '2026-11', contribution: 120000 })))
     // アリスは 11 月分を 11/26 に振り込んだ
@@ -104,7 +104,7 @@ describe('表 AB 口座の内訳', () => {
     await expense('2026-12-05', 1, 3000, 'rakuten_card') // 1 月の請求(まだ)
     await expense('2026-12-03', 1, 2000, 'household_other') // 口座から出た(残高に入っている)
     await expense('2026-10-20', 1, 5000, 'rakuten_card') // 11/27 に引き落とし済み(残高に入っている)
-    await expense('2026-12-02', 14, 10000, 'rakuten_card') // 特別費: 振込に 6,000 + 4,000 を上乗せ
+    await expense('2026-12-02', 14, 10000, 'rakuten_card', T, 'extra') // 負担が特別費: 振込に 6,000 + 4,000 を上乗せ
     // 家賃の固定費入力(12/27。固定費)
     await at(() =>
       ok(send(alice, 'POST', '/api/recurring', { clientRequestId: `acct-r-${++seq}`, name: '家賃', itemCategoryId: 4, amount: 100000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 27 })),

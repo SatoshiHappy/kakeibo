@@ -167,6 +167,35 @@ describe('入出金の種類ごとの列(§1.6)', () => {
   })
 })
 
+describe('表 BD 商品の負担(移行 0023)', () => {
+  const item = (entryId: number, position: number, burden: string, burdenUserId: number | null) =>
+    db.prepare("INSERT INTO items (entry_id, position, name, category_id, base_amount, amount, burden, burden_user_id) VALUES (?, ?, 'x', 1, 100, 100, ?, ?)").bind(entryId, position, burden, burdenUserId).run()
+  it('負担を省いた商品は家計費(既定)', async () => {
+    const e = await insertEntry()
+    await db.prepare("INSERT INTO items (entry_id, position, name, category_id, base_amount, amount) VALUES (?, 1, 'x', 1, 100, 100)").bind(e).run()
+    expect(await db.prepare('SELECT burden, burden_user_id FROM items WHERE entry_id = ?').bind(e).first()).toEqual({ burden: 'household', burden_user_id: null })
+  })
+  it('BD1〜BD4 の組は入る', async () => {
+    const e = await insertEntry()
+    await expect(item(e, 1, 'household', null)).resolves.toBeTruthy()
+    await expect(item(e, 2, 'extra', null)).resolves.toBeTruthy()
+    await expect(item(e, 3, 'savings', null)).resolves.toBeTruthy()
+    await expect(item(e, 4, 'personal', userId)).resolves.toBeTruthy()
+  })
+  it('BD5: 家計費・特別費・へそくりからに人を付けると入らない', async () => {
+    const e = await insertEntry()
+    for (const [i, b] of ['household', 'extra', 'savings'].entries()) await expect(item(e, i + 1, b, userId)).rejects.toThrow(/CHECK constraint failed/)
+  })
+  it('BD6: 自費に人が無いと入らない', async () => {
+    await expect(item(await insertEntry(), 1, 'personal', null)).rejects.toThrow(/CHECK constraint failed/)
+  })
+  it('BD7: 一覧に無い負担は入らない。居ない人は外部キーで断る', async () => {
+    const e = await insertEntry()
+    await expect(item(e, 1, 'wedding', null)).rejects.toThrow(/CHECK constraint failed/)
+    await expect(item(e, 2, 'personal', 999999)).rejects.toThrow(/FOREIGN KEY constraint failed/)
+  })
+})
+
 describe('表 AS 入出金の種類と資産の空・有', () => {
   it('AS の 1 行: 支出・出る資産 空・入る資産 空は書ける', async () => {
     await expect(insertEntry({ kind: 'expense' })).resolves.toBeGreaterThan(0)
@@ -341,14 +370,14 @@ describe('規則が指す商品カテゴリ(トリガー)', () => {
 })
 
 describe('初期の商品カテゴリ(要求「商品カテゴリ」)', () => {
-  it('20 個。種類は 変動費・固定費(家賃・通信)・特別費(旅行〜臨時その他)・へそくりから(2026-11-21 に足した)。手数料・臨時支出は無い', async () => {
+  it('20 個。種類は 変動費・固定費(家賃・通信)。特別費(旅行〜臨時その他)・へそくりから(2026-11-21 に足した)は移行 0023 で変動費にした(負担で選ぶ = 表 BD)。手数料・臨時支出は無い', async () => {
     const { results } = await db.prepare('SELECT name, kind FROM item_categories ORDER BY sort_order').all<{ name: string; kind: string }>()
     expect(results).toHaveLength(20)
     const by = (k: string) => results.filter((r) => r.kind === k).map((r) => r.name)
     expect(by('fixed')).toEqual(['家賃', '通信'])
-    expect(by('extra')).toEqual(['旅行', '引っ越し', '結婚', '家電', '臨時その他'])
-    expect(by('variable')).toHaveLength(12)
-    expect(by('savings')).toEqual(['貯蓄から'])
+    expect(by('extra')).toEqual([])
+    expect(by('savings')).toEqual([])
+    expect(by('variable')).toHaveLength(18)
     expect(results.map((r) => r.name)).not.toContain('手数料')
     expect(results.map((r) => r.name)).not.toContain('臨時支出')
   })
@@ -363,7 +392,7 @@ describe('在庫を消した(移行 0020)', () => {
     const tables = (await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'stock%'").all<{ name: string }>()).results
     expect(tables).toEqual([])
     const cols = (await db.prepare("SELECT name FROM pragma_table_info('items') ORDER BY cid").all<{ name: string }>()).results.map((c) => c.name)
-    expect(cols).toEqual(['id', 'entry_id', 'entry_kind', 'position', 'name', 'category_id', 'tax_rate', 'base_amount', 'amount'])
+    expect(cols).toEqual(['id', 'entry_id', 'entry_kind', 'position', 'name', 'category_id', 'tax_rate', 'base_amount', 'amount', 'burden', 'burden_user_id'])
     const indexes = (await db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'items' AND sql IS NOT NULL").all<{ name: string }>()).results
     expect(indexes.map((i) => i.name)).toEqual(['items_category_id'])
   })
