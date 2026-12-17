@@ -12,7 +12,7 @@ export const MIGRATIONS = ['0023_item_burdens']
 const ITEMS = 'items'
 const PAYMENTS = 'contribution_payments'
 const RECURRING = 'recurring_entries'
-const ADDED: Record<string, readonly string[]> = { [ITEMS]: ['burden', 'burden_user_id'], [PAYMENTS]: ['personal_total'], [RECURRING]: ['burden'] }
+const ADDED: Record<string, readonly string[]> = { [ITEMS]: ['burden', 'burden_user_id'], [PAYMENTS]: ['personal_total'], [RECURRING]: ['burden', 'burden_user_id'] }
 /** 値を書き換えるテーブルと、書き換える列 */
 const CATEGORIES = 'item_categories'
 const REWRITTEN_COLUMNS = ['kind', 'retired_at']
@@ -92,14 +92,14 @@ const shapeOf = (table: string, added: readonly string[]) => (db: DatabaseSync) 
   ]
 }
 
-/** テーブル・索引・トリガーの定義(器のテーブルと、列を足すテーブルに付く物を除く) */
+/** テーブル・索引・トリガーの定義(器のテーブルと、列を足すテーブルの定義の文を除く。足すテーブルの索引・トリガーは比べる = 移行が落としていない) */
 const definitions = (internal: readonly string[]) => (db: DatabaseSync) =>
   rows(
     db,
     `SELECT type, name, tbl_name, sql FROM sqlite_master
      WHERE sql IS NOT NULL AND substr(name, 1, 7) <> 'sqlite_'
        AND NOT (type = 'table' AND name IN (${sqlList(internal)}))
-       AND tbl_name NOT IN (${sqlList(Object.keys(ADDED))})`,
+       AND NOT (type = 'table' AND name IN (${sqlList(Object.keys(ADDED))}))`,
   )
 
 /** 確かめの一覧(internal = 器のテーブルの名前。scripts/lib/local-store.ts の INTERNAL_TABLES) */

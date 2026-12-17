@@ -63,7 +63,7 @@
 
 ## 商品カテゴリの種類・入出金の出所
 - 種類で扱いが分かれる規則(ホームの合計・予算・グラフ・推移の臨時の列・固定費の 1 行・総計の並び)は、`shared/kinds.ts` の印(表 M)で分ける。`kind === 'variable'` のように種類の名前で分けない。SQL も `kindsWith(...)` を `json_each(?)` で渡す。
-- 商品の行を集計・振込・へそくりで分ける値は、商品カテゴリの種類でなく**区分**(家計費の商品なら商品カテゴリの種類、ほかは負担 = `shared/burdens.ts`・データと照合 表 BD)。区分を作るのは `parts.ts` の `CLASS_SQL` だけで、`COUNTED_SQL` の `kind` 列・`AMOUNT_OF_KINDS_SQL` が使う(読みで `item_categories.kind` を商品の額の行き先に使わない。予算・商品カテゴリの画面は種類のまま)。負担で分かれる画面の規則は `shared/burdens.ts` の印で分ける。
+- 商品の行を集計・振込・へそくりで分ける値は、商品カテゴリの種類でなく**区分**(家計費の商品なら商品カテゴリの種類、ほかは負担 = `shared/burdens.ts`・データと照合 表 BD)。区分を作るのは `parts.ts` の `classSql`(商品は `CLASS_SQL`、固定費入力の見込みも同じ式)だけで、`COUNTED_SQL` の `kind` 列・`AMOUNT_OF_KINDS_SQL` が使う(読みで `item_categories.kind` を商品の額の行き先に使わない。予算・商品カテゴリの画面は種類のまま)。負担で分かれる画面の規則は `shared/burdens.ts` の印で分ける。
 - 出所で扱いが分かれる規則(人の支出か・未登録の支出か)は、`shared/origins.ts` の印で分ける(`origin === 'person'` と書かない)。SQL は `parts.ts` の `BY_PERSON_ORIGINS`・`STANDS_FOR_ROW_ORIGINS` を `origin IN ${...}` で埋める(印の表から作る定数)。その出所で作る・紐づける文は出所の値を書いてよい。
 - `shared/` は画面と口の両方が読む。置くのは依存を持たない計算と、`shared/contracts/` の口の契約(zod の schema)と、契約の版の定数 `shared/contract-version.ts`(zod を持たない = 画面が値で読む)だけ(基盤 §8.1)。
 

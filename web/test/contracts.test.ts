@@ -118,7 +118,7 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
     })
     const { today, items } = await sendJson<{ today: string; items: { id: number; updatedAt: string }[] }>('GET', '/api/recurring')
     const baseUpdatedAt = items.find((i) => i.id === id)!.updatedAt
-    await send('PUT', `/api/recurring/${id}`, { name: '家賃', itemCategoryId: 4, amount: 99000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 27, nextOn: today, baseUpdatedAt })
+    await send('PUT', `/api/recurring/${id}`, { name: '家賃', itemCategoryId: 4, burden: 'household', burdenUserId: null, amount: 99000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 27, nextOn: today, baseUpdatedAt })
     await send('DELETE', `/api/recurring/${id}`)
   })
 

@@ -95,7 +95,7 @@ describe('商品カテゴリだけ直す(表 VR の VR7〜VR9・VR12。VR10・VR
 })
 
 describe('固定費入力を直す(表 VR の VR13・VR14・VR16。VR15 は起きない = test/tx-count.test.ts)', () => {
-  const body = { name: '家賃', itemCategoryId: 4, amount: 90000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 27 }
+  const body = { name: '家賃', itemCategoryId: 4, burden: 'household', burdenUserId: null, amount: 90000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 27 }
   async function newRecurring() {
     const res = await request('/api/recurring', json('POST', { clientRequestId: `vr-${++seq}`, ...body, nextOn: '2030-01-27' }))
     expect(res.status).toBe(201)

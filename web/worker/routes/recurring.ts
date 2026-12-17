@@ -11,31 +11,39 @@ import type { PaidFrom } from '../domain/paidFrom'
 import { activeRecurring, endRecurring, insertRecurring, recurringIdByRequest, recurringState, updateRecurring } from '../db/recurring_entries'
 import { ok, transact, transactOk, type Tx } from '../db/run'
 import { jsonBody } from '../http/json'
+import { validBurdens } from '../services/burdens'
+import { members } from '../db/users'
+import type { BurdenCode } from '../../shared/burdens'
 
-/** 結果の優先順(§4.12)の 3 つ目以降: やめた商品カテゴリ → 支払元(表 PF) → 今日より前の日(直すときは次に作る日を変えたときだけ) */
-function refusal(t: Tx, b: PaidFrom & { itemCategoryId: number; nextOn: string }, current: (PaidFrom & { nextOn: string }) | null, today: string) {
+/** 結果の優先順(§4.12)の 3 つ目以降: やめた商品カテゴリ → 負担(表 BD) → 支払元(表 PF) → 今日より前の日(直すときは次に作る日を変えたときだけ) */
+function refusal(t: Tx, b: PaidFrom & { itemCategoryId: number; burden: BurdenCode; burdenUserId: number | null; nextOn: string }, current: (PaidFrom & { nextOn: string }) | null, today: string) {
   const [cat, ...paidRows] = t.run(itemCategoryState(b.itemCategoryId), ...paidFromCheckReads(b))
   const itemCategory = cat[0]
   if (!itemCategory || itemCategory.retired_at !== null) return t.refuse('invalid_item_category')
+  if (!validBurdens(t, [b])) return t.refuse('invalid_burden')
   if (checkPaidFrom(b, paidRows, current) === null) return t.refuse('invalid_payment_method')
   if (b.nextOn !== current?.nextOn && b.nextOn < today) return t.refuse('past_date')
   return null
 }
 
 /** 断りの状態の番号(表 VR の VR13・VR14。ほかは §4.12 の 400) */
-const STATUS = { not_found: 404, changed: 409, invalid_item_category: 400, invalid_payment_method: 400, past_date: 400 } as const
+const STATUS = { not_found: 404, changed: 409, invalid_item_category: 400, invalid_burden: 400, invalid_payment_method: 400, past_date: 400 } as const
 
 export const recurring = new Hono<AppEnv>()
 
 // 止めていない登録の一覧と、選べる商品カテゴリ・決済方法(画面は API 1 回。基盤 §2.3)
 recurring.get('/', async (c) => {
-  const [items, itemCategories, methods, selectable, walletRows] = transactOk(c.var.db, (t) => t.run(activeRecurring(), activeItemCategories(), methodLabels(), ...paidFromReads()))
+  const [items, itemCategories, methods, people, selectable, walletRows] = transactOk(c.var.db, (t) =>
+    t.run(activeRecurring(), activeItemCategories(), methodLabels(), members(), ...paidFromReads()),
+  )
   const choices = paidFromChoices(selectable, walletRows, c.get('user').id)
   return c.json({
     items: items.map((r) => ({
       id: r.id,
       name: r.name,
       itemCategoryId: r.category_id,
+      burden: r.burden,
+      burdenUserId: r.burden_user_id,
       amount: r.amount,
       paymentMethod: r.payment_method,
       fromAssetId: r.from_asset_id,
@@ -46,6 +54,8 @@ recurring.get('/', async (c) => {
     itemCategories,
     paymentMethods: methods,
     ...choices,
+    // 負担の自費の人の選択肢(表 BD)
+    people: people.map((p) => ({ userId: p.id, name: p.display_name })),
     today: jstDate(),
   })
 })

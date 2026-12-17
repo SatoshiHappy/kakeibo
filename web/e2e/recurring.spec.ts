@@ -57,7 +57,7 @@ test('直す小窓を開いている間にほかの人が直したら、保存�
     const item = list.items.find((i) => i.id === id)!
     const other = await page.request.put(`/api/recurring/${id}`, {
       headers: { origin },
-      data: { name, itemCategoryId: 4, amount: 60000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 15, nextOn: item.nextOn, baseUpdatedAt: item.updatedAt },
+      data: { name, itemCategoryId: 4, burden: 'household', burdenUserId: null, amount: 60000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 15, nextOn: item.nextOn, baseUpdatedAt: item.updatedAt },
     })
     expect(other.status()).toBe(200)
     await edit.getByLabel('額(円)').fill('55000')

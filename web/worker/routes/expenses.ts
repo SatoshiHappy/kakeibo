@@ -21,18 +21,12 @@ import { insertHistory } from '../db/entry_history'
 import { itemCategoryAmounts } from '../services/itemCategories'
 import { historyBy } from '../http/via'
 import { itemCategoriesWithRole, expensesInMonth, itemCategoriesInMonth, receiptForSave } from '../db/reads/expenses'
+import { validBurdens } from '../services/burdens'
 import { ok, transact, transactOk, type Tx } from '../db/run'
 import { expenseDetail, presentRow } from '../services/expenses'
 import { must } from '../../shared/must'
-import { burdenPairOk, type BurdenCode } from '../../shared/burdens'
-import { members } from '../db/users'
 
 /** 負担と負担の人の組が表 BD の起きる行で、負担の人が世帯の利用者か(BD5・BD6 と、世帯に居ない人 = 400 invalid_burden) */
-function validBurdens(t: Tx, items: readonly { burden: BurdenCode; burdenUserId: number | null }[]) {
-  const people = new Set(t.all(members()).map((p) => p.id))
-  return items.every((it) => burdenPairOk(it.burden, it.burdenUserId) && (it.burdenUserId === null || people.has(it.burdenUserId)))
-}
-
 function validItemCategoryIds(t: Tx, ids: number[], allowRetired: Set<number>) {
   const usable = new Set(t.all(itemCategoryRetirements()).filter((r) => r.retired_at === null || allowRetired.has(r.id)).map((r) => r.id))
   return ids.every((id) => usable.has(id))

@@ -51,7 +51,9 @@ export const UNREGISTERED_EXPENSE_OF_ROW_SQL = `CASE WHEN sr.entry_origin IN ${S
  * 商品 i(商品カテゴリ k)の区分(データと照合 表 BD): 負担が商品カテゴリの種類で分ける負担(家計費)なら商品カテゴリの種類、ほかは負担の code。
  * 集計・振込・へそくりが分ける値(表 M の印を当てる値)を作るのはこの式だけ。`i` は items・`k` は item_categories の別名
  */
-const CLASS_SQL = `CASE WHEN i.burden IN (${burdensByCategoryKind().map((b) => `'${b}'`).join(', ')}) THEN k.kind ELSE i.burden END`
+/** 区分の式(負担の列と商品カテゴリの種類の列から。商品にも固定費入力にも同じ規則 = 表 BD) */
+export const classSql = (burden: string, kind: string) => `CASE WHEN ${burden} IN (${burdensByCategoryKind().map((b) => `'${b}'`).join(', ')}) THEN ${kind} ELSE ${burden} END`
+const CLASS_SQL = classSql('i.burden', 'k.kind')
 
 const itemAmount = (cond: string) => `(SELECT SUM(amount) FROM items WHERE ${cond})`
 

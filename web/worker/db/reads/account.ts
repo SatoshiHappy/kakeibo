@@ -1,7 +1,7 @@
 // 口座の内訳の読み(2 つ以上の表に触れるもの)。正本: docs/設計/データと照合.md §4.17・表 AB
 import { z } from 'zod'
 import { int, text } from '../columns'
-import { AMOUNT_OF_KINDS_SQL, AMOUNT_SQL, BUDGET_OF_MONTH_SQL, BUDGET_SQL, COUNTED_SQL, HOUSEHOLD_ACCOUNT_SQL } from '../parts'
+import { AMOUNT_OF_KINDS_SQL, AMOUNT_SQL, BUDGET_OF_MONTH_SQL, BUDGET_SQL, COUNTED_SQL, HOUSEHOLD_ACCOUNT_SQL, classSql } from '../parts'
 import { read } from '../run'
 
 /**
@@ -78,13 +78,13 @@ export const monthRestNotCarried = read(
 )
 
 /**
- * 固定費 = 種類が kinds(表 M の fixedLine)の固定費入力のうち、家計の口座・カードから出るもの(account_flow がある)の、次の日が monthEnd 以前の額の和。
+ * 固定費 = 区分(表 BD。負担が家計費なら商品カテゴリの種類)が kinds(表 M の fixedLine)の固定費入力のうち、家計の口座・カードから出るもの(account_flow がある)の、次の日が monthEnd 以前の額の和。
  * まだ支出を作っていない分は、今日が次の日(毎日の判定の前)でも判定が遅れた分でも、これから出るものとして数える(作ると次の日が来月へ進むので 2 度数えない。§4.17)
  */
 export const fixedAheadThisMonth = read(
   `SELECT COALESCE(SUM(r.amount), 0) AS amount
    FROM recurring_entries r JOIN item_categories c ON c.id = r.category_id JOIN payment_methods p ON p.code = r.payment_method
-   WHERE r.kind = 'expense' AND r.ended_at IS NULL AND p.account_flow IS NOT NULL AND c.kind IN (SELECT value FROM json_each(?))
+   WHERE r.kind = 'expense' AND r.ended_at IS NULL AND p.account_flow IS NOT NULL AND ${classSql('r.burden', 'c.kind')} IN (SELECT value FROM json_each(?))
      AND r.next_on <= ?`,
   z.strictObject({ amount: int }),
   (kinds: string[], monthEnd: string) => [JSON.stringify(kinds), monthEnd],

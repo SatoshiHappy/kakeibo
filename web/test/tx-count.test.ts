@@ -71,7 +71,7 @@ async function rowAndExpense() {
   const expense = (await (await request('/api/expenses', json('POST', body))).json<{ id: number }>()).id
   return { row, expense }
 }
-const RECURRING = { name: '家賃', itemCategoryId: 4, amount: 50000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 20, nextOn: '2030-01-20' }
+const RECURRING = { name: '家賃', itemCategoryId: 4, burden: 'household', burdenUserId: null, amount: 50000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 20, nextOn: '2030-01-20' }
 const SUBSCRIPTION = { endpoint: 'https://push.example.com/tx-count', keys: { p256dh: 'p', auth: 'a' } }
 
 /** status = 数える要求の応答の状態(既定は 2xx。準備の要らない 404 の道でも本体の tx は 1 回) */

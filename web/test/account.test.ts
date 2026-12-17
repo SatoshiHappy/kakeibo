@@ -199,6 +199,8 @@ describe('表 AB 口座の内訳', () => {
     await rec(10, 31, '2026-12-31') // 月末
     await rec(1, 1, '2027-01-01') // 来月 1 日
     await rec(10000, 30, '2026-11-30', '2026-11-20T03:00:00Z') // 先月の末(毎日の判定が月をまたいで遅れ、まだ作っていない)
+    // 負担が家計費でない固定費入力は、固定費の商品カテゴリでも固定費に数えない(区分 = 表 BD。作る商品は特別費になる)
+    await at(() => ok(send(alice, 'POST', '/api/recurring', { clientRequestId: `acct-r-${++seq}`, name: '年払い', itemCategoryId: 4, burden: 'extra', amount: 100000, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 10, nextOn: null })), T)
     await balance(100000)
     expect(await accountOf()).toMatchObject({ fixed: 11110 })
   })

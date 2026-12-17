@@ -235,6 +235,7 @@ describe('表 IM DO が起きるときの取り込み', () => {
       'ALTER TABLE items DROP COLUMN burden_user_id',
       'ALTER TABLE items DROP COLUMN burden',
       'ALTER TABLE contribution_payments DROP COLUMN personal_total',
+      'ALTER TABLE recurring_entries DROP COLUMN burden_user_id',
       'ALTER TABLE recurring_entries DROP COLUMN burden',
       "DELETE FROM item_category_kinds WHERE code = 'personal'",
       `DELETE FROM _kakeibo_migrations WHERE name = '${last}'`,

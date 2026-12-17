@@ -28,6 +28,7 @@ import {
 } from './common'
 import * as input from './inputs'
 import { TODO_CATEGORIES } from '../todos'
+import { BURDEN_CODES } from '../burdens'
 
 /** 成功の応答の種類。json = 体を schema に通す / empty = 中身なし(204)/ body = JSON でない本体 / jsonRpc = 形は MCP の SDK が決める / websocket = 101 で WebSocket に切り替える */
 type ResponseSpec =
@@ -178,6 +179,8 @@ export const contracts = {
             id: int,
             name: z.string(),
             itemCategoryId: int,
+            burden: z.enum(BURDEN_CODES),
+            burdenUserId: int.nullable(),
             amount: int,
             paymentMethod: z.string(),
             fromAssetId: int.nullable(),
@@ -190,6 +193,7 @@ export const contracts = {
         paymentMethods: z.array(codeLabel),
         paidFrom: z.array(paidFromOption),
         wallets: z.array(walletName),
+        people: z.array(person),
         today: isoDate,
       }),
     ),

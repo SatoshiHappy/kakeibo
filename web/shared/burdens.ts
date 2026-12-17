@@ -48,3 +48,12 @@ export function burdenOptions(people: readonly { userId: number; name: string }[
     .sort((a, b) => BURDEN_RULES[a].order - BURDEN_RULES[b].order)
     .flatMap((b): BurdenOption[] => (BURDEN_RULES[b].perPerson ? people.map((p) => ({ burden: b, userId: p.userId, label: burdenLabel(b, p.name) })) : [{ burden: b, userId: null, label: burdenLabel(b, null) }]))
 }
+
+/** 負担と自費の人の組を、選択肢の値の文字にする(select の value。組ごとに 1 つ) */
+export const burdenKey = (v: { burden: BurdenCode; burdenUserId: number | null }) => `${v.burden}:${v.burdenUserId ?? ''}`
+
+/** 選択肢の値の文字から組を戻す。選択肢に無ければ null */
+export function burdenOfKey(options: readonly BurdenOption[], key: string): { burden: BurdenCode; burdenUserId: number | null } | null {
+  const o = options.find((x) => burdenKey({ burden: x.burden, burdenUserId: x.userId }) === key)
+  return o ? { burden: o.burden, burdenUserId: o.userId } : null
+}

@@ -1,5 +1,7 @@
 // 毎月決まった支出(家賃・ネット代など)。正本: データと照合 §1.17・表 Q・§4.12
 import { AddButton } from '../components/AddButton'
+import { BurdenSelect } from '../components/BurdenSelect'
+import { burdenLabel, burdenOfKey, burdenOptions, DEFAULT_BURDEN } from '../../shared/burdens'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { jstDate } from '../../shared/dates'
 import { useRef, useState, type FormEvent } from 'react'
@@ -84,7 +86,9 @@ export function RecurringPage() {
                   {r.name}
                   <br />
                   <span className="sub">
-                    {r.dayOfMonth} 日 · {data.itemCategories.find((c) => c.id === r.itemCategoryId)?.name ?? ''} · 次は {md(r.nextOn)}
+                    {r.dayOfMonth} 日 · {data.itemCategories.find((c) => c.id === r.itemCategoryId)?.name ?? ''}
+                    {/* 負担は初めの値(家計費)でないときだけ出す(表 BD) */}
+                    {r.burden !== DEFAULT_BURDEN && ` · ${burdenLabel(r.burden, data.people.find((p) => p.userId === r.burdenUserId)?.name ?? null)}`} · 次は {md(r.nextOn)}
                   </span>
                 </span>
               </span>
@@ -165,11 +169,17 @@ function RecurringDialog({
       setError('次に作る日は今日以後にしてください。')
       return
     }
+    const burden = burdenOfKey(burdenOptions(data.people), String(f.get('burden')))
+    if (burden === null) {
+      setError('負担を選んでください。')
+      return
+    }
     setError(null)
     save.mutate({
       name: String(f.get('name')).trim(),
       amount: Number(f.get('amount')),
       itemCategoryId: Number(f.get('itemCategoryId')),
+      ...burden,
       ...decodePaidFrom(String(f.get('paidFrom'))),
       dayOfMonth: Number(f.get('dayOfMonth')),
       nextOn,
@@ -200,6 +210,7 @@ function RecurringDialog({
               ))}
             </select>
           </label>
+          <BurdenSelect name="burden" people={data.people} value={item ?? { burden: DEFAULT_BURDEN, burdenUserId: null }} />
           <label className="fld">
             <span>支払元</span>
             <select name="paidFrom" required defaultValue={item ? encodePaidFrom(item) : NEW_PAID_FROM}>

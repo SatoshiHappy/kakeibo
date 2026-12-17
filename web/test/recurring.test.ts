@@ -79,7 +79,7 @@ describe('表 Q 毎月決まった支出を作るか', () => {
   it('途中の書き込みが失敗したら tx ごと戻る(支出も next_on の進みも残らない)。ほかの登録は続ける', async () => {
     const bad = await seed({ day: 27, nextOn: '2026-10-27' })
     const good = await seed({ day: 27, nextOn: '2026-10-27' })
-    const row = { id: bad, name: '家賃', category_id: 99999, burden: 'household' as const, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-10-27', updated_at: '2026-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
+    const row = { id: bad, name: '家賃', category_id: 99999, burden: 'household' as const, burden_user_id: null, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-10-27', updated_at: '2026-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
     // 商品の商品カテゴリが無い(外部キー)= tx の書く文の 3 つ目で落ちる
     await expect(withHouseholdDb((db) => createOne(env as unknown as Bindings, db, row, { on: '2026-10-27', updatedAt: '2026-01-01T00:00:00Z' }, at('2026-10-27')))).rejects.toThrow()
     expect(await recurringExpenseCount(bad)).toBe(0)
@@ -103,7 +103,7 @@ describe('表 Q 毎月決まった支出を作るか', () => {
 
   it('Q1: 読んだ後に直された・止められた登録からは作らない(何も書かず next_on も変えない)', async () => {
     const id = await seed({ day: 27, nextOn: '2026-10-27' })
-    const row = { id, name: '家賃', category_id: 4, burden: 'household' as const, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-10-27', updated_at: '2000-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
+    const row = { id, name: '家賃', category_id: 4, burden: 'household' as const, burden_user_id: null, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-10-27', updated_at: '2000-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
     // 読んだ時の updated_at と違う = 読んだ後に直された
     expect(await withHouseholdDb((db) => createOne(env as unknown as Bindings, db, row, { on: '2026-10-27', updatedAt: '2000-01-01T00:00:00Z' }, at('2026-10-27')))).toEqual({ kind: 'changed' })
     // 止められた
@@ -114,7 +114,7 @@ describe('表 Q 毎月決まった支出を作るか', () => {
   })
   it('Q1: 版は同じで次に作る日だけが読んだ時と違う(読んだ日が古い)登録からは作らない', async () => {
     const id = await seed({ day: 27, nextOn: '2026-10-27' })
-    const row = { id, name: '家賃', category_id: 4, burden: 'household' as const, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-09-27', updated_at: '2026-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
+    const row = { id, name: '家賃', category_id: 4, burden: 'household' as const, burden_user_id: null, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-09-27', updated_at: '2026-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
     expect(await withHouseholdDb((db) => createOne(env as unknown as Bindings, db, row, { on: '2026-09-27', updatedAt: '2026-01-01T00:00:00Z' }, at('2026-10-27')))).toEqual({ kind: 'changed' })
     expect(await made(id)).toEqual([])
     expect(await nextOn(id)).toBe('2026-10-27')
@@ -145,7 +145,7 @@ describe('表 Q 毎月決まった支出を作るか', () => {
 
   it('同じ時刻の判定が 2 回走り(同じ行を読んだ)、間に作った支出を人が消しても作り直さない', async () => {
     const id = await seed({ day: 27, nextOn: '2026-10-27' })
-    const row = { id, name: '家賃', category_id: 4, burden: 'household' as const, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-10-27', updated_at: '2026-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
+    const row = { id, name: '家賃', category_id: 4, burden: 'household' as const, burden_user_id: null, amount: 101500, payment_method: 'bank_transfer', from_asset_id: null, day_of_month: 27, next_on: '2026-10-27', updated_at: '2026-01-01T00:00:00Z', created_by: 1, card_compatible: 0 }
     const read = { on: '2026-10-27', updatedAt: '2026-01-01T00:00:00Z' }
     expect((await withHouseholdDb((db) => createOne(env as unknown as Bindings, db, row, { ...read }, at('2026-10-27')))).kind).toBe('created')
     await deleteMade('2026-10')
@@ -214,7 +214,7 @@ describe('表 Q 毎月決まった支出を作るか', () => {
 })
 
 describe('毎月決まった支出の口(§4.12)', () => {
-  const base = { name: '家賃', itemCategoryId: 4, amount: 101500, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 27 }
+  const base = { name: '家賃', itemCategoryId: 4, burden: 'household', burdenUserId: null, amount: 101500, paymentMethod: 'household_other', fromAssetId: null, dayOfMonth: 27 }
 
   it('登録すると一覧に出て、次に作る日は今日以後で最初のその日', async () => {
     const res = await request('/api/recurring', json('POST', { clientRequestId: `r-${++seq}`, ...base }))
@@ -264,6 +264,24 @@ describe('毎月決まった支出の口(§4.12)', () => {
     expect(await (await post({ itemCategoryId: 7, paymentMethod: 'nope' })).json()).toEqual({ error: 'invalid_item_category' })
     expect(await (await post({ paymentMethod: 'nope', nextOn: '2000-01-01' })).json()).toEqual({ error: 'invalid_payment_method' })
     expect(await (await post({ nextOn: '2000-01-01' })).json()).toEqual({ error: 'past_date' })
+  })
+
+  it('BD1・BD4・BD6: 固定費入力の負担と自費の人を足す・直すで保存して一覧に出す(作る商品の負担は Q1・BD2)。組が表 BD に無いと 400 invalid_burden、直すときに省くと 400', async () => {
+    const meId = (await (await get('/api/me')).json<{ id: number }>()).id
+    type List = { items: { id: number; burden: string; burdenUserId: number | null }[]; people: { userId: number; name: string }[] }
+    const list = async () => (await get('/api/recurring')).json<List>()
+    expect((await list()).people.map((p) => p.userId)).toContain(meId)
+    const { id } = await (await request('/api/recurring', json('POST', { clientRequestId: `r-${++seq}`, ...base, burden: 'personal', burdenUserId: meId }))).json<{ id: number }>()
+    expect((await list()).items.find((i) => i.id === id)).toMatchObject({ burden: 'personal', burdenUserId: meId })
+    const today = (await (await get('/api/recurring')).json<{ today: string }>()).today
+    const put = async (b: object) => request(`/api/recurring/${id}`, json('PUT', { ...base, nextOn: today, baseUpdatedAt: await versionOfRecurring(id), ...b }))
+    expect((await put({ burden: 'extra', burdenUserId: null })).status).toBe(200)
+    expect((await list()).items.find((i) => i.id === id)).toMatchObject({ burden: 'extra', burdenUserId: null })
+    expect(await (await put({ burden: 'personal', burdenUserId: null })).json()).toEqual({ error: 'invalid_burden' })
+    const { burden: _b, burdenUserId: _u, ...noBurden } = base
+    expect((await request(`/api/recurring/${id}`, json('PUT', { ...noBurden, nextOn: today, baseUpdatedAt: await versionOfRecurring(id) }))).status).toBe(400)
+    expect(await (await request('/api/recurring', json('POST', { clientRequestId: `r-${++seq}`, ...base, burden: 'household', burdenUserId: meId }))).json()).toEqual({ error: 'invalid_burden' })
+    await request(`/api/recurring/${id}`, json('DELETE'))
   })
 
   it('直すと次から効き、止めると一覧から消える。止めた登録は直せない(404)', async () => {

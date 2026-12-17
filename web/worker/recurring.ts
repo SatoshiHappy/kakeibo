@@ -109,7 +109,7 @@ export function createOne(env: Bindings, db: Db, r: Row, cur: { on: string; upda
         baseAmount: r.amount,
         amount: r.amount,
         burden: r.burden,
-        burdenUserId: null,
+        burdenUserId: r.burden_user_id,
       }),
       ...matching,
     )

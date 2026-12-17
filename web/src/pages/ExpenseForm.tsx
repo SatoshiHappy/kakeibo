@@ -37,7 +37,8 @@ import {
 import { shortDate, yen } from '../lib/format'
 import { api, refetchAfterSave, useApiQuery } from '../lib/query'
 import { must } from '../../shared/must'
-import { burdenLabel, burdenOptions, DEFAULT_BURDEN, type BurdenCode } from '../../shared/burdens'
+import { burdenLabel, DEFAULT_BURDEN } from '../../shared/burdens'
+import { BurdenSelect } from '../components/BurdenSelect'
 
 const POLL_MS = 5000
 const MAX_ITEMS = 200
@@ -436,9 +437,11 @@ function Editor(props: {
           ) : (
             <button key={it.key} className="irow" type="button" onClick={() => setOpen(it.key)}>
               <span className="iname">{it.name || `商品 ${n + 1}`}</span>
-              <span className="chip">{it.itemCategoryId === null ? '商品カテゴリなし' : (catName.get(it.itemCategoryId) ?? '?')}</span>
-              {/* 負担は初めの値(家計費)でないときだけ札で出す(表 BD) */}
-              {it.burden !== DEFAULT_BURDEN && <span className="chip">{burdenLabel(it.burden, data.people.find((p) => p.userId === it.burdenUserId)?.name ?? null)}</span>}
+              <span className="chips">
+                <span className="chip">{it.itemCategoryId === null ? '商品カテゴリなし' : (catName.get(it.itemCategoryId) ?? '?')}</span>
+                {/* 負担は初めの値(家計費)でないときだけ札で出す(表 BD) */}
+                {it.burden !== DEFAULT_BURDEN && <span className="chip">{burdenLabel(it.burden, data.people.find((p) => p.userId === it.burdenUserId)?.name ?? null)}</span>}
+              </span>
               <b className="num">{it.minus && it.baseAmount.trim() === '' ? '−' : yenOrDash(signedItem(it))}</b>
             </button>
           ),
@@ -673,30 +676,6 @@ function ItemEditor(props: { no: number; item: ItemDraft; data: FormResponse; on
         </button>
       </div>
     </div>
-  )
-}
-
-/** 負担の欄(表 BD。誰のお金から出すか)。値は負担と自費の人の組 */
-function BurdenSelect(props: { people: FormResponse['people']; value: { burden: BurdenCode; burdenUserId: number | null }; onChange: (v: { burden: BurdenCode; burdenUserId: number | null }) => void; row?: boolean }) {
-  const options = burdenOptions(props.people)
-  const keyOf = (o: { burden: BurdenCode; burdenUserId?: number | null; userId?: number | null }) => `${o.burden}:${o.burdenUserId ?? o.userId ?? ''}`
-  return (
-    <label className={props.row ? 'frow' : 'fld'}>
-      <span>負担</span>
-      <select
-        value={keyOf(props.value)}
-        onChange={(e) => {
-          const o = options.find((x) => keyOf(x) === e.currentTarget.value)
-          if (o) props.onChange({ burden: o.burden, burdenUserId: o.userId })
-        }}
-      >
-        {options.map((o) => (
-          <option key={keyOf(o)} value={keyOf(o)}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </label>
   )
 }
 

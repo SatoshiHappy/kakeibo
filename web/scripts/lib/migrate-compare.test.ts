@@ -69,6 +69,7 @@ describe('移行の前後の比べ(check:migrate)', () => {
     ['商品カテゴリの種類を変動費にし忘れる', (s: string) => s.replace(/UPDATE item_categories SET kind = 'variable'[^;]*;/, ''), '種類・やめた時刻が期待と違う商品カテゴリ'],
     ['へそくりからの商品カテゴリをやめたものにし忘れる', (s: string) => s.replace(/UPDATE item_categories SET retired_at[^;]*;/, ''), '種類・やめた時刻が期待と違う商品カテゴリ'],
     ['固定費入力の負担を移し忘れる', (s: string) => s.replace(/UPDATE recurring_entries SET burden = 'extra'[^;]*;/, ''), '負担が前の商品カテゴリの種類と違う固定費入力'],
+    ['固定費入力のトリガーを落とす', (s: string) => `${s}\nDROP TRIGGER recurring_category_not_retired;`, '定義'],
     ['自費の種類を足し忘れる', (s: string) => s.replace(/INSERT INTO item_category_kinds[^;]*;/, ''), 'item_category_kinds の行'],
     ['前からある列を書き換える', (s: string) => `${s}\nUPDATE items SET name = NULL;`, 'items(前からある列)'],
     ['振込の記録の自費の和の既定を 0 でなくする', (s: string) => s.replace('personal_total INTEGER NOT NULL DEFAULT 0', 'personal_total INTEGER NOT NULL DEFAULT 1'), 'contribution_payments の自費の和が 0 でない記録'],

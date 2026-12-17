@@ -1,6 +1,6 @@
 // 負担の印の表(shared/burdens.ts。データと照合 表 BD)
 import { describe, expect, it } from 'vitest'
-import { BURDEN_CODES, BURDEN_RULES, burdenLabel, burdenOptions, burdenPairOk, burdensByCategoryKind, DEFAULT_BURDEN } from '../shared/burdens'
+import { BURDEN_CODES, BURDEN_RULES, burdenKey, burdenLabel, burdenOfKey, burdenOptions, burdenPairOk, burdensByCategoryKind, DEFAULT_BURDEN } from '../shared/burdens'
 
 describe('表 BD 負担の印', () => {
   it('並びは表 BD の行の順。区分を商品カテゴリの種類にするのは家計費だけ。初めの値は家計費', () => {
@@ -32,5 +32,17 @@ describe('表 BD 負担の印', () => {
     ])
     // 利用者が居なければ自費は出ない(人を選べないため)
     expect(burdenOptions([]).map((o) => o.burden)).toEqual(['household', 'savings', 'extra'])
+  })
+})
+
+describe('負担の選択肢の値', () => {
+  it('組を文字にして戻せる(人ごとの自費も別の値)。選択肢に無い値は null', () => {
+    const options = burdenOptions([
+      { userId: 1, name: 'さと' },
+      { userId: 2, name: 'みさ' },
+    ])
+    for (const o of options) expect(burdenOfKey(options, burdenKey({ burden: o.burden, burdenUserId: o.userId }))).toEqual({ burden: o.burden, burdenUserId: o.userId })
+    expect(new Set(options.map((o) => burdenKey({ burden: o.burden, burdenUserId: o.userId }))).size).toBe(options.length)
+    expect(burdenOfKey(options, 'personal:9')).toBeNull()
   })
 })

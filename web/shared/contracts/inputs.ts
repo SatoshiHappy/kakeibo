@@ -131,14 +131,23 @@ export const unsubscribeBody = z.strictObject({ endpoint })
 const recurringFields = {
   name: z.string().trim().min(1).max(100),
   itemCategoryId: z.number().int(),
+  /** 作る商品の負担と自費の人(表 BD。商品と同じ組の規則) */
+  burdenUserId: z.number().int().nullable(),
   amount: z.number().int().min(1).max(100_000_000),
   paymentMethod: z.string().min(1),
   fromAssetId: z.number().int().nullable(),
   dayOfMonth: z.number().int().min(1).max(31),
 }
-export const createRecurringBody = z.strictObject({ clientRequestId: clientRequestId, ...recurringFields, nextOn: realDate.nullable().default(null) })
+// 負担は商品と同じく、作るときだけ省ける(家計費)。直す(全体を置き換える)ときは省けない
+export const createRecurringBody = z.strictObject({
+  clientRequestId: clientRequestId,
+  ...recurringFields,
+  burden: z.enum(BURDEN_CODES).default(DEFAULT_BURDEN),
+  burdenUserId: recurringFields.burdenUserId.default(null),
+  nextOn: realDate.nullable().default(null),
+})
 // baseUpdatedAt: 小窓を開いた時の登録の版。全体を置き換える直しなので、開いた後にほかの人・毎日の判定が書いていたら 409 changed(データと照合の表 VR の VR14)
-export const updateRecurringBody = z.strictObject({ ...recurringFields, nextOn: realDate, baseUpdatedAt })
+export const updateRecurringBody = z.strictObject({ ...recurringFields, burden: z.enum(BURDEN_CODES), nextOn: realDate, baseUpdatedAt })
 
 // ---- 負担額と振込の記録(§1.19・表 TD)
 
