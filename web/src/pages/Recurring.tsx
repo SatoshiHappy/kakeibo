@@ -1,7 +1,7 @@
 // 毎月決まった支出(家賃・ネット代など)。正本: データと照合 §1.17・表 Q・§4.12
 import { AddButton } from '../components/AddButton'
 import { BurdenSelect } from '../components/BurdenSelect'
-import { burdenLabel, burdenOfKey, burdenOptions, DEFAULT_BURDEN } from '../../shared/burdens'
+import { burdenChoices, burdenLabel, burdenOfKey, DEFAULT_BURDEN } from '../../shared/burdens'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { jstDate } from '../../shared/dates'
 import { useRef, useState, type FormEvent } from 'react'
@@ -38,6 +38,8 @@ function errorText(e: unknown): string {
       return 'この商品カテゴリはやめています。ほかの商品カテゴリを選んでください。'
     case 'invalid_payment_method':
       return 'この支払元は使えません。選び直してください。'
+    case 'invalid_burden':
+      return 'この負担は使えません(自費の人が世帯にいないなど)。選び直してください。'
     case 'past_date':
       return '次に作る日は今日以後にしてください。'
     case 'not_found':
@@ -169,7 +171,7 @@ function RecurringDialog({
       setError('次に作る日は今日以後にしてください。')
       return
     }
-    const burden = burdenOfKey(burdenOptions(data.people), String(f.get('burden')))
+    const burden = burdenOfKey(burdenChoices(data.people, item ?? { burden: DEFAULT_BURDEN, burdenUserId: null }), String(f.get('burden')))
     if (burden === null) {
       setError('負担を選んでください。')
       return

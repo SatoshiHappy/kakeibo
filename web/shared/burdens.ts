@@ -57,3 +57,12 @@ export function burdenOfKey(options: readonly BurdenOption[], key: string): { bu
   const o = options.find((x) => burdenKey({ burden: x.burden, burdenUserId: x.userId }) === key)
   return o ? { burden: o.burden, burdenUserId: o.userId } : null
 }
+
+/** 欄の選択肢: 世帯の人からの選択肢に、今の組が無ければ足す(世帯に居なくなった人の自費を黙って家計費に変えない。送ると口が invalid_burden で断る) */
+export function burdenChoices(people: readonly { userId: number; name: string }[], current: { burden: BurdenCode; burdenUserId: number | null }): BurdenOption[] {
+  const listed = burdenOptions(people)
+  const key = burdenKey(current)
+  return listed.some((o) => burdenKey({ burden: o.burden, burdenUserId: o.userId }) === key)
+    ? listed
+    : [...listed, { burden: current.burden, userId: current.burdenUserId, label: burdenLabel(current.burden, '?') }]
+}

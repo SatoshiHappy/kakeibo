@@ -195,6 +195,8 @@ function errorText(e: unknown): string {
       return '使えない商品カテゴリがあります。商品カテゴリを選び直してください。'
     case 'invalid_payment_method':
       return '支払元を選び直してください。'
+    case 'invalid_burden':
+      return '使えない負担があります(自費の人が世帯にいないなど)。負担を選び直してください。'
     case 'wallet_with_statement':
       return 'この支出には楽天カードの明細が紐づいているので、財布(立て替え)にできません。財布から払ったなら、下の明細の「この明細とは別の買い物」で先に外してください。'
     case 'future_date':
