@@ -6,6 +6,8 @@
   "upload_source_maps": true,
   // Version URL は Access の外に出うるので切る(docs/設計/基盤.md §3.2)
   "preview_urls": false,
+  // 止める版(2026-12-20 利用者「cf workerだけ止めて」「doのデータ残す」): URL と Cron だけを切り、DO の中身は残す。動かし直すのは release-white-screen を出し直す
+  "workers_dev": false,
   "assets": {
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
@@ -42,5 +44,5 @@
   // 10 分おき = 運用の操作のファイルを見る(基盤 §9.5 の規則 W。worker/ops-cron.ts の OPS_CRON と同じ値)。
   // 毎日の判定もこの回が予定の時刻で振り分ける(家族 = 9 時 3 分(日本時間)、母 = 9 時 13 分 = worker/households.ts)。
   // Cron はこれ 1 つだけ(Workers Free の Cron はアカウントで 5 つまで。2026-12-13 利用者の決定)
-  "triggers": { "crons": ["3,13,23,33,43,53 * * * *"] }
+  "triggers": { "crons": [] }
 }
