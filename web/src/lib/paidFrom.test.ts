@@ -9,14 +9,14 @@ const methods = [
   { code: 'rakuten_card', label: '楽天カード' },
   { code: 'cash', label: '現金' },
 ]
-const wallets = [{ id: 5, name: 'さとの財布' }, { id: 6, name: 'みさの財布' }]
+const wallets = [{ id: 5, name: 'さとの財布' }, { id: 6, name: 'ゆうの財布' }]
 
 describe('支払元の選択肢(表 PF の脚注)', () => {
   it('組と <select> の値は行き来できる', () => {
     for (const p of [{ paymentMethod: 'wallet', fromAssetId: 5 }, { paymentMethod: 'rakuten_card', fromAssetId: null }]) expect(decodePaidFrom(encodePaidFrom(p))).toEqual(p)
   })
   it('名前: 財布は財布の名前、ほかは決済方法の名前(知らなければコード)', () => {
-    expect(paidFromLabel({ paymentMethod: 'wallet', fromAssetId: 6 }, methods, wallets)).toBe('みさの財布')
+    expect(paidFromLabel({ paymentMethod: 'wallet', fromAssetId: 6 }, methods, wallets)).toBe('ゆうの財布')
     expect(paidFromLabel({ paymentMethod: 'cash', fromAssetId: null }, methods, wallets)).toBe('現金')
     expect(paidFromLabel({ paymentMethod: 'zzz', fromAssetId: null }, methods, wallets)).toBe('zzz')
   })
