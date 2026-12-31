@@ -11,3 +11,6 @@ export const upsertSubscription = write(
 export const deleteSubscriptionByEndpoint = write('DELETE FROM push_subscriptions WHERE endpoint = ?', (endpoint: string) => [endpoint])
 
 export const deleteSubscription = write('DELETE FROM push_subscriptions WHERE id = ?', (id: number) => [id])
+
+/** その人の端末の宛先を全部消す(人が替わったとき。表 UR) */
+export const deleteSubscriptionsOf = write('DELETE FROM push_subscriptions WHERE user_id = ?', (userId: number) => [userId])

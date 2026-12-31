@@ -1,7 +1,7 @@
 // 資産(assets)。正本: docs/設計/データと照合.md §1.18・表 PF
 import { z } from 'zod'
 import { int, intOrNull, text, textOrNull } from './columns'
-import { read } from './run'
+import { read, write } from './run'
 
 /** 人の財布(名義のある財布の資産。名義の利用者の id の順) */
 export const wallets = read(
@@ -15,3 +15,6 @@ export const assetForPaidFrom = read(
   z.strictObject({ id: int, kind: text, owner_id: intOrNull, retired_at: textOrNull }),
   (id: number) => [id],
 )
+
+/** 人の財布の名前を呼び名に合わせる(表 UR。財布の無い人なら 0 行) */
+export const renameWalletOf = write("UPDATE assets SET name = ? WHERE kind = 'wallet' AND owner_id = ?", (ownerId: number, displayName: string) => [`${displayName}の財布`, ownerId])

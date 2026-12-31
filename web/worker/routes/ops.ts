@@ -4,10 +4,12 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { isRealDate, nowIso } from '../../shared/dates'
 import { kindsWith } from '../../shared/kinds'
+import { renameWalletOf } from '../db/assets'
 import { insertSettlement } from '../db/extra_settlements'
+import { deleteSubscriptionsOf } from '../db/push_subscriptions'
 import { extraForSettlement } from '../db/reads/ops'
 import { ok, transact } from '../db/run'
-import { insertUser, isDuplicateUserEmail } from '../db/users'
+import { insertUser, isDuplicateUserEmail, updateUser, usersForUpdate } from '../db/users'
 import type { AppEnv } from '../types'
 
 export const ops = new Hono<AppEnv>()
@@ -30,6 +32,30 @@ ops.post('/users', async (c) => {
   })
   if (!r.ok) return c.json({ error: r.error }, 409)
   return c.json({ id: r.value }, 201)
+})
+
+/** 断りのコード → 状態の番号(表 UR) */
+const USER_STATUS = { not_found: 404, email_taken: 409, name_taken: 409 } as const
+
+// 利用者の呼び名とメールを替える(表 UR)。記録(支出・振込など)は利用者の id が指すので、そのまま残る
+ops.put('/users/:id{[0-9]+}', async (c) => {
+  const parsed = userBody.safeParse(await c.req.json().catch(() => undefined))
+  if (!parsed.success) return c.json({ error: 'invalid_body' }, 400) // UR1
+  const { email, displayName } = parsed.data
+  const id = Number(c.req.param('id'))
+  const r = transact(c.var.db, (t) => {
+    const all = t.all(usersForUpdate())
+    const user = all.find((u) => u.id === id)
+    if (!user) return t.refuse('not_found') // UR2
+    const others = all.filter((u) => u.id !== id)
+    if (others.some((u) => u.email === email)) return t.refuse('email_taken') // UR3
+    if (others.some((u) => u.display_name === displayName)) return t.refuse('name_taken') // UR4
+    t.run(updateUser(id, email, displayName), renameWalletOf(id, displayName))
+    if (user.email !== email) t.run(deleteSubscriptionsOf(id)) // UR6(UR5 は消さない)
+    return ok(null)
+  })
+  if (!r.ok) return c.json({ error: r.error }, USER_STATUS[r.error])
+  return c.json({ id }, 200)
 })
 
 /** 断りのコード → 状態の番号(表 ES) */

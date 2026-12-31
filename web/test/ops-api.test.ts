@@ -290,3 +290,45 @@ describe('表 ES 特別費を精算済みにする(運用だけの API。デー�
     expect(await inStore(name, 'SELECT entry_id, settled_on FROM extra_settlements')).toEqual([{ entry_id: extraId, settled_on: '2026-12-06' }])
   }, 60_000) // 運用の操作を 4 回流す(1 回ごとに前後の書き出し)
 })
+
+describe('表 UR 利用者の人を替える(運用だけの API。データと照合 §1.2)', () => {
+  const change = (id: number, body: unknown) => ({ method: 'PUT', path: `/api/ops/users/${id}`, body })
+  const people = (name: string) => inStore(name, 'SELECT id, email, display_name FROM users ORDER BY id')
+
+  it('UR1・UR2・UR3・UR4・UR5・UR6 体の形・居ない人・メールと呼び名の重なりは断って何も変えない。呼び名だけなら通知の宛先は残り、メールも替えると消える。財布の名前は呼び名に合わせ、支出は残る', async () => {
+    const name = 'family-41'
+    await prepare(name)
+    const subscribe = (n: number) => ({ method: 'PUT', path: '/api/push/subscriptions', body: { endpoint: `https://push.example.com/${n}`, keys: { p256dh: 'p', auth: 'a' } } })
+    const made = await runApi(name, 'a', [addUserRequest, { method: 'POST', path: '/api/ops/users', body: { email: 'old@example.com', displayName: '前の人' } }, subscribe(1)])
+    expect(made.map((x) => x.status)).toEqual([201, 201, 200])
+    // 前の人(id 2)として、通知の宛先と支出を入れる
+    await put(`ops/${name}/a2.api`, {
+      as: 'old@example.com',
+      requests: [
+        subscribe(2),
+        { method: 'POST', path: '/api/expenses', body: { clientRequestId: 'ur', receiptId: null, occurredOn: '2026-12-06', storeName: '店', paymentMethod: 'rakuten_card', items: [{ name: 'x', itemCategoryId: 1, burden: 'household', burdenUserId: null, taxRate: null, baseAmount: 100 }], adjustments: [] } },
+      ],
+    })
+    await runOpsCron(bindings, false)
+    expect(await result(`results/${name}/a2.api.result.json`)).toMatchObject({ ok: true })
+    // 2xx でない応答の後は流れないので、断られる要求は 1 つずつ別のファイルに置く(名前の順に同じ回で流れる)
+    const refused: [string, unknown, number, string][] = [
+      ['b', change(2, { email: 'new@example.com' }), 400, 'invalid_body'], // UR1
+      ['c', change(9, { email: 'new@example.com', displayName: '新しい人' }), 404, 'not_found'], // UR2
+      ['d', change(2, { email: 'ops@example.com', displayName: '新しい人' }), 409, 'email_taken'], // UR3
+      ['e', change(2, { email: 'new@example.com', displayName: '運用' }), 409, 'name_taken'], // UR4
+    ]
+    const before = await people(name)
+    for (const [file, request, status, error] of refused) expect(await runApi(name, file, [request]), file).toMatchObject([{ status, body: { error } }])
+    expect(await people(name)).toEqual(before)
+    // UR5 呼び名だけ
+    expect(await runApi(name, 'f', [change(2, { email: 'old@example.com', displayName: '彼女' })])).toMatchObject([{ status: 200, body: { id: 2 } }])
+    expect(await inStore(name, 'SELECT user_id FROM push_subscriptions ORDER BY id')).toEqual([{ user_id: 1 }, { user_id: 2 }])
+    expect(await inStore(name, 'SELECT name FROM assets WHERE owner_id = 2')).toEqual([{ name: '彼女の財布' }])
+    // UR6 メールも。ほかの人の宛先は残る
+    expect(await runApi(name, 'g', [change(2, { email: 'new@example.com', displayName: '彼女' })])).toMatchObject([{ status: 200 }])
+    expect(await inStore(name, 'SELECT user_id FROM push_subscriptions')).toEqual([{ user_id: 1 }])
+    expect(await people(name)).toEqual([{ id: 1, email: 'ops@example.com', display_name: '運用' }, { id: 2, email: 'new@example.com', display_name: '彼女' }])
+    expect(await inStore(name, 'SELECT registered_by FROM entries')).toEqual([{ registered_by: 2 }])
+  }, 90_000)
+})
