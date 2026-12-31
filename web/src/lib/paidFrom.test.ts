@@ -3,13 +3,13 @@ import { decodePaidFrom, defaultPaidFrom, encodePaidFrom, optionsWithCurrent, pa
 
 const options = [
   { paymentMethod: 'rakuten_card', fromAssetId: null, label: '楽天カード' },
-  { paymentMethod: 'wallet', fromAssetId: 5, label: 'さとの財布' },
+  { paymentMethod: 'wallet', fromAssetId: 5, label: 'あきの財布' },
 ]
 const methods = [
   { code: 'rakuten_card', label: '楽天カード' },
   { code: 'cash', label: '現金' },
 ]
-const wallets = [{ id: 5, name: 'さとの財布' }, { id: 6, name: 'ゆうの財布' }]
+const wallets = [{ id: 5, name: 'あきの財布' }, { id: 6, name: 'ゆうの財布' }]
 
 describe('支払元の選択肢(表 PF の脚注)', () => {
   it('組と <select> の値は行き来できる', () => {

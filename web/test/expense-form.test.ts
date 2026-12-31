@@ -162,11 +162,11 @@ describe('保存の口の検査(§1.6)', () => {
     const { id } = await (await post(first)).json<{ id: number }>()
     const opened = await versionOf(id, token) // 2 人が同じ版で開いた
     const { clientRequestId: _c, receiptId: _r, ...body } = base({ occurredOn: '2026-10-01' })
-    expect((await put(id, { ...body, storeName: 'さとの直し', baseUpdatedAt: opened })).status).toBe(200)
+    expect((await put(id, { ...body, storeName: 'あきの直し', baseUpdatedAt: opened })).status).toBe(200)
     const late = await put(id, { ...body, storeName: 'ゆうの直し', baseUpdatedAt: opened })
     expect(late.status).toBe(409)
     expect(await late.json()).toEqual({ error: 'changed' })
-    expect(await storeNameOf(id)).toBe('さとの直し')
+    expect(await storeNameOf(id)).toBe('あきの直し')
     const { baseUpdatedAt: _b, ...noVersion } = { ...body, baseUpdatedAt: '' }
     expect((await request(`/api/expenses/${id}`, { method: 'PUT', headers: headers(), body: JSON.stringify(noVersion) })).status).toBe(400)
     // 送り直し(同じ clientRequestId)は reused と、作った時の版を返す(作った後に直されていれば、その版での直しは断られる)

@@ -34,11 +34,11 @@ const base: FormResponse = {
   ],
   paidFrom: [
     { paymentMethod: 'rakuten_card', fromAssetId: null, label: '楽天カード' },
-    { paymentMethod: 'wallet', fromAssetId: 5, label: 'さとの財布' },
+    { paymentMethod: 'wallet', fromAssetId: 5, label: 'あきの財布' },
     { paymentMethod: 'household_other', fromAssetId: null, label: 'その他の家計' },
   ],
-  wallets: [{ id: 5, name: 'さとの財布' }],
-  people: [{ userId: 1, name: 'さと' }],
+  wallets: [{ id: 5, name: 'あきの財布' }],
+  people: [{ userId: 1, name: 'あき' }],
   receipt: null,
   expense: null,
 }

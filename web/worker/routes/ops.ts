@@ -9,26 +9,23 @@ import { insertSettlement } from '../db/extra_settlements'
 import { deleteSubscriptionsOf } from '../db/push_subscriptions'
 import { extraForSettlement } from '../db/reads/ops'
 import { ok, transact } from '../db/run'
-import { insertUser, isDuplicateUserEmail, updateUser, usersForUpdate } from '../db/users'
+import { insertUser, updateUser, usersForUpdate } from '../db/users'
 import type { AppEnv } from '../types'
 
 export const ops = new Hono<AppEnv>()
 
 const userBody = z.strictObject({ email: z.email().transform((e) => e.toLowerCase()), displayName: z.string().trim().min(1).max(30) })
 
-// 利用者を足す(人を足すときの 3 か所の 1 つ = §3)。同じメールが居れば 409
+// 利用者を足す(人を足すときの 3 か所の 1 つ = §3)。同じメールか同じ呼び名(財布の名前が重なる)が居れば 409
 ops.post('/users', async (c) => {
   const parsed = userBody.safeParse(await c.req.json().catch(() => undefined))
   if (!parsed.success) return c.json({ error: 'invalid_body' }, 400)
   const now = nowIso()
   const r = transact(c.var.db, (t) => {
-    try {
-      return ok(t.run(insertUser(parsed.data.email, parsed.data.displayName, now))[0].lastRowId)
-    } catch (e) {
-      // 同じメールが居る(users.email の UNIQUE が正本。受けてすぐ断る = 基盤 §9.2 の R2)
-      if (isDuplicateUserEmail(e)) return t.refuse('email_taken')
-      throw e
-    }
+    const all = t.all(usersForUpdate())
+    if (all.some((u) => u.email === parsed.data.email)) return t.refuse('email_taken')
+    if (all.some((u) => u.display_name === parsed.data.displayName)) return t.refuse('name_taken')
+    return ok(t.run(insertUser(parsed.data.email, parsed.data.displayName, now))[0].lastRowId)
   })
   if (!r.ok) return c.json({ error: r.error }, 409)
   return c.json({ id: r.value }, 201)

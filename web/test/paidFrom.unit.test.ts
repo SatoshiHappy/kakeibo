@@ -49,7 +49,7 @@ describe('支払元の選択肢(表 PF の脚注)', () => {
     { code: 'household_other', label: 'その他の家計' },
   ]
   const wallets = [
-    { id: 11, name: 'さとの財布', owner_id: 1, retired_at: null },
+    { id: 11, name: 'あきの財布', owner_id: 1, retired_at: null },
     { id: 13, name: 'ほかの財布', owner_id: 3, retired_at: null },
     { id: 12, name: 'ゆうの財布', owner_id: 2, retired_at: null },
     { id: 14, name: 'やめた財布', owner_id: 4, retired_at: '2026-11-01T00:00:00Z' },
@@ -58,7 +58,7 @@ describe('支払元の選択肢(表 PF の脚注)', () => {
     expect(paidFromOptions(methods, wallets, 2).map((o) => [o.paymentMethod, o.fromAssetId, o.label])).toEqual([
       ['rakuten_card', null, '楽天カード'],
       ['wallet', 12, 'ゆうの財布'],
-      ['wallet', 11, 'さとの財布'],
+      ['wallet', 11, 'あきの財布'],
       ['wallet', 13, 'ほかの財布'],
       ['household_other', null, 'その他の家計'],
     ])

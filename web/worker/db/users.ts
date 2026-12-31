@@ -24,6 +24,3 @@ export const updateUser = write('UPDATE users SET email = ?, display_name = ? WH
 
 /** 替える前に読む利用者(全員。表 UR が居るか・重なるかを見る) */
 export const usersForUpdate = read('SELECT id, email, display_name FROM users ORDER BY id', z.strictObject({ id: int, email: text, display_name: text }))
-
-/** 同じメールの利用者が先に入った(運用の操作の回の重なり) */
-export const isDuplicateUserEmail = (e: unknown) => e instanceof Error && e.message.includes('UNIQUE constraint failed: users.email')

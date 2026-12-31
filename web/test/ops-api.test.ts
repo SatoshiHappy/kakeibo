@@ -1,8 +1,7 @@
 // 運用の操作の api(基盤 §9.5 の表 OW の OW7〜OW9)と、DO の中のアプリの入口(DO の fetch = 表 HD の DO の側)
 import { env, runInDurableObject } from 'cloudflare:test'
 import { assert, describe, expect, it } from 'vitest'
-import { transactOk, tx } from '../worker/db/run'
-import { insertUser, isDuplicateUserEmail } from '../worker/db/users'
+import { tx } from '../worker/db/run'
 import { recordOp, type Snapshot } from '../worker/db/store'
 import { runOpsCron } from '../worker/ops-cron'
 import type { Bindings } from '../worker/types'
@@ -186,22 +185,13 @@ describe('表 OW 運用の操作の api', () => {
     expect(await exists('ops/family-1/y.api')).toBe(true)
   })
 
-  it('OW9 同じメールの利用者を 2 回足すと 2 つ目は 409 email_taken で止まる(重なりで制約に当たったときも同じ誤りの名前)', async () => {
+  it('OW9 同じメールの利用者を 2 回足すと 2 つ目は 409 email_taken で止まる', async () => {
     await prepare('family-30')
     await put('ops/family-30/a.api', { requests: [addUserRequest, addUserRequest] })
     await runOpsCron(bindings, false)
     const r = await result('results/family-30/a.api.result.json')
     expect(r).toMatchObject({ ok: false, stoppedAt: 1 })
     expect((r.responses as { status: number; body: unknown }[])[1]).toMatchObject({ status: 409, body: { error: 'email_taken' } })
-    const duplicate = await runInDurableObject(stub('family-30'), async (_i, state) => {
-      try {
-        transactOk({ kind: 'store', store: state.storage }, (t) => t.run(insertUser('ops@example.com', '運用', 'x')))
-        return false
-      } catch (e) {
-        return isDuplicateUserEmail(e)
-      }
-    })
-    expect(duplicate).toBe(true)
   })
 
   it('OW8 パスは 2000 文字まで(2000 は流れ、2001 は形が違う)', async () => {
@@ -321,6 +311,8 @@ describe('表 UR 利用者の人を替える(運用だけの API。データと�
     const before = await people(name)
     for (const [file, request, status, error] of refused) expect(await runApi(name, file, [request]), file).toMatchObject([{ status, body: { error } }])
     expect(await people(name)).toEqual(before)
+    // 足す API も同じ呼び名を断る
+    expect(await runApi(name, 'e2', [{ method: 'POST', path: '/api/ops/users', body: { email: 'new@example.com', displayName: '運用' } }])).toMatchObject([{ status: 409, body: { error: 'name_taken' } }])
     // UR5 呼び名だけ
     expect(await runApi(name, 'f', [change(2, { email: 'old@example.com', displayName: '彼女' })])).toMatchObject([{ status: 200, body: { id: 2 } }])
     expect(await inStore(name, 'SELECT user_id FROM push_subscriptions ORDER BY id')).toEqual([{ user_id: 1 }, { user_id: 2 }])
