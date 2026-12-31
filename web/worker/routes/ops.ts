@@ -4,10 +4,9 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { isRealDate, nowIso } from '../../shared/dates'
 import { kindsWith } from '../../shared/kinds'
-import { deleteAllCelebrations } from '../db/contribution_celebrations'
 import { insertSettlement } from '../db/extra_settlements'
 import { extraForSettlement } from '../db/reads/ops'
-import { ok, transact, transactOk } from '../db/run'
+import { ok, transact } from '../db/run'
 import { insertUser, isDuplicateUserEmail } from '../db/users'
 import type { AppEnv } from '../types'
 
@@ -53,10 +52,4 @@ ops.post('/extra-settlements', async (c) => {
   })
   if (!r.ok) return c.json({ error: r.error }, SETTLEMENT_STATUS[r.error])
   return c.json({ entryId, settledOn }, 201)
-})
-
-// 振込のお祝いの印を全部消す(データと照合 §1.27。2026-12-08 利用者「振り込んだボタンのカウントリセットして」)。消した数を返す
-ops.delete('/contribution-celebrations', (c) => {
-  const [{ changes }] = transactOk(c.var.db, (t) => t.run(deleteAllCelebrations()))
-  return c.json({ deleted: changes })
 })

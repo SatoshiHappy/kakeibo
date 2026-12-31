@@ -1,4 +1,4 @@
-// R2 の画像を配る(レシートの写真・振込のお祝いの写真)。URL だけで端末に控えさせず、毎回 R2 の ETag で聞き直させる(同じ画像なら 304 で中身を送らない)
+// R2 の画像を配る(レシートの写真)。URL だけで端末に控えさせず、毎回 R2 の ETag で聞き直させる(同じ画像なら 304 で中身を送らない)
 import type { Context } from 'hono'
 import type { AppEnv } from '../types'
 

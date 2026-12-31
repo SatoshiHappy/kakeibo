@@ -1,13 +1,11 @@
 // 口と画面の契約(shared/contracts。基盤 §8.4 の E2)。
 // 1) Worker のルートと契約の対応表の鍵が一致する 2) このファイルで全部の鍵を 1 回以上、成功の応答で呼び、契約に通す(request が通す = helpers.ts)。
 // ほかのテストも request を通るので、そこでの成功の応答も契約に通っている(このファイルは「全部の鍵」を数えるため)
-import { env } from 'cloudflare:test'
 import { MockLanguageModelV4 } from 'ai/test'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { contracts, type ContractKey } from '../shared/contracts'
 import { models } from '../worker/ai/model'
 import { buildApi } from '../worker/app'
-import { CELEBRATION_PHOTO_KEY } from '../worker/routes/celebration'
 import { jstDate, addMonths } from '../shared/dates'
 import { addUser, clearTables, statementRowsInDb } from './db'
 import { accessToken, calledContracts, deletePathOf, importCsv as importCsvOf, request, saveExpense as saveExpenseOf, serveTestCerts, uploadReceipt, versionOf } from './helpers'
@@ -184,13 +182,6 @@ describe('全部の鍵を成功の応答で呼び、契約に通す', () => {
     await send('GET', '/api/receipts')
     await send('GET', `/api/receipts/${id}`)
     await send('GET', `/api/receipts/${id}/images/1`)
-    // 振込のお祝いの写真(R2 に置いたときだけ 200)
-    await env.RECEIPTS.put(CELEBRATION_PHOTO_KEY, new Uint8Array([1, 2, 3]))
-    try {
-      await send('GET', '/api/celebration/photo')
-    } finally {
-      await env.RECEIPTS.delete(CELEBRATION_PHOTO_KEY)
-    }
     await send('POST', `/api/receipts/${id}/read`)
     await send('DELETE', `/api/receipts/${id}`)
   })

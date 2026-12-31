@@ -10,7 +10,6 @@ import { home } from './routes/home'
 import { account } from './routes/account'
 import { master } from './routes/master'
 import { receipts } from './routes/receipts'
-import { celebration } from './routes/celebration'
 import { review } from './routes/review'
 import { statements } from './routes/statements'
 import { push } from './routes/push'
@@ -76,7 +75,6 @@ export function buildApi(entry: MiddlewareHandler<AppEnv>, opts: { frozen: (env:
   app.route('/push', push)
   app.route('/recurring', recurring)
   app.route('/contributions', contributions)
-  app.route('/celebration', celebration)
   app.route('/home', home)
   app.route('/todos', todos)
   app.route('/account', account)

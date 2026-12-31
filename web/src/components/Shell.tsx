@@ -196,8 +196,8 @@ function SleepingPurse() {
         <path d="M86 67L81 58M94 67L99 58" stroke="var(--soft)" strokeWidth="5" strokeLinecap="round" />
         <circle cx="80" cy="54" r="9" fill="var(--bg)" stroke="var(--soft)" strokeWidth="4" />
         <circle cx="100" cy="54" r="9" fill="var(--bg)" stroke="var(--soft)" strokeWidth="4" />
-        <ellipse cx="58" cy="132" rx="10" ry="6" fill="var(--party-sky3)" opacity=".55" />
-        <ellipse cx="122" cy="132" rx="10" ry="6" fill="var(--party-sky3)" opacity=".55" />
+        <ellipse cx="58" cy="132" rx="10" ry="6" fill="var(--cheek)" opacity=".55" />
+        <ellipse cx="122" cy="132" rx="10" ry="6" fill="var(--cheek)" opacity=".55" />
         <path d="M66 121Q74 128 82 121M98 121Q106 128 114 121" fill="none" stroke="var(--bg)" strokeWidth="4.5" strokeLinecap="round" />
         <path d="M84 140Q90 144 96 140" fill="none" stroke="var(--bg)" strokeWidth="4" strokeLinecap="round" />
       </g>
