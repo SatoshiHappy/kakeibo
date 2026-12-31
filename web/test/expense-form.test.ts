@@ -163,7 +163,7 @@ describe('保存の口の検査(§1.6)', () => {
     const opened = await versionOf(id, token) // 2 人が同じ版で開いた
     const { clientRequestId: _c, receiptId: _r, ...body } = base({ occurredOn: '2026-10-01' })
     expect((await put(id, { ...body, storeName: 'さとの直し', baseUpdatedAt: opened })).status).toBe(200)
-    const late = await put(id, { ...body, storeName: 'みさの直し', baseUpdatedAt: opened })
+    const late = await put(id, { ...body, storeName: 'ゆうの直し', baseUpdatedAt: opened })
     expect(late.status).toBe(409)
     expect(await late.json()).toEqual({ error: 'changed' })
     expect(await storeNameOf(id)).toBe('さとの直し')
